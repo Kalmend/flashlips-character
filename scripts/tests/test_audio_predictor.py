@@ -143,7 +143,7 @@ class TestAudioToLipsPredictor:
     def predictor(self):
         return AudioToLipsPredictor(
             audio_dim=256,
-            z_lips_dim=64,
+            z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
             hidden_dim=256,
             n_layers=6
         )
@@ -153,17 +153,17 @@ class TestAudioToLipsPredictor:
         batch_size = 4
         T = 25  # 1 second at 25 fps
         audio_features = torch.randn(batch_size, T, 256)
-        z_t = torch.randn(batch_size, T, 64)
+        z_t = torch.randn(batch_size, T, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         t = torch.rand(batch_size)
         
         v = predictor(audio_features, z_t, t)
         
-        assert v.shape == (batch_size, T, 64)
+        assert v.shape == (batch_size, T, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
     
     def test_predictor_time_embedding(self, predictor):
         """Test time embedding applied correctly."""
         audio_features = torch.randn(2, 25, 256)
-        z_t = torch.randn(2, 25, 64)
+        z_t = torch.randn(2, 25, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         
         # Different times should produce different outputs
         t1 = torch.tensor([0.0, 0.0])
@@ -180,7 +180,7 @@ class TestAudioToLipsPredictor:
         # This is tested implicitly by TemporalConvBlock
         # which uses causal padding
         audio_features = torch.randn(1, 50, 256)
-        z_t = torch.randn(1, 50, 64)
+        z_t = torch.randn(1, 50, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         t = torch.tensor([0.5])
         
         v = predictor(audio_features, z_t, t)
@@ -194,7 +194,7 @@ class TestAudioToLipsPredictor:
         
         z_lips = predictor.sample(audio_features, n_steps=5)
         
-        assert z_lips.shape == (2, 25, 64)
+        assert z_lips.shape == (2, 25, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
     
     def test_predictor_sample_deterministic(self, predictor):
         """Test same seed produces same output."""
@@ -262,7 +262,7 @@ class TestFlowMatching:
     
     def test_flow_integration_convergence(self):
         """Test multiple sample steps converge closer to target."""
-        predictor = AudioToLipsPredictor(audio_dim=256, z_lips_dim=64)
+        predictor = AudioToLipsPredictor(audio_dim=256, z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         audio_features = torch.randn(1, 25, 256)
         
         # More steps should give better results

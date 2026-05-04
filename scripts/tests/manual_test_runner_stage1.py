@@ -590,20 +590,20 @@ class Stage1ManualTestRunner:
                 print("\n  [ERROR] ALL OUTPUTS ARE IDENTICAL! z_lips is being IGNORED!")
                 print("  This is a bug - even untrained models should produce different outputs.")
                 
-                # Deep debug: trace through visual_editor internals
+                # Trace through visual_editor internals to diagnose
                 print("\n  DEEP DEBUG: Tracing through VisualEditor components...")
                 z1, z2 = all_z_lips[0], all_z_lips[1]
                 
-                # Check lips_proj
-                z1_spatial = self.visual_editor.lips_proj(z1)
-                z2_spatial = self.visual_editor.lips_proj(z2)
+                # z_lips is tiled spatially (no learned projection — paper §3.1.1)
+                latent_h, latent_w = 32, 32
+                z1_spatial = z1.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, latent_h, latent_w)
+                z2_spatial = z2.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, latent_h, latent_w)
                 spatial_diff = (z1_spatial - z2_spatial).abs().mean().item()
-                print(f"    lips_proj output diff: {spatial_diff:.6f}")
+                print(f"    z_lips tiled diff: {spatial_diff:.6f}")
                 
                 # Check full conditioning
                 z_masked = self.visual_editor.encode(ref_masked)
-                # FlashLips-aligned: reference goes through VAE encoder, then small projection
-                z_ref = self.visual_editor.encode(ref_tensor * (1 - mask))
+                z_ref = self.visual_editor.encode(ref_tensor)
                 z_ref_adapted = self.visual_editor.ref_proj(z_ref)
                 
                 cond1 = torch.cat([z_masked, z_ref_adapted, z1_spatial], dim=1)
@@ -624,7 +624,7 @@ class Stage1ManualTestRunner:
                 print(f"    Final latent diff: {latent_diff:.6f}")
                 
                 if spatial_diff < 0.0001:
-                    print("\n  [ROOT CAUSE] lips_proj is not differentiating z_lips!")
+                    print("\n  [ROOT CAUSE] z_lips vectors are identical — encoder not producing different outputs!")
                 elif delta_diff < 0.0001:
                     print("\n  [ROOT CAUSE] UNet ignores z_lips_spatial in conditioning!")
                 else:

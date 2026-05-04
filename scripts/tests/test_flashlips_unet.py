@@ -94,7 +94,7 @@ def test_visual_editor_integration():
     
     try:
         from flash_lips.scripts.models import VisualEditor
-        from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG
+        from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
         
         # Check config
         logger.info(f"USE_FLASHLIPS_UNET = {VISUAL_EDITOR_CONFIG.USE_FLASHLIPS_UNET}")
@@ -103,8 +103,9 @@ def test_visual_editor_integration():
             logger.warning("⚠ Config is set to use SmallUNet, not FlashLipsUNet")
             logger.warning("  Change USE_FLASHLIPS_UNET=True in config.py to test FlashLips architecture")
         
-        # Create VisualEditor (will use FlashLips UNet if config flag is True)
-        editor = VisualEditor(z_lips_dim=12)
+        # Create VisualEditor using the config value for z_lips_dim
+        z_lips_dim = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
+        editor = VisualEditor(z_lips_dim=z_lips_dim)
         logger.info(f"✓ VisualEditor instantiated")
         logger.info(f"  - Trainable params: {editor.get_trainable_params():,}")
         
@@ -117,7 +118,7 @@ def test_visual_editor_integration():
         batch_size = 2
         target_masked = torch.randn(batch_size, 3, 256, 256)
         reference = torch.randn(batch_size, 3, 256, 256)
-        z_lips = torch.randn(batch_size, 12)
+        z_lips = torch.randn(batch_size, z_lips_dim)
         
         with torch.no_grad():
             reconstructed = editor(target_masked, reference, z_lips)

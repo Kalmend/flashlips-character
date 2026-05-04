@@ -84,7 +84,7 @@ class PipelineConfig:
     # Lips mask (tighter than mouth mask, for L_lips loss per FlashLips paper)
     # Uses same landmarks but with minimal dilation for precise lip coverage
     LIPS_MASK_DILATION_KERNEL_SIZE: int = 5   # Smaller kernel for tight lips mask
-    LIPS_MASK_DILATION_ITERATIONS: int = 1     # Minimal dilation
+    LIPS_MASK_DILATION_ITERATIONS: int = 3     # Minimal dilation
     MIN_LIPS_MASK_AREA: int = 200  # τ_lips threshold - minimum valid lips mask area (pixels)
     
     # Train/val/test splits

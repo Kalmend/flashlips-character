@@ -12,8 +12,8 @@ UNet for editing latents.
 Architecture (FlashLips-aligned):
     - SDXL VAE Encoder (frozen): Both target_masked AND reference → latent space
     - Reference Projection (trainable): VAE reference latent → adapted features (4→16 channels)
-    - z_lips Projection (trainable): Lip vector → spatial features (64→32×32×32)
-    - Small UNet (trainable): Concatenated conditioning → residual (52 channels → 4)
+    - z_lips Tiling (no params): M-dim vector replicated spatially per paper §3.1.1
+    - UNet (trainable): Concatenated conditioning → residual (52 channels → 4)
     - SDXL VAE Decoder (frozen): Edited latent → output image
 
 The UNet predicts a residual Δz that is added to the masked latent:
@@ -88,10 +88,10 @@ class VisualEditor(nn.Module):
         unet_channel_mults: Channel multipliers for UNet (default: (1, 2, 4))
     
     Example:
-        >>> editor = VisualEditor()  # Uses FlashLips defaults (12D z_lips)
+        >>> editor = VisualEditor()  # Uses FlashLips defaults (M=32 z_lips)
         >>> target_masked = torch.randn(2, 3, 256, 256)
         >>> reference = torch.randn(2, 3, 256, 256)
-        >>> z_lips = torch.randn(2, 12)  # 12D for FlashLips
+        >>> z_lips = torch.randn(2, 32)  # 32D (M=Z_LIPS_DIM)
         >>> reconstructed = editor(target_masked, reference, z_lips)
         >>> reconstructed.shape
         torch.Size([2, 3, 256, 256])
@@ -316,9 +316,9 @@ class VisualEditor(nn.Module):
         if z_masked is None:
             z_masked = self.encode(target_masked, deterministic=True)  # (B, 4, 32, 32)
         
-        # FlashLips-style: Encode reference through SAME VAE encoder
-        # CRITICAL: Mask the reference to prevent mouth information leakage
-        # This enforces disentanglement: z_ref = identity only, z_lips = mouth only
+        # Encode reference through the SAME VAE encoder.
+        # Paper §3.1.1 uses the reference unmasked — identity leaks in freely;
+        # z_lips (not z_ref) is the sole source of mouth-shape information.
         if z_ref is None:
             if ref_mouth_mask is not None:
                 reference_masked = reference * (1.0 - ref_mouth_mask)
@@ -421,7 +421,6 @@ def save_checkpoint(
             "unet_channel_mults": model.unet_channel_mults,
         },
         "ref_proj_state": model.ref_proj.state_dict(),
-        "lips_proj_state": model.lips_proj.state_dict(),
         "unet_state": model.unet.state_dict(),
     }
     
@@ -473,7 +472,7 @@ def load_checkpoint(
     # Reconstruct model with saved config
     model_config = checkpoint.get("model_config", {})
     model = VisualEditor(
-        z_lips_dim=model_config.get("z_lips_dim", 64),
+        z_lips_dim=model_config.get("z_lips_dim", 32),
         vae_model_id=model_config.get("vae_model_id", VISUAL_EDITOR_CONFIG.VAE_MODEL_ID),
         freeze_vae=model_config.get("freeze_vae", True),
         ref_proj_channels=model_config.get("ref_proj_channels", VISUAL_EDITOR_CONFIG.REF_PROJ_CHANNELS),
@@ -483,7 +482,6 @@ def load_checkpoint(
     
     # Load trainable component states
     model.ref_proj.load_state_dict(checkpoint["ref_proj_state"])
-    model.lips_proj.load_state_dict(checkpoint["lips_proj_state"])
     model.unet.load_state_dict(checkpoint["unet_state"])
     
     model.to(device)
@@ -499,6 +497,34 @@ def load_checkpoint(
     )
 
 
+def save_visual_editor(
+    model: "VisualEditor",
+    optimizer: Optional[torch.optim.Optimizer],
+    epoch: int,
+    checkpoint_dir: Path,
+    filename: str = "visual_editor_checkpoint.pt",
+    extra_state: Optional[Dict[str, Any]] = None,
+) -> Path:
+    """Alias for save_checkpoint (convenience name used by LipsChange trainer)."""
+    return save_checkpoint(
+        model=model,
+        optimizer=optimizer,
+        epoch=epoch,
+        checkpoint_dir=checkpoint_dir,
+        filename=filename,
+        extra_state=extra_state,
+    )
+
+
+def load_visual_editor(
+    checkpoint_path: Path,
+    device: Optional[torch.device] = None,
+) -> "VisualEditor":
+    """Load a VisualEditor model from a checkpoint, returning the model directly."""
+    result = load_checkpoint(checkpoint_path, device=device, load_optimizer=False)
+    return result.model
+
+
 def create_model(
     z_lips_dim: Optional[int] = None,
     device: Optional[torch.device] = None,
@@ -507,7 +533,7 @@ def create_model(
     Factory function to create and configure a VisualEditor model.
     
     Args:
-        z_lips_dim: Dimension of lip pose vector (default: from config, 12 for FlashLips)
+        z_lips_dim: Dimension of lip pose vector (default: from config, M=32 for FlashLips)
         device: Device to place model on (default: auto-detect)
     
     Returns:

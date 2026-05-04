@@ -215,10 +215,6 @@ class BothPerBatchStrategy(TrainingStrategy):
             z_gt = visual_editor.encode(gt_frame, deterministic=True)
             z_ref = visual_editor.encode(ref_frame, deterministic=True)
             z_gt_masked = visual_editor.encode(gt_frame_masked, deterministic=True)
-            # For self-recon: Use masked reference (same as gt_masked since ref=gt)
-            # For cross-recon: Use unmasked reference
-            ref_frame_masked = ref_frame * (1.0 - gt_mask)  # ref=gt for self-recon
-            z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
         
         # --- Self-reconstruction ---
         # Use detached z_lips when FREEZE_LIPS_ENCODER_SELF_RECON=True
@@ -228,11 +224,11 @@ class BothPerBatchStrategy(TrainingStrategy):
         else:
             z_lips_self = z_lips
         
-        # Self-recon: GT frame → reconstruct itself
-        # Pass pre-computed masked latent (since ref=gt for self-recon)
+        # Self-recon: GT frame → reconstruct itself.
+        # Reference is used unmasked — paper §3.1.1 never masks the reference frame.
         # return_latent=True gives us z_out directly (FlashLips eq. 3: ẑsrc = zmasked + ẑtarget)
         out_self = visual_editor(gt_frame_masked, ref_frame, z_lips_self, 
-                                 ref_mouth_mask=None, z_masked=z_gt_masked, z_ref=z_ref_masked,
+                                 ref_mouth_mask=None, z_masked=z_gt_masked, z_ref=z_ref,
                                  return_latent=True)
         pred_self, z_pred_self = out_self.image, out_self.z_out
         
@@ -416,16 +412,11 @@ class RatioStrategy(TrainingStrategy):
             z_gt_masked = visual_editor.encode(gt_frame_masked, deterministic=True)
         
         if do_self:
-            # Self-reconstruction: GT → reconstruct itself
-            # For self-recon: ref=gt, so mask the reference latent
-            ref_frame_masked = ref_frame * (1.0 - gt_mask)
-            with torch.no_grad():
-                z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
-            
-            # Pass pre-computed masked latents to avoid double encoding
+            # Self-reconstruction: GT → reconstruct itself.
+            # Reference is used unmasked — paper §3.1.1 never masks the reference frame.
             # return_latent=True gives us z_out directly (FlashLips eq. 3)
             out = visual_editor(gt_frame_masked, ref_frame, z_lips, 
-                               ref_mouth_mask=None, z_masked=z_gt_masked, z_ref=z_ref_masked,
+                               ref_mouth_mask=None, z_masked=z_gt_masked, z_ref=z_ref,
                                return_latent=True)
             pred, z_pred = out.image, out.z_out
             

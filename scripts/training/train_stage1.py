@@ -183,20 +183,29 @@ class CharacterDataset(Dataset):
         ]
         reference = self._load_frame(ref_idx)
         
-        # Also create mask for reference (enforce disentanglement)
-        # Note: Reference mask uses the reference frame's landmarks, not target's
+        # Reference mask (for loss bookkeeping; not applied to the reference before the UNet)
         reference_mask = self.mask_generator.create_mouth_mask(ref_idx)
         
         # Create tight lips mask for L_lips loss (FlashLips paper)
         # Returns zeros if landmarks unavailable or mask too small (τ_lips threshold)
         lips_mask = self.mask_generator.create_lips_mask(frame_idx)
+
+        # Random horizontal flip — FlashLips Appendix A.1: p=0.5.
+        # All spatial tensors must flip together for consistency.
+        if self.rng.rand() < 0.5:
+            target = torch.flip(target, dims=[-1])
+            target_masked = torch.flip(target_masked, dims=[-1])
+            reference = torch.flip(reference, dims=[-1])
+            mouth_mask = torch.flip(mouth_mask, dims=[-1])
+            reference_mask = torch.flip(reference_mask, dims=[-1])
+            lips_mask = torch.flip(lips_mask, dims=[-1])
         
         result = {
             'target': target,
             'target_masked': target_masked,
             'reference': reference,
             'mouth_mask': mouth_mask,
-            'reference_mask': reference_mask,  # For masking reference in Visual Editor
+            'reference_mask': reference_mask,
             'lips_mask': lips_mask,  # Tight lips mask for L_lips loss (zeros if invalid)
             'frame_idx': frame_idx,
             'blendshapes': (

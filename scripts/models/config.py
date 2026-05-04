@@ -278,8 +278,8 @@ FLASHLIPS_ENCODER_CONFIG = FlashLipsEncoderConfig()
 VISUAL_EDITOR_CONFIG = VisualEditorConfig()
 AUDIO_PREDICTOR_CONFIG = AudioPredictorConfig()
 
-# Helper to get z_lips dimension (FlashLips architecture: 12D)
+# Helper to get z_lips dimension (FlashLips architecture: M=32)
 def get_z_lips_dim() -> int:
     """Return z_lips dimension for FlashLips encoder."""
-    return FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM  # 12
+    return FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM  # 32
 

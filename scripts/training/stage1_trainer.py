@@ -178,7 +178,6 @@ class Stage1Trainer:
                 unet_channel_mults=model.unet_channel_mults,
             )
             ema_model.ref_proj.load_state_dict(model.ref_proj.state_dict())
-            ema_model.lips_proj.load_state_dict(model.lips_proj.state_dict())
             ema_model.unet.load_state_dict(model.unet.state_dict())
         else:
             ema_model = copy.deepcopy(model)
