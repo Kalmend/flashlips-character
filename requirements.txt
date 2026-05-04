@@ -1,0 +1,60 @@
+# Character-Specific Lip-Sync System Requirements
+# For tickets C1-1, C1-2, C1-3: Data Preparation, Lips Encoder, Visual Editor
+
+# NOTE (CUDA / Windows):
+# - This file is intentionally "portable" (CPU or CUDA).
+# - If you want GPU acceleration for PyTorch in `.venv` on Windows, install using:
+#     pip install -r flash_lips/requirements.cuda.txt
+#
+# Rationale: CUDA-enabled PyTorch wheels are hosted on the official PyTorch index
+# and should not be forced for CPU-only machines by default.
+
+# Core dependencies
+numpy>=1.24.0
+opencv-python>=4.8.0
+Pillow>=10.0.0
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+
+# Audio processing
+librosa>=0.10.0
+soundfile>=0.12.0
+
+# Face detection and analysis
+insightface>=0.7.3
+onnxruntime-gpu>=1.15.0  # Use onnxruntime for CPU-only systems
+
+# CUDA support (cuDNN/cuBLAS for onnxruntime-gpu)
+# NOTE: On Windows, you must add the DLL paths to PATH before running:
+#   export PATH="$VIRTUAL_ENV/lib/site-packages/nvidia/cudnn/bin:$VIRTUAL_ENV/lib/site-packages/nvidia/cublas/bin:$PATH"
+nvidia-cudnn-cu12>=9.0.0
+nvidia-cublas-cu12>=12.0.0
+
+# VAE and diffusion models (C1-3: Visual Editor)
+diffusers>=0.25.0
+transformers>=4.35.0  # Required by diffusers
+accelerate>=0.24.0    # Optional, for faster VAE loading
+
+# Face recognition for identity loss (C1-3: Visual Editor)
+facenet-pytorch>=2.5.0  # InceptionResnetV1 for identity preservation
+
+# Progress and logging
+tqdm>=4.65.0
+rich>=13.0.0
+
+# Data processing
+scikit-learn>=1.3.0
+
+# Voice Activity Detection (Stage 2 data preparation)
+webrtcvad>=2.0.10  # Production-grade VAD for audio quality detection
+
+# Training utilities (C1-3: Visual Editor training)
+tensorboard>=2.15.0
+
+# Testing
+pytest>=7.4.0
+pytest-cov>=4.1.0
+
+# Optional: Video processing utilities
+ffmpeg-python>=0.2.0

@@ -1,0 +1,492 @@
+"""
+Loss functions for Visual Editor training.
+
+Implements the loss functions from FlashLips paper:
+- L1 losses (latent, pixel, masked regions)
+- VGG perceptual loss
+- VGGFace identity loss
+
+Ticket: C1-3 (ticket_charspec_003_visual_editor.md)
+"""
+
+import logging
+from typing import Dict, Optional
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision import models
+
+from ..models.config import VISUAL_EDITOR_CONFIG
+
+logger = logging.getLogger(__name__)
+
+
+class VGGPerceptualLoss(nn.Module):
+    """
+    VGG-19 perceptual loss.
+    
+    Computes feature-space loss using intermediate layers of a pretrained
+    VGG-19 network. Helps preserve high-level structure and style.
+    
+    Uses layers: relu1_1, relu2_1, relu3_1, relu4_1, relu5_1
+    
+    Args:
+        feature_layers: List of layer indices to use (default: [1, 6, 11, 20, 29])
+        weights: Loss weight for each layer (default: equal weights)
+    
+    Example:
+        >>> loss_fn = VGGPerceptualLoss()
+        >>> pred = torch.randn(2, 3, 256, 256)
+        >>> target = torch.randn(2, 3, 256, 256)
+        >>> loss = loss_fn(pred, target)
+    """
+    
+    def __init__(
+        self,
+        feature_layers: Optional[list] = None,
+        weights: Optional[list] = None,
+    ):
+        super().__init__()
+        
+        # Default feature layers (relu1_1, relu2_1, relu3_1, relu4_1, relu5_1)
+        if feature_layers is None:
+            feature_layers = [1, 6, 11, 20, 29]
+        
+        self.feature_layers = feature_layers
+        
+        # Default equal weights
+        if weights is None:
+            weights = [1.0] * len(feature_layers)
+        
+        self.weights = weights
+        
+        # Load pretrained VGG-19
+        vgg = models.vgg19(weights=models.VGG19_Weights.DEFAULT).features
+        
+        # Extract feature layers
+        self.slices = nn.ModuleList()
+        prev_layer = 0
+        for layer_idx in feature_layers:
+            self.slices.append(vgg[prev_layer:layer_idx+1])
+            prev_layer = layer_idx + 1
+        
+        # Freeze VGG parameters
+        for param in self.parameters():
+            param.requires_grad = False
+        
+        # VGG expects ImageNet normalization
+        self.register_buffer(
+            "mean",
+            torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        )
+        self.register_buffer(
+            "std",
+            torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        )
+        
+        logger.info(
+            f"VGGPerceptualLoss initialized with layers {feature_layers}"
+        )
+    
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Compute VGG perceptual loss.
+        
+        Args:
+            pred: Predicted images (B, 3, H, W) in [0, 1] range
+            target: Target images (B, 3, H, W) in [0, 1] range
+        
+        Returns:
+            loss: Scalar perceptual loss
+        """
+        # Normalize for VGG
+        pred_norm = (pred - self.mean) / self.std
+        target_norm = (target - self.mean) / self.std
+        
+        # Extract features and compute loss
+        loss = 0.0
+        x_pred = pred_norm
+        x_target = target_norm
+        
+        for slice_net, weight in zip(self.slices, self.weights):
+            x_pred = slice_net(x_pred)
+            x_target = slice_net(x_target)
+            loss += weight * F.l1_loss(x_pred, x_target)
+        
+        return loss
+
+
+class VGGFaceIdentityLoss(nn.Module):
+    """
+    Face identity preservation loss using FaceNet (InceptionResnetV1).
+    
+    Uses a face recognition model pretrained on VGGFace2 to compute layer-wise
+    feature MAE loss, matching the FlashLips paper formulation:
+    
+        L_vggface = Σ_l MAE(ψ_l(x̂), ψ_l(x))
+    
+    where ψ_l extracts features at layer l. This is more expressive than
+    comparing only final embeddings.
+    
+    Uses facenet-pytorch InceptionResnetV1 pretrained on VGGFace2 dataset.
+    Extracts features after repeat_1 (low), repeat_2 (mid), repeat_3 (high).
+    
+    Example:
+        >>> loss_fn = VGGFaceIdentityLoss()
+        >>> pred = torch.randn(2, 3, 256, 256)
+        >>> target = torch.randn(2, 3, 256, 256)
+        >>> loss = loss_fn(pred, target)
+    """
+    
+    def __init__(self, layer_weights: Optional[list] = None):
+        super().__init__()
+        
+        # Default equal weights for 3 feature layers
+        if layer_weights is None:
+            layer_weights = [1.0, 1.0, 1.0]
+        self.layer_weights = layer_weights
+        
+        # Use InceptionResnetV1 pretrained on VGGFace2 for face recognition
+        try:
+            from facenet_pytorch import InceptionResnetV1
+            
+            # Load pretrained model on VGGFace2
+            model = InceptionResnetV1(pretrained='vggface2')
+            model.eval()
+            
+            # FaceNet trained on 160x160 images
+            self.facenet_input_size = 160
+            
+            # Extract feature extraction layers (before classification head)
+            # InceptionResnetV1 architecture:
+            # conv2d_1a -> conv2d_2a -> conv2d_2b -> maxpool_3a -> conv2d_3b -> 
+            # conv2d_4a -> conv2d_4b -> repeat_1 -> mixed_6a -> repeat_2 -> 
+            # mixed_7a -> repeat_3 -> block8 -> avgpool_1a
+            
+            # Build sequential segments for feature extraction at different depths
+            self.stem = nn.Sequential(
+                model.conv2d_1a, model.conv2d_2a, model.conv2d_2b, model.maxpool_3a,
+                model.conv2d_3b, model.conv2d_4a, model.conv2d_4b
+            )
+            self.repeat_1 = model.repeat_1   # After Inception-ResNet-A
+            self.mixed_6a = model.mixed_6a
+            self.repeat_2 = model.repeat_2   # After Inception-ResNet-B
+            self.mixed_7a = model.mixed_7a
+            self.repeat_3 = model.repeat_3   # After Inception-ResNet-C
+            
+            # Freeze all parameters
+            for module in [self.stem, self.repeat_1, self.mixed_6a, 
+                          self.repeat_2, self.mixed_7a, self.repeat_3]:
+                for param in module.parameters():
+                    param.requires_grad = False
+            
+            logger.info(
+                f"VGGFaceIdentityLoss initialized with layer-wise MAE "
+                f"(weights: {layer_weights})"
+            )
+            
+        except ImportError:
+            logger.error(
+                "facenet-pytorch not installed. Install with: pip install facenet-pytorch"
+            )
+            raise
+    
+    def _extract_features(self, x: torch.Tensor) -> list:
+        """Extract features at multiple layers."""
+        features = []
+        
+        # Stem
+        x = self.stem(x)
+        
+        # After repeat_1 (Inception-ResNet-A) - low level
+        x = self.repeat_1(x)
+        features.append(x)
+        
+        # After repeat_2 (Inception-ResNet-B) - mid level
+        x = self.mixed_6a(x)
+        x = self.repeat_2(x)
+        features.append(x)
+        
+        # After repeat_3 (Inception-ResNet-C) - high level
+        x = self.mixed_7a(x)
+        x = self.repeat_3(x)
+        features.append(x)
+        
+        return features
+    
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Compute layer-wise identity preservation loss.
+        
+        Args:
+            pred: Predicted images (B, 3, H, W) in [0, 1] range
+            target: Target images (B, 3, H, W) in [0, 1] range
+        
+        Returns:
+            loss: Scalar identity loss (sum of layer-wise MAE)
+        """
+        # Resize to 160x160 (FaceNet input size)
+        pred_resized = F.interpolate(
+            pred, 
+            size=(self.facenet_input_size, self.facenet_input_size), 
+            mode='bilinear', 
+            align_corners=False
+        )
+        target_resized = F.interpolate(
+            target, 
+            size=(self.facenet_input_size, self.facenet_input_size), 
+            mode='bilinear', 
+            align_corners=False
+        )
+        
+        # Per-image prewhitening (FaceNet preprocessing)
+        def prewhiten(images: torch.Tensor) -> torch.Tensor:
+            """Apply per-image prewhitening as expected by InceptionResnetV1."""
+            mean = images.mean(dim=(1, 2, 3), keepdim=True)
+            std = images.std(dim=(1, 2, 3), keepdim=True)
+            std = torch.clamp(std, min=1e-4)
+            return (images - mean) / std
+        
+        pred_norm = prewhiten(pred_resized)
+        target_norm = prewhiten(target_resized)
+        
+        # Extract features at multiple layers
+        feat_pred = self._extract_features(pred_norm)
+        with torch.no_grad():
+            feat_target = self._extract_features(target_norm)
+        
+        # Compute layer-wise MAE loss
+        loss = 0.0
+        for f_pred, f_target, weight in zip(feat_pred, feat_target, self.layer_weights):
+            loss += weight * F.l1_loss(f_pred, f_target)
+        
+        return loss
+
+
+class VisualEditorLoss(nn.Module):
+    """
+    Combined loss for Visual Editor training.
+    
+    Implements the loss from FlashLips paper (Appendix, Section A.2):
+    
+    L_total = 0.1 * L1_latent
+            + 0.1 * L1_masked_latent
+            + 10  * L1_pixel_masked
+            + 100 * L1_pixel_lips
+            + 50  * L_VGG
+            + 5   * L_VGGFace
+    
+    Args:
+        use_vgg: Whether to include VGG perceptual loss (default: True)
+        use_vggface: Whether to include VGGFace identity loss (default: True)
+    
+    Example:
+        >>> criterion = VisualEditorLoss()
+        >>> pred = torch.randn(2, 3, 256, 256)
+        >>> target = torch.randn(2, 3, 256, 256)
+        >>> z_pred = torch.randn(2, 4, 32, 32)
+        >>> z_target = torch.randn(2, 4, 32, 32)
+        >>> mouth_mask = torch.ones(2, 1, 256, 256)
+        >>> losses = criterion(pred, target, z_pred, z_target, mouth_mask)
+        >>> losses['total'].backward()
+    """
+    
+    def __init__(
+        self,
+        use_vgg: bool = True,
+        use_vggface: bool = True,
+    ):
+        super().__init__()
+        
+        self.use_vgg = use_vgg
+        self.use_vggface = use_vggface
+        
+        # Perceptual losses (only create if needed)
+        if use_vgg:
+            self.vgg = VGGPerceptualLoss()
+        
+        if use_vggface:
+            self.vggface = VGGFaceIdentityLoss()
+        
+        logger.info(
+            f"VisualEditorLoss initialized: VGG={use_vgg}, VGGFace={use_vggface}"
+        )
+    
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+        z_pred: torch.Tensor,
+        z_target: torch.Tensor,
+        mouth_mask: torch.Tensor,
+        lips_mask: Optional[torch.Tensor] = None,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        Compute combined loss.
+        
+        Args:
+            pred: Predicted image (B, 3, H, W) in [0, 1] range
+            target: Ground truth image (B, 3, H, W) in [0, 1] range
+            z_pred: Predicted latent (B, 4, h, w)
+            z_target: Target latent (B, 4, h, w)
+            mouth_mask: Binary mouth mask (B, 1, H, W), 1=mouth region
+            lips_mask: Optional tighter lips mask (B, 1, H, W). If None, uses mouth_mask.
+        
+        Returns:
+            Dictionary of losses:
+                - 'l1_latent': L1 on full latent
+                - 'l1_latent_masked': L1 on masked region latent
+                - 'l1_pixel_masked': L1 on masked pixel region
+                - 'l1_pixel_lips': L1 on lips region pixels
+                - 'vgg': VGG perceptual loss (if enabled)
+                - 'vggface': VGGFace identity loss (if enabled)
+                - 'total': Sum of all weighted losses
+        """
+        losses = {}
+        
+        # L1 on full latent
+        losses['l1_latent'] = (
+            F.l1_loss(z_pred, z_target) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT
+        )
+        
+        # L1 on masked region latent
+        # Downsample mask to latent resolution
+        mask_small = F.interpolate(
+            mouth_mask.float(),
+            size=z_pred.shape[-2:],
+            mode='nearest'
+        )
+        # MAE_w formula: divide by mask support, not total elements
+        mask_support_latent = mask_small.sum().clamp(min=1)
+        losses['l1_latent_masked'] = (
+            ((z_pred - z_target).abs() * mask_small).sum() / mask_support_latent
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT_MASKED
+        )
+        
+        # L1 on masked pixel region
+        # MAE_w formula: divide by mask support, not total elements  
+        mask_support_pixel = mouth_mask.sum().clamp(min=1)
+        losses['l1_pixel_masked'] = (
+            ((pred - target).abs() * mouth_mask).sum() / mask_support_pixel
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
+        )
+        
+        # L1 on lips region (FlashLips Equation 6)
+        # Only apply when lips_mask is provided and area ≥ τ_lips (threshold)
+        if lips_mask is not None:
+            lips_support = lips_mask.sum()
+            # Indicator function: 1{|Ω_lips| ≥ τ_lips}
+            if lips_support >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
+                losses['l1_pixel_lips'] = (
+                    ((pred - target).abs() * lips_mask).sum() / lips_support.clamp(min=1)
+                    * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
+                )
+            else:
+                losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+        else:
+            losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+        
+        # VGG perceptual loss
+        if self.use_vgg:
+            losses['vgg'] = self.vgg(pred, target) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGG
+        else:
+            losses['vgg'] = torch.tensor(0.0, device=pred.device)
+        
+        # VGGFace identity loss
+        if self.use_vggface:
+            losses['vggface'] = self.vggface(pred, target) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGGFACE
+        else:
+            losses['vggface'] = torch.tensor(0.0, device=pred.device)
+        
+        # Total loss
+        losses['total'] = sum(losses.values())
+        
+        return losses
+    
+    def forward_cross_recon(
+        self,
+        pred: torch.Tensor,
+        identity_source: torch.Tensor,
+        mouth_source: torch.Tensor,
+        z_pred: torch.Tensor,
+        z_identity: torch.Tensor,
+        z_mouth: torch.Tensor,
+        identity_mask: torch.Tensor,
+        mouth_mask: torch.Tensor,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        Doc here for cross-reconstruction loss.
+        """
+        losses = {}
+        
+        # Create masks at different resolutions
+        mask_small = F.interpolate(mouth_mask.float(), size=z_pred.shape[-2:], mode='nearest')
+        inverse_mask = 1.0 - mouth_mask
+        inverse_mask_small = 1.0 - mask_small
+        
+        # Latent loss: NON-MOUTH region should match identity_source
+        # Use separate cross-recon weights
+        losses['l1_latent'] = (
+            F.l1_loss(z_pred * inverse_mask_small, z_identity * inverse_mask_small) 
+            * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_L1_LATENT
+        )
+        
+        # Latent masked: MOUTH region (compare to mouth_source latent)
+        mask_support_latent = mask_small.sum().clamp(min=1)
+        losses['l1_latent_masked'] = (
+            ((z_pred - z_mouth).abs() * mask_small).sum() / mask_support_latent
+            * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_L1_LATENT_MASKED
+        )
+
+        # Pixel mouth region: compare pred mouth to mouth_source (FlashLips Eq 5)
+        mask_support_pixel = mouth_mask.sum().clamp(min=1)
+        losses['l1_pixel_masked'] = (
+            ((pred - mouth_source).abs() * mouth_mask).sum() / mask_support_pixel
+            * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_L1_PIXEL_MASKED
+        )
+        
+        # Lips pixel loss: tighter lips region (FlashLips Eq 6 - indicator function)
+        # Note: In cross-recon, we don't have separate lips_mask, use mouth_mask
+        lips_support = mouth_mask.sum()
+        if lips_support >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
+            losses['l1_pixel_lips'] = (
+                ((pred - mouth_source).abs() * mouth_mask).sum() / lips_support.clamp(min=1)
+                * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_L1_PIXEL_LIPS
+            )
+        else:
+            losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+
+        # VGG perceptual loss: compare full images (FlashLips Equation 7)
+        # Paper formula: L_VGG = Σ_l MAE(φ_l(x̂_src) - φ_l(x_src))
+        # where x_src = mouth_source (the frame being reconstructed)
+        if self.use_vgg:
+            losses['vgg'] = (
+                self.vgg(pred, mouth_source)
+                * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_VGG
+            )
+        else:
+            losses['vgg'] = torch.tensor(0.0, device=pred.device)
+        
+        # VGGFace identity loss: compare full images (FlashLips Equation 8)
+        # Paper formula: L_VGG^face = Σ_l MAE(ψ_l(x̂_src) - ψ_l(x_src))
+        # where x_src = mouth_source (the frame being reconstructed)
+        if self.use_vggface:
+            losses['vggface'] = (
+                self.vggface(pred, mouth_source)
+                * VISUAL_EDITOR_CONFIG.CROSS_LOSS_WEIGHT_VGGFACE
+            )
+        else:
+            losses['vggface'] = torch.tensor(0.0, device=pred.device)
+        
+        losses['total'] = sum(losses.values())
+        
+        return losses

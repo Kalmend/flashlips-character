@@ -1,0 +1,332 @@
+"""
+Face extraction and alignment module for character-specific lip-sync.
+
+Provides face detection, alignment, and landmark extraction using InsightFace.
+
+Usage:
+    from flash_lips.scripts.data.face_extraction import FaceExtractor
+    
+    extractor = FaceExtractor(target_size=256)
+    face_crop, landmarks, transform = extractor.extract(frame)
+"""
+
+import logging
+from dataclasses import dataclass
+from typing import Optional, Tuple, List
+
+import cv2
+import numpy as np
+
+from .config import CONFIG
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class FaceExtractionResult:
+    """Result of face extraction from a single frame."""
+    face_crop: Optional[np.ndarray]  # Aligned face image (H, W, 3)
+    landmarks: Optional[np.ndarray]  # 106-point landmarks in crop coords (106, 2)
+    transform: Optional[np.ndarray]  # Affine transform matrix (2, 3)
+    bbox: Optional[np.ndarray]  # Original bounding box [x1, y1, x2, y2]
+    confidence: float  # Detection confidence
+    success: bool  # Whether extraction succeeded
+
+
+# Canonical landmark positions for aligned face (normalized 0-1)
+# Based on standard face alignment (eyes horizontal, nose centered)
+CANONICAL_LANDMARKS_5_NORMALIZED = np.array([
+    [0.31, 0.35],  # Left eye center
+    [0.69, 0.35],  # Right eye center
+    [0.50, 0.55],  # Nose tip
+    [0.35, 0.75],  # Left mouth corner
+    [0.65, 0.75],  # Right mouth corner
+], dtype=np.float32)
+
+
+class FaceExtractor:
+    """Face detection and alignment using InsightFace.
+    
+    Extracts aligned face crops suitable for lip-sync training.
+    Uses InsightFace's buffalo_l model for best accuracy/speed tradeoff.
+    """
+    
+    def __init__(
+        self,
+        target_size: int = CONFIG.DEFAULT_FACE_SIZE,
+        det_size: Tuple[int, int] = CONFIG.DEFAULT_DET_SIZE,
+        model_name: str = CONFIG.DEFAULT_FACE_MODEL,
+        providers: Optional[List[str]] = None,
+    ):
+        """
+        Initialize face extractor.
+        
+        Args:
+            target_size: Output face crop size (square)
+            det_size: Detection input size for InsightFace
+            model_name: InsightFace model name (buffalo_l recommended)
+            providers: ONNX runtime providers (auto-detect if None)
+        """
+        self.target_size = target_size
+        self.det_size = det_size
+        self.model_name = model_name
+        
+        # Scale canonical landmarks to target size
+        self.canonical_landmarks = CANONICAL_LANDMARKS_5_NORMALIZED * target_size
+        
+        # Initialize face analyzer (lazy load to avoid import overhead)
+        self._face_analyzer = None
+        self._providers = providers
+        
+        logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}")
+    
+    def _init_face_analyzer(self):
+        """Lazy initialization of InsightFace analyzer."""
+        if self._face_analyzer is not None:
+            return
+        
+        try:
+            from insightface.app import FaceAnalysis
+            
+            # Auto-detect providers if not specified
+            providers = self._providers
+            if providers is None:
+                try:
+                    import onnxruntime as ort
+                    available = ort.get_available_providers()
+                    if 'CUDAExecutionProvider' in available:
+                        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+                    else:
+                        providers = ['CPUExecutionProvider']
+                except ImportError:
+                    providers = ['CPUExecutionProvider']
+            
+            self._face_analyzer = FaceAnalysis(
+                name=self.model_name,
+                providers=providers,
+            )
+            self._face_analyzer.prepare(ctx_id=0, det_size=self.det_size)
+            
+            logger.info(f"InsightFace analyzer loaded with providers: {providers}")
+            
+        except ImportError as e:
+            logger.error(f"InsightFace not installed: {e}")
+            raise RuntimeError(
+                "InsightFace is required for face extraction. "
+                "Install with: pip install insightface onnxruntime-gpu"
+            )
+        except Exception as e:
+            logger.error(f"Failed to initialize InsightFace: {e}")
+            raise
+    
+    @property
+    def face_analyzer(self):
+        """Get face analyzer (lazy load)."""
+        self._init_face_analyzer()
+        return self._face_analyzer
+    
+    def extract(
+        self,
+        frame: np.ndarray,
+        select_largest: bool = True,
+        min_confidence: float = CONFIG.MIN_FACE_CONFIDENCE,
+    ) -> FaceExtractionResult:
+        """
+        Extract and align face from a frame.
+        
+        Args:
+            frame: Input image (H, W, 3) in BGR format
+            select_largest: If multiple faces, select the largest
+            min_confidence: Minimum detection confidence to accept (default from config)
+            
+        Returns:
+            FaceExtractionResult with face crop, landmarks, and transform
+        """
+        if frame is None or frame.size == 0:
+            return FaceExtractionResult(
+                face_crop=None, landmarks=None, transform=None,
+                bbox=None, confidence=0.0, success=False
+            )
+        
+        try:
+            # Detect faces
+            faces = self.face_analyzer.get(frame)
+            
+            if not faces:
+                return FaceExtractionResult(
+                    face_crop=None, landmarks=None, transform=None,
+                    bbox=None, confidence=0.0, success=False
+                )
+            
+            # Select face (largest or most confident)
+            if select_largest and len(faces) > 1:
+                # Select by bounding box area
+                face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+            else:
+                # Select by confidence
+                face = max(faces, key=lambda f: f.det_score)
+            
+            # Reject low-confidence detections
+            if face.det_score < min_confidence:
+                return FaceExtractionResult(
+                    face_crop=None, landmarks=None, transform=None,
+                    bbox=face.bbox, confidence=face.det_score, success=False
+                )
+            
+            # Get 5-point landmarks for alignment
+            landmarks_5 = face.kps  # Shape: (5, 2)
+            
+            # Compute similarity transform to canonical pose
+            transform, _ = cv2.estimateAffinePartial2D(
+                landmarks_5.astype(np.float32),
+                self.canonical_landmarks,
+                method=cv2.LMEDS
+            )
+            
+            if transform is None:
+                logger.warning("Failed to compute alignment transform")
+                return FaceExtractionResult(
+                    face_crop=None, landmarks=None, transform=None,
+                    bbox=face.bbox, confidence=face.det_score, success=False
+                )
+            
+            # Warp face to canonical pose
+            face_crop = cv2.warpAffine(
+                frame,
+                transform,
+                (self.target_size, self.target_size),
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REPLICATE
+            )
+            
+            # Get 106-point landmarks (native InsightFace format)
+            landmarks = None
+            if hasattr(face, 'landmark_2d_106') and face.landmark_2d_106 is not None:
+                # Use 106-point format directly (no conversion)
+                landmarks = face.landmark_2d_106
+            
+            # Transform landmarks to aligned coordinates
+            if landmarks is not None:
+                landmarks = self._apply_transform(landmarks, transform)
+            else:
+                logger.warning(
+                    f"No 106-point landmarks available for face. "
+                    f"Available attributes: {[a for a in dir(face) if 'landmark' in a.lower()]}"
+                )
+            
+            return FaceExtractionResult(
+                face_crop=face_crop,
+                landmarks=landmarks,
+                transform=transform,
+                bbox=face.bbox,
+                confidence=face.det_score,
+                success=True
+            )
+            
+        except Exception as e:
+            logger.error(f"Face extraction failed: {e}")
+            return FaceExtractionResult(
+                face_crop=None, landmarks=None, transform=None,
+                bbox=None, confidence=0.0, success=False
+            )
+    
+    def _apply_transform(
+        self,
+        landmarks: np.ndarray,
+        transform: np.ndarray
+    ) -> np.ndarray:
+        """Apply affine transform to landmarks.
+        
+        Args:
+            landmarks: Shape (N, 2) landmark coordinates
+            transform: Shape (2, 3) affine transform matrix
+            
+        Returns:
+            Transformed landmarks (N, 2)
+        """
+        # Add homogeneous coordinate
+        ones = np.ones((landmarks.shape[0], 1))
+        landmarks_h = np.hstack([landmarks, ones])  # (N, 3)
+        
+        # Apply transform
+        transformed = landmarks_h @ transform.T  # (N, 2)
+        
+        return transformed
+    
+    
+    def get_inverse_transform(self, transform: np.ndarray) -> np.ndarray:
+        """Compute inverse of affine transform for compositing back.
+        
+        Args:
+            transform: Shape (2, 3) affine transform matrix
+            
+        Returns:
+            Inverse transform matrix (2, 3)
+        """
+        # Convert to 3x3 matrix
+        transform_3x3 = np.vstack([transform, [0, 0, 1]])
+        
+        # Invert
+        inverse_3x3 = np.linalg.inv(transform_3x3)
+        
+        # Return 2x3 matrix
+        return inverse_3x3[:2, :]
+
+
+def extract_aligned_face(
+    frame: np.ndarray,
+    extractor: Optional[FaceExtractor] = None,
+    target_size: int = CONFIG.DEFAULT_FACE_SIZE
+) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
+    """
+    Convenience function to extract and align face from frame.
+    
+    Args:
+        frame: Input image (H, W, 3) in BGR format
+        extractor: Optional pre-initialized FaceExtractor (avoids re-initialization)
+        target_size: Output face crop size (only used if extractor is None)
+        
+    Returns:
+        Tuple of (face_crop, landmarks, transform) or (None, None, None) if failed
+    """
+    if extractor is None:
+        extractor = FaceExtractor(target_size=target_size)
+    
+    result = extractor.extract(frame)
+    
+    return result.face_crop, result.landmarks, result.transform
+
+
+if __name__ == "__main__":
+    # Quick test
+    import sys
+    from pathlib import Path
+    
+    if len(sys.argv) < 2:
+        print("Usage: python face_extraction.py <image_path>")
+        sys.exit(1)
+    
+    logging.basicConfig(level=logging.INFO)
+    
+    image_path = sys.argv[1]
+    frame = cv2.imread(image_path)
+    
+    if frame is None:
+        print(f"Could not load image: {image_path}")
+        sys.exit(1)
+    
+    extractor = FaceExtractor()
+    result = extractor.extract(frame)
+    
+    if result.success:
+        print("Face extracted successfully!")
+        print(f"  Crop shape: {result.face_crop.shape}")
+        print(f"  Landmarks: {result.landmarks.shape if result.landmarks is not None else 'None'}")
+        print(f"  Confidence: {result.confidence:.3f}")
+        
+        # Save result
+        output_path = Path(image_path).stem + "_face.png"
+        cv2.imwrite(output_path, result.face_crop)
+        print(f"  Saved to: {output_path}")
+    else:
+        print("Face extraction failed!")

@@ -1,0 +1,21 @@
+#
+# CUDA-enabled install for Windows/Linux.
+#
+# This file forces CUDA-enabled PyTorch wheels by using the official PyTorch
+# wheel index, then installs the rest of the Blendshape Lipsync requirements.
+#
+# Usage (from repo root, with `.venv` activated):
+#   pip install -r flash_lips/requirements.cuda.txt
+#
+
+--index-url https://download.pytorch.org/whl/cu126
+--extra-index-url https://pypi.org/simple
+
+# PyTorch (CUDA)
+torch==2.9.1
+torchvision==0.24.1
+torchaudio==2.9.1
+
+# Everything else
+-r requirements.txt
+
