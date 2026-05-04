@@ -67,7 +67,7 @@ class VisualEditor(nn.Module):
         - SDXL VAE Encoder (frozen): target_masked → z_masked (4 channels)
         - SDXL VAE Encoder (frozen): reference → z_ref (4 channels)  
         - Reference Projection (trainable): z_ref → z_ref_adapted (16 channels, FlashLips)
-        - z_lips Tiling (no params): z_lips replicated to (M, Hℓ, Wℓ) per paper §3.1.1 (D2 fix)
+        - z_lips Tiling (no params): z_lips replicated to (M, Hℓ, Wℓ) per paper §3.1.1
         - Small UNet (trainable): [z_masked, z_ref_adapted, z_lips_tiled] → Δz (52ch input)
         - SDXL VAE Decoder (frozen): (z_masked + Δz) → output_image
     
@@ -79,7 +79,7 @@ class VisualEditor(nn.Module):
     is small (4→16 channels) as described in their paper (Section A.3: 52 total channels).
     
     Args:
-        z_lips_dim: Dimension of lip pose vector (default: 12 for FlashLips, 64 for legacy)
+        z_lips_dim: Dimension of lip pose vector (default: VISUAL_EDITOR_CONFIG.Z_LIPS_SPATIAL_CHANNELS)
         vae_model_id: HuggingFace model ID for VAE (default: stabilityai/sdxl-vae)
         freeze_vae: Whether to freeze VAE parameters (default: True)
         vae: Optional preloaded VAE instance to reuse (default: None)
@@ -149,7 +149,7 @@ class VisualEditor(nn.Module):
             nn.SiLU(),
         )
         
-        # z_lips is tiled spatially — paper §3.1.1: "expanded spatially by replication" (D2 fix)
+        # z_lips is tiled spatially — paper §3.1.1: "expanded spatially by replication"
         # No learned projection: every spatial position sees the same M-dim vector.
         # With M=z_lips_dim=32: 4 (z_masked) + 16 (z̄_ref) + 32 (z_lips tiled) = 52 channels ✓
 
@@ -329,7 +329,7 @@ class VisualEditor(nn.Module):
         # Apply small trainable projection to reference latent
         z_ref_adapted = self.ref_proj(z_ref)  # (B, ref_proj_channels, 32, 32)
         
-        # Tile z_lips spatially — paper §3.1.1: "expanded spatially by replication" (D2 fix)
+        # Tile z_lips spatially — paper §3.1.1: "expanded spatially by replication"
         # Every spatial position carries the same M-dim vector (FiLM-style global condition).
         # Shape: (B, M) → (B, M, Hℓ, Wℓ) by replication, no learned parameters.
         latent_h, latent_w = z_masked.shape[-2:]
@@ -377,7 +377,7 @@ class VisualEditor(nn.Module):
                 "vae": vae_params,
                 "ref_proj": ref_proj_params,
                 "unet": unet_params,
-                # lips_proj removed: z_lips is now tiled (no learned params) per §3.1.1
+                # z_lips is tiled spatially (no learned params) per §3.1.1
             }
         }
 

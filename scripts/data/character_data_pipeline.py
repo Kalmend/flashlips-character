@@ -493,7 +493,7 @@ class CharacterDataPipeline:
         np.save(mel_path, mel_features)
         logger.info(f"Saved mel spectrograms: {mel_features.shape} (indexed by source frames)")
         
-        # NEW: Also save raw audio waveform for Stage 2 differentiable training
+        # Also save raw audio waveform for Stage 2 differentiable training
         self._extract_and_save_raw_audio(video_path, effective_fps, original_fps, source_indices)
     
     def _extract_and_save_raw_audio(
@@ -1015,7 +1015,7 @@ class CharacterDataPipeline:
         if not metadata_path.exists():
             results["issues"].append("Metadata file not found")
         
-        # ADDED: Estimate Stage 2 training chunks
+        # Estimate Stage 2 training chunks
         # This helps users understand how much training data they have
         if source_indices_path.exists() and results["stats"].get("n_train"):
             from ..utils.chunking import create_continuous_chunks

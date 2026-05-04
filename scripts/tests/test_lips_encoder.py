@@ -1,14 +1,11 @@
 """
-Test suite for LipsEncoder model.
+Test suite for FlashLipsEncoder.
 
-Run with: pytest flash_lips/scripts/tests/test_lips_encoder.py -v
-
-Coverage: pytest flash_lips/scripts/tests/test_lips_encoder.py --cov=flash_lips/scripts/models --cov-report=html
-
-Ticket: C1-2 (ticket_charspec_002_lips_encoder.md)
+Run with: .venv\\Scripts\\python.exe -m pytest scripts/tests/test_lips_encoder.py -v
 """
 
 import logging
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,14 +13,18 @@ import pytest
 import torch
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
+sys.path.insert(0, str(_ROOT.parent))
 
-# Configure logging for tests
+from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+
+M = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM      # M-dim lip pose vector
+BS = FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM  # MediaPipe blendshape coefficients
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
 def set_seed(seed: int) -> None:
-    """Set RNG seed for CPU and CUDA (if available)."""
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
@@ -35,34 +36,40 @@ def set_seed(seed: int) -> None:
 
 @pytest.fixture
 def device():
-    """Get the best available device."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 @pytest.fixture
+def sample_blendshapes():
+    return torch.rand(1, BS)  # [0, 1] range, as real blendshape coefficients
+
+
+@pytest.fixture
 def sample_face_crop():
-    """Create a sample 256x256 face crop tensor."""
-    return torch.randn(1, 3, 256, 256)
+    return torch.rand(1, 3, 256, 256)
 
 
 @pytest.fixture
 def sample_face_batch():
-    """Create a batch of 8 face crops."""
-    return torch.randn(8, 3, 256, 256)
+    return torch.rand(8, 3, 256, 256)
 
 
 @pytest.fixture
-def lips_encoder():
-    """Create a LipsEncoder instance with default config."""
-    from flash_lips.scripts.models.lips_encoder import LipsEncoder
-    return LipsEncoder(z_dim=64, pretrained=True, freeze_backbone_layers=0)
+def sample_blendshape_batch():
+    return torch.rand(8, BS)
 
 
 @pytest.fixture
-def lips_encoder_no_pretrained():
-    """Create a LipsEncoder instance without pretrained weights."""
-    from flash_lips.scripts.models.lips_encoder import LipsEncoder
-    return LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=0)
+def encoder():
+    from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+    return FlashLipsEncoder()
+
+
+@pytest.fixture
+def encoder_custom():
+    """Encoder with non-default dims for testing shape propagation."""
+    from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+    return FlashLipsEncoder(z_main_dim=16, z_add_dim=16, blendshape_hidden_dim=64)
 
 
 # =============================================================================
@@ -70,127 +77,99 @@ def lips_encoder_no_pretrained():
 # =============================================================================
 
 class TestForwardPass:
-    """Tests for LipsEncoder forward pass."""
-    
-    def test_forward_output_shape(self, lips_encoder, sample_face_crop):
-        """Test output shape is (B, 64) for input (B, 3, 256, 256)."""
-        lips_encoder.eval()
+    """Tests for FlashLipsEncoder forward pass."""
+
+    def test_forward_output_shape(self, encoder, sample_blendshapes, sample_face_crop):
+        """Output shape is (B, M) for default M=32."""
+        encoder.eval()
         with torch.no_grad():
-            z_lips = lips_encoder(sample_face_crop)
-        
-        assert z_lips.shape == (1, 64), f"Expected shape (1, 64), got {z_lips.shape}"
-    
-    def test_forward_batch_size_1(self, lips_encoder):
-        """Test with batch size 1."""
-        lips_encoder.eval()
-        input_tensor = torch.randn(1, 3, 256, 256)
-        
+            z_lips = encoder(sample_blendshapes, sample_face_crop)
+        assert z_lips.shape == (1, M), f"Expected (1, {M}), got {z_lips.shape}"
+
+    @pytest.mark.parametrize("batch_size", [1, 4, 16, 32])
+    def test_forward_batch_sizes(self, encoder, batch_size):
+        """Output batch dimension matches input."""
+        encoder.eval()
+        bs = torch.rand(batch_size, BS)
+        fc = torch.rand(batch_size, 3, 256, 256)
         with torch.no_grad():
-            z_lips = lips_encoder(input_tensor)
-        
-        assert z_lips.shape == (1, 64)
-    
-    def test_forward_batch_size_4(self, lips_encoder):
-        """Test with batch size 4."""
-        lips_encoder.eval()
-        input_tensor = torch.randn(4, 3, 256, 256)
-        
+            z_lips = encoder(bs, fc)
+        assert z_lips.shape == (batch_size, M)
+
+    def test_forward_deterministic(self, encoder, sample_blendshapes, sample_face_crop):
+        """Same inputs produce the same output in eval mode."""
+        encoder.eval()
         with torch.no_grad():
-            z_lips = lips_encoder(input_tensor)
-        
-        assert z_lips.shape == (4, 64)
-    
-    def test_forward_batch_size_16(self, lips_encoder):
-        """Test with batch size 16."""
-        lips_encoder.eval()
-        input_tensor = torch.randn(16, 3, 256, 256)
-        
+            out1 = encoder(sample_blendshapes, sample_face_crop)
+            out2 = encoder(sample_blendshapes, sample_face_crop)
+        torch.testing.assert_close(out1, out2)
+
+    def test_forward_no_nan_inf(self, encoder, sample_blendshape_batch, sample_face_batch):
+        """Output contains no NaN or Inf values."""
+        encoder.eval()
         with torch.no_grad():
-            z_lips = lips_encoder(input_tensor)
-        
-        assert z_lips.shape == (16, 64)
-    
-    def test_forward_batch_size_32(self, lips_encoder):
-        """Test with batch size 32."""
-        lips_encoder.eval()
-        input_tensor = torch.randn(32, 3, 256, 256)
-        
+            z_lips = encoder(sample_blendshape_batch, sample_face_batch)
+        assert not torch.isnan(z_lips).any(), "Output contains NaN"
+        assert not torch.isinf(z_lips).any(), "Output contains Inf"
+
+    def test_output_reasonable_magnitude(self, encoder, sample_blendshape_batch, sample_face_batch):
+        """LayerNorm keeps output in a sane range."""
+        encoder.eval()
         with torch.no_grad():
-            z_lips = lips_encoder(input_tensor)
-        
-        assert z_lips.shape == (32, 64)
-    
-    def test_forward_deterministic(self, lips_encoder, sample_face_crop):
-        """Test that same input gives same output in eval mode."""
-        lips_encoder.eval()
-        
-        with torch.no_grad():
-            output1 = lips_encoder(sample_face_crop)
-            output2 = lips_encoder(sample_face_crop)
-        
-        torch.testing.assert_close(output1, output2)
-    
-    def test_forward_no_nan_inf(self, lips_encoder, sample_face_batch):
-        """Test output contains no NaN or Inf values."""
-        lips_encoder.eval()
-        
-        with torch.no_grad():
-            z_lips = lips_encoder(sample_face_batch)
-        
-        assert not torch.isnan(z_lips).any(), "Output contains NaN values"
-        assert not torch.isinf(z_lips).any(), "Output contains Inf values"
-    
-    def test_output_normalized(self, lips_encoder, sample_face_batch):
-        """Test z_lips has reasonable magnitude (LayerNorm effect)."""
-        lips_encoder.eval()
-        
-        with torch.no_grad():
-            z_lips = lips_encoder(sample_face_batch)
-        
-        # LayerNorm should produce outputs with mean ~0 and std ~1
-        # Allow some tolerance due to learnable affine params
-        mean_magnitude = z_lips.abs().mean().item()
-        assert mean_magnitude < 10.0, f"Output magnitude {mean_magnitude} too large"
-        assert mean_magnitude > 0.01, f"Output magnitude {mean_magnitude} too small"
-    
-    def test_different_inputs_different_outputs(self, lips_encoder):
-        """Test that different face crops produce different z_lips."""
-        lips_encoder.eval()
-        
-        # Create visually different inputs
+            z_lips = encoder(sample_blendshape_batch, sample_face_batch)
+        mag = z_lips.abs().mean().item()
+        assert mag < 10.0, f"Output magnitude {mag} too large"
+        assert mag > 0.001, f"Output magnitude {mag} too small"
+
+    def test_different_blendshapes_different_outputs(self, encoder):
+        """Different blendshapes (same face) produce different z_lips."""
+        encoder.eval()
         set_seed(42)
-        input1 = torch.randn(1, 3, 256, 256)
+        bs1 = torch.rand(1, BS)
         set_seed(123)
-        input2 = torch.randn(1, 3, 256, 256)
-        
+        bs2 = torch.rand(1, BS)
+        fc = torch.rand(1, 3, 256, 256)
         with torch.no_grad():
-            z_lips1 = lips_encoder(input1)
-            z_lips2 = lips_encoder(input2)
-        
-        # Outputs should be different
-        l2_distance = torch.norm(z_lips1 - z_lips2).item()
-        assert l2_distance > 0.1, f"Outputs too similar: L2 distance = {l2_distance}"
-    
-    def test_forward_different_input_sizes(self, lips_encoder):
-        """Test model handles different input sizes (ResNet is flexible)."""
-        lips_encoder.eval()
-        
-        # ResNet-18 uses adaptive pooling, so different sizes work
-        # but 256x256 is the expected/optimal size
-        for size in [128, 224, 256, 512]:
-            x = torch.randn(1, 3, size, size)
-            with torch.no_grad():
-                z_lips = lips_encoder(x)
-            assert z_lips.shape == (1, 64), f"Failed for input size {size}"
-    
-    def test_forward_wrong_channels_fails(self, lips_encoder):
-        """Test that wrong number of channels fails appropriately."""
-        lips_encoder.eval()
-        
-        # 1-channel input should fail (ResNet expects 3 channels)
-        x = torch.randn(1, 1, 256, 256)
-        with pytest.raises(RuntimeError):
-            lips_encoder(x)
+            z1 = encoder(bs1, fc)
+            z2 = encoder(bs2, fc)
+        assert torch.norm(z1 - z2).item() > 0.01
+
+    def test_forward_without_mouth_mask(self, encoder):
+        """Forward pass works when mouth_mask is not provided (uses default region)."""
+        encoder.eval()
+        bs = torch.rand(2, BS)
+        fc = torch.rand(2, 3, 256, 256)
+        with torch.no_grad():
+            z_lips = encoder(bs, fc, mouth_mask=None)
+        assert z_lips.shape == (2, M)
+
+    def test_forward_with_explicit_mouth_mask(self, encoder):
+        """Forward pass works with an explicit mouth mask."""
+        encoder.eval()
+        bs = torch.rand(2, BS)
+        fc = torch.rand(2, 3, 256, 256)
+        mask = torch.zeros(2, 1, 256, 256)
+        mask[:, :, 140:200, 64:192] = 1.0
+        with torch.no_grad():
+            z_lips = encoder(bs, fc, mask)
+        assert z_lips.shape == (2, M)
+
+    def test_z_lips_is_sum_of_branches(self, encoder):
+        """z_lips = z_main + z_add (sum semantics, paper §3.1.1)."""
+        encoder.eval()
+        bs = torch.rand(1, BS)
+        fc = torch.rand(1, 3, 256, 256)
+        with torch.no_grad():
+            z_main = encoder.blendshape_mlp(bs)
+            # Force default mask so _extract_mouth_crop matches forward()
+            H, W = fc.shape[2], fc.shape[3]
+            mask = torch.zeros(1, 1, H, W)
+            mask[:, :, int(H*0.55):int(H*0.95), int(W*0.25):int(W*0.75)] = 1.0
+            mouth_crop = encoder._extract_mouth_crop(fc, mask)
+            z_add = encoder.mouth_cnn(mouth_crop)
+            z_lips_manual = z_main + z_add
+            z_lips_forward = encoder(bs, fc, mouth_mask=None)
+        torch.testing.assert_close(z_lips_forward, z_lips_manual)
 
 
 # =============================================================================
@@ -198,150 +177,37 @@ class TestForwardPass:
 # =============================================================================
 
 class TestModelInitialization:
-    """Tests for LipsEncoder initialization."""
-    
-    def test_pretrained_weights_load(self):
-        """Test pretrained ImageNet weights load without errors."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        # Should not raise any exceptions
-        model = LipsEncoder(z_dim=64, pretrained=True)
-        
-        assert model is not None
-        assert model.pretrained is True
-    
-    def test_no_pretrained_weights(self):
-        """Test model initializes correctly without pretrained weights."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False)
-        
-        assert model is not None
-        assert model.pretrained is False
-    
-    def test_custom_z_dim(self):
-        """Test model with custom z_dim values."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        for z_dim in [32, 64, 128, 256]:
-            model = LipsEncoder(z_dim=z_dim, pretrained=False)
-            x = torch.randn(1, 3, 256, 256)
-            
+    """Tests for FlashLipsEncoder initialization."""
+
+    def test_default_attributes(self, encoder):
+        """Model has expected default attributes."""
+        assert encoder.z_main_dim == M
+        assert encoder.z_add_dim == M
+        assert encoder.z_dim == M
+        assert encoder.blendshape_dim == BS
+        assert encoder.blendshape_hidden_dim == 128
+        assert encoder.mouth_crop_size == 64
+
+    def test_mismatched_dims_raises(self):
+        """z_main_dim != z_add_dim raises ValueError (sum requires equal dims)."""
+        from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+        with pytest.raises(ValueError, match="must equal"):
+            FlashLipsEncoder(z_main_dim=32, z_add_dim=64)
+
+    def test_custom_dims(self):
+        """Custom z_dim produces correctly-shaped output."""
+        from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+        for dim in [8, 16, 32, 64]:
+            model = FlashLipsEncoder(z_main_dim=dim, z_add_dim=dim)
             model.eval()
             with torch.no_grad():
-                z_lips = model(x)
-            
-            assert z_lips.shape == (1, z_dim), f"z_dim={z_dim} failed"
-    
-    def test_model_attributes(self, lips_encoder):
-        """Test model has expected attributes."""
-        assert hasattr(lips_encoder, "backbone")
-        assert hasattr(lips_encoder, "head")
-        assert hasattr(lips_encoder, "z_dim")
-        assert hasattr(lips_encoder, "pretrained")
-        assert hasattr(lips_encoder, "freeze_backbone_layers")
+                z = model(torch.rand(1, BS), torch.rand(1, 3, 256, 256))
+            assert z.shape == (1, dim)
 
-
-# =============================================================================
-# Unit Tests: Layer Freezing
-# =============================================================================
-
-class TestLayerFreezing:
-    """Tests for backbone layer freezing."""
-    
-    def test_freeze_layers_0(self):
-        """Test no layers frozen when freeze_backbone_layers=0."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=0)
-        
-        # All parameters should be trainable
-        for param in model.parameters():
-            assert param.requires_grad, "All params should be trainable"
-    
-    def test_freeze_layers_1(self):
-        """Test first layer frozen when freeze_backbone_layers=1."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=1)
-        
-        # conv1 and bn1 should be frozen
-        for param in model.backbone[0].parameters():  # conv1
-            assert not param.requires_grad, "conv1 should be frozen"
-        for param in model.backbone[1].parameters():  # bn1
-            assert not param.requires_grad, "bn1 should be frozen"
-        
-        # layer4 and head should still be trainable
-        for param in model.backbone[7].parameters():  # layer4
-            assert param.requires_grad, "layer4 should be trainable"
-        for param in model.head.parameters():
-            assert param.requires_grad, "head should be trainable"
-    
-    def test_freeze_layers_2(self):
-        """Test layers frozen when freeze_backbone_layers=2."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=2)
-        
-        # layer1 should be frozen
-        for param in model.backbone[4].parameters():  # layer1
-            assert not param.requires_grad, "layer1 should be frozen"
-        
-        # layer2 should be trainable
-        for param in model.backbone[5].parameters():  # layer2
-            assert param.requires_grad, "layer2 should be trainable"
-    
-    def test_freeze_layers_4(self):
-        """Test maximum freezing when freeze_backbone_layers=4."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=4)
-        
-        # layer3 should be frozen
-        for param in model.backbone[6].parameters():  # layer3
-            assert not param.requires_grad, "layer3 should be frozen"
-        
-        # layer4 should be trainable
-        for param in model.backbone[7].parameters():  # layer4
-            assert param.requires_grad, "layer4 should be trainable"
-        
-        # head should be trainable
-        for param in model.head.parameters():
-            assert param.requires_grad, "head should be trainable"
-    
-    def test_trainable_param_count_decreases(self):
-        """Test that freezing layers decreases trainable param count."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model_0 = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=0)
-        model_2 = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=2)
-        model_4 = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=4)
-        
-        trainable_0 = model_0.get_trainable_params()
-        trainable_2 = model_2.get_trainable_params()
-        trainable_4 = model_4.get_trainable_params()
-        
-        assert trainable_0 > trainable_2 > trainable_4, (
-            f"Trainable params should decrease: {trainable_0} > {trainable_2} > {trainable_4}"
-        )
-    
-    def test_freeze_layers_invalid_raises(self):
-        """Test that invalid freeze_backbone_layers raises ValueError."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        # Test values > 4
-        with pytest.raises(ValueError, match="freeze_backbone_layers must be 0-4"):
-            LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=5)
-        
-        with pytest.raises(ValueError, match="freeze_backbone_layers must be 0-4"):
-            LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=10)
-        
-        # Test negative values
-        with pytest.raises(ValueError, match="freeze_backbone_layers must be 0-4"):
-            LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=-1)
-        
-        with pytest.raises(ValueError, match="freeze_backbone_layers must be 0-4"):
-            LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=-100)
+    def test_submodules_exist(self, encoder):
+        """Expected submodules are present."""
+        assert hasattr(encoder, "blendshape_mlp")
+        assert hasattr(encoder, "mouth_cnn")
 
 
 # =============================================================================
@@ -350,44 +216,31 @@ class TestLayerFreezing:
 
 class TestGradientFlow:
     """Tests for gradient computation and backpropagation."""
-    
-    def test_gradient_flow(self, lips_encoder_no_pretrained, sample_face_crop):
-        """Test gradients flow to trainable parameters."""
-        model = lips_encoder_no_pretrained
-        model.train()
-        
-        # Forward pass
-        z_lips = model(sample_face_crop)
-        
-        # Create a dummy loss
-        loss = z_lips.mean()
-        
-        # Backward pass
-        loss.backward()
-        
-        # Check gradients exist for trainable parameters
-        for name, param in model.named_parameters():
-            if param.requires_grad:
-                assert param.grad is not None, f"No gradient for {name}"
-                assert not torch.isnan(param.grad).any(), f"NaN gradient for {name}"
-    
-    def test_gradient_not_flow_to_frozen(self):
-        """Test gradients don't flow to frozen parameters."""
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=False, freeze_backbone_layers=2)
-        model.train()
-        
-        x = torch.randn(1, 3, 256, 256)
-        z_lips = model(x)
-        loss = z_lips.mean()
-        loss.backward()
-        
-        # Frozen parameters should have no gradients
-        for param in model.backbone[0].parameters():  # conv1
-            assert param.grad is None, "Frozen conv1 should have no gradient"
-        for param in model.backbone[4].parameters():  # layer1
-            assert param.grad is None, "Frozen layer1 should have no gradient"
+
+    def test_gradients_flow_to_all_params(self, encoder):
+        """All parameters receive gradients after a backward pass."""
+        encoder.train()
+        bs = torch.rand(2, BS)
+        fc = torch.rand(2, 3, 256, 256)
+        z_lips = encoder(bs, fc)
+        z_lips.mean().backward()
+        for name, param in encoder.named_parameters():
+            assert param.grad is not None, f"No gradient for {name}"
+            assert not torch.isnan(param.grad).any(), f"NaN gradient for {name}"
+
+    def test_blendshape_mlp_gradient(self, encoder):
+        """Blendshape MLP receives gradients separately from mouth CNN."""
+        encoder.train()
+        bs = torch.rand(1, BS, requires_grad=True)
+        fc = torch.rand(1, 3, 256, 256)
+        z_lips = encoder(bs, fc)
+        z_lips.mean().backward()
+        mlp_grad = sum(
+            p.grad.abs().sum().item()
+            for p in encoder.blendshape_mlp.parameters()
+            if p.grad is not None
+        )
+        assert mlp_grad > 0, "Blendshape MLP received no gradient"
 
 
 # =============================================================================
@@ -396,141 +249,92 @@ class TestGradientFlow:
 
 class TestCheckpointSaveLoad:
     """Tests for checkpoint saving and loading."""
-    
-    def test_checkpoint_save_load(self, lips_encoder_no_pretrained, sample_face_crop):
-        """Test model produces same output after save/reload."""
-        from flash_lips.scripts.models.lips_encoder import (
-            load_checkpoint,
-            save_checkpoint,
-        )
-        
-        model = lips_encoder_no_pretrained
-        model.eval()
-        
-        # Get output before saving
+
+    def test_roundtrip_same_output(self, encoder):
+        """Model produces identical output before and after save/load."""
+        device = torch.device("cpu")
+        encoder = encoder.to(device)
+        encoder.eval()
+        bs = torch.rand(1, BS)
+        fc = torch.rand(1, 3, 256, 256)
         with torch.no_grad():
-            output_before = model(sample_face_crop)
-        
-        # Save checkpoint
-        with tempfile.TemporaryDirectory() as tmpdir:
-            checkpoint_path = save_checkpoint(
-                model=model,
-                optimizer=None,
-                epoch=10,
-                checkpoint_dir=Path(tmpdir),
-            )
-            
-            # Load checkpoint into new model
-            loaded_model, _, checkpoint = load_checkpoint(checkpoint_path)
-            loaded_model.eval()
-            
-            # Get output after loading
-            with torch.no_grad():
-                output_after = loaded_model(sample_face_crop)
-        
-        # Outputs should match
-        torch.testing.assert_close(output_before, output_after)
-        
-        # Epoch should be saved
-        assert checkpoint["epoch"] == 10
-    
-    def test_checkpoint_with_optimizer(self, lips_encoder_no_pretrained):
-        """Test checkpoint saves optimizer state."""
-        from flash_lips.scripts.models.lips_encoder import (
-            load_checkpoint,
-            save_checkpoint,
+            out_before = encoder(bs, fc)
+
+        from flash_lips.scripts.models.flashlips_encoder import (
+            load_flashlips_encoder,
+            save_flashlips_encoder,
         )
-        
-        model = lips_encoder_no_pretrained
-        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
-        
-        # Take a step to modify optimizer state
-        x = torch.randn(1, 3, 256, 256)
-        loss = model(x).mean()
-        loss.backward()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_path = save_flashlips_encoder(encoder, None, epoch=10, checkpoint_dir=Path(tmpdir))
+            result = load_flashlips_encoder(ckpt_path, device=device)
+
+        result.model.eval()
+        with torch.no_grad():
+            out_after = result.model(bs, fc)
+
+        torch.testing.assert_close(out_before, out_after)
+        assert result.metadata["epoch"] == 10
+
+    def test_optimizer_state_saved(self, encoder):
+        """Optimizer state is preserved in checkpoint."""
+        from flash_lips.scripts.models.flashlips_encoder import (
+            load_flashlips_encoder,
+            save_flashlips_encoder,
+        )
+        optimizer = torch.optim.AdamW(encoder.parameters(), lr=1e-4)
+        bs = torch.rand(1, BS)
+        fc = torch.rand(1, 3, 256, 256)
+        encoder(bs, fc).mean().backward()
         optimizer.step()
-        
+
         with tempfile.TemporaryDirectory() as tmpdir:
-            checkpoint_path = save_checkpoint(
-                model=model,
-                optimizer=optimizer,
-                epoch=5,
-                checkpoint_dir=Path(tmpdir),
-            )
-            
-            _, opt_state, _ = load_checkpoint(checkpoint_path, load_optimizer=True)
-        
-        assert opt_state is not None
-        assert "state" in opt_state
-    
-    def test_checkpoint_extra_state(self, lips_encoder_no_pretrained):
-        """Test checkpoint saves extra state dict."""
-        from flash_lips.scripts.models.lips_encoder import (
-            load_checkpoint,
-            save_checkpoint,
+            ckpt_path = save_flashlips_encoder(encoder, optimizer, epoch=5, checkpoint_dir=Path(tmpdir))
+            result = load_flashlips_encoder(ckpt_path, load_optimizer=True)
+
+        assert result.optimizer_state is not None
+        assert "state" in result.optimizer_state
+
+    def test_extra_state_saved(self, encoder):
+        """Extra state dict is preserved in checkpoint."""
+        from flash_lips.scripts.models.flashlips_encoder import (
+            load_flashlips_encoder,
+            save_flashlips_encoder,
         )
-        
-        model = lips_encoder_no_pretrained
-        extra = {"train_loss": 0.5, "val_loss": 0.4, "best_epoch": 3}
-        
+        extra = {"best_val_loss": 0.3, "best_epoch": 7}
         with tempfile.TemporaryDirectory() as tmpdir:
-            checkpoint_path = save_checkpoint(
-                model=model,
-                optimizer=None,
-                epoch=10,
-                checkpoint_dir=Path(tmpdir),
-                extra_state=extra,
-            )
-            
-            _, _, checkpoint = load_checkpoint(checkpoint_path)
-        
-        assert "extra_state" in checkpoint
-        assert checkpoint["extra_state"]["train_loss"] == 0.5
-        assert checkpoint["extra_state"]["best_epoch"] == 3
-    
-    def test_checkpoint_model_config_saved(self, lips_encoder_no_pretrained):
-        """Test model configuration is saved in checkpoint."""
-        from flash_lips.scripts.models.lips_encoder import (
-            load_checkpoint,
-            save_checkpoint,
+            ckpt_path = save_flashlips_encoder(encoder, None, epoch=7,
+                                                checkpoint_dir=Path(tmpdir), extra_state=extra)
+            result = load_flashlips_encoder(ckpt_path)
+
+        assert result.metadata["extra_state"]["best_val_loss"] == 0.3
+        assert result.metadata["extra_state"]["best_epoch"] == 7
+
+    def test_model_config_saved(self, encoder):
+        """Model config is stored in checkpoint and round-trips correctly."""
+        from flash_lips.scripts.models.flashlips_encoder import (
+            load_flashlips_encoder,
+            save_flashlips_encoder,
         )
-        
-        model = lips_encoder_no_pretrained
-        
         with tempfile.TemporaryDirectory() as tmpdir:
-            checkpoint_path = save_checkpoint(
-                model=model,
-                optimizer=None,
-                epoch=1,
-                checkpoint_dir=Path(tmpdir),
-            )
-            
-            _, _, checkpoint = load_checkpoint(checkpoint_path)
-        
-        assert "model_config" in checkpoint
-        assert checkpoint["model_config"]["z_dim"] == 64
-    
-    def test_checkpoint_version_saved(self, lips_encoder_no_pretrained):
-        """Test checkpoint includes version for future compatibility."""
-        from flash_lips.scripts.models.lips_encoder import (
-            load_checkpoint,
-            save_checkpoint,
+            ckpt_path = save_flashlips_encoder(encoder, None, epoch=1, checkpoint_dir=Path(tmpdir))
+            result = load_flashlips_encoder(ckpt_path)
+
+        cfg = result.metadata["model_config"]
+        assert cfg["z_main_dim"] == encoder.z_main_dim
+        assert cfg["z_add_dim"] == encoder.z_add_dim
+        assert cfg["blendshape_dim"] == encoder.blendshape_dim
+
+    def test_checkpoint_version_saved(self, encoder):
+        """Checkpoint version field is present."""
+        from flash_lips.scripts.models.flashlips_encoder import (
+            load_flashlips_encoder,
+            save_flashlips_encoder,
         )
-        
-        model = lips_encoder_no_pretrained
-        
         with tempfile.TemporaryDirectory() as tmpdir:
-            checkpoint_path = save_checkpoint(
-                model=model,
-                optimizer=None,
-                epoch=1,
-                checkpoint_dir=Path(tmpdir),
-            )
-            
-            _, _, checkpoint = load_checkpoint(checkpoint_path)
-        
-        assert "checkpoint_version" in checkpoint
-        assert checkpoint["checkpoint_version"] == 1
+            ckpt_path = save_flashlips_encoder(encoder, None, epoch=1, checkpoint_dir=Path(tmpdir))
+            result = load_flashlips_encoder(ckpt_path)
+
+        assert result.metadata["checkpoint_version"] == 1
 
 
 # =============================================================================
@@ -539,135 +343,32 @@ class TestCheckpointSaveLoad:
 
 class TestParameterSummary:
     """Tests for parameter counting utilities."""
-    
-    def test_get_trainable_params(self, lips_encoder):
-        """Test trainable parameter count."""
-        trainable = lips_encoder.get_trainable_params()
-        
-        # ResNet-18 + MLP head should be ~11M params
-        assert trainable > 10_000_000, "Too few trainable params"
-        assert trainable < 15_000_000, "Too many trainable params"
-    
-    def test_get_total_params(self, lips_encoder):
-        """Test total parameter count."""
-        total = lips_encoder.get_total_params()
-        
-        assert total > 10_000_000, "Too few total params"
-        assert total < 15_000_000, "Too many total params"
-    
-    def test_get_param_summary(self, lips_encoder):
-        """Test parameter summary dict."""
-        summary = lips_encoder.get_param_summary()
-        
+
+    def test_get_trainable_params(self, encoder):
+        trainable = encoder.get_trainable_params()
+        assert trainable > 0
+
+    def test_get_total_params(self, encoder):
+        total = encoder.get_total_params()
+        assert total > 0
+
+    def test_param_summary_keys(self, encoder):
+        summary = encoder.get_param_summary()
         assert "trainable" in summary
         assert "frozen" in summary
         assert "total" in summary
+        assert "breakdown" in summary
         assert summary["trainable"] + summary["frozen"] == summary["total"]
 
+    def test_param_summary_breakdown_keys(self, encoder):
+        breakdown = encoder.get_param_summary()["breakdown"]
+        assert "blendshape_mlp" in breakdown
+        assert "mouth_cnn" in breakdown
 
-# =============================================================================
-# Integration Tests
-# =============================================================================
-
-class TestIntegration:
-    """Integration tests with real or realistic data."""
-    
-    @pytest.mark.requires_models
-    def test_with_real_face_crop(self, lips_encoder, device):
-        """Test with real face crop from test_character data."""
-        from pathlib import Path
-        from PIL import Image
-        from torchvision import transforms
-        
-        # Try to load a real face crop from test data
-        test_frame_path = _ROOT / "data/characters/test_character/frames/000000.png"
-        
-        if not test_frame_path.exists():
-            pytest.skip("Test character data not available")
-        
-        # Load and preprocess image
-        img = Image.open(test_frame_path).convert("RGB")
-        transform = transforms.Compose([
-            transforms.Resize((256, 256)),
-            transforms.ToTensor(),
-        ])
-        face_crop = transform(img).unsqueeze(0).to(device)
-        
-        lips_encoder = lips_encoder.to(device)
-        lips_encoder.eval()
-        
-        with torch.no_grad():
-            z_lips = lips_encoder(face_crop)
-        
-        # Check output is valid
-        assert z_lips.shape == (1, 64)
-        assert not torch.isnan(z_lips).any()
-        assert not torch.isinf(z_lips).any()
-    
-    @pytest.mark.slow
-    def test_memory_usage(self, device):
-        """Test VRAM usage is reasonable (<500MB for batch_size=8)."""
-        if not torch.cuda.is_available():
-            pytest.skip("CUDA not available for memory test")
-        
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        torch.cuda.reset_peak_memory_stats()
-        
-        model = LipsEncoder(z_dim=64, pretrained=True).to(device)
-        model.eval()
-        
-        x = torch.randn(8, 3, 256, 256, device=device)
-        
-        with torch.no_grad():
-            _ = model(x)
-        
-        peak_memory_mb = torch.cuda.max_memory_allocated() / (1024 * 1024)
-        
-        assert peak_memory_mb < 500, f"Memory usage {peak_memory_mb:.1f}MB exceeds 500MB limit"
-        logger.info(f"Peak memory usage: {peak_memory_mb:.1f}MB")
-    
-    @pytest.mark.slow
-    def test_inference_speed(self, device):
-        """Test inference speed (>100 FPS for single image on GPU)."""
-        import time
-        
-        from flash_lips.scripts.models.lips_encoder import LipsEncoder
-        
-        model = LipsEncoder(z_dim=64, pretrained=True).to(device)
-        model.eval()
-        
-        x = torch.randn(1, 3, 256, 256, device=device)
-        
-        # Warmup
-        with torch.no_grad():
-            for _ in range(10):
-                _ = model(x)
-        
-        if torch.cuda.is_available():
-            torch.cuda.synchronize()
-        
-        # Benchmark
-        n_iterations = 100
-        start_time = time.perf_counter()
-        
-        with torch.no_grad():
-            for _ in range(n_iterations):
-                _ = model(x)
-        
-        if torch.cuda.is_available():
-            torch.cuda.synchronize()
-        
-        elapsed = time.perf_counter() - start_time
-        fps = n_iterations / elapsed
-        
-        logger.info(f"Inference speed: {fps:.1f} FPS")
-        
-        # GPU should easily exceed 100 FPS, CPU might be slower
-        if torch.cuda.is_available():
-            assert fps > 100, f"GPU inference too slow: {fps:.1f} FPS"
-        else:
-            assert fps > 10, f"CPU inference too slow: {fps:.1f} FPS"
+    def test_all_params_trainable(self, encoder):
+        """FlashLipsEncoder has no frozen layers — all params trainable."""
+        summary = encoder.get_param_summary()
+        assert summary["frozen"] == 0
 
 
 # =============================================================================
@@ -675,30 +376,18 @@ class TestIntegration:
 # =============================================================================
 
 class TestFactoryFunction:
-    """Tests for create_model factory function."""
-    
-    def test_create_model_default(self, device):
-        """Test create_model with default config."""
-        from flash_lips.scripts.models.lips_encoder import create_model
-        
-        model = create_model(device=device)
-        
-        assert model is not None
-        assert model.z_dim == 64
-    
-    def test_create_model_custom(self, device):
-        """Test create_model with custom config."""
-        from flash_lips.scripts.models.lips_encoder import create_model
-        
-        model = create_model(
-            z_dim=128,
-            pretrained=False,
-            freeze_backbone_layers=2,
-            device=device,
-        )
-        
-        assert model.z_dim == 128
-        assert model.freeze_backbone_layers == 2
+    """Tests for create_flashlips_encoder factory function."""
+
+    def test_create_default(self, device):
+        from flash_lips.scripts.models.flashlips_encoder import create_flashlips_encoder
+        model = create_flashlips_encoder(device=device)
+        assert model.z_dim == M
+        assert next(model.parameters()).device.type == device.type
+
+    def test_create_custom_dims(self, device):
+        from flash_lips.scripts.models.flashlips_encoder import create_flashlips_encoder
+        model = create_flashlips_encoder(z_main_dim=16, z_add_dim=16, device=device)
+        assert model.z_dim == 16
 
 
 # =============================================================================
@@ -706,25 +395,20 @@ class TestFactoryFunction:
 # =============================================================================
 
 class TestConfig:
-    """Tests for model configuration."""
-    
+    """Tests for FlashLipsEncoderConfig."""
+
     def test_config_values(self):
-        """Test config has expected default values."""
-        from flash_lips.scripts.models.config import LIPS_ENCODER_CONFIG
-        
-        assert LIPS_ENCODER_CONFIG.Z_LIPS_DIM == 64
-        assert LIPS_ENCODER_CONFIG.BACKBONE_OUTPUT_DIM == 512
-        assert LIPS_ENCODER_CONFIG.HIDDEN_DIM == 256
-        assert LIPS_ENCODER_CONFIG.DEFAULT_PRETRAINED is True
-    
+        from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+        assert FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM == M
+        assert FLASHLIPS_ENCODER_CONFIG.Z_MAIN_DIM == M
+        assert FLASHLIPS_ENCODER_CONFIG.Z_ADD_DIM == M
+        assert FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM == BS
+
     def test_config_is_frozen(self):
-        """Test config dataclass is immutable."""
-        from flash_lips.scripts.models.config import LIPS_ENCODER_CONFIG
-        
-        with pytest.raises(Exception):  # FrozenInstanceError
-            LIPS_ENCODER_CONFIG.Z_LIPS_DIM = 128
+        from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+        with pytest.raises(Exception):
+            FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM = 999
 
 
 if __name__ == "__main__":
-    # Run tests
     pytest.main([__file__, "-v", "--tb=short"])

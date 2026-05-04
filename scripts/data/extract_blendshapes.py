@@ -172,12 +172,11 @@ def extract_blendshapes(
     N = len(frame_paths)
     logger.info(f"Extracting blendshapes for {character_name}: {N} frames")
 
-    # Determine MediaPipe API version
-    # New Task API (mediapipe >= 0.10) uses FaceLandmarker; older uses solutions.face_mesh
+    # Task API (mediapipe >= 0.10) required for blendshape extraction via FaceLandmarker
     use_task_api = hasattr(mp, "tasks")
 
     # ------------------------------------------------------------------
-    # Try the newer Task API first (supports blendshapes natively)
+    # Task API path (FaceLandmarker) — supports blendshapes natively
     # ------------------------------------------------------------------
     if use_task_api:
         try:
@@ -187,13 +186,13 @@ def extract_blendshapes(
             )
         except Exception as exc:
             logger.warning(
-                f"Task API extraction failed ({exc}), "
-                "falling back to legacy face_mesh API"
+                f"Task API extraction failed ({exc}); "
+                "blendshape extraction requires mediapipe >= 0.10 with Task API"
             )
 
     # ------------------------------------------------------------------
-    # Fallback: legacy solutions.face_mesh (does NOT support blendshapes)
-    # — log a clear error and abort rather than silently saving zeros
+    # Task API unavailable or failed: blendshape extraction is not possible
+    # with solutions.face_mesh (it does not expose blendshape coefficients)
     # ------------------------------------------------------------------
     raise RuntimeError(
         "MediaPipe blendshape extraction requires mediapipe >= 0.10 with the "

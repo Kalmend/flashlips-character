@@ -492,7 +492,7 @@ def train_stage2(
         pbar = tqdm(train_loader, desc=f"Epoch {epoch+1}/{epochs}")
         for batch_idx, batch in enumerate(pbar):
             audio = batch['audio'].to(device)
-            frames = batch['frames'].to(device)  # Dataset now returns frames directly
+            frames = batch['frames'].to(device)
             
             # Get ground truth z_lips from Lips Encoder
             B, T, H, W, C = frames.shape
@@ -500,9 +500,8 @@ def train_stage2(
             frames = frames.permute(0, 1, 4, 2, 3)
             frames_flat = frames.reshape(B * T, C, H, W)
             with torch.no_grad():
-                # NOTE: blendshapes are not yet threaded through Stage 2 dataset.
-                # Using zero blendshapes as placeholder until Stage 2 dataset (Track C / D6)
-                # is updated to load blendshapes.npy alongside video frames.
+                # TODO: load real blendshapes from dataset; Stage 2 dataset does not yet provide them.
+                # Zero blendshapes cause the expression branch to output its bias only.
                 dummy_bs = torch.zeros(B * T, 52, device=device)
                 z_lips_gt = lips_encoder(dummy_bs, frames_flat).view(B, T, -1)
             t = torch.rand(B, device=device)
@@ -538,7 +537,7 @@ def train_stage2(
             with torch.no_grad():
                 for batch in tqdm(val_loader, desc="Validation"):
                     audio = batch['audio'].to(device)
-                    frames = batch['frames'].to(device)  # Dataset returns frames directly
+                    frames = batch['frames'].to(device)
                     
                     B, T, H, W, C = frames.shape
                     # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)

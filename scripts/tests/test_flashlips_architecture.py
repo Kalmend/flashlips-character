@@ -113,10 +113,8 @@ def test_flashlips_architecture():
         output = model(target_masked, reference, z_lips)
         print(f"   Final output: {tuple(output.shape)}")
     
-    print("\n6. Architecture Comparison:")
-    print(f"   OLD (RefBackbone): 4 + 256 + 64 = 324 channels -> UNet")
-    print(f"   NEW (FlashLips):  {vae_latent_ch} + {model.ref_proj_channels} + {lips_spatial_ch} = {expected_in_ch} channels -> UNet")
-    print(f"   Reduction: {324 - expected_in_ch} channels ({(324-expected_in_ch)/324*100:.1f}% smaller)")
+    print("\n6. Architecture channel count:")
+    print(f"   FlashLips ({vae_latent_ch} + {model.ref_proj_channels} + {lips_spatial_ch} = {expected_in_ch} channels -> UNet)")
     print(f"   FlashLips paper reports: 52 channels (Section A.3)")
     
     # Verify we match FlashLips
@@ -124,15 +122,6 @@ def test_flashlips_architecture():
         print(f"   ✓ EXACT MATCH with FlashLips paper!")
     else:
         print(f"   ⚠ Deviation from FlashLips paper (52 channels)")
-    
-    # Calculate parameter reduction
-    old_ref_backbone_params = 1_500_000  # Approximate old RefBackbone size
-    new_ref_proj_params = ref_proj_params
-    param_reduction = old_ref_backbone_params - new_ref_proj_params
-    print(f"\n   Reference encoder parameters:")
-    print(f"     OLD (RefBackbone): ~{old_ref_backbone_params:,}")
-    print(f"     NEW (ref_proj): {new_ref_proj_params:,}")
-    print(f"     Reduction: {param_reduction:,} ({param_reduction/old_ref_backbone_params*100:.1f}% smaller)")
     
     print("\n" + "=" * 70)
     print("✓ FlashLips architecture verification PASSED!")

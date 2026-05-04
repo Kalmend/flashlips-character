@@ -1,9 +1,9 @@
 """
-FlashLips Lips Encoder — MediaPipe blendshape edition.
+FlashLips Lips Encoder.
 
-Architecture (paper-aligned, D1/D3/D4 + blendshape upgrade):
-    Path 1 (Expression): pre-extracted MediaPipe blendshapes (52-D) → trainable MLP → M-dim (z_main_lips)
-    Path 2 (Details):    mouth crop → trainable CNN → M-dim residual (z_add_lips)
+Architecture:
+    Expression branch: pre-extracted MediaPipe blendshapes (52-D) → trainable MLP → M-dim (z_main_lips)
+    Detail branch:     mouth crop → trainable CNN → M-dim residual (z_add_lips)
     Output: z_lips = z_main_lips + z_add_lips = M-dim (sum, paper §3.1.1)
 
 Why MediaPipe over any neural backbone:
@@ -20,7 +20,7 @@ Why MediaPipe over any neural backbone:
 Note on distillation:
     This is the training-time encoder.  After Stage 1 converges, a compact ResNet-34
     head is distilled to predict z_lips directly from an RGB face crop so that
-    blendshapes are no longer needed at inference.
+    blendshapes are not needed at inference.
 """
 
 import logging
@@ -120,13 +120,14 @@ class FlashLipsEncoder(nn.Module):
     """
     Lips Encoder: blendshape MLP + mouth-crop CNN residual.
 
-    Path 1 (z_main): blendshapes (B, 52) → trainable MLP → (B, M)
-    Path 2 (z_add):  mouth crop  (B, 3, H, W) → trainable CNN → (B, M)
-    Output:          z_lips = z_main + z_add (sum, FlashLips §3.1.1)
+    Architecture:
+        Expression branch (z_main): blendshapes (B, 52) → trainable MLP → (B, M)
+        Detail branch (z_add):      mouth crop (B, 3, H, W) → trainable CNN → (B, M)
+        Output:                     z_lips = z_main + z_add  (sum, FlashLips §3.1.1)
 
-    Both paths output the same M-dimensional space; z_add is a residual
-    correction.  No frozen neural backbone — blendshapes are pre-extracted
-    geometry coefficients, not pixel features.
+    z_add is a residual correction in the same M-dimensional space.
+    Blendshapes are pre-extracted geometry coefficients (not pixel features),
+    providing identity-invariant, pose-invariant mouth shape representation.
 
     Args:
         z_main_dim: Blendshape MLP output dim (= M, default 32)
@@ -170,9 +171,7 @@ class FlashLipsEncoder(nn.Module):
         self.blendshape_hidden_dim = blendshape_hidden_dim
         self.mouth_crop_size = mouth_crop_size
 
-        # --- Path 1: Trainable MLP on pre-extracted blendshapes ---
-        # 52 geometry coefficients → hidden → M
-        # No frozen backbone — all parameters trainable.
+        # Expression branch: 52 geometry coefficients → hidden → M
         self.blendshape_mlp = nn.Sequential(
             nn.Linear(blendshape_dim, blendshape_hidden_dim),
             nn.LayerNorm(blendshape_hidden_dim),
@@ -181,7 +180,7 @@ class FlashLipsEncoder(nn.Module):
             nn.LayerNorm(z_main_dim),
         )
 
-        # --- Path 2: Trainable mouth-crop CNN (unchanged) ---
+        # Detail branch: mouth crop → M-dim residual
         self.mouth_cnn = MouthCropCNN(out_dim=z_add_dim, base_channels=32)
 
         self._init_weights()
@@ -258,10 +257,10 @@ class FlashLipsEncoder(nn.Module):
         B = blendshapes.shape[0]
         device = blendshapes.device
 
-        # --- Path 1: blendshape MLP ---
+        # Expression branch: blendshape MLP
         z_main = self.blendshape_mlp(blendshapes)  # (B, M)
 
-        # --- Path 2: mouth-crop CNN residual ---
+        # Detail branch: mouth-crop CNN residual
         if mouth_mask is None:
             H, W = face_crops.shape[2], face_crops.shape[3]
             mouth_mask = torch.zeros(B, 1, H, W, device=device)

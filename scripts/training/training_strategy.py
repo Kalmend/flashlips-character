@@ -206,7 +206,7 @@ class BothPerBatchStrategy(TrainingStrategy):
         if blendshapes is None:
             blendshapes = torch.zeros(gt_frame.shape[0], 52, device=device, dtype=gt_frame.dtype)
 
-        # Extract z_lips: Path 1 = blendshape MLP; Path 2 = mouth-crop CNN
+        # Extract z_lips from blendshapes (expression branch) and mouth crop (detail branch)
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
         
         # --- Compute latents ONCE for both forward pass and losses ---
@@ -401,7 +401,7 @@ class RatioStrategy(TrainingStrategy):
         if blendshapes is None:
             blendshapes = torch.zeros(gt_frame.shape[0], 52, device=device, dtype=gt_frame.dtype)
 
-        # Extract z_lips: Path 1 = blendshape MLP; Path 2 = mouth-crop CNN
+        # Extract z_lips from blendshapes (expression branch) and mouth crop (detail branch)
         if freeze_lips:
             with torch.no_grad():
                 z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)

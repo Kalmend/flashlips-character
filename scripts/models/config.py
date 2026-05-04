@@ -21,15 +21,15 @@ class FlashLipsEncoderConfig:
     # z_lips = z_main + z_add (SUM, not concat) — both branches operate in same M-dim space
     Z_MAIN_DIM: int = 32     # Output from expression backbone + MLP (= M per paper)
     Z_ADD_DIM: int = 32      # Output from mouth-crop CNN (must equal Z_MAIN_DIM: sum not concat)
-    Z_LIPS_DIM: int = 32     # M=32 — z_main and z_add are summed, result is still M-dim (D1/D4 fix)
+    Z_LIPS_DIM: int = 32     # M=32: z_main and z_add are summed; result is M-dim
     
-    # Blendshape MLP (replaces frozen neural backbone)
-    # Path 1 input: 52 pre-extracted MediaPipe ARKit blendshape coefficients per frame
+    # Blendshape MLP
+    # Input: 52 pre-extracted MediaPipe ARKit blendshape coefficients per frame
     # (jawOpen, mouthPucker, mouthFunnel, mouthSmileLeft, … — geometry-only, identity-invariant)
     BLENDSHAPE_DIM: int = 52          # MediaPipe FaceMesh outputs 52 blendshape coefficients
     BLENDSHAPE_HIDDEN_DIM: int = 128  # MLP hidden dimension (52 → 128 → M)
 
-    # Mouth crop CNN (Path 2 — unchanged)
+    # Mouth crop CNN
     MOUTH_CROP_SIZE: int = 64         # Size to resize mouth crops to
     MOUTH_CNN_BASE_CHANNELS: int = 32 # Base channels for mouth CNN
     
@@ -127,7 +127,7 @@ class VisualEditorConfig:
     # RECOMMENDED (with ColorJitter enabled):
     # ───────────────────────────────────────
     # ColorJitter augmentation (see ADR-005) breaks z_lips → color associations,
-    # making self-reconstruction viable. Cross-recon is now optional insurance.
+    # making self-reconstruction viable. Cross-recon is optional insurance.
     #
     # - For FlashLips-aligned training: "self_only" (0% cross, ColorJitter handles disentanglement)
     # - For conservative approach: "ratio" with ratio=0.3 (30% cross as safety net)
@@ -155,33 +155,16 @@ class VisualEditorConfig:
     # FREEZE LIPS ENCODER DURING SELF-RECONSTRUCTION:
     # ──────────────────────────────────────────────────
     # When True: lips_encoder only receives gradients from cross-reconstruction.
-    #
-    # NOTE: With ColorJitter enabled (ADR-005), this is now OPTIONAL.
-    # ──────────────────────────────────────────────────────────────────
-    # ColorJitter breaks the z_lips → color association by showing the same
-    # mouth shape with random colors. The encoder learns shape-only because
-    # predicting color is impossible when input colors are randomized.
-    #
-    # This setting provides an additional safety layer, but is no longer
-    # strictly required when COLOR_JITTER_ENABLED=True.
-    #
-    # LEGACY BEHAVIOR (when ColorJitter disabled):
-    # Self-recon: Pixel losses would reward encoding color/lighting
-    # Cross-recon: Only latent losses apply (shape, not color)
-    # By freezing during self-recon, lips_encoder learned ONLY from cross-recon.
-    FREEZE_LIPS_ENCODER_SELF_RECON: bool = False  # Not needed with ColorJitter
+    # ColorJitter (see ADR-005) already prevents z_lips → color encoding,
+    # so this is typically False.
+    FREEZE_LIPS_ENCODER_SELF_RECON: bool = False
     
-    # CROSS-RECONSTRUCTION (now optional with ColorJitter):
+    # CROSS-RECONSTRUCTION:
     # ──────────────────────────────────────────────────────
-    # With ColorJitter (ADR-005), cross-reconstruction is no longer required
-    # for z_lips disentanglement. Self-reconstruction + ColorJitter is the
-    # FlashLips-aligned approach.
-    #
-    # Cross-recon can still be useful as an additional training signal, but
-    # the primary mechanism is now ColorJitter breaking color associations.
-    #
-    # See ADR-002 for historical cross-reconstruction details.
-    # See ADR-005 for the ColorJitter solution.
+    # Self-reconstruction + ColorJitter is the FlashLips-aligned approach:
+    # ColorJitter breaks z_lips → color associations (ADR-005), so cross-recon
+    # is not required for disentanglement. It can still be used as an
+    # additional training signal (see ADR-002).
     #
     # RECOMMENDED VALUES:
     # ──────────────────

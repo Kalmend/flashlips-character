@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
+sys.path.insert(0, str(_ROOT.parent))
 
 import cv2
 import numpy as np

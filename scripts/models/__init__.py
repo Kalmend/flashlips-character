@@ -4,10 +4,10 @@ Models for character-specific lip-sync system.
 This package contains neural network models for the FlashLips-style
 character-specific lip-sync architecture:
 
-- FlashLipsEncoder: FlashLips paper-aligned 32D z_lips encoder
-    Path 1: trainable MLP on 52 pre-extracted MediaPipe blendshapes -> z_main (32D)
-    Path 2: trainable mouth-crop CNN -> z_add residual (32D)
-    Output: z_lips = z_main + z_add (sum, paper S3.1.1)
+- FlashLipsEncoder: Lips encoder producing 32D z_lips
+    Expression branch: trainable MLP on 52 pre-extracted MediaPipe blendshapes -> z_main (32D)
+    Detail branch:     trainable mouth-crop CNN -> z_add residual (32D)
+    Output:            z_lips = z_main + z_add (sum, paper §3.1.1)
 - VisualEditor: Stage 1 reconstruction model (C1-3)
 - AudioPredictor: Stage 2 audio-to-lips model (C1-4)
 """
