@@ -1,16 +1,26 @@
 """
-FlashLips-aligned Lips Encoder for character-specific lip-sync system.
+FlashLips Lips Encoder — MediaPipe blendshape edition.
 
-This module implements the LipsEncoder architecture from the FlashLips paper:
-- Frozen expression backbone (VGGFace2 InceptionResNet) + MLP → 8D z_main_lips
-- Trainable mouth-crop CNN → 4D z_add_lips  
-- Output: z_lips = concat(z_main_lips, z_add_lips) = 12D
+Architecture (paper-aligned, D1/D3/D4 + blendshape upgrade):
+    Path 1 (Expression): pre-extracted MediaPipe blendshapes (52-D) → trainable MLP → M-dim (z_main_lips)
+    Path 2 (Details):    mouth crop → trainable CNN → M-dim residual (z_add_lips)
+    Output: z_lips = z_main_lips + z_add_lips = M-dim (sum, paper §3.1.1)
 
-The frozen backbone uses VGGFace2-pretrained InceptionResnetV1 which provides
-better facial expression features than ImageNet models. The mouth-crop CNN
-adds fine-grained residual details.
+Why MediaPipe over any neural backbone:
+    The 52 ARKit blendshape coefficients (jawOpen, mouthPucker, mouthFunnel, …) are the
+    output of a fitted 3D face model — they are geometry-only, identity-invariant,
+    pose-invariant, and scale-invariant by construction.  This is the closest practical
+    approximation to the EmoPortraits expression encoder cited in FlashLips §3.1.1.
+    Neural backbones (even mouth-crop-only ResNet-18) inevitably encode texture,
+    colour, and lighting alongside geometry.
 
-Reference: FlashLips paper Section 3.1.1, Figure 4
+    Blendshapes are pre-extracted at data-prep time via extract_blendshapes.py and
+    stored as `landmarks/blendshapes.npy` (N_frames, 52).
+
+Note on distillation:
+    This is the training-time encoder.  After Stage 1 converges, a compact ResNet-34
+    head is distilled to predict z_lips directly from an RGB face crop so that
+    blendshapes are no longer needed at inference.
 """
 
 import logging
@@ -107,291 +117,202 @@ class MouthCropCNN(nn.Module):
 
 class FlashLipsEncoder(nn.Module):
     """
-    FlashLips-aligned Lips Encoder with dual-path architecture.
-    
-    Architecture (from FlashLips paper Figure 4):
-        Path 1 (Expression): Face → Frozen VGGFace2 InceptionResNet → MLP → 8D (z_main_lips)
-        Path 2 (Details): Mouth crop → Trainable CNN → 4D (z_add_lips)
-        Output: z_lips = concat(z_main_lips, z_add_lips) = 12D
-    
-    The frozen backbone uses facenet-pytorch InceptionResnetV1 pretrained on VGGFace2,
-    which provides better facial expression features than ImageNet models. This is
-    a practical middle-ground vs EmoPortraits which requires complex Google Drive setup.
-    
+    Lips Encoder: blendshape MLP + mouth-crop CNN residual.
+
+    Path 1 (z_main): blendshapes (B, 52) → trainable MLP → (B, M)
+    Path 2 (z_add):  mouth crop  (B, 3, H, W) → trainable CNN → (B, M)
+    Output:          z_lips = z_main + z_add (sum, FlashLips §3.1.1)
+
+    Both paths output the same M-dimensional space; z_add is a residual
+    correction.  No frozen neural backbone — blendshapes are pre-extracted
+    geometry coefficients, not pixel features.
+
     Args:
-        z_main_dim: Output dimension for main expression path (default: 8)
-        z_add_dim: Output dimension for residual detail path (default: 4)
-        expression_hidden_dim: Hidden dimension in expression MLP (default: 128)
-        freeze_expression: Whether to freeze expression backbone (default: True)
-        mouth_crop_size: Size to resize mouth crops to (default: 64)
-    
-    Example:
-        >>> encoder = FlashLipsEncoder()
-        >>> face_crops = torch.randn(8, 3, 256, 256)
-        >>> mouth_mask = torch.zeros(8, 1, 256, 256)
-        >>> mouth_mask[:, :, 160:240, 80:176] = 1.0  # Example mouth region
-        >>> z_lips = encoder(face_crops, mouth_mask)
+        z_main_dim: Blendshape MLP output dim (= M, default 32)
+        z_add_dim:  Mouth CNN output dim (must equal z_main_dim, default 32)
+        blendshape_dim: Input blendshape dimension (default 52, MediaPipe)
+        blendshape_hidden_dim: MLP hidden dimension (default 128)
+        mouth_crop_size: Size mouth crop is resized to (default 64)
+
+    Example::
+
+        >>> enc = FlashLipsEncoder()
+        >>> blendshapes = torch.rand(4, 52)          # pre-extracted per frame
+        >>> face_crops  = torch.rand(4, 3, 256, 256)
+        >>> mouth_mask  = torch.zeros(4, 1, 256, 256)
+        >>> mouth_mask[:, :, 160:220, 80:176] = 1.0
+        >>> z_lips = enc(blendshapes, face_crops, mouth_mask)
         >>> z_lips.shape
-        torch.Size([8, 12])
+        torch.Size([4, 32])
     """
-    
+
     def __init__(
         self,
-        z_main_dim: int = 8,
-        z_add_dim: int = 4,
-        expression_hidden_dim: int = 128,
-        freeze_expression: bool = True,
+        z_main_dim: int = 32,
+        z_add_dim: int = 32,
+        blendshape_dim: int = 52,
+        blendshape_hidden_dim: int = 128,
         mouth_crop_size: int = 64,
     ):
         super().__init__()
-        
+
+        if z_main_dim != z_add_dim:
+            raise ValueError(
+                f"z_main_dim ({z_main_dim}) must equal z_add_dim ({z_add_dim}): "
+                "z_lips = z_main + z_add (sum per FlashLips §3.1.1, not concat)"
+            )
+
         self.z_main_dim = z_main_dim
         self.z_add_dim = z_add_dim
-        self.z_dim = z_main_dim + z_add_dim  # Total z_lips dimension (12D)
-        self.expression_hidden_dim = expression_hidden_dim
-        self.freeze_expression = freeze_expression
+        self.z_dim = z_main_dim  # M-dimensional output
+        self.blendshape_dim = blendshape_dim
+        self.blendshape_hidden_dim = blendshape_hidden_dim
         self.mouth_crop_size = mouth_crop_size
-        
-        # --- Path 1: Frozen expression backbone + trainable MLP ---
-        # Load VGGFace2-pretrained InceptionResnetV1 from facenet-pytorch
-        # Output: 512D face embeddings (better than ImageNet ResNet for faces)
-        try:
-            from facenet_pytorch import InceptionResnetV1
-        except ImportError:
-            raise ImportError(
-                "facenet-pytorch is required for FlashLipsEncoder. "
-                "Install with: pip install facenet-pytorch"
-            )
-        
-        # Load pretrained model - outputs 512D embeddings
-        self.expression_backbone = InceptionResnetV1(pretrained='vggface2')
-        logger.info("Loaded VGGFace2-pretrained InceptionResnetV1 for expression encoding")
-        
-        # Freeze expression backbone if requested (FlashLips uses frozen)
-        if freeze_expression:
-            for param in self.expression_backbone.parameters():
-                param.requires_grad = False
-            # Keep in eval mode to prevent BatchNorm issues with batch_size=1
-            self.expression_backbone.eval()
-            logger.info("Expression backbone (VGGFace2 InceptionResnetV1) frozen + eval mode")
-        
-        # Trainable MLP: 512 → 128 → 8 (matches FlashLips Figure 4 architecture)
-        inception_output_dim = 512  # InceptionResnetV1 embedding dimension
-        self.expression_mlp = nn.Sequential(
-            nn.Linear(inception_output_dim, expression_hidden_dim),
-            nn.LayerNorm(expression_hidden_dim),
+
+        # --- Path 1: Trainable MLP on pre-extracted blendshapes ---
+        # 52 geometry coefficients → hidden → M
+        # No frozen backbone — all parameters trainable.
+        self.blendshape_mlp = nn.Sequential(
+            nn.Linear(blendshape_dim, blendshape_hidden_dim),
+            nn.LayerNorm(blendshape_hidden_dim),
             nn.ReLU(),
-            nn.Linear(expression_hidden_dim, z_main_dim),
+            nn.Linear(blendshape_hidden_dim, z_main_dim),
             nn.LayerNorm(z_main_dim),
         )
-        
-        # --- Path 2: Trainable mouth-crop CNN ---
+
+        # --- Path 2: Trainable mouth-crop CNN (unchanged) ---
         self.mouth_cnn = MouthCropCNN(out_dim=z_add_dim, base_channels=32)
-        
-        # Initialize MLP weights
-        self._init_mlp_weights()
-        
+
+        self._init_weights()
+
         logger.info(
-            f"FlashLipsEncoder initialized: z_main={z_main_dim}D, z_add={z_add_dim}D, "
-            f"total z_lips={self.z_dim}D, freeze_expression={freeze_expression}"
+            f"FlashLipsEncoder (mediapipe blendshapes): "
+            f"blendshape_mlp(52→{blendshape_hidden_dim}→{z_main_dim}) + "
+            f"mouth_cnn(→{z_add_dim}), z_lips=sum={self.z_dim}D"
         )
-    
-    def _init_mlp_weights(self):
-        """Initialize MLP head weights."""
-        for module in self.expression_mlp.modules():
-            if isinstance(module, nn.Linear):
-                nn.init.xavier_uniform_(module.weight)
-                if module.bias is not None:
-                    nn.init.zeros_(module.bias)
-    
-    def train(self, mode: bool = True):
-        """
-        Override train() to keep frozen expression_backbone in eval mode.
-        
-        BatchNorm in training mode requires batch_size > 1 to compute statistics.
-        Since expression_backbone is frozen, we always keep it in eval mode to
-        avoid errors with small batch sizes (e.g., last batch of epoch).
-        """
-        super().train(mode)
-        if self.freeze_expression:
-            self.expression_backbone.eval()
-        return self
-    
+
+    def _init_weights(self):
+        for m in self.blendshape_mlp.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+
     def _extract_mouth_crop(
-        self, 
-        face_crops: torch.Tensor, 
-        mouth_mask: torch.Tensor
+        self,
+        face_crops: torch.Tensor,
+        mouth_mask: torch.Tensor,
     ) -> torch.Tensor:
-        """
-        Extract mouth region from face crops using the mask.
-        
-        Uses the mask bounding box to crop the mouth region, then resizes
-        to a fixed size for the mouth CNN.
-        
+        """Crop mouth region from face image using mask bounding box.
+
         Args:
-            face_crops: (B, 3, H, W) face images
-            mouth_mask: (B, 1, H, W) mouth region mask (1 = mouth)
-            
+            face_crops: (B, 3, H, W) aligned face images in [0, 1]
+            mouth_mask: (B, 1, H, W) binary mask, 1 = mouth region
+
         Returns:
-            mouth_crops: (B, 3, mouth_crop_size, mouth_crop_size)
+            (B, 3, mouth_crop_size, mouth_crop_size)
         """
-        B, C, H, W = face_crops.shape
-        device = face_crops.device
-        
-        # Find bounding box of mouth region for each sample
-        # For efficiency, we use a fixed crop region based on typical mouth position
-        # This is reasonable because faces are already aligned/cropped
-        
-        # Fallback: Use bottom-center region as mouth area (works for aligned faces)
-        # Mouth is typically in bottom 40% of face, center 50% horizontally
-        mouth_crops_list = []
-        
+        B, _C, H, W = face_crops.shape
+        crops = []
         for b in range(B):
-            mask = mouth_mask[b, 0]  # (H, W)
-            
-            # Find bounding box of mask
-            nonzero_y, nonzero_x = torch.where(mask > 0.5)
-            
-            if len(nonzero_y) > 0:
-                # Use mask bounding box
-                y_min, y_max = nonzero_y.min().item(), nonzero_y.max().item()
-                x_min, x_max = nonzero_x.min().item(), nonzero_x.max().item()
-                
-                # Add padding (10% of bbox size)
-                pad_y = max(1, int((y_max - y_min) * 0.1))
-                pad_x = max(1, int((x_max - x_min) * 0.1))
-                y_min = max(0, y_min - pad_y)
-                y_max = min(H - 1, y_max + pad_y)
-                x_min = max(0, x_min - pad_x)
-                x_max = min(W - 1, x_max + pad_x)
+            ys, xs = torch.where(mouth_mask[b, 0] > 0.5)
+            if len(ys) > 0:
+                y0, y1 = ys.min().item(), ys.max().item()
+                x0, x1 = xs.min().item(), xs.max().item()
+                py = max(1, int((y1 - y0) * 0.1))
+                px = max(1, int((x1 - x0) * 0.1))
+                y0 = max(0, y0 - py);  y1 = min(H - 1, y1 + py)
+                x0 = max(0, x0 - px);  x1 = min(W - 1, x1 + px)
             else:
-                # Fallback: center-bottom crop (typical mouth position)
-                y_min, y_max = int(H * 0.5), int(H * 0.9)
-                x_min, x_max = int(W * 0.25), int(W * 0.75)
-            
-            # Extract and resize
-            crop = face_crops[b:b+1, :, y_min:y_max+1, x_min:x_max+1]
-            crop_resized = F.interpolate(
-                crop, 
+                y0, y1 = int(H * 0.5), int(H * 0.9)
+                x0, x1 = int(W * 0.25), int(W * 0.75)
+            crop = face_crops[b:b+1, :, y0:y1+1, x0:x1+1]
+            crop = F.interpolate(
+                crop,
                 size=(self.mouth_crop_size, self.mouth_crop_size),
-                mode='bilinear',
-                align_corners=False
+                mode='bilinear', align_corners=False,
             )
-            mouth_crops_list.append(crop_resized)
-        
-        return torch.cat(mouth_crops_list, dim=0)  # (B, 3, crop_size, crop_size)
-    
+            crops.append(crop)
+        return torch.cat(crops, dim=0)
+
     def forward(
-        self, 
+        self,
+        blendshapes: torch.Tensor,
         face_crops: torch.Tensor,
         mouth_mask: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """
-        Extract z_lips representation using dual-path architecture.
-        
+        """Compute z_lips from pre-extracted blendshapes + mouth crop.
+
         Args:
-            face_crops: (B, 3, H, W) aligned face images, [0, 1] range
-            mouth_mask: (B, 1, H, W) mouth region mask (1 = mouth)
-                If None, uses center-bottom crop as fallback.
-        
+            blendshapes: (B, 52) MediaPipe ARKit blendshape coefficients,
+                         pre-loaded from blendshapes.npy by the dataset.
+            face_crops:  (B, 3, H, W) aligned face images in [0, 1] range.
+                         Used only for the mouth-crop CNN residual path.
+            mouth_mask:  (B, 1, H, W) binary mask marking the mouth region.
+                         If None, a default bottom-centre region is used.
+
         Returns:
-            z_lips: (B, z_dim) lip pose representation (12D by default)
-                Concatenation of z_main_lips (8D) + z_add_lips (4D)
+            z_lips: (B, M) lip-pose vector (M = z_main_dim = z_add_dim)
         """
-        B = face_crops.shape[0]
-        device = face_crops.device
-        
-        # --- Path 1: Expression features from full face ---
-        # Frozen backbone + trainable MLP
-        with torch.no_grad() if self.freeze_expression else torch.enable_grad():
-            expression_features = self.expression_backbone(face_crops)  # (B, 2048)
-        
-        z_main_lips = self.expression_mlp(expression_features)  # (B, 8)
-        
-        # --- Path 2: Fine details from mouth crop ---
-        # Create default mask if not provided
+        B = blendshapes.shape[0]
+        device = blendshapes.device
+
+        # --- Path 1: blendshape MLP ---
+        z_main = self.blendshape_mlp(blendshapes)  # (B, M)
+
+        # --- Path 2: mouth-crop CNN residual ---
         if mouth_mask is None:
             H, W = face_crops.shape[2], face_crops.shape[3]
             mouth_mask = torch.zeros(B, 1, H, W, device=device)
-            # Default mouth region: bottom 40%, center 50%
-            y_start, y_end = int(H * 0.55), int(H * 0.95)
-            x_start, x_end = int(W * 0.25), int(W * 0.75)
-            mouth_mask[:, :, y_start:y_end, x_start:x_end] = 1.0
-        
-        mouth_crops = self._extract_mouth_crop(face_crops, mouth_mask)  # (B, 3, 64, 64)
-        z_add_lips = self.mouth_cnn(mouth_crops)  # (B, 4)
-        
-        # --- Combine ---
-        z_lips = torch.cat([z_main_lips, z_add_lips], dim=1)  # (B, 12)
-        
-        return z_lips
-    
+            mouth_mask[:, :, int(H*0.55):int(H*0.95), int(W*0.25):int(W*0.75)] = 1.0
+
+        mouth_crops = self._extract_mouth_crop(face_crops, mouth_mask)
+        z_add = self.mouth_cnn(mouth_crops)  # (B, M)
+
+        # Sum: z_add is a residual correction in the same M-dim space (§3.1.1)
+        return z_main + z_add  # (B, M)
+
     def get_trainable_params(self) -> int:
-        """Return number of trainable parameters."""
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
-    
+
     def get_total_params(self) -> int:
-        """Return total number of parameters."""
         return sum(p.numel() for p in self.parameters())
-    
+
     def get_param_summary(self) -> Dict[str, int]:
-        """Return detailed parameter count summary."""
         trainable = self.get_trainable_params()
         total = self.get_total_params()
-        
-        # Breakdown by component
-        backbone_params = sum(p.numel() for p in self.expression_backbone.parameters())
-        mlp_params = sum(p.numel() for p in self.expression_mlp.parameters())
-        mouth_params = sum(p.numel() for p in self.mouth_cnn.parameters())
-        
         return {
             "trainable": trainable,
             "frozen": total - trainable,
             "total": total,
             "breakdown": {
-                "expression_backbone": backbone_params,
-                "expression_mlp": mlp_params,
-                "mouth_cnn": mouth_params,
-            }
+                "blendshape_mlp": sum(p.numel() for p in self.blendshape_mlp.parameters()),
+                "mouth_cnn":      sum(p.numel() for p in self.mouth_cnn.parameters()),
+            },
         }
 
 
-# Convenience function to create encoder with standard FlashLips config
 def create_flashlips_encoder(
-    z_main_dim: int = 8,
-    z_add_dim: int = 4,
-    freeze_expression: bool = True,
+    z_main_dim: int = 32,
+    z_add_dim: int = 32,
+    blendshape_dim: int = 52,
+    blendshape_hidden_dim: int = 128,
     device: Optional[torch.device] = None,
-) -> FlashLipsEncoder:
-    """
-    Factory function to create FlashLips-aligned encoder.
-    
-    Args:
-        z_main_dim: Expression path output dim (default: 8)
-        z_add_dim: Mouth crop path output dim (default: 4)
-        freeze_expression: Freeze expression backbone (default: True)
-        device: Device to place model on
-        
-    Returns:
-        Configured FlashLipsEncoder
-    """
+) -> "FlashLipsEncoder":
+    """Factory: create a FlashLipsEncoder and move it to device."""
     encoder = FlashLipsEncoder(
         z_main_dim=z_main_dim,
         z_add_dim=z_add_dim,
-        freeze_expression=freeze_expression,
+        blendshape_dim=blendshape_dim,
+        blendshape_hidden_dim=blendshape_hidden_dim,
     )
-    
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
     encoder = encoder.to(device)
-    
-    param_summary = encoder.get_param_summary()
+    s = encoder.get_param_summary()
     logger.info(
-        f"Created FlashLipsEncoder on {device}: "
-        f"{param_summary['trainable']:,} trainable / {param_summary['total']:,} total params"
+        f"FlashLipsEncoder on {device}: {s['trainable']:,} trainable / {s['total']:,} total params"
     )
-    
     return encoder
 
 
@@ -414,10 +335,11 @@ def save_flashlips_encoder(
         "epoch": epoch,
         "model_state_dict": model.state_dict(),
         "model_config": {
+            "backbone": "mediapipe_blendshapes_52",
             "z_main_dim": model.z_main_dim,
             "z_add_dim": model.z_add_dim,
-            "expression_hidden_dim": model.expression_hidden_dim,
-            "freeze_expression": model.freeze_expression,
+            "blendshape_dim": model.blendshape_dim,
+            "blendshape_hidden_dim": model.blendshape_hidden_dim,
             "mouth_crop_size": model.mouth_crop_size,
         },
     }
@@ -451,10 +373,10 @@ def load_flashlips_encoder(
     model_config = checkpoint.get("model_config", {})
     
     model = FlashLipsEncoder(
-        z_main_dim=model_config.get("z_main_dim", 8),
-        z_add_dim=model_config.get("z_add_dim", 4),
-        expression_hidden_dim=model_config.get("expression_hidden_dim", 128),
-        freeze_expression=model_config.get("freeze_expression", True),
+        z_main_dim=model_config.get("z_main_dim", 32),
+        z_add_dim=model_config.get("z_add_dim", 32),
+        blendshape_dim=model_config.get("blendshape_dim", 52),
+        blendshape_hidden_dim=model_config.get("blendshape_hidden_dim", 128),
         mouth_crop_size=model_config.get("mouth_crop_size", 64),
     )
     

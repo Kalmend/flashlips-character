@@ -67,8 +67,8 @@ class VisualEditor(nn.Module):
         - SDXL VAE Encoder (frozen): target_masked → z_masked (4 channels)
         - SDXL VAE Encoder (frozen): reference → z_ref (4 channels)  
         - Reference Projection (trainable): z_ref → z_ref_adapted (16 channels, FlashLips)
-        - z_lips Projection (trainable): z_lips → z_lips_spatial (32 channels, FlashLips)
-        - Small UNet (trainable): [z_masked, z_ref_adapted, z_lips_spatial] → Δz (52ch input)
+        - z_lips Tiling (no params): z_lips replicated to (M, Hℓ, Wℓ) per paper §3.1.1 (D2 fix)
+        - Small UNet (trainable): [z_masked, z_ref_adapted, z_lips_tiled] → Δz (52ch input)
         - SDXL VAE Decoder (frozen): (z_masked + Δz) → output_image
     
     The UNet predicts a residual Δz that is added to the masked latent:
@@ -149,19 +149,15 @@ class VisualEditor(nn.Module):
             nn.SiLU(),
         )
         
-        # Project z_lips to spatial features
-        # z_lips_dim → Z_LIPS_SPATIAL_CHANNELS × latent_h × latent_w
-        z_lips_spatial_ch = VISUAL_EDITOR_CONFIG.Z_LIPS_SPATIAL_CHANNELS
-        self.lips_proj = nn.Sequential(
-            nn.Linear(z_lips_dim, z_lips_spatial_ch * latent_h * latent_w),
-            nn.Unflatten(1, (z_lips_spatial_ch, latent_h, latent_w))
-        )
-        
+        # z_lips is tiled spatially — paper §3.1.1: "expanded spatially by replication" (D2 fix)
+        # No learned projection: every spatial position sees the same M-dim vector.
+        # With M=z_lips_dim=32: 4 (z_masked) + 16 (z̄_ref) + 32 (z_lips tiled) = 52 channels ✓
+
         # UNet for latent editing
-        # Input channels: z_masked + z_ref_adapted + z_lips_spatial
+        # Input channels: z_masked + z_ref_adapted + z_lips_tiled
         # FlashLips paper: 4 + 16 + 32 = 52 channels ✓
         unet_in_channels = (
-            vae_latent_channels + ref_proj_channels + z_lips_spatial_ch
+            vae_latent_channels + ref_proj_channels + z_lips_dim
         )
         
         # Use FlashLips UNet (31 ResNet2D blocks) or lightweight SmallUNet (5 blocks)
@@ -184,9 +180,10 @@ class VisualEditor(nn.Module):
         self.vae_scaling_factor = self.vae.config.scaling_factor
         
         logger.info(
-            f"VisualEditor initialized (FlashLips-aligned): z_lips_dim={z_lips_dim}, "
-            f"VAE latent={vae_latent_channels}ch, ref_proj={ref_proj_channels}ch, lips_spatial={z_lips_spatial_ch}ch, "
-            f"UNet={unet_type}, input={unet_in_channels}ch (FlashLips: 52ch), trainable params={self.get_trainable_params():,}"
+            f"VisualEditor initialized (paper-aligned §3.1.1): z_lips_dim={z_lips_dim} tiled, "
+            f"VAE latent={vae_latent_channels}ch, ref_proj={ref_proj_channels}ch, "
+            f"UNet={unet_type}, input={unet_in_channels}ch (4+16+{z_lips_dim}=52), "
+            f"trainable params={self.get_trainable_params():,}"
         )
     
     def encode(self, images: torch.Tensor, deterministic: bool = False) -> torch.Tensor:
@@ -332,11 +329,13 @@ class VisualEditor(nn.Module):
         # Apply small trainable projection to reference latent
         z_ref_adapted = self.ref_proj(z_ref)  # (B, ref_proj_channels, 32, 32)
         
-        # Project z_lips to spatial features
-        z_lips_spatial = self.lips_proj(z_lips)  # (B, 64, 32, 32)
-        
-        # Concatenate all conditioning
-        # FlashLips: 4 (masked) + 16-32 (ref) + 64 (lips) = 84-100 channels
+        # Tile z_lips spatially — paper §3.1.1: "expanded spatially by replication" (D2 fix)
+        # Every spatial position carries the same M-dim vector (FiLM-style global condition).
+        # Shape: (B, M) → (B, M, Hℓ, Wℓ) by replication, no learned parameters.
+        latent_h, latent_w = z_masked.shape[-2:]
+        z_lips_spatial = z_lips.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, latent_h, latent_w)
+
+        # Concatenate all conditioning: 4 (masked) + 16 (ref) + 32 (lips) = 52 channels
         conditioning = torch.cat([z_masked, z_ref_adapted, z_lips_spatial], dim=1)
         
         # Predict residual
@@ -368,9 +367,8 @@ class VisualEditor(nn.Module):
         # Breakdown by component
         vae_params = sum(p.numel() for p in self.vae.parameters())
         ref_proj_params = sum(p.numel() for p in self.ref_proj.parameters())
-        lips_proj_params = sum(p.numel() for p in self.lips_proj.parameters())
         unet_params = sum(p.numel() for p in self.unet.parameters())
-        
+
         return {
             "total": total,
             "trainable": trainable,
@@ -378,8 +376,8 @@ class VisualEditor(nn.Module):
             "breakdown": {
                 "vae": vae_params,
                 "ref_proj": ref_proj_params,
-                "lips_proj": lips_proj_params,
                 "unet": unet_params,
+                # lips_proj removed: z_lips is now tiled (no learned params) per §3.1.1
             }
         }
 

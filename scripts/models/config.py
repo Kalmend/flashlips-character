@@ -16,17 +16,20 @@ class FlashLipsEncoderConfig:
     INPUT_SIZE: Tuple[int, int] = (256, 256)
     INPUT_CHANNELS: int = 3
     
-    # Architecture (FlashLips paper Figure 4)
-    Z_MAIN_DIM: int = 8      # Output from frozen expression backbone + MLP
-    Z_ADD_DIM: int = 4       # Output from trainable mouth-crop CNN
-    Z_LIPS_DIM: int = 12     # Total: z_main + z_add (8 + 4 = 12)
+    # Architecture (FlashLips paper Figure 4, §3.1.1)
+    # M=32 from channel arithmetic: 52 total = 4 (z_masked) + 16 (z̄_ref) + 32 (z_lips tiled)
+    # z_lips = z_main + z_add (SUM, not concat) — both branches operate in same M-dim space
+    Z_MAIN_DIM: int = 32     # Output from expression backbone + MLP (= M per paper)
+    Z_ADD_DIM: int = 32      # Output from mouth-crop CNN (must equal Z_MAIN_DIM: sum not concat)
+    Z_LIPS_DIM: int = 32     # M=32 — z_main and z_add are summed, result is still M-dim (D1/D4 fix)
     
-    # Expression backbone (frozen ResNet-50)
-    # Note: FlashLips uses EmoPortraits [9], we use ImageNet as fallback
-    EXPRESSION_HIDDEN_DIM: int = 128  # MLP hidden dimension
-    FREEZE_EXPRESSION: bool = True    # Freeze backbone (FlashLips default)
-    
-    # Mouth crop CNN
+    # Blendshape MLP (replaces frozen neural backbone)
+    # Path 1 input: 52 pre-extracted MediaPipe ARKit blendshape coefficients per frame
+    # (jawOpen, mouthPucker, mouthFunnel, mouthSmileLeft, … — geometry-only, identity-invariant)
+    BLENDSHAPE_DIM: int = 52          # MediaPipe FaceMesh outputs 52 blendshape coefficients
+    BLENDSHAPE_HIDDEN_DIM: int = 128  # MLP hidden dimension (52 → 128 → M)
+
+    # Mouth crop CNN (Path 2 — unchanged)
     MOUTH_CROP_SIZE: int = 64         # Size to resize mouth crops to
     MOUTH_CNN_BASE_CHANNELS: int = 32 # Base channels for mouth CNN
     

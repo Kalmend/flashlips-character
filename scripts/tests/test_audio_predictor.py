@@ -27,7 +27,7 @@ from flash_lips.scripts.models.audio_predictor import (
 )
 from flash_lips.scripts.models.config import (
     AUDIO_PREDICTOR_CONFIG,
-    LIPS_ENCODER_CONFIG,
+    FLASHLIPS_ENCODER_CONFIG,
 )
 
 
@@ -241,8 +241,9 @@ class TestFlowMatching:
     
     def test_flow_velocity_target(self):
         """Test v_target = z_lips_gt - noise."""
-        noise = torch.randn(2, 25, 64)
-        z_lips_gt = torch.randn(2, 25, 64)
+        d = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
+        noise = torch.randn(2, 25, d)
+        z_lips_gt = torch.randn(2, 25, d)
         
         v_target = z_lips_gt - noise
         
@@ -251,8 +252,9 @@ class TestFlowMatching:
     
     def test_flow_loss_positive(self):
         """Test MSE loss > 0 for random inputs."""
-        v_pred = torch.randn(2, 25, 64)
-        v_target = torch.randn(2, 25, 64)
+        d = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
+        v_pred = torch.randn(2, 25, d)
+        v_target = torch.randn(2, 25, d)
         
         loss = torch.nn.functional.mse_loss(v_pred, v_target)
         
@@ -297,7 +299,7 @@ class TestAudioPipelineIntegration:
         
         assert z_lips.dim() == 3
         assert z_lips.shape[0] == batch_size
-        assert z_lips.shape[2] == LIPS_ENCODER_CONFIG.Z_LIPS_DIM
+        assert z_lips.shape[2] == FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
     
     def test_training_step_no_error(self, audio_pipeline):
         """Test single training step completes."""
@@ -306,13 +308,13 @@ class TestAudioPipelineIntegration:
         
         # Get expected number of frames
         T = audio_pipeline.audio_encoder.get_num_frames(32000)
-        z_lips_gt = torch.randn(batch_size, T, 64)
+        z_lips_gt = torch.randn(batch_size, T, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         t = torch.rand(batch_size)
         
         v_pred, v_target = audio_pipeline(waveform, z_lips_gt, t)
         
         assert v_pred.shape == v_target.shape
-        assert v_pred.shape == (batch_size, T, 64)
+        assert v_pred.shape == (batch_size, T, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
     
     def test_training_loss_decreases(self, audio_pipeline):
         """Test loss decreases over 10 steps."""
@@ -321,7 +323,7 @@ class TestAudioPipelineIntegration:
         optimizer = torch.optim.Adam(audio_pipeline.parameters(), lr=1e-3)
         waveform = torch.randn(2, 16000)
         T = audio_pipeline.audio_encoder.get_num_frames(16000)
-        z_lips_gt = torch.randn(2, T, 64)
+        z_lips_gt = torch.randn(2, T, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         
         losses = []
         for _ in range(10):
@@ -499,7 +501,7 @@ class TestRobustness:
             # Check valid output
             assert not torch.isnan(z_lips).any(), "NaN detected on silence"
             assert not torch.isinf(z_lips).any(), "Inf detected on silence"
-            assert z_lips.shape == (1, 25, 64), f"Shape mismatch: {z_lips.shape}"
+            assert z_lips.shape == (1, 25, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM), f"Shape mismatch: {z_lips.shape}"
     
     def test_quiet_audio(self, audio_pipeline):
         """Test handling of very quiet audio (background noise level)."""

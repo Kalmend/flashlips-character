@@ -112,10 +112,11 @@ class TrainingStrategy(ABC):
         ref_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
+        blendshapes: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
-        
+
         Args:
             batch_idx: Current batch index (for alternating strategies)
             epoch: Current epoch number (for rotating pattern across epochs)
@@ -129,7 +130,10 @@ class TrainingStrategy(ABC):
             ref_mask: Mouth mask for reference frame
             device: Device for computation
             lips_mask: Optional tight lips mask for L_lips loss (FlashLips)
-        
+            blendshapes: (B, 52) MediaPipe blendshape coefficients for the GT frame.
+                         Pre-extracted by extract_blendshapes.py and loaded by the dataset.
+                         If None, the encoder must fall back gracefully (zeros).
+
         Returns:
             Dictionary of losses (must include 'total')
         """
@@ -188,20 +192,22 @@ class BothPerBatchStrategy(TrainingStrategy):
         ref_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
+        blendshapes: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         # Note: epoch parameter not used (we do both per batch regardless)
-        
+
         # Apply ColorJitter to GT BEFORE extracting z_lips (FlashLips approach)
         # This breaks the z_lips → color association by showing same mouth shape
         # with different colors. Loss still compares output to ORIGINAL gt_frame.
         gt_for_lips = apply_color_jitter(
             gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
         )
-        
-        # Extract z_lips from augmented GT (with gradients for cross-recon)
-        # FlashLipsEncoder uses gt_mask for mouth crop extraction
-        # Legacy LipsEncoder ignores the second argument
-        z_lips = lips_encoder(gt_for_lips, gt_mask)
+
+        if blendshapes is None:
+            blendshapes = torch.zeros(gt_frame.shape[0], 52, device=device, dtype=gt_frame.dtype)
+
+        # Extract z_lips: Path 1 = blendshape MLP; Path 2 = mouth-crop CNN
+        z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
         
         # --- Compute latents ONCE for both forward pass and losses ---
         # This avoids double encoding and ensures consistency
@@ -359,6 +365,7 @@ class RatioStrategy(TrainingStrategy):
         ref_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
+        blendshapes: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         from ..models.config import VISUAL_EDITOR_CONFIG
         
@@ -391,13 +398,15 @@ class RatioStrategy(TrainingStrategy):
         #   - Cross-recon: gradients → encoder learns from latent losses (shape only)
         freeze_lips = do_self and VISUAL_EDITOR_CONFIG.FREEZE_LIPS_ENCODER_SELF_RECON
         
-        # FlashLipsEncoder uses gt_mask for mouth crop extraction
-        # Legacy LipsEncoder ignores the second argument
+        if blendshapes is None:
+            blendshapes = torch.zeros(gt_frame.shape[0], 52, device=device, dtype=gt_frame.dtype)
+
+        # Extract z_lips: Path 1 = blendshape MLP; Path 2 = mouth-crop CNN
         if freeze_lips:
             with torch.no_grad():
-                z_lips = lips_encoder(gt_for_lips, gt_mask)
+                z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
         else:
-            z_lips = lips_encoder(gt_for_lips, gt_mask)
+            z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
         
         # --- Compute latents ONCE for both forward pass and losses ---
         # This avoids double encoding and ensures consistency

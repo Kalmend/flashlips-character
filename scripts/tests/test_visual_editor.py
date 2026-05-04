@@ -407,7 +407,7 @@ def test_loss_weights_applied():
     z_target = torch.zeros_like(z_pred)
     mouth_mask = torch.ones(1, 1, 256, 256)
     
-    losses = criterion(pred, target, z_pred, z_target, mouth_mask)
+    losses = criterion(pred, target, z_pred, z_target, mouth_mask, lips_mask=mouth_mask)
     
     # Check that weighted losses exist
     assert 'l1_latent' in losses
@@ -415,7 +415,7 @@ def test_loss_weights_applied():
     assert 'l1_pixel_lips' in losses
     
     # Pixel lips loss should be much larger than latent (100x weight vs 0.1x)
-    # (This test may be fragile, but validates weighting logic)
+    # (lips_mask=mouth_mask, full image is lips region, so lips loss >> latent)
     assert losses['l1_pixel_lips'] > losses['l1_latent']
 
 

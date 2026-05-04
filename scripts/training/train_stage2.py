@@ -34,10 +34,10 @@ from tqdm import tqdm
 
 from ..data.config import FileNames as FILES
 from ..data.config import PIPELINE_CONFIG
-from ..models import LipsEncoder, load_lips_encoder
+from ..models import FlashLipsEncoder, load_flashlips_encoder
 from ..models.audio_encoder import AudioEncoder
 from ..models.audio_predictor import AudioPipeline
-from ..models.config import AUDIO_PREDICTOR_CONFIG, LIPS_ENCODER_CONFIG
+from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 from ..utils.chunking import create_continuous_chunks
 
 logger = logging.getLogger(__name__)
@@ -418,7 +418,7 @@ def train_stage2(
     
     # Load trained Lips Encoder (frozen)
     logger.info(f"Loading Lips Encoder from {lips_encoder_checkpoint}")
-    lips_encoder_result = load_lips_encoder(lips_encoder_checkpoint, device=device)
+    lips_encoder_result = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
     lips_encoder = lips_encoder_result.model
     lips_encoder.eval()
     lips_encoder.requires_grad_(False)
@@ -428,7 +428,7 @@ def train_stage2(
     audio_encoder = AudioEncoder().to(device)
     audio_pipeline = AudioPipeline(
         audio_encoder=audio_encoder,
-        z_lips_dim=LIPS_ENCODER_CONFIG.Z_LIPS_DIM
+        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
     ).to(device)
     
     # Dataset and DataLoader
@@ -500,9 +500,11 @@ def train_stage2(
             frames = frames.permute(0, 1, 4, 2, 3)
             frames_flat = frames.reshape(B * T, C, H, W)
             with torch.no_grad():
-                z_lips_gt = lips_encoder(frames_flat).view(B, T, -1)
-            
-            # Sample random time for flow matching
+                # NOTE: blendshapes are not yet threaded through Stage 2 dataset.
+                # Using zero blendshapes as placeholder until Stage 2 dataset (Track C / D6)
+                # is updated to load blendshapes.npy alongside video frames.
+                dummy_bs = torch.zeros(B * T, 52, device=device)
+                z_lips_gt = lips_encoder(dummy_bs, frames_flat).view(B, T, -1)
             t = torch.rand(B, device=device)
             
             # Forward pass
@@ -542,8 +544,9 @@ def train_stage2(
                     # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
                     frames = frames.permute(0, 1, 4, 2, 3)
                     frames_flat = frames.reshape(B * T, C, H, W)
-                    z_lips_gt = lips_encoder(frames_flat).view(B, T, -1)
-                    
+                    dummy_bs = torch.zeros(B * T, 52, device=device)
+                    z_lips_gt = lips_encoder(dummy_bs, frames_flat).view(B, T, -1)
+
                     t = torch.rand(B, device=device)
                     v_pred, v_target = audio_pipeline(audio, z_lips_gt, t)
                     loss = F.mse_loss(v_pred, v_target)

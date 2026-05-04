@@ -159,7 +159,7 @@ def check_zlips_gradient_flow(character_name: str, checkpoint_path: str):
         project_root = Path(__file__).parent.parent.parent.parent
         sys.path.insert(0, str(project_root))
         
-        from flash_lips.scripts.models import load_lips_encoder, load_visual_editor
+        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
         
         checkpoint_path = Path(checkpoint_path)
         ve_ckpt = checkpoint_path / "visual_editor_best.pt"
@@ -170,7 +170,7 @@ def check_zlips_gradient_flow(character_name: str, checkpoint_path: str):
             le_ckpt = checkpoint_path / "lips_encoder_final.pt"
         
         visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_lips_encoder(le_ckpt, device=device).model
+        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
         
         visual_editor.train()
         lips_encoder.train()
@@ -188,7 +188,9 @@ def check_zlips_gradient_flow(character_name: str, checkpoint_path: str):
     reference_masked = reference * (1 - mask)
     
     # Forward pass
-    z_lips = lips_encoder(target)
+    # blendshapes: zeros for gradient-flow check (random tensors, no real frames)
+    dummy_blendshapes = torch.zeros(target.shape[0], 52, device=target.device)
+    z_lips = lips_encoder(dummy_blendshapes, target)
     output = visual_editor(reference_masked, reference, z_lips, mouth_mask=mask)
     
     # Compute simple loss
@@ -229,7 +231,7 @@ def check_zlips_sensitivity(character_name: str, checkpoint_path: str):
     
     try:
         
-        from flash_lips.scripts.models import load_lips_encoder, load_visual_editor
+        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
         from flash_lips.scripts.training.mask_generator import MaskGenerator
         
         checkpoint_path = Path(checkpoint_path)
@@ -241,15 +243,17 @@ def check_zlips_sensitivity(character_name: str, checkpoint_path: str):
             le_ckpt = checkpoint_path / "lips_encoder_final.pt"
         
         visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_lips_encoder(le_ckpt, device=device).model
+        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
         
         visual_editor.eval()
         lips_encoder.eval()
         
-        # Load mask generator
+        # Load mask generator and blendshapes
         landmarks_path = data_path / "landmarks" / "landmarks.npy"
         landmarks = np.load(landmarks_path) if landmarks_path.exists() else None
         mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+        blendshapes_path = data_path / "landmarks" / "blendshapes.npy"
+        blendshapes_data = np.load(blendshapes_path) if blendshapes_path.exists() else None
         
     except Exception as e:
         print(f"[ERROR] Failed to load: {e}")
@@ -289,8 +293,12 @@ def check_zlips_sensitivity(character_name: str, checkpoint_path: str):
     
     with torch.no_grad():
         # Extract z_lips from different sources
-        z_lips1 = lips_encoder(src1_tensor)
-        z_lips2 = lips_encoder(src2_tensor)
+        src1_idx = int(src1_frame.stem)
+        src2_idx = int(src2_frame.stem)
+        src1_bs = torch.from_numpy(blendshapes_data[src1_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
+        src2_bs = torch.from_numpy(blendshapes_data[src2_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
+        z_lips1 = lips_encoder(src1_bs, src1_tensor)
+        z_lips2 = lips_encoder(src2_bs, src2_tensor)
         
         # Also try zero z_lips (should produce different output)
         z_lips_zero = torch.zeros_like(z_lips1)
@@ -375,7 +383,7 @@ def check_reference_masking(character_name: str, checkpoint_path: str):
     
     try:
         
-        from flash_lips.scripts.models import load_lips_encoder, load_visual_editor
+        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
         from flash_lips.scripts.training.mask_generator import MaskGenerator
         
         checkpoint_path = Path(checkpoint_path)
@@ -387,15 +395,17 @@ def check_reference_masking(character_name: str, checkpoint_path: str):
             le_ckpt = checkpoint_path / "lips_encoder_final.pt"
         
         visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_lips_encoder(le_ckpt, device=device).model
+        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
         
         visual_editor.eval()
         lips_encoder.eval()
         
-        # Load mask generator
+        # Load mask generator and blendshapes
         landmarks_path = data_path / "landmarks" / "landmarks.npy"
         landmarks = np.load(landmarks_path) if landmarks_path.exists() else None
         mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+        blendshapes_path = data_path / "landmarks" / "blendshapes.npy"
+        blendshapes_data = np.load(blendshapes_path) if blendshapes_path.exists() else None
         
     except Exception as e:
         print(f"[ERROR] Failed to load: {e}")
@@ -431,7 +441,8 @@ def check_reference_masking(character_name: str, checkpoint_path: str):
     
     with torch.no_grad():
         # Extract z_lips from source
-        z_lips = lips_encoder(src_tensor)
+        src_bs = torch.from_numpy(blendshapes_data[src_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
+        z_lips = lips_encoder(src_bs, src_tensor)
         
         # Test 1: WITH mouth_mask (correct)
         ref_masked = ref_tensor * (1 - ref_mask)

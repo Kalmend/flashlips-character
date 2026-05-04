@@ -80,9 +80,11 @@ class CharacterDataset(Dataset):
         with open(split_file, 'r') as f:
             self.frame_indices = [int(line.strip()) for line in f]
         
-        # Store landmarks file path (load lazily in workers to avoid slow Windows pickling)
+        # Store landmarks and blendshapes file paths (lazy-loaded in workers)
         self.landmarks_file = self.data_dir / "landmarks" / "landmarks.npy"
         self._landmarks = None  # Lazy load on first access
+        self.blendshapes_file = self.data_dir / "landmarks" / "blendshapes.npy"
+        self._blendshapes = None  # Lazy load on first access
         self.mask_generator = None  # Create on first access in worker
         
         # Load reference pool indices
@@ -106,9 +108,9 @@ class CharacterDataset(Dataset):
     
     def _ensure_mask_generator(self):
         """
-        Lazy-load landmarks and create mask generator in worker process.
-        
-        This avoids pickling the large landmarks array when spawning workers on Windows.
+        Lazy-load landmarks, blendshapes and create mask generator in worker process.
+
+        This avoids pickling the large arrays when spawning workers on Windows.
         Each worker loads its own copy on first access instead.
         """
         if self.mask_generator is None:
@@ -117,7 +119,16 @@ class CharacterDataset(Dataset):
             else:
                 self._landmarks = None
                 logger.warning(f"Landmarks not found: {self.landmarks_file}, using ellipse masks")
-            
+
+            if self.blendshapes_file.exists():
+                self._blendshapes = np.load(self.blendshapes_file)
+            else:
+                self._blendshapes = None
+                logger.warning(
+                    f"Blendshapes not found: {self.blendshapes_file}. "
+                    "Run extract_blendshapes.py first. Falling back to zero vectors."
+                )
+
             self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
     
     def _load_frame(self, idx: int) -> torch.Tensor:
@@ -188,6 +199,11 @@ class CharacterDataset(Dataset):
             'reference_mask': reference_mask,  # For masking reference in Visual Editor
             'lips_mask': lips_mask,  # Tight lips mask for L_lips loss (zeros if invalid)
             'frame_idx': frame_idx,
+            'blendshapes': (
+                torch.from_numpy(self._blendshapes[frame_idx]).float()
+                if self._blendshapes is not None
+                else torch.zeros(52, dtype=torch.float32)
+            ),
         }
         
         return result
@@ -340,14 +356,15 @@ def train_stage1(
             # Create from scratch
             logger.info("No existing checkpoint found, starting from scratch...")
             
-            # Create FlashLips-aligned encoder (12D z_lips)
+            # Create FlashLips-aligned encoder (32D z_lips, MediaPipe blendshapes)
             z_lips_dim = get_z_lips_dim()
             lips_encoder = FlashLipsEncoder(
                 z_main_dim=FLASHLIPS_ENCODER_CONFIG.Z_MAIN_DIM,
                 z_add_dim=FLASHLIPS_ENCODER_CONFIG.Z_ADD_DIM,
-                freeze_expression=FLASHLIPS_ENCODER_CONFIG.FREEZE_EXPRESSION,
+                blendshape_dim=FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM,
+                blendshape_hidden_dim=FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_HIDDEN_DIM,
             ).to(device)
-            logger.info(f"Using FlashLipsEncoder ({z_lips_dim}D z_lips)")
+            logger.info(f"Using FlashLipsEncoder ({z_lips_dim}D z_lips, mediapipe blendshapes)")
             
             visual_editor = VisualEditor(z_lips_dim=z_lips_dim).to(device)
             

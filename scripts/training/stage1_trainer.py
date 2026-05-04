@@ -301,9 +301,11 @@ class Stage1Trainer:
             mouth_mask = batch['mouth_mask'].to(self.device)
             reference_mask = batch['reference_mask'].to(self.device)
             lips_mask = batch['lips_mask'].to(self.device)
-            
+            blendshapes = batch.get('blendshapes')
+            if blendshapes is not None:
+                blendshapes = blendshapes.to(self.device)
+
             # Track whether this batch uses self or cross reconstruction
-            is_cross_batch = self._is_cross_reconstruction(batch_idx)
             if is_cross_batch:
                 n_cross += 1
             else:
@@ -326,6 +328,7 @@ class Stage1Trainer:
                     ref_mask=reference_mask,
                     device=self.device,
                     lips_mask=lips_mask,
+                    blendshapes=blendshapes,
                 )
                 
                 # Diagnostic: Check for NaN in individual loss components
@@ -441,7 +444,10 @@ class Stage1Trainer:
                 mouth_mask = batch['mouth_mask'].to(self.device)
                 reference_mask = batch['reference_mask'].to(self.device)
                 lips_mask = batch['lips_mask'].to(self.device)
-                
+                blendshapes = batch.get('blendshapes')
+                if blendshapes is not None:
+                    blendshapes = blendshapes.to(self.device)
+
                 # Use same strategy as training
                 losses = self.strategy.compute_losses(
                     batch_idx=0,  # Batch index not used in validation
@@ -456,6 +462,7 @@ class Stage1Trainer:
                     ref_mask=reference_mask,
                     device=self.device,
                     lips_mask=lips_mask,
+                    blendshapes=blendshapes,
                 )
                 
                 # Accumulate losses

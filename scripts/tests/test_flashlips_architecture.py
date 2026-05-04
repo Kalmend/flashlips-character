@@ -18,6 +18,7 @@ project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
 from flash_lips.scripts.models.visual_editor import VisualEditor
+from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 
 
 def test_flashlips_architecture():
@@ -29,7 +30,7 @@ def test_flashlips_architecture():
     
     # Create model with FlashLips-aligned configuration (use defaults from config)
     model = VisualEditor(
-        z_lips_dim=64,
+        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
         freeze_vae=True,
         # Use default ref_proj_channels from config (16, FlashLips-aligned)
     )
@@ -49,20 +50,17 @@ def test_flashlips_architecture():
     # Reference projection
     ref_proj_params = sum(p.numel() for p in model.ref_proj.parameters())
     print(f"   ref_proj parameters: {ref_proj_params:,}")
-    print(f"   ref_proj: {vae_latent_ch} → {model.ref_proj_channels} channels")
+    print(f"   ref_proj: {vae_latent_ch} -> {model.ref_proj_channels} channels")
     
-    # Lips projection
-    from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG
-    lips_proj_spatial_ch = VISUAL_EDITOR_CONFIG.Z_LIPS_SPATIAL_CHANNELS
-    lips_proj_params = sum(p.numel() for p in model.lips_proj.parameters())
-    print(f"   lips_proj parameters: {lips_proj_params:,}")
-    print(f"   lips_proj: {model.z_lips_dim} → {lips_proj_spatial_ch} × 32 × 32")
+    # Lips conditioning: no learned projection (D2: tiling via .expand())
+    lips_spatial_ch = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
+    print(f"   lips conditioning: tiled via .expand() ({lips_spatial_ch} channels, no params)")
     
     # UNet input channels
     unet_in_ch = model.unet.in_channels
-    expected_in_ch = vae_latent_ch + model.ref_proj_channels + lips_proj_spatial_ch
+    expected_in_ch = vae_latent_ch + model.ref_proj_channels + lips_spatial_ch
     print(f"   UNet input channels: {unet_in_ch}")
-    print(f"   Expected: {vae_latent_ch} + {model.ref_proj_channels} + {lips_proj_spatial_ch} = {expected_in_ch}")
+    print(f"   Expected: {vae_latent_ch} + {model.ref_proj_channels} + {lips_spatial_ch} = {expected_in_ch}")
     
     assert unet_in_ch == expected_in_ch, f"UNet input mismatch: {unet_in_ch} != {expected_in_ch}"
     
@@ -95,13 +93,14 @@ def test_flashlips_architecture():
         z_masked = model.encode(target_masked)
         z_ref = model.encode(reference)
         z_ref_adapted = model.ref_proj(z_ref)
-        z_lips_spatial = model.lips_proj(z_lips)
+        # D2: z_lips tiled by replication (no learned projection)
+        z_lips_spatial = z_lips.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, z_masked.shape[2], z_masked.shape[3])
         
         print(f"\n   Latent shapes:")
         print(f"     z_masked: {tuple(z_masked.shape)} (VAE latent)")
         print(f"     z_ref: {tuple(z_ref.shape)} (VAE latent)")
         print(f"     z_ref_adapted: {tuple(z_ref_adapted.shape)} (projected)")
-        print(f"     z_lips_spatial: {tuple(z_lips_spatial.shape)} (projected)")
+        print(f"     z_lips_spatial: {tuple(z_lips_spatial.shape)} (tiled via expand)")
         
         # Concatenate conditioning
         conditioning = torch.cat([z_masked, z_ref_adapted, z_lips_spatial], dim=1)
@@ -116,8 +115,8 @@ def test_flashlips_architecture():
         print(f"   Final output: {tuple(output.shape)}")
     
     print("\n6. Architecture Comparison:")
-    print(f"   OLD (RefBackbone): 4 + 256 + 64 = 324 channels → UNet")
-    print(f"   NEW (FlashLips):  {vae_latent_ch} + {model.ref_proj_channels} + {lips_proj_spatial_ch} = {expected_in_ch} channels → UNet")
+    print(f"   OLD (RefBackbone): 4 + 256 + 64 = 324 channels -> UNet")
+    print(f"   NEW (FlashLips):  {vae_latent_ch} + {model.ref_proj_channels} + {lips_spatial_ch} = {expected_in_ch} channels -> UNet")
     print(f"   Reduction: {324 - expected_in_ch} channels ({(324-expected_in_ch)/324*100:.1f}% smaller)")
     print(f"   FlashLips paper reports: 52 channels (Section A.3)")
     
