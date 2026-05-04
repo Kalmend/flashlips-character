@@ -36,10 +36,10 @@ Verifies the `FlashLipsUNet` backbone matches the paper's Table A.1 architecture
 
 ---
 
-### `test_flashlips_vggface2.py`
-Verifies the `FlashLipsEncoder` (lips-pose encoder). Checks that: `facenet-pytorch` is installed, the VGGFace2 `InceptionResnetV1` backbone is frozen, the MLP projection and mouth CNN are trainable, and the output is the 12D `z_lips` vector (8D + 4D residual) described in the paper. Also validates the config no longer exposes legacy symbols (`LipsEncoder`, `USE_FLASHLIPS_ENCODER`).
+### `test_paper_alignment_track_a.py`
+Verifies paper alignment for Track A (D1–D4 fixes): z_lips sum semantics, spatial tiling via `.expand()`, MediaPipe blendshape MLP as expression encoder (52→128→32), M=32 dimension, and end-to-end encoder→editor integration. All 25 tests run without real data.
 
-**Run:** `python flash_lips/scripts/tests/test_flashlips_vggface2.py` (standalone) or via pytest.
+**Run:** `pytest scripts/tests/test_paper_alignment_track_a.py -v`
 
 ---
 

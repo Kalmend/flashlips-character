@@ -1,10 +1,9 @@
 """
 Test script to verify FlashLips-aligned architecture.
 
-This script validates that our Stage 1 architecture now matches FlashLips:
-- Both target and reference use the SAME VAE encoder
-- Reference projection is small (4→32 channels)
-- Total UNet input: 4 (masked) + 32 (ref) + 64 (lips) = 100 channels
+This script validates that our Stage 1 architecture matches FlashLips paper
+Section A.3 (52-channel UNet input):
+    4 (z_masked, VAE latent) + 16 (z_ref adapted via ref_proj) + 32 (z_lips tiled) = 52
 
 Run: python flash_lips/scripts/tests/test_flashlips_architecture.py
 """

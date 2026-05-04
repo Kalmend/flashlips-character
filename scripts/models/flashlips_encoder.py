@@ -40,14 +40,15 @@ logger = logging.getLogger(__name__)
 class MouthCropCNN(nn.Module):
     """
     Lightweight CNN for extracting fine-grained mouth features from mouth crops.
-    
-    Takes a cropped mouth region and outputs a small residual vector (z_add_lips).
-    This captures details that the frozen expression encoder might miss.
-    
-    Architecture: Lightweight conv layers → Global average pool → Linear → 4D
+
+    Takes a cropped mouth region and outputs a residual vector (z_add_lips)
+    in the same M-dimensional space as the blendshape MLP output.
+    Summed with z_main from blendshape_mlp to form z_lips.
+
+    Architecture: 4-block conv (stride-2) → GlobalAvgPool → Linear → M-dim
     """
-    
-    def __init__(self, out_dim: int = 4, base_channels: int = 32):
+
+    def __init__(self, out_dim: int = 32, base_channels: int = 32):
         super().__init__()
         
         self.out_dim = out_dim
