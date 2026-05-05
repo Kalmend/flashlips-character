@@ -87,6 +87,55 @@ Commit messages are the right place for:
 
 If something is worth noting about a change, put it in the commit message, not a comment.
 
+## Fail Fast — No Silent Degradation Fallbacks
+
+Training code must raise an error when required inputs are missing. Never substitute
+a zero tensor, random noise, or a "default" value as a silent fallback for missing data.
+
+### The Rule
+
+If a file, array, or model is **required** for the computation to be correct, its
+absence is a hard error. Raise `FileNotFoundError` or `ValueError` immediately,
+with a clear message telling the user exactly what to run to fix it.
+
+```python
+# Wrong — trains silently with broken inputs; no indication anything is wrong
+if blendshapes_path.exists():
+    self._blendshapes = np.load(blendshapes_path)
+else:
+    self._blendshapes = None
+    logger.warning("Blendshapes not found, falling back to zero vectors.")
+
+# Correct — fails immediately with an actionable message
+if not blendshapes_path.exists():
+    raise FileNotFoundError(
+        f"Blendshapes not found: {blendshapes_path}. "
+        "Run: python -m flash_lips.scripts.data.extract_blendshapes --name <character>"
+    )
+self._blendshapes = np.load(blendshapes_path)
+```
+
+### Why
+
+1. **Silent wrong results are worse than a crash.** A model trained on zero blendshapes
+   silently loses the expression branch. The loss may still decrease; you only notice
+   at evaluation when nothing works.
+2. **Fallback paths add dead code.** Every `if data is None` branch downstream must be
+   maintained, tested, and read. If the branch should never execute in practice, it
+   is pure overhead.
+3. **Debugging cost.** Diagnosing why a run underperformed is far harder than reading
+   a `FileNotFoundError` at startup.
+
+### What is allowed
+
+A fallback is legitimate only when the degraded path is **explicitly documented,
+tested, and intentional** — e.g., the ellipse mask fallback in `MaskGenerator` when
+landmarks are unavailable, which is a real supported mode with its own test coverage.
+The distinction: optional feature that the system was designed to work without, versus
+required input that the system cannot function correctly without.
+
+---
+
 ## Constants and Magic Numbers
 
 Never hardcode a value in a test (or anywhere else) that already exists in a config or

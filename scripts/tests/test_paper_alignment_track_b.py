@@ -293,6 +293,8 @@ class TestD8HorizontalFlip:
 
             (splits_dir / "train.txt").write_text("0\n")
             (splits_dir / "val.txt").write_text("0\n")
+            # Blendshapes required (no fallback) — write a single zero row
+            np.save(str(landmarks_dir / "blendshapes.npy"), np.zeros((1, 52), dtype=np.float32))
             (ref_dir / "reference_indices.txt").write_text("0\n")
 
             ds = CharacterDataset("test_char", data_root=tmp, split="train")

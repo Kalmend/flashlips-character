@@ -80,12 +80,20 @@ class CharacterDataset(Dataset):
         with open(split_file, 'r') as f:
             self.frame_indices = [int(line.strip()) for line in f]
         
-        # Store landmarks and blendshapes file paths (lazy-loaded in workers)
+        # Fail fast: validate blendshapes exist before spawning workers.
+        # Zero-vector fallback is not an option — the expression branch would output
+        # only its bias for every frame, silently breaking z_lips quality.
         self.landmarks_file = self.data_dir / "landmarks" / "landmarks.npy"
-        self._landmarks = None  # Lazy load on first access
         self.blendshapes_file = self.data_dir / "landmarks" / "blendshapes.npy"
-        self._blendshapes = None  # Lazy load on first access
-        self.mask_generator = None  # Create on first access in worker
+        if not self.blendshapes_file.exists():
+            raise FileNotFoundError(
+                f"Blendshapes not found: {self.blendshapes_file}. "
+                "Run: python -m flash_lips.scripts.data.extract_blendshapes "
+                f"--name {character_name}"
+            )
+        self._landmarks = None  # Lazy-loaded per worker (avoids Windows pickling overhead)
+        self._blendshapes = None  # Lazy-loaded per worker
+        self.mask_generator = None  # Created per worker on first access
         
         # Load reference pool indices
         ref_indices_file = self.data_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
@@ -120,14 +128,7 @@ class CharacterDataset(Dataset):
                 self._landmarks = None
                 logger.warning(f"Landmarks not found: {self.landmarks_file}, using ellipse masks")
 
-            if self.blendshapes_file.exists():
-                self._blendshapes = np.load(self.blendshapes_file)
-            else:
-                self._blendshapes = None
-                logger.warning(
-                    f"Blendshapes not found: {self.blendshapes_file}. "
-                    "Run extract_blendshapes.py first. Falling back to zero vectors."
-                )
+            self._blendshapes = np.load(self.blendshapes_file)
 
             self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
     
@@ -208,11 +209,7 @@ class CharacterDataset(Dataset):
             'reference_mask': reference_mask,
             'lips_mask': lips_mask,  # Tight lips mask for L_lips loss (zeros if invalid)
             'frame_idx': frame_idx,
-            'blendshapes': (
-                torch.from_numpy(self._blendshapes[frame_idx]).float()
-                if self._blendshapes is not None
-                else torch.zeros(52, dtype=torch.float32)
-            ),
+            'blendshapes': torch.from_numpy(self._blendshapes[frame_idx]).float(),
         }
         
         return result

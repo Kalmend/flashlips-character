@@ -9,9 +9,10 @@ Usage:
     python -m flash_lips.scripts.tests.visualize_masks [--character test_character]
 
 Output:
-    data/characters/<character>/mask_visualization_<frame>.png  (overwritten for each frame)
-    data/characters/<character>/mask_visualization_grid.png     (grid of N frames)
+    output/tests/visualize_masks/<character>/mask_visualization_<frame>.png
+    output/tests/visualize_masks/<character>/mask_visualization_grid.png
 
+The output/ directory is gitignored. Never write into data/.
 No display window is required — all output is saved to disk.
 """
 
@@ -29,6 +30,7 @@ sys.path.insert(0, str(_REPO))
 
 CHARACTER_DEFAULT = "test_character"
 DATA_ROOT = _ROOT / "data/characters"
+_OUTPUT_ROOT = _ROOT / "output/tests/visualize_masks"
 N_FRAMES_DEFAULT = 6       # how many frames to include in the grid
 PANEL_W, PANEL_H = 256, 256
 
@@ -254,7 +256,8 @@ def visualise_grid(
     grid = np.concatenate(rows, axis=0)
 
     if output_path is None:
-        output_path = character_dir / "mask_visualization_grid.png"
+        output_path = _OUTPUT_ROOT / character_dir.name / "mask_visualization_grid.png"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     cv2.imwrite(str(output_path), cv2.cvtColor(grid, cv2.COLOR_RGB2BGR))
     return output_path
@@ -272,7 +275,8 @@ def save_frame_visualisation(
 ) -> Path:
     """Save single-frame visualisation."""
     panel = visualise_frame(frame_idx, character_dir, landmarks, blendshapes)
-    out = character_dir / f"mask_visualization_{frame_idx:06d}.png"
+    out = _OUTPUT_ROOT / character_dir.name / f"mask_visualization_{frame_idx:06d}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
     return out
 

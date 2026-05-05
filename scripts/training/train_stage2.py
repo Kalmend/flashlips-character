@@ -205,6 +205,18 @@ class CharacterAudioVideoDataset(torch.utils.data.Dataset):
         self.cache_frames_in_memory = cache_frames_in_memory
         self.frame_cache = {}
         self._cache_initialized = False  # Will be initialized in each worker on first access
+
+        # Blendshapes: small array, load upfront (no pickling overhead).
+        # Required — zero-vector fallback silently breaks the expression branch.
+        blendshapes_path = self.character_path / "landmarks" / "blendshapes.npy"
+        if not blendshapes_path.exists():
+            raise FileNotFoundError(
+                f"Blendshapes not found: {blendshapes_path}. "
+                f"Run: python -m flash_lips.scripts.data.extract_blendshapes "
+                f"--name {character_name}"
+            )
+        self._blendshapes = np.load(blendshapes_path)  # (N_frames, 52)
+        logger.info(f"Loaded blendshapes: {self._blendshapes.shape}")
         
         logger.info(
             f"Loaded {len(self.chunks)} chunks ({len(self.frame_indices)} frames) "
@@ -330,10 +342,15 @@ class CharacterAudioVideoDataset(torch.utils.data.Dataset):
         
         # Load audio segment
         audio = self._load_audio_for_chunk(chunk_frame_indices)
+
+        blendshapes = torch.from_numpy(
+            np.stack([self._blendshapes[fi] for fi in chunk_frame_indices])
+        ).float()  # (T, 52)
         
         return {
             'audio': torch.from_numpy(audio),
-            'frames': torch.from_numpy(frames),  # Return frames, not paths
+            'frames': torch.from_numpy(frames),
+            'blendshapes': blendshapes,
         }
 
 
@@ -493,17 +510,16 @@ def train_stage2(
         for batch_idx, batch in enumerate(pbar):
             audio = batch['audio'].to(device)
             frames = batch['frames'].to(device)
+            blendshapes = batch['blendshapes'].to(device)  # (B, T, 52)
             
             # Get ground truth z_lips from Lips Encoder
             B, T, H, W, C = frames.shape
             # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
             frames = frames.permute(0, 1, 4, 2, 3)
             frames_flat = frames.reshape(B * T, C, H, W)
+            blendshapes_flat = blendshapes.reshape(B * T, -1)  # (B*T, 52)
             with torch.no_grad():
-                # TODO: load real blendshapes from dataset; Stage 2 dataset does not yet provide them.
-                # Zero blendshapes cause the expression branch to output its bias only.
-                dummy_bs = torch.zeros(B * T, 52, device=device)
-                z_lips_gt = lips_encoder(dummy_bs, frames_flat).view(B, T, -1)
+                z_lips_gt = lips_encoder(blendshapes_flat, frames_flat).view(B, T, -1)
             t = torch.rand(B, device=device)
             
             # Forward pass
@@ -538,13 +554,14 @@ def train_stage2(
                 for batch in tqdm(val_loader, desc="Validation"):
                     audio = batch['audio'].to(device)
                     frames = batch['frames'].to(device)
+                    blendshapes = batch['blendshapes'].to(device)  # (B, T, 52)
                     
                     B, T, H, W, C = frames.shape
                     # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
                     frames = frames.permute(0, 1, 4, 2, 3)
                     frames_flat = frames.reshape(B * T, C, H, W)
-                    dummy_bs = torch.zeros(B * T, 52, device=device)
-                    z_lips_gt = lips_encoder(dummy_bs, frames_flat).view(B, T, -1)
+                    blendshapes_flat = blendshapes.reshape(B * T, -1)  # (B*T, 52)
+                    z_lips_gt = lips_encoder(blendshapes_flat, frames_flat).view(B, T, -1)
 
                     t = torch.rand(B, device=device)
                     v_pred, v_target = audio_pipeline(audio, z_lips_gt, t)

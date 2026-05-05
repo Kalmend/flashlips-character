@@ -126,12 +126,12 @@ class Stage1ManualTestRunner:
             
             # Load blendshapes for FlashLipsEncoder (MediaPipe ARKit 52-coefficient inputs)
             blendshapes_path = self.data_path / "landmarks" / "blendshapes.npy"
-            if blendshapes_path.exists():
-                self._blendshapes = np.load(blendshapes_path)
-                print(f"  [OK] Loaded blendshapes: {self._blendshapes.shape}")
-            else:
-                self._blendshapes = None
-                print(f"  [WARN] No blendshapes found (run extract_blendshapes.py), using zeros")
+            if not blendshapes_path.exists():
+                print(f"  [ERROR] Blendshapes not found: {blendshapes_path}")
+                print(f"  Run: python -m flash_lips.scripts.data.extract_blendshapes --name <character>")
+                sys.exit(1)
+            self._blendshapes = np.load(blendshapes_path)
+            print(f"  [OK] Loaded blendshapes: {self._blendshapes.shape}")
             
         except Exception as e:
             print(f"\n[ERROR] Failed to load mask generator: {e}")
@@ -388,8 +388,7 @@ class Stage1ManualTestRunner:
                 img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
                 
                 # Extract z_lips
-                blendshapes_np = self._blendshapes[frame_idx] if self._blendshapes is not None else np.zeros(52, dtype=np.float32)
-                bs_tensor = torch.from_numpy(blendshapes_np).float().unsqueeze(0).to(self.device)
+                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
                 z_lips = self.lips_encoder(bs_tensor, img_tensor)
                 
                 # Create mask using same method as training
@@ -398,8 +397,8 @@ class Stage1ManualTestRunner:
                 # Masked input
                 img_masked = img_tensor * (1 - mask)
                 
-                # Reconstruct (pass mask to enforce disentanglement)
-                output = self.visual_editor(img_masked, img_tensor, z_lips, ref_mouth_mask=mask)
+                # Reconstruct — reference is unmasked (matches training, paper §3.1.1)
+                output = self.visual_editor(img_masked, img_tensor, z_lips)
 
                 # Convert back to numpy
                 output_np = output.cpu().squeeze(0).permute(1, 2, 0).numpy()
@@ -523,8 +522,7 @@ class Stage1ManualTestRunner:
                 
                 # Extract z_lips from source
                 src_frame_idx = int(src_frame_path.stem)
-                blendshapes_np = self._blendshapes[src_frame_idx] if self._blendshapes is not None else np.zeros(52, dtype=np.float32)
-                bs_tensor = torch.from_numpy(blendshapes_np).float().unsqueeze(0).to(self.device)
+                bs_tensor = torch.from_numpy(self._blendshapes[src_frame_idx]).float().unsqueeze(0).to(self.device)
                 z_lips = self.lips_encoder(bs_tensor, src_tensor)
                 all_z_lips.append(z_lips.clone())
                 
@@ -534,9 +532,8 @@ class Stage1ManualTestRunner:
                 print(f"    z_lips min: {z_lips.min().item():.6f}, max: {z_lips.max().item():.6f}")
                 
                 # Reconstruct: reference identity + source mouth
-                # CRITICAL: Pass mouth_mask to prevent reference from leaking mouth info
-                # Without this, ref_backbone sees full reference and ignores z_lips!
-                output = self.visual_editor(ref_masked, ref_tensor, z_lips, ref_mouth_mask=mask)
+                # Reference is unmasked (matches training, paper §3.1.1)
+                output = self.visual_editor(ref_masked, ref_tensor, z_lips)
                 all_outputs.append(output.clone())
                 
                 # Convert back
@@ -828,12 +825,11 @@ class Stage1ManualTestRunner:
                 img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
                 
                 # Extract z_lips and reconstruct
-                blendshapes_np = self._blendshapes[frame_idx] if self._blendshapes is not None else np.zeros(52, dtype=np.float32)
-                bs_tensor = torch.from_numpy(blendshapes_np).float().unsqueeze(0).to(self.device)
+                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
                 z_lips = self.lips_encoder(bs_tensor, img_tensor)
                 mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
                 img_masked = img_tensor * (1 - mask)
-                output = self.visual_editor(img_masked, img_tensor, z_lips, ref_mouth_mask=mask)
+                output = self.visual_editor(img_masked, img_tensor, z_lips)
 
                 # Compute PSNR in mouth region
                 mouth_orig = img_tensor[:, :, 160:200, 100:156]
