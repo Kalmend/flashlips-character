@@ -204,15 +204,15 @@ class LipsChangeTrainer:
         # Synthesise S̃ with frozen R_φ (still uses mask, as R_φ was trained)
         S_tilde = self._synthesize(S, reference, z_lips_sampled, mouth_mask)
 
-        # Choose direction: 2/3 → (S → S̃), 1/3 → (S̃ → S)
-        if torch.rand(1).item() < _REAL_TO_SYNTH_PROB:
-            source = S          # real frame — unmasked UNet input
-            target = S_tilde    # synthetic lip-altered frame
-            z_lips = z_lips_sampled
-        else:
-            source = S_tilde    # synthetic — unmasked UNet input
-            target = S          # real frame
-            z_lips = z_lips_actual
+        # Choose direction per element: 2/3 → (S → S̃), 1/3 → (S̃ → S)
+        # Per-element mixing ensures both directions appear in every batch,
+        # matching the paper's intent more closely than a per-batch coin flip.
+        direction = torch.rand(B, device=self.device) < _REAL_TO_SYNTH_PROB  # (B,)
+        d_img = direction[:, None, None, None]   # broadcast over C, H, W
+        d_z = direction[:, None]                 # broadcast over M
+        source = torch.where(d_img, S, S_tilde)
+        target = torch.where(d_img, S_tilde, S)
+        z_lips = torch.where(d_z, z_lips_sampled, z_lips_actual)
 
         # Target latent for latent-space loss terms
         with torch.no_grad():
@@ -416,7 +416,7 @@ class LipsChangeTrainer:
         # Load lips encoder
         if lips_encoder_checkpoint is not None:
             logger.info(f"Loading lips encoder from {lips_encoder_checkpoint}")
-            lips_encoder = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
+            lips_encoder = load_flashlips_encoder(lips_encoder_checkpoint, device=device).model
         else:
             from ..models.config import FLASHLIPS_ENCODER_CONFIG
             lips_encoder = FlashLipsEncoder(

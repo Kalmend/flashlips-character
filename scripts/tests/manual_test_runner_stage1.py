@@ -140,64 +140,26 @@ class Stage1ManualTestRunner:
     def _load_models(self):
         """Load Visual Editor and Lips Encoder models."""
         print(f"\n[INFO] Loading models on {self.device}...")
-        
+
         try:
-            from flash_lips.scripts.models import (
-                FlashLipsEncoder, VisualEditor,
-                load_flashlips_encoder, load_visual_editor
-            )
-            
-            # Load from checkpoint
+            from flash_lips.scripts.models.character_loader import load_character_models
+
             checkpoint_path = Path(self.checkpoint_path)
-            
-            # Determine if this is a directory with multiple checkpoints or a single file
-            if checkpoint_path.is_dir():
-                # Look for best, then latest, then final checkpoint
-                ve_ckpt = checkpoint_path / "visual_editor_best.pt"
-                le_ckpt = checkpoint_path / "lips_encoder_best.pt"
-                
-                if not ve_ckpt.exists():
-                    # Look for latest checkpoint
-                    latest_ve = sorted(checkpoint_path.glob("visual_editor_latest_epoch*.pt"))
-                    latest_le = sorted(checkpoint_path.glob("lips_encoder_latest_epoch*.pt"))
-                    if latest_ve and latest_le:
-                        ve_ckpt = latest_ve[-1]  # Get most recent
-                        le_ckpt = latest_le[-1]
-                    else:
-                        # Fall back to final
-                        ve_ckpt = checkpoint_path / "visual_editor_final.pt"
-                        le_ckpt = checkpoint_path / "lips_encoder_final.pt"
-                
-                if not ve_ckpt.exists():
-                    print(f"\n[ERROR] No trained checkpoint found in {checkpoint_path}")
-                    print("Available checkpoints:")
-                    checkpoints = list(checkpoint_path.glob("*.pt"))
-                    if checkpoints:
-                        for ckpt in sorted(checkpoints):
-                            print(f"  - {ckpt.name}")
-                    else:
-                        print(f"  (no .pt files found)")
-                    print("\nTrain a model first:")
-                    print(f"  python -m flash_lips.scripts.training.train_stage1 \\")
-                    print(f"      --character {self.character_name} --epochs 100")
-                    sys.exit(1)
-            else:
-                ve_ckpt = checkpoint_path
-                le_ckpt = checkpoint_path.parent / "lips_encoder_best.pt"
-            
-            print(f"  Loading Visual Editor from {ve_ckpt.name}")
-            ve_result = load_visual_editor(ve_ckpt, device=self.device)
-            self.visual_editor = ve_result.model
-            
-            print(f"  Loading Lips Encoder from {le_ckpt.name}")
-            le_result = load_flashlips_encoder(le_ckpt, device=self.device)
-            self.lips_encoder = le_result.model
-            
-            self.visual_editor.eval()
-            self.lips_encoder.eval()
-            
+            checkpoint_dir = checkpoint_path if checkpoint_path.is_dir() else checkpoint_path.parent
+
+            models = load_character_models(checkpoint_dir, device=self.device)
+
+            self.visual_editor = models.visual_editor
+            self.lips_encoder = models.lips_encoder
+
+            tag = f"[{models.editor_type}]"
+            print(f"  {tag} Visual Editor: {models.editor_path.name}")
+            print(f"  Lips Encoder:    {models.encoder_path.name}")
             print("  [OK] Models loaded successfully")
-            
+
+        except FileNotFoundError as e:
+            print(f"\n[ERROR] {e}")
+            sys.exit(1)
         except ImportError as e:
             print(f"\n[ERROR] Failed to import models: {e}")
             print("Ensure diffusers is installed: pip install diffusers")

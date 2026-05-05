@@ -13,6 +13,7 @@ character-specific lip-sync architecture:
 """
 
 from .audio_encoder import AudioCNNEncoder, AudioEncoder, MelSpectrogramEncoder
+from .character_loader import CharacterModels, load_character_models
 from .audio_predictor import AudioPipeline, AudioToLipsPredictor, TemporalConvBlock
 from .checkpoint_types import LipsEncoderCheckpoint, VisualEditorCheckpoint
 from .flashlips_encoder import (
@@ -50,6 +51,9 @@ __all__ = [
     "TemporalConvBlock",
     "AudioToLipsPredictor",
     "AudioPipeline",
+    # Character model loader
+    "CharacterModels",
+    "load_character_models",
     # Checkpoint types
     "LipsEncoderCheckpoint",
     "VisualEditorCheckpoint",

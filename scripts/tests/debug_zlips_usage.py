@@ -160,19 +160,12 @@ def check_zlips_gradient_flow(character_name: str, checkpoint_path: str):
         project_root = Path(__file__).parent.parent.parent.parent
         sys.path.insert(0, str(project_root))
         
-        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
-        
-        checkpoint_path = Path(checkpoint_path)
-        ve_ckpt = checkpoint_path / "visual_editor_best.pt"
-        le_ckpt = checkpoint_path / "lips_encoder_best.pt"
-        
-        if not ve_ckpt.exists():
-            ve_ckpt = checkpoint_path / "visual_editor_final.pt"
-            le_ckpt = checkpoint_path / "lips_encoder_final.pt"
-        
-        visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
-        
+        from flash_lips.scripts.models.character_loader import load_character_models
+
+        _models = load_character_models(Path(checkpoint_path), device=device)
+        visual_editor = _models.visual_editor
+        lips_encoder = _models.lips_encoder
+
         visual_editor.train()
         lips_encoder.train()
         
@@ -232,30 +225,20 @@ def check_zlips_sensitivity(character_name: str, checkpoint_path: str):
     
     try:
         
-        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
+        from flash_lips.scripts.models.character_loader import load_character_models
         from flash_lips.scripts.training.mask_generator import MaskGenerator
-        
-        checkpoint_path = Path(checkpoint_path)
-        ve_ckpt = checkpoint_path / "visual_editor_best.pt"
-        le_ckpt = checkpoint_path / "lips_encoder_best.pt"
-        
-        if not ve_ckpt.exists():
-            ve_ckpt = checkpoint_path / "visual_editor_final.pt"
-            le_ckpt = checkpoint_path / "lips_encoder_final.pt"
-        
-        visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
-        
-        visual_editor.eval()
-        lips_encoder.eval()
-        
+
+        _models = load_character_models(Path(checkpoint_path), device=device)
+        visual_editor = _models.visual_editor
+        lips_encoder = _models.lips_encoder
+
         # Load mask generator and blendshapes
         landmarks_path = data_path / "landmarks" / "landmarks.npy"
         landmarks = np.load(landmarks_path) if landmarks_path.exists() else None
         mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
         blendshapes_path = data_path / "landmarks" / "blendshapes.npy"
         blendshapes_data = np.load(blendshapes_path) if blendshapes_path.exists() else None
-        
+
     except Exception as e:
         print(f"[ERROR] Failed to load: {e}")
         import traceback
@@ -383,35 +366,24 @@ def check_reference_masking(character_name: str, checkpoint_path: str):
     output_dir.mkdir(parents=True, exist_ok=True)
     
     try:
-        
-        from flash_lips.scripts.models import load_flashlips_encoder, load_visual_editor
+        from flash_lips.scripts.models.character_loader import load_character_models
         from flash_lips.scripts.training.mask_generator import MaskGenerator
-        
-        checkpoint_path = Path(checkpoint_path)
-        ve_ckpt = checkpoint_path / "visual_editor_best.pt"
-        le_ckpt = checkpoint_path / "lips_encoder_best.pt"
-        
-        if not ve_ckpt.exists():
-            ve_ckpt = checkpoint_path / "visual_editor_final.pt"
-            le_ckpt = checkpoint_path / "lips_encoder_final.pt"
-        
-        visual_editor = load_visual_editor(ve_ckpt, device=device).model
-        lips_encoder = load_flashlips_encoder(le_ckpt, device=device).model
-        
-        visual_editor.eval()
-        lips_encoder.eval()
-        
+
+        _models = load_character_models(Path(checkpoint_path), device=device)
+        visual_editor = _models.visual_editor
+        lips_encoder = _models.lips_encoder
+
         # Load mask generator and blendshapes
         landmarks_path = data_path / "landmarks" / "landmarks.npy"
         landmarks = np.load(landmarks_path) if landmarks_path.exists() else None
         mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
         blendshapes_path = data_path / "landmarks" / "blendshapes.npy"
         blendshapes_data = np.load(blendshapes_path) if blendshapes_path.exists() else None
-        
+
     except Exception as e:
         print(f"[ERROR] Failed to load: {e}")
         return False
-    
+
     # Load two frames
     frames_dir = data_path / "frames"
     frames = sorted(frames_dir.glob("*.png"))
