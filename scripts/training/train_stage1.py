@@ -45,8 +45,6 @@ def train_stage1(
     device: Optional[torch.device] = None,
     resume_from: Optional[Path] = None,
     log_dir: Optional[Path] = None,
-    training_strategy: Optional[str] = None,
-    training_strategy_ratio: Optional[float] = None,
     gradient_accumulation_steps: int = 2,
     lr_schedule_pct: Optional[float] = None,
 ):
@@ -63,10 +61,6 @@ def train_stage1(
         device: Device to train on (auto-detect if None)
         resume_from: Path to checkpoint to resume from
         log_dir: Directory for TensorBoard logs
-        training_strategy: Training strategy ('self_only', 'alternate', 'both', 'ratio')
-            If None, uses config default ('alternate')
-        training_strategy_ratio: Percentage of cross-reconstruction for strategy='ratio' (0.0 to 1.0)
-            Examples: 0.3 = 30% cross, 0.5 = 50% cross (balanced), 0.7 = 70% cross
         gradient_accumulation_steps: Steps to accumulate gradients (effective batch = batch_size * steps)
     """
     # Setup logging
@@ -137,15 +131,7 @@ def train_stage1(
             lr=lr,
             output_dir=output_dir,
             log_dir=log_dir,
-            training_strategy=training_strategy,
-            training_strategy_ratio=training_strategy_ratio,
-            total_epochs=epochs,
-            lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
-        )
-        start_epoch = trainer.current_epoch + 1  # Continue from next epoch
-    else:
-        # Check for auto-resume from "latest" checkpoint (find highest epoch)
-        # Note: output_dir already includes character_name (set on line 203)
+
         checkpoint_dir = output_dir
         
         logger.info(f"Looking for checkpoints in: {checkpoint_dir.absolute()}")
@@ -171,8 +157,6 @@ def train_stage1(
                 lr=lr,
                 output_dir=output_dir,
                 log_dir=log_dir,
-                training_strategy=training_strategy,
-                training_strategy_ratio=training_strategy_ratio,
                 total_epochs=epochs,
                 lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
             )
@@ -216,8 +200,6 @@ def train_stage1(
                 device=device,
                 output_dir=output_dir,
                 log_dir=log_dir,
-                training_strategy=training_strategy,
-                training_strategy_ratio=training_strategy_ratio,
                 gradient_accumulation_steps=gradient_accumulation_steps,
                 total_epochs=epochs,
                 lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
@@ -238,18 +220,10 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-4, help="Learning rate")
     parser.add_argument("--resume", type=Path, help="Resume from specific checkpoint (auto-resumes from 'latest_epochXXX' if exists and not specified)")
     parser.add_argument("--log-dir", type=Path, help="TensorBoard log directory")
-    parser.add_argument("--strategy", type=str, default=None, help="Training strategy: 'self_only', 'alternate', 'both', 'ratio' (default: from config)")
-    parser.add_argument("--ratio", type=float, default=None, help="Percentage of cross-recon (0.0-1.0, e.g., 0.3=30%%, 0.5=50%%, 0.7=70%%, 1.0=100%%). Auto-selects strategy='ratio' if provided without --strategy.")
     parser.add_argument("--gradient-accumulation-steps", type=int, default=2, help="Gradient accumulation steps (default: 2, effective batch = batch_size * steps)")
-    parser.add_argument("--lr-schedule-pct", type=float, default=None, help="LR schedule percentage (warmup/patience as % of total epochs, default: from config)")
+    parser.add_argument("--lr-schedule-pct", type=float, default=None, help="LR schedule percentage (warmup/patience as %% of total epochs, default: from config)")
     
     args = parser.parse_args()
-    
-    # Auto-select "ratio" strategy if --ratio is provided without --strategy
-    strategy = args.strategy
-    if args.ratio is not None and args.strategy is None:
-        strategy = "ratio"
-        print(f"[INFO] Auto-selected strategy='ratio' because --ratio={args.ratio} was provided")
     
     train_stage1(
         character_name=args.character,
@@ -260,8 +234,6 @@ def main():
         lr=args.lr,
         resume_from=args.resume,
         log_dir=args.log_dir,
-        training_strategy=strategy,
-        training_strategy_ratio=args.ratio,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         lr_schedule_pct=args.lr_schedule_pct,
     )

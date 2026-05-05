@@ -56,7 +56,7 @@ class Stage1Trainer:
         device: Device to train on
         output_dir: Directory for checkpoints
         log_dir: Directory for TensorBoard logs
-        training_strategy: Training strategy ("self_only", "alternate", "both", "ratio") or TrainingStrategy instance
+        training_strategy: Optional[str] = None  (default: "self_only")
         gradient_accumulation_steps: Number of steps to accumulate gradients (default: 1)
         use_amp: Whether to use automatic mixed precision (default: True if CUDA)
         use_ema: Whether to use exponential moving average (default: True)
@@ -84,7 +84,6 @@ class Stage1Trainer:
         output_dir: Path,
         log_dir: Optional[Path] = None,
         training_strategy: Optional[str] = None,
-        training_strategy_ratio: Optional[float] = None,
         gradient_accumulation_steps: int = 1,
         use_amp: bool = None,
         use_ema: bool = True,
@@ -103,13 +102,8 @@ class Stage1Trainer:
         # Training strategy
         if training_strategy is None:
             training_strategy = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY
-        if training_strategy_ratio is None:
-            training_strategy_ratio = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_RATIO
         if isinstance(training_strategy, str):
-            if training_strategy == "ratio":
-                self.strategy = create_strategy(training_strategy, ratio=training_strategy_ratio)
-            else:
-                self.strategy = create_strategy(training_strategy)
+            self.strategy = create_strategy(training_strategy)
         else:
             self.strategy = training_strategy
         
@@ -207,39 +201,6 @@ class Stage1Trainer:
             update_ema_params(self.ema_lips_encoder, self.lips_encoder)
             update_ema_params(self.ema_visual_editor, self.visual_editor)
     
-    def _is_cross_reconstruction(self, batch_idx: int) -> bool:
-        """
-        Determine if batch uses cross-reconstruction based on strategy.
-        
-        This replicates the strategy's logic for tracking purposes.
-        
-        Args:
-            batch_idx: Current batch index
-        
-        Returns:
-            True if this batch uses cross-reconstruction, False for self-recon
-        """
-        from .training_strategy import RatioStrategy, BothPerBatchStrategy
-        
-        if isinstance(self.strategy, BothPerBatchStrategy):
-            # Both strategy does both per batch, report as "cross" for tracking
-            # since cross is the more important/informative signal
-            return True
-        elif isinstance(self.strategy, RatioStrategy):
-            # Replicate RatioStrategy logic
-            if self.strategy.self_only:
-                return False
-            elif self.strategy.cross_only:
-                return True
-            else:
-                # Cycle-based determination
-                effective_idx = batch_idx + self.current_epoch
-                position = effective_idx % self.strategy.cycle_length
-                return position >= (self.strategy.cycle_length - self.strategy.cross_count)
-        else:
-            # Unknown strategy, assume self for tracking
-            return False
-    
     def _apply_warmup_lr(self, epoch: int):
         """
         Apply learning rate warmup.
@@ -278,8 +239,6 @@ class Stage1Trainer:
         total_losses = {}
         n_batches = 0
         accumulation_count = 0
-        n_self = 0  # Track self-reconstruction batches
-        n_cross = 0  # Track cross-reconstruction batches
         
         total_batches = len(dataloader)
         
@@ -304,13 +263,6 @@ class Stage1Trainer:
             if blendshapes is not None:
                 blendshapes = blendshapes.to(self.device)
 
-            # Track whether this batch uses self or cross reconstruction
-            is_cross_batch = self._is_cross_reconstruction(batch_idx)
-            if is_cross_batch:
-                n_cross += 1
-            else:
-                n_self += 1
-            
             # Forward pass with AMP
             with torch.amp.autocast('cuda', enabled=self.use_amp):
                 # Use training strategy to compute losses
@@ -391,16 +343,12 @@ class Stage1Trainer:
                 'loss': f"{losses['total'].item():.4f}",
                 'l1_pix': f"{losses['l1_pixel_masked'].item():.4f}",
                 'lr': f"{current_lr:.2e}",
-                'self/cross': f"{n_self}/{n_cross}",
             })
             
             # Log to tensorboard
             global_step = self.current_epoch * len(dataloader) + batch_idx
             for key, value in losses.items():
                 self.writer.add_scalar(f'train/{key}', value.item(), global_step)
-        
-        # Log self/cross ratio
-        logger.info(f"Epoch {self.current_epoch}: {n_self} self-recon, {n_cross} cross-recon batches")
         
         # Average losses
         if n_batches == 0:
@@ -685,7 +633,6 @@ class Stage1Trainer:
         output_dir: Path = Path("checkpoints"),
         log_dir: Optional[Path] = None,
         training_strategy: Optional[str] = None,
-        training_strategy_ratio: Optional[float] = None,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
     ) -> "Stage1Trainer":
@@ -735,7 +682,6 @@ class Stage1Trainer:
             output_dir=output_dir,
             log_dir=log_dir,
             training_strategy=training_strategy,
-            training_strategy_ratio=training_strategy_ratio,
             total_epochs=total_epochs,
             lr_schedule_pct=lr_schedule_pct,
         )

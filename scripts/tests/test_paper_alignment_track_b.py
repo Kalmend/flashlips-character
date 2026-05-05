@@ -169,25 +169,24 @@ def _make_batch(B: int = 2):
 class TestD7NoRefMasking:
 
     def test_both_strategy_no_ref_mask_in_self_recon(self):
-        """BothPerBatchStrategy must pass ref_mouth_mask=None and not compute z_ref_masked."""
-        from flash_lips.scripts.training.training_strategy import BothPerBatchStrategy
+        """SelfReconStrategy.compute_losses must not reference z_ref_masked."""
+        from flash_lips.scripts.training.training_strategy import SelfReconStrategy
         import inspect
-        src = inspect.getsource(BothPerBatchStrategy.compute_losses)
+        src = inspect.getsource(SelfReconStrategy.compute_losses)
         assert "z_ref_masked" not in src, (
-            "BothPerBatchStrategy.compute_losses still references z_ref_masked — D7 not fixed"
+            "SelfReconStrategy.compute_losses still references z_ref_masked — D7 not fixed"
         )
         assert "ref_frame_masked" not in src or "lipschange" in src.lower(), (
-            "BothPerBatchStrategy.compute_losses still masks the reference frame — D7 not fixed"
+            "SelfReconStrategy.compute_losses still masks the reference frame — D7 not fixed"
         )
 
     def test_ratio_strategy_no_ref_mask_in_self_recon(self):
-        """RatioStrategy self-recon path must not mask the reference."""
-        from flash_lips.scripts.training.training_strategy import RatioStrategy
+        """SelfReconStrategy must not mask the reference."""
+        from flash_lips.scripts.training.training_strategy import SelfReconStrategy
         import inspect
-        src = inspect.getsource(RatioStrategy.compute_losses)
-        # The do_self branch should not contain z_ref_masked
+        src = inspect.getsource(SelfReconStrategy.compute_losses)
         assert "z_ref_masked" not in src, (
-            "RatioStrategy.compute_losses still references z_ref_masked — D7 not fixed"
+            "SelfReconStrategy.compute_losses still references z_ref_masked — D7 not fixed"
         )
 
     def test_visual_editor_forward_no_masking_comment(self):
@@ -201,12 +200,12 @@ class TestD7NoRefMasking:
 
     def test_ratio_self_recon_uses_unmasked_ref_latent(self):
         """
-        End-to-end: RatioStrategy self-recon forward must receive z_ref (unmasked)
+        End-to-end: SelfReconStrategy forward must receive z_ref (unmasked)
         for the reference, not a masked version.
         """
-        from flash_lips.scripts.training.training_strategy import RatioStrategy
+        from flash_lips.scripts.training.training_strategy import SelfReconStrategy
 
-        strategy = RatioStrategy(ratio=0.0)  # self-only
+        strategy = SelfReconStrategy()
         device = torch.device("cpu")
         B = 2
 

@@ -26,7 +26,6 @@ from PIL import Image
 from torch.utils.data import Dataset
 
 from .config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
-from ..training.mask_generator import MaskGenerator
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -150,6 +149,7 @@ class VisualEditorDataset(Dataset):
             )
         self._landmarks = np.load(self.landmarks_file)
         self._blendshapes = np.load(self.blendshapes_file)
+        from ..training.mask_generator import MaskGenerator
         self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
 
     def _load_frame(self, idx: int) -> torch.Tensor:

@@ -108,78 +108,14 @@ class VisualEditorConfig:
     # Prevents gradient issues with tiny/invalid lip masks
     # ═══════════════════════════════════════════════════════════════════
     LIPS_MASK_THRESHOLD: int = 100  # Minimum pixels for lips mask to be valid
-    
+
     # Training strategy
-    # ═══════════════════════════════════════════════════════════════════
-    # Controls how self-reconstruction and cross-reconstruction are combined.
-    #
-    # AVAILABLE STRATEGIES:
-    # ────────────────────
-    # - "self_only": Self-reconstruction only (fastest, may ignore z_lips)
-    #                Implemented as RatioStrategy(ratio=0.0) → 0% cross
-    # - "alternate": Alternates self/cross per batch (good balance, fast)
-    #                Implemented as RatioStrategy(ratio=0.5) → 50% cross
-    # - "ratio": Percentage-based cross-recon (0.0 to 1.0 range)
-    #            Pass ratio parameter: strategy="ratio" with ratio=0.3 → 30% cross
-    # - "both": Both self+cross every batch (best quality, ~2x slower)
-    #           Separate implementation using CROSS_RECON_WEIGHT for blending
-    #
-    # RECOMMENDED (with ColorJitter enabled):
-    # ───────────────────────────────────────
-    # ColorJitter augmentation (see ADR-005) breaks z_lips → color associations,
-    # making self-reconstruction viable. Cross-recon is optional insurance.
-    #
-    # - For FlashLips-aligned training: "self_only" (0% cross, ColorJitter handles disentanglement)
-    # - For conservative approach: "ratio" with ratio=0.3 (30% cross as safety net)
-    # - For debugging (no augmentation): "alternate" (50% cross)
-    # - For best quality (if you have time): "both" (computes both per batch)
-    #
-    # DEFAULT: "self_only" (FlashLips approach: self-recon + ColorJitter)
+    # Self-reconstruction (paper §3.1.1): z_lips extracted from blendshapes +
+    # mouth crop; visual editor reconstructs masked frame against original.
+    # ColorJitter (Appendix A.1) breaks z_lips→colour associations so no
+    # cross-reconstruction is needed for disentanglement.
     TRAINING_STRATEGY: str = "self_only"
-    
-    # Used when TRAINING_STRATEGY == "ratio"
-    # Percentage (0.0 to 1.0) of batches that use cross-reconstruction
-    # - 0.0: self-only (0% cross, fastest)
-    # - 0.3: conservative (30% cross, 70% self)
-    # - 0.5: balanced (50% cross, same as "alternate")
-    # - 0.7: aggressive (70% cross, 30% self)
-    # - 1.0: cross-only (100% cross, may be unstable)
-    TRAINING_STRATEGY_RATIO: float = 0.5
-    
-    # Reference masking in cross-reconstruction
-    # Cross-reconstruction training ratio
-    # ═══════════════════════════════════════════════════════════════════
-    # Controls balance between self-reconstruction and cross-reconstruction.
-    # This is CRITICAL for teaching z_lips to control mouth shape.
-    #
-    # FREEZE LIPS ENCODER DURING SELF-RECONSTRUCTION:
-    # ──────────────────────────────────────────────────
-    # When True: lips_encoder only receives gradients from cross-reconstruction.
-    # ColorJitter (see ADR-005) already prevents z_lips → color encoding,
-    # so this is typically False.
-    FREEZE_LIPS_ENCODER_SELF_RECON: bool = False
-    
-    # CROSS-RECONSTRUCTION:
-    # ──────────────────────────────────────────────────────
-    # Self-reconstruction + ColorJitter is the FlashLips-aligned approach:
-    # ColorJitter breaks z_lips → color associations (ADR-005), so cross-recon
-    # is not required for disentanglement. It can still be used as an
-    # additional training signal (see ADR-002).
-    #
-    # RECOMMENDED VALUES:
-    # ──────────────────
-    # - 0.0 = self-reconstruction only (BROKEN - z_lips ignored)
-    # - 0.3 = 70% self, 30% cross (conservative, use if training unstable)
-    # - 0.5 = balanced (DEFAULT - good starting point)
-    # - 0.7 = 30% self, 70% cross (aggressive, use if z_lips still ignored)
-    # - 1.0 = cross-reconstruction only (too aggressive, may not converge)
-    #
-    # NOTE: FlashLips paper doesn't explicitly mention this because they train
-    # on 100k+ videos with cross-identity pairs (Person A's mouth on Person B).
-    # For character-specific (single identity), cross-reconstruction is our
-    # equivalent mechanism to enforce disentanglement.
-    CROSS_RECON_WEIGHT: float = 0.5
-    
+
     # Loss weights (from FlashLips paper - Equation 9)
     # ═══════════════════════════════════════════════════════════════════
     # From FlashLips paper:
@@ -195,23 +131,6 @@ class VisualEditorConfig:
     LOSS_WEIGHT_VGG: float = 50.0                # Perceptual (FlashLips: 50)
     LOSS_WEIGHT_VGGFACE: float = 5.0             # Identity (FlashLips: 5)
     
-    
-    # Cross-reconstruction loss weights
-    # ═══════════════════════════════════════════════════════════════════
-    # FlashLips uses SAME weights for self-recon and cross-recon.
-    # Cross-recon works because:
-    # - ColorJitter prevents z_lips from encoding color/lighting
-    # - Latent space comparisons provide shape supervision
-    # - Pixel losses compare pred to different frames (mouth vs identity)
-    # ═══════════════════════════════════════════════════════════════════
-    CROSS_LOSS_WEIGHT_L1_LATENT: float = 0.1          # Non-mouth latent (FlashLips: 0.1)
-    CROSS_LOSS_WEIGHT_L1_LATENT_MASKED: float = 0.1   # Mouth latent (FlashLips: 0.1)
-    CROSS_LOSS_WEIGHT_L1_PIXEL_MASKED: float = 10.0   # Mouth pixels (FlashLips: 10)
-    CROSS_LOSS_WEIGHT_L1_PIXEL_LIPS: float = 100.0    # Lips pixels (FlashLips: 100)
-    CROSS_LOSS_WEIGHT_VGG: float = 50.0               # Perceptual (FlashLips: 50)
-    CROSS_LOSS_WEIGHT_VGGFACE: float = 5.0            # Identity (FlashLips: 5)
-    CROSS_LOSS_WEIGHT_VGG_MOUTH: float = 0.0          # Not used (FlashLips doesn't have separate mouth VGG)
-    # Learning rate schedule percentage
     # ═══════════════════════════════════════════════════════════════════
     # Controls warmup and scheduler patience as percentage of total epochs.
     # This ensures LR schedule scales proportionally with training duration.
