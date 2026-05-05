@@ -27,6 +27,7 @@ from typing import List
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as grad_checkpoint
 
 logger = logging.getLogger(__name__)
 
@@ -131,12 +132,14 @@ class FlashLipsUNet(nn.Module):
         in_channels: int = 52,
         out_channels: int = 4,
         num_groups: int = 32,
+        use_gradient_checkpointing: bool = False,
     ):
         super().__init__()
         
         self.in_channels = in_channels
         self.out_channels = out_channels
         self.num_groups = num_groups
+        self.use_gradient_checkpointing = use_gradient_checkpointing
         
         # Input projection: 52 → 384
         self.input_conv = nn.Conv2d(in_channels, 384, kernel_size=3, stride=1, padding=1)
@@ -228,8 +231,15 @@ class FlashLipsUNet(nn.Module):
         logger.info(
             f"FlashLipsUNet initialized: in={in_channels}, out={out_channels}, "
             f"params={self.get_param_count():,} (~{self.get_param_count() / 1e6:.1f}M)"
+            + (", gradient_checkpointing=ON" if use_gradient_checkpointing else "")
         )
     
+    def _run_block(self, block: nn.Module, x: torch.Tensor) -> torch.Tensor:
+        """Run a ResNet2D block, optionally with gradient checkpointing."""
+        if self.use_gradient_checkpointing and x.requires_grad:
+            return grad_checkpoint(block, x, use_reentrant=False)
+        return block(x)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Predict residual correction for latent space.
@@ -246,45 +256,45 @@ class FlashLipsUNet(nn.Module):
         
         # Down Block 1: 4×ResNet2D + 1×ResNet2D + AvgPool
         for block in self.down1_blocks:
-            x = block(x)  # (B, 384, 32, 32)
+            x = self._run_block(block, x)  # (B, 384, 32, 32)
         skip1 = x  # Save for skip connection
-        x = self.down1_res_downsample(x)
+        x = self._run_block(self.down1_res_downsample, x)
         x = self.down1_pool(x)  # (B, 384, 16, 16)
         
         # Down Block 2: 4×ResNet2D + 1×ResNet2D + AvgPool
         for block in self.down2_blocks:
-            x = block(x)  # (B, 512, 16, 16)
+            x = self._run_block(block, x)  # (B, 512, 16, 16)
         skip2 = x  # Save for skip connection
-        x = self.down2_res_downsample(x)
+        x = self._run_block(self.down2_res_downsample, x)
         x = self.down2_pool(x)  # (B, 512, 8, 8)
         
         # Down Block 3: 4×ResNet2D (no downsampling)
         for block in self.down3_blocks:
-            x = block(x)  # (B, 640, 8, 8)
+            x = self._run_block(block, x)  # (B, 640, 8, 8)
         skip3 = x  # Save for skip connection
         
         # Mid Block: 2×ResNet2D
         for block in self.mid_blocks:
-            x = block(x)  # (B, 640, 8, 8)
+            x = self._run_block(block, x)  # (B, 640, 8, 8)
         
         # Up Block 1: concat skip3 → 5×ResNet2D + 1×ResNet2D + Upsample
         x = torch.cat([x, skip3], dim=1)  # (B, 1280, 8, 8)
         for block in self.up1_blocks:
-            x = block(x)  # (B, 640, 8, 8)
-        x = self.up1_res_upsample(x)
+            x = self._run_block(block, x)  # (B, 640, 8, 8)
+        x = self._run_block(self.up1_res_upsample, x)
         x = self.up1_upsample(x)  # (B, 640, 16, 16)
         
         # Up Block 2: concat skip2 → 5×ResNet2D + 1×ResNet2D + Upsample
         x = torch.cat([x, skip2], dim=1)  # (B, 1152, 16, 16)
         for block in self.up2_blocks:
-            x = block(x)  # (B, 512, 16, 16)
-        x = self.up2_res_upsample(x)
+            x = self._run_block(block, x)  # (B, 512, 16, 16)
+        x = self._run_block(self.up2_res_upsample, x)
         x = self.up2_upsample(x)  # (B, 512, 32, 32)
         
         # Up Block 3: concat skip1 → 5×ResNet2D (no upsampling)
         x = torch.cat([x, skip1], dim=1)  # (B, 896, 32, 32)
         for block in self.up3_blocks:
-            x = block(x)  # (B, 384, 32, 32)
+            x = self._run_block(block, x)  # (B, 384, 32, 32)
         
         # Output projection: GN + SiLU + Conv
         x = self.output_norm(x)

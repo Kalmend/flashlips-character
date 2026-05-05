@@ -90,6 +90,8 @@ class Stage1Trainer:
         ema_decay: float = 0.999,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
+        use_compile: bool = True,
+        use_gradient_checkpointing: bool = False,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -121,6 +123,23 @@ class Stage1Trainer:
             use_amp = torch.cuda.is_available()
         self.use_amp = use_amp
         self.scaler = torch.amp.GradScaler('cuda') if use_amp else None
+
+        # Gradient checkpointing: applied at construction time via VisualEditor param.
+        # The flag is stored so _create_ema_model can replicate the setting.
+        self.use_gradient_checkpointing = use_gradient_checkpointing
+        if use_gradient_checkpointing and hasattr(visual_editor, 'unet'):
+            visual_editor.unet.use_gradient_checkpointing = True
+            logger.info("Gradient checkpointing enabled on UNet")
+
+        # torch.compile: traces the two trainable modules once and emits fused
+        # CUDA kernels. First batch is slow (~10s compilation); every subsequent
+        # batch is faster. Disabled on CPU (no benefit).
+        # EMA and criterion are NOT compiled (eval-only / infrequently called).
+        if use_compile and torch.cuda.is_available():
+            logger.info("Compiling lips_encoder and visual_editor.unet with torch.compile...")
+            self.lips_encoder = torch.compile(lips_encoder, mode='reduce-overhead')
+            visual_editor.unet = torch.compile(visual_editor.unet, mode='reduce-overhead')
+            logger.info("torch.compile done")
         
         # Exponential Moving Average for stable models
         self.use_ema = use_ema
@@ -154,7 +173,8 @@ class Stage1Trainer:
             f"Trainer initialized: strategy={self.strategy.get_description()}, "
             f"grad_accum={gradient_accumulation_steps}, "
             f"amp={use_amp}, ema={use_ema}, warmup={self.warmup_epochs} epochs ({lr_schedule_pct*100:.0f}%), "
-            f"cosine decay for remaining epochs"
+            f"cosine decay for remaining epochs, "
+            f"compile={use_compile}, grad_ckpt={use_gradient_checkpointing}"
         )
     
     def _create_ema_model(self, model: nn.Module) -> nn.Module:
@@ -169,6 +189,7 @@ class Stage1Trainer:
                 ref_proj_channels=model.ref_proj_channels,
                 unet_base_channels=model.unet_base_channels,
                 unet_channel_mults=model.unet_channel_mults,
+                use_gradient_checkpointing=False,  # EMA is eval-only; no backward needed
             )
             ema_model.ref_proj.load_state_dict(model.ref_proj.state_dict())
             ema_model.unet.load_state_dict(model.unet.state_dict())

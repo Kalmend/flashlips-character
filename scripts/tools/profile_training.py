@@ -23,6 +23,12 @@ Usage:
     # Also export a chrome://tracing JSON (open in chrome://tracing or Perfetto)
     python -m flash_lips.scripts.tools.profile_training --name <character> --torch-profile
 
+    # Benchmark gradient checkpointing VRAM/speed tradeoff
+    python -m flash_lips.scripts.tools.profile_training --name <character> --gradient-checkpointing
+
+    # Benchmark torch.compile speedup (first run is slow due to JIT)
+    python -m flash_lips.scripts.tools.profile_training --name <character> --compile
+
 Output:
     Console table with mean ± std timings (ms) and % of measured batch time.
     With --torch-profile: profile_<character>_<timestamp>.json in the CWD.
@@ -98,6 +104,8 @@ def profile_training_pipeline(
     n_profile_batches: int = 20,
     device: Optional[torch.device] = None,
     use_torch_profile: bool = False,
+    use_compile: bool = True,
+    use_gradient_checkpointing: bool = False,
 ) -> None:
     """Run a short profiling loop and print a per-stage timing breakdown."""
     from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
@@ -113,6 +121,8 @@ def profile_training_pipeline(
     logger.info(
         f"Profiling — character={character_name}  device={device}"
         f"  batch_size={batch_size}  num_workers={num_workers}"
+        + ("  compile=ON" if use_compile else "")
+        + ("  grad_ckpt=ON" if use_gradient_checkpointing else "")
     )
 
     # ---- Dataset & DataLoader -----------------------------------------------
@@ -136,6 +146,7 @@ def profile_training_pipeline(
         z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
         vae_model_id=VISUAL_EDITOR_CONFIG.VAE_MODEL_ID,
         freeze_vae=VISUAL_EDITOR_CONFIG.FREEZE_VAE,
+        use_gradient_checkpointing=use_gradient_checkpointing,
     ).to(device)
     visual_editor.train()
 
@@ -144,6 +155,11 @@ def profile_training_pipeline(
 
     trainable = list(lips_encoder.parameters()) + list(visual_editor.parameters())
     optimizer = torch.optim.AdamW(trainable, lr=1e-4)
+
+    if use_compile and torch.cuda.is_available():
+        logger.info("Compiling lips_encoder and visual_editor.unet (first batch will be slow)...")
+        lips_encoder = torch.compile(lips_encoder, mode='reduce-overhead')
+        visual_editor.unet = torch.compile(visual_editor.unet, mode='reduce-overhead')
 
     # ---- Timers (one per stage) ---------------------------------------------
     # DataLoader uses wall-clock only (no CUDA work happens here).
@@ -294,7 +310,8 @@ def profile_training_pipeline(
     print()
     print("=" * 78)
     print(f"  Training pipeline profile — {character_name}")
-    print(f"  device={device}  batch_size={batch_size}  num_workers={num_workers}  amp={use_amp}")
+    print(f"  device={device}  batch_size={batch_size}  num_workers={num_workers}  amp={use_amp}"
+          + ("  compile=ON" if use_compile else "") + ("  grad_ckpt=ON" if use_gradient_checkpointing else ""))
     print(f"  profiled {n_profile_batches} batches ({total_frames} frames after warmup)")
     print("=" * 78)
     print(f"  {'Stage':<20}  {'mean ± std':>32}  {'% batch':>8}")
@@ -406,6 +423,18 @@ def main():
         "--torch-profile", action="store_true",
         help="Export a chrome://tracing JSON via torch.profiler",
     )
+    parser.add_argument(
+        "--compile", action="store_true", default=True,
+        help="Apply torch.compile to UNet and LipsEncoder (default: on)",
+    )
+    parser.add_argument(
+        "--no-compile", dest="compile", action="store_false",
+        help="Disable torch.compile",
+    )
+    parser.add_argument(
+        "--gradient-checkpointing", action="store_true",
+        help="Enable gradient checkpointing on UNet (less VRAM, ~30%% slower backward)",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -418,6 +447,8 @@ def main():
         n_warmup_batches=args.warmup_batches,
         n_profile_batches=args.profile_batches,
         use_torch_profile=args.torch_profile,
+        use_compile=args.compile,
+        use_gradient_checkpointing=args.gradient_checkpointing,
     )
 
 

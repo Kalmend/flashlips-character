@@ -106,6 +106,7 @@ class VisualEditor(nn.Module):
         ref_proj_channels: int = VISUAL_EDITOR_CONFIG.REF_PROJ_CHANNELS,
         unet_base_channels: int = 128,
         unet_channel_mults: Tuple[int, ...] = (1, 2, 4),
+        use_gradient_checkpointing: bool = False,
     ):
         super().__init__()
         
@@ -119,6 +120,7 @@ class VisualEditor(nn.Module):
         self.ref_proj_channels = ref_proj_channels
         self.unet_base_channels = unet_base_channels
         self.unet_channel_mults = unet_channel_mults
+        self.use_gradient_checkpointing = use_gradient_checkpointing
         
         # Load SDXL VAE (auto-downloads from HuggingFace) unless provided
         if vae is None:
@@ -165,6 +167,7 @@ class VisualEditor(nn.Module):
             self.unet = FlashLipsUNet(
                 in_channels=unet_in_channels,
                 out_channels=vae_latent_channels,
+                use_gradient_checkpointing=use_gradient_checkpointing,
             )
             unet_type = "FlashLipsUNet (31 ResNet2D blocks)"
         else:

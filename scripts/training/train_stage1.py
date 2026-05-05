@@ -47,6 +47,8 @@ def train_stage1(
     log_dir: Optional[Path] = None,
     gradient_accumulation_steps: int = 2,
     lr_schedule_pct: Optional[float] = None,
+    use_compile: bool = True,
+    use_gradient_checkpointing: bool = False,
 ):
     """
     Train Stage 1: Lips Encoder + Visual Editor jointly.
@@ -181,7 +183,10 @@ def train_stage1(
             ).to(device)
             logger.info(f"Using FlashLipsEncoder ({z_lips_dim}D z_lips, mediapipe blendshapes)")
             
-            visual_editor = VisualEditor(z_lips_dim=z_lips_dim).to(device)
+            visual_editor = VisualEditor(
+                z_lips_dim=z_lips_dim,
+                use_gradient_checkpointing=use_gradient_checkpointing,
+            ).to(device)
             
             logger.info(
                 f"LipsEncoder: {lips_encoder.get_trainable_params():,} trainable params"
@@ -208,6 +213,8 @@ def train_stage1(
                 gradient_accumulation_steps=gradient_accumulation_steps,
                 total_epochs=epochs,
                 lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
+                use_compile=use_compile,
+                use_gradient_checkpointing=use_gradient_checkpointing,
             )
             start_epoch = 0
     
@@ -227,6 +234,9 @@ def main():
     parser.add_argument("--log-dir", type=Path, help="TensorBoard log directory")
     parser.add_argument("--gradient-accumulation-steps", type=int, default=2, help="Gradient accumulation steps (default: 2, effective batch = batch_size * steps)")
     parser.add_argument("--lr-schedule-pct", type=float, default=None, help="LR schedule percentage (warmup/patience as %% of total epochs, default: from config)")
+    parser.add_argument("--compile", action="store_true", default=True, help="torch.compile the UNet and LipsEncoder for ~15%% faster forward+backward (default: on; first batch is slow due to JIT compilation)")
+    parser.add_argument("--no-compile", dest="compile", action="store_false", help="Disable torch.compile (useful for debugging)")
+    parser.add_argument("--gradient-checkpointing", action="store_true", help="Enable gradient checkpointing on UNet: trade ~30%% more backward compute for ~40%% less activation VRAM, enabling larger batch sizes (e.g. batch_size=12 on a 16 GB GPU)")
     
     args = parser.parse_args()
     
@@ -241,6 +251,8 @@ def main():
         log_dir=args.log_dir,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         lr_schedule_pct=args.lr_schedule_pct,
+        use_compile=args.compile,
+        use_gradient_checkpointing=args.gradient_checkpointing,
     )
 
 
