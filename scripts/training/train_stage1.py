@@ -131,7 +131,12 @@ def train_stage1(
             lr=lr,
             output_dir=output_dir,
             log_dir=log_dir,
-
+            total_epochs=epochs,
+            lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
+        )
+        start_epoch = trainer.current_epoch + 1
+        logger.info(f"Resuming from epoch {trainer.current_epoch}, continuing to epoch {start_epoch}")
+    else:
         checkpoint_dir = output_dir
         
         logger.info(f"Looking for checkpoints in: {checkpoint_dir.absolute()}")
