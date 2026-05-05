@@ -110,7 +110,7 @@ else:
 if not blendshapes_path.exists():
     raise FileNotFoundError(
         f"Blendshapes not found: {blendshapes_path}. "
-        "Run: python -m flash_lips.scripts.data.extract_blendshapes --name <character>"
+        "Run: python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <character>"
     )
 self._blendshapes = np.load(blendshapes_path)
 ```

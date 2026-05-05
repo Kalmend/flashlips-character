@@ -81,7 +81,7 @@ class ManualTestRunner:
         if not self.base_path.exists():
             print(f"\n❌ Character data not found: {self.base_path}")
             print("Run the data preparation pipeline first:")
-            print(f"  python -m flash_lips.scripts.data.prepare_character --video VIDEO --name {character_name}")
+            print(f"  python -m flash_lips.scripts.preprocessing.prepare_character --video VIDEO --name {character_name}")
             sys.exit(1)
     
     def run_all_tests(self) -> TestReport:

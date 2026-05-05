@@ -17,7 +17,7 @@ from typing import Callable, Optional, Tuple
 
 import numpy as np
 
-from .config import CONFIG, VIDEO_EXTENSIONS
+from ..data.config import CONFIG, VIDEO_EXTENSIONS
 
 logger = logging.getLogger(__name__)
 

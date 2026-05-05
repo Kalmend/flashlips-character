@@ -11,209 +11,28 @@ Ticket: C1-3 (ticket_charspec_003_visual_editor.md)
 import argparse
 import logging
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Optional
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
-import cv2
-import numpy as np
 import torch
 import torch.nn as nn
-from PIL import Image
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
+from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
 from flash_lips.scripts.models import FlashLipsEncoder, VisualEditor
 from flash_lips.scripts.models.config import (
-    VISUAL_EDITOR_CONFIG, 
+    VISUAL_EDITOR_CONFIG,
     FLASHLIPS_ENCODER_CONFIG,
     get_z_lips_dim,
 )
 from flash_lips.scripts.training.losses import VisualEditorLoss
-from flash_lips.scripts.training.mask_generator import MaskGenerator
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 
 logger = logging.getLogger(__name__)
-
-
-class CharacterDataset(Dataset):
-    """
-    Dataset for character-specific training.
-    
-    Loads prepared data from C1-1 (Data Preparation):
-    - Face crops (256x256)
-    - Landmarks for mouth masking
-    - Reference pool for identity conditioning
-    
-    Args:
-        character_name: Name of character (data dir name)
-        data_root: Root directory for character data
-        split: Which split to use ('train', 'val', 'test')
-        mask_type: Type of masking ('mouth', 'lips', 'ellipse')
-        rng_seed: Random seed for deterministic reference selection (default: 42)
-    """
-    
-    def __init__(
-        self,
-        character_name: str,
-        data_root: Path = _ROOT / "data/characters",
-        split: str = "train",
-        mask_type: str = "ellipse",
-        rng_seed: int = 42,
-    ):
-        super().__init__()
-        self.character_name = character_name
-        self.data_dir = Path(data_root) / character_name
-        self.split = split
-        self.mask_type = mask_type
-        
-        # Create local RNG for deterministic reference selection
-        self.rng = np.random.RandomState(rng_seed)
-        
-        # Load split indices
-        split_file = self.data_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / f"{split}.txt"
-        if not split_file.exists():
-            raise FileNotFoundError(f"Split file not found: {split_file}")
-        
-        with open(split_file, 'r') as f:
-            self.frame_indices = [int(line.strip()) for line in f]
-        
-        # Fail fast: validate blendshapes exist before spawning workers.
-        # Zero-vector fallback is not an option — the expression branch would output
-        # only its bias for every frame, silently breaking z_lips quality.
-        self.landmarks_file = self.data_dir / "landmarks" / "landmarks.npy"
-        self.blendshapes_file = self.data_dir / "landmarks" / "blendshapes.npy"
-        if not self.blendshapes_file.exists():
-            raise FileNotFoundError(
-                f"Blendshapes not found: {self.blendshapes_file}. "
-                "Run: python -m flash_lips.scripts.data.extract_blendshapes "
-                f"--name {character_name}"
-            )
-        self._landmarks = None  # Lazy-loaded per worker (avoids Windows pickling overhead)
-        self._blendshapes = None  # Lazy-loaded per worker
-        self.mask_generator = None  # Created per worker on first access
-        
-        # Load reference pool indices
-        ref_indices_file = self.data_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
-        if not ref_indices_file.exists():
-            raise FileNotFoundError(
-                f"Reference pool not found: {ref_indices_file}. "
-                "Run data preparation first."
-            )
-        
-        with open(ref_indices_file, 'r') as f:
-            self.ref_indices = [int(line.strip()) for line in f]
-        
-        logger.info(
-            f"CharacterDataset loaded: {len(self.frame_indices)} {split} frames, "
-            f"{len(self.ref_indices)} reference frames"
-        )
-    
-    def __len__(self) -> int:
-        return len(self.frame_indices)
-    
-    def _ensure_mask_generator(self):
-        """
-        Lazy-load landmarks, blendshapes and create mask generator in worker process.
-
-        This avoids pickling the large arrays when spawning workers on Windows.
-        Each worker loads its own copy on first access instead.
-        """
-        if self.mask_generator is None:
-            if not self.landmarks_file.exists():
-                raise FileNotFoundError(
-                    f"Landmarks not found: {self.landmarks_file}. "
-                    "Run: python -m flash_lips.scripts.data.extract_landmarks --name "
-                    f"{self.landmarks_file.parents[1].name}"
-                )
-            self._landmarks = np.load(self.landmarks_file)
-            self._blendshapes = np.load(self.blendshapes_file)
-
-            self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
-    
-    def _load_frame(self, idx: int) -> torch.Tensor:
-        """
-        Load and normalize frame to [0, 1] range.
-        
-        Args:
-            idx: Frame index
-        
-        Returns:
-            img_tensor: Normalized image tensor (3, H, W)
-        """
-        frame_path = self.data_dir / "frames" / f"{idx:06d}.png"
-        
-        img = Image.open(frame_path).convert('RGB')
-        img_array = np.array(img, dtype=np.float32) / 255.0
-        
-        # Convert to tensor (C, H, W)
-        img_tensor = torch.from_numpy(img_array).permute(2, 0, 1)
-        
-        return img_tensor
-    
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
-        """
-        Get training sample.
-        
-        Returns:
-            Dictionary with keys:
-                - 'target': Full face (B, 3, 256, 256)
-                - 'target_masked': Face with mouth masked
-                - 'reference': Reference frame (same or different)
-                - 'mouth_mask': Binary mouth mask (B, 1, 256, 256)
-                - 'frame_idx': Original frame index
-        """
-        # Ensure mask generator is initialized in this worker
-        self._ensure_mask_generator()
-        
-        frame_idx = self.frame_indices[idx]
-        
-        # Load target frame
-        target = self._load_frame(frame_idx)
-        
-        # Create mouth mask
-        mouth_mask = self.mask_generator.create_mouth_mask(frame_idx)
-        
-        # Mask out mouth region (set to 0)
-        target_masked = target * (1.0 - mouth_mask)
-        
-        # Select random reference frame from reference pool (deterministic)
-        ref_idx = self.ref_indices[
-            self.rng.randint(0, len(self.ref_indices))
-        ]
-        reference = self._load_frame(ref_idx)
-        
-        # Reference mask (for loss bookkeeping; not applied to the reference before the UNet)
-        reference_mask = self.mask_generator.create_mouth_mask(ref_idx)
-        
-        # Create tight lips mask for L_lips loss (FlashLips paper)
-        # Returns zeros if landmarks unavailable or mask too small (τ_lips threshold)
-        lips_mask = self.mask_generator.create_lips_mask(frame_idx)
-
-        # Random horizontal flip — FlashLips Appendix A.1: p=0.5.
-        # All spatial tensors must flip together for consistency.
-        if self.rng.rand() < 0.5:
-            target = torch.flip(target, dims=[-1])
-            target_masked = torch.flip(target_masked, dims=[-1])
-            reference = torch.flip(reference, dims=[-1])
-            mouth_mask = torch.flip(mouth_mask, dims=[-1])
-            reference_mask = torch.flip(reference_mask, dims=[-1])
-            lips_mask = torch.flip(lips_mask, dims=[-1])
-        
-        result = {
-            'target': target,
-            'target_masked': target_masked,
-            'reference': reference,
-            'mouth_mask': mouth_mask,
-            'reference_mask': reference_mask,
-            'lips_mask': lips_mask,  # Tight lips mask for L_lips loss (zeros if invalid)
-            'frame_idx': frame_idx,
-            'blendshapes': torch.from_numpy(self._blendshapes[frame_idx]).float(),
-        }
-        
-        return result
 
 
 def train_stage1(
@@ -221,7 +40,7 @@ def train_stage1(
     data_root: Path = _ROOT / "data/characters",
     output_dir: Path = _ROOT / "checkpoints",
     epochs: int = 100,
-    batch_size: int = 4,  # Reduced from 8 to free GPU memory and improve bandwidth
+    batch_size: int = 4,
     lr: float = 1e-4,
     device: Optional[torch.device] = None,
     resume_from: Optional[Path] = None,
@@ -275,8 +94,8 @@ def train_stage1(
     writer = SummaryWriter(log_dir)
     
     # Create datasets
-    train_dataset = CharacterDataset(character_name, data_root, split='train')
-    val_dataset = CharacterDataset(character_name, data_root, split='val')
+    train_dataset = VisualEditorDataset(character_name, data_root, split='train')
+    val_dataset = VisualEditorDataset(character_name, data_root, split='val')
     
     train_loader = DataLoader(
         train_dataset,

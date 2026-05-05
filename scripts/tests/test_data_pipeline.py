@@ -35,7 +35,7 @@ class TestFaceExtraction:
     
     def test_face_extraction_result_dataclass(self):
         """Test FaceExtractionResult dataclass."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractionResult
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractionResult
         
         result = FaceExtractionResult(
             face_crop=np.zeros((256, 256, 3)),
@@ -53,7 +53,7 @@ class TestFaceExtraction:
     
     def test_face_extractor_initialization(self):
         """Test FaceExtractor can be initialized."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         extractor = FaceExtractor(target_size=256)
         
@@ -62,7 +62,7 @@ class TestFaceExtraction:
     
     def test_face_extraction_no_face(self, sample_frame):
         """Test face extraction returns None when no face detected."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         # Create a blank frame with no face
         blank_frame = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -82,7 +82,7 @@ class TestFaceExtraction:
     
     def test_face_extraction_multiple_faces_select_largest(self):
         """Test that largest face is selected when multiple faces present."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
         extractor = FaceExtractor(target_size=256)
@@ -115,7 +115,7 @@ class TestFaceExtraction:
     
     def test_apply_transform(self):
         """Test landmark transform application."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         extractor = FaceExtractor()
         
@@ -129,7 +129,7 @@ class TestFaceExtraction:
     
     def test_get_inverse_transform(self):
         """Test inverse transform computation."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         extractor = FaceExtractor()
         
@@ -151,7 +151,7 @@ class TestAudioFeatures:
     
     def test_mel_extractor_initialization(self):
         """Test MelExtractor initialization."""
-        from flash_lips.scripts.data.audio_features import MelExtractor
+        from flash_lips.scripts.preprocessing.audio_features import MelExtractor
         
         extractor = MelExtractor(n_mels=80, sample_rate=16000)
         
@@ -161,7 +161,7 @@ class TestAudioFeatures:
     
     def test_mel_extraction_shape(self, sample_audio_waveform):
         """Test mel extraction output shape."""
-        from flash_lips.scripts.data.audio_features import MelExtractor
+        from flash_lips.scripts.preprocessing.audio_features import MelExtractor
         
         waveform, sr = sample_audio_waveform
         extractor = MelExtractor(n_mels=80, sample_rate=sr)
@@ -174,7 +174,7 @@ class TestAudioFeatures:
     
     def test_mel_extraction_range(self, sample_audio_waveform):
         """Test mel values are in expected dB range."""
-        from flash_lips.scripts.data.audio_features import MelExtractor
+        from flash_lips.scripts.preprocessing.audio_features import MelExtractor
         
         waveform, sr = sample_audio_waveform
         extractor = MelExtractor(n_mels=80, sample_rate=sr, normalize=True, db_scale=True)
@@ -188,7 +188,7 @@ class TestAudioFeatures:
     
     def test_mel_alignment_to_video_fps(self, sample_audio_waveform):
         """Test mel feature alignment to video FPS."""
-        from flash_lips.scripts.data.audio_features import MelExtractor
+        from flash_lips.scripts.preprocessing.audio_features import MelExtractor
         
         waveform, sr = sample_audio_waveform
         extractor = MelExtractor(n_mels=80, sample_rate=sr)
@@ -208,7 +208,7 @@ class TestAudioFeatures:
     
     def test_audio_duration(self, sample_audio_waveform):
         """Test audio duration calculation."""
-        from flash_lips.scripts.data.audio_features import MelExtractor
+        from flash_lips.scripts.preprocessing.audio_features import MelExtractor
         
         waveform, sr = sample_audio_waveform
         extractor = MelExtractor(n_mels=80, sample_rate=sr)
@@ -228,7 +228,7 @@ class TestReferenceSelection:
     
     def test_reference_selection_count(self, sample_landmarks):
         """Test that correct number of references are selected."""
-        from flash_lips.scripts.data.reference_selection import select_diverse_references
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
         
         # Create 100 frames of landmarks using local RNG
         rng = np.random.default_rng(42)
@@ -242,7 +242,7 @@ class TestReferenceSelection:
     
     def test_reference_selection_unique(self, sample_landmarks):
         """Test that all selected indices are unique."""
-        from flash_lips.scripts.data.reference_selection import select_diverse_references
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
         
         rng = np.random.default_rng(42)
         landmarks = np.tile(sample_landmarks, (100, 1, 1))
@@ -254,7 +254,7 @@ class TestReferenceSelection:
     
     def test_reference_selection_deterministic(self, sample_landmarks):
         """Test that selection is deterministic with same seed."""
-        from flash_lips.scripts.data.reference_selection import select_diverse_references
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
         
         # Create landmarks using local RNG for reproducibility
         rng = np.random.default_rng(42)
@@ -269,7 +269,7 @@ class TestReferenceSelection:
     
     def test_reference_selection_methods(self, sample_landmarks):
         """Test different selection methods."""
-        from flash_lips.scripts.data.reference_selection import select_diverse_references
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
         
         rng = np.random.default_rng(42)
         landmarks = np.tile(sample_landmarks, (100, 1, 1))
@@ -290,7 +290,7 @@ class TestTrainValSplit:
     
     def test_split_no_overlap(self, temp_dir):
         """Test that splits have no overlapping frames."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test",
@@ -314,7 +314,7 @@ class TestTrainValSplit:
     
     def test_split_coverage(self, temp_dir):
         """Test that all frames are in exactly one split."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test",
@@ -334,7 +334,7 @@ class TestTrainValSplit:
     
     def test_split_deterministic_with_seed(self, temp_dir):
         """Test that splits are deterministic with same seed."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         # Create two pipelines with same data
         pipeline1 = CharacterDataPipeline(
@@ -371,7 +371,7 @@ class TestIntegration:
     
     def test_pipeline_short_video(self, sample_video, temp_dir):
         """Test full pipeline on short test video."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test_char",
@@ -401,7 +401,7 @@ class TestIntegration:
     
     def test_pipeline_output_structure(self, temp_dir):
         """Test that output directory structure is created correctly."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test_structure",
@@ -417,7 +417,7 @@ class TestIntegration:
     
     def test_pipeline_metadata_valid(self, temp_dir):
         """Test that metadata.json is valid JSON with required fields."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test_metadata",
@@ -449,7 +449,7 @@ class TestIntegration:
     def test_pipeline_metadata_preserves_created_at(self, temp_dir):
         """Test that created_at is preserved on subsequent saves."""
         import time
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test_created_at",
@@ -486,7 +486,7 @@ class TestIntegration:
     
     def test_pipeline_confidences_saved(self, temp_dir):
         """Test that detection confidences are saved alongside landmarks."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test_confidences",
@@ -522,7 +522,7 @@ class TestEdgeCases:
     
     def test_video_low_resolution(self, temp_dir):
         """Test handling of low resolution video."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         # Create a 240p video
         video_path = Path(temp_dir) / "low_res.mp4"
@@ -551,7 +551,7 @@ class TestEdgeCases:
     
     def test_empty_landmarks(self):
         """Test reference selection with empty landmarks."""
-        from flash_lips.scripts.data.reference_selection import select_diverse_references
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
         
         empty_landmarks = np.array([])
         indices = select_diverse_references(empty_landmarks, n_references=10)
@@ -560,7 +560,7 @@ class TestEdgeCases:
     
     def test_frame_occlusion(self, sample_frame):
         """Test face extraction on occluded frame."""
-        from flash_lips.scripts.data.face_extraction import FaceExtractor
+        from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
         
         # Add heavy occlusion to frame
         occluded_frame = sample_frame.copy()
@@ -589,7 +589,7 @@ class TestCLI:
     
     def test_find_videos_single(self, sample_video):
         """Test find_videos with single video path."""
-        from flash_lips.scripts.data.prepare_character import find_videos
+        from flash_lips.scripts.preprocessing.prepare_character import find_videos
         
         videos = find_videos(video_path=str(sample_video))
         assert len(videos) == 1
@@ -597,7 +597,7 @@ class TestCLI:
     
     def test_find_videos_directory(self, temp_dir, sample_video):
         """Test find_videos with directory."""
-        from flash_lips.scripts.data.prepare_character import find_videos
+        from flash_lips.scripts.preprocessing.prepare_character import find_videos
         
         # Move sample video to temp dir
         video_dest = Path(temp_dir) / "video.mp4"
@@ -608,7 +608,7 @@ class TestCLI:
     
     def test_find_videos_nonexistent(self):
         """Test find_videos with nonexistent path."""
-        from flash_lips.scripts.data.prepare_character import find_videos
+        from flash_lips.scripts.preprocessing.prepare_character import find_videos
         
         videos = find_videos(video_path="/nonexistent/video.mp4")
         assert len(videos) == 0
@@ -645,7 +645,7 @@ class TestPerformance:
     
     def test_processing_speed(self, sample_video, temp_dir):
         """Test that processing meets speed requirements."""
-        from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="perf_test",

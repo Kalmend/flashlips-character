@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from .config import CONFIG, FILES
+from ..data.config import CONFIG, FILES
 from .face_extraction import FaceExtractor
 from .audio_features import MelExtractor
 from .reference_selection import select_diverse_references
@@ -760,7 +760,7 @@ class CharacterDataPipeline:
         Returns:
             Tuple of (train_indices, val_indices, test_indices)
         """
-        from .stage2_data_pipeline import Stage2DataPipeline
+        from .audio_sequence_pipeline import AudioSequencePipeline
         
         # Check that Stage 1 data exists
         source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
@@ -789,7 +789,7 @@ class CharacterDataPipeline:
         logger.info(f"Using FPS values: original={original_fps:.2f}, effective={effective_fps:.2f}")
         
         # Create Stage 2 pipeline and run
-        stage2_pipeline = Stage2DataPipeline(self.output_dir, CONFIG, effective_fps, original_fps)
+        stage2_pipeline = AudioSequencePipeline(self.output_dir, CONFIG, effective_fps, original_fps)
         results = stage2_pipeline.run_full_pipeline(
             val_ratio=val_ratio,
             test_ratio=test_ratio,

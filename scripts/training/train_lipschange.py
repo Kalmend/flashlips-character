@@ -74,11 +74,11 @@ def train_lipschange(
 
     # Re-use the Stage 1 dataset (same frames / masks / blendshapes)
     from torch.utils.data import DataLoader
-    from flash_lips.scripts.training.train_stage1 import CharacterDataset
+    from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
     from flash_lips.scripts.training.lipschange_trainer import LipsChangeTrainer
 
-    train_dataset = CharacterDataset(character_name, data_root, split="train")
-    val_dataset = CharacterDataset(character_name, data_root, split="val")
+    train_dataset = VisualEditorDataset(character_name, data_root, split="train")
+    val_dataset = VisualEditorDataset(character_name, data_root, split="val")
 
     train_loader = DataLoader(
         train_dataset,

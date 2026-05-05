@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 def test_face_extraction_real(video_path: str, max_frames: int = 10) -> dict:
     """Test face extraction on real video frames."""
-    from flash_lips.scripts.data.face_extraction import FaceExtractor
+    from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
     
     logger.info("=" * 60)
     logger.info("TEST: Face Extraction (Real InsightFace)")
@@ -111,7 +111,7 @@ def test_face_extraction_real(video_path: str, max_frames: int = 10) -> dict:
 
 def test_audio_extraction_real(video_path: str) -> dict:
     """Test audio/mel extraction on real video."""
-    from flash_lips.scripts.data.audio_features import MelExtractor
+    from flash_lips.scripts.preprocessing.audio_features import MelExtractor
     
     logger.info("=" * 60)
     logger.info("TEST: Audio/Mel Extraction (Real librosa)")
@@ -152,7 +152,7 @@ def test_full_pipeline_real(
     keep_output: bool = False,
 ) -> dict:
     """Test the full pipeline on real data."""
-    from flash_lips.scripts.data.character_data_pipeline import CharacterDataPipeline
+    from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
     
     logger.info("=" * 60)
     logger.info("TEST: Full Pipeline (Real Data)")
@@ -251,7 +251,7 @@ def test_full_pipeline_real(
 
 def test_visual_inspection(video_path: str, output_dir: str = "test_visual_output"):
     """Generate visual outputs for manual inspection."""
-    from flash_lips.scripts.data.face_extraction import FaceExtractor
+    from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
     
     logger.info("=" * 60)
     logger.info("TEST: Visual Inspection Outputs")

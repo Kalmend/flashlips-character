@@ -98,7 +98,7 @@ class Stage1ManualTestRunner:
         if not self.data_path.exists():
             print(f"\n[ERROR] Character data not found: {self.data_path}")
             print("Run the data preparation pipeline first:")
-            print(f"  python -m flash_lips.scripts.data.prepare_character --video VIDEO --name {character_name}")
+            print(f"  python -m flash_lips.scripts.preprocessing.prepare_character --video VIDEO --name {character_name}")
             sys.exit(1)
         
         # Load models and mask generator
@@ -128,7 +128,7 @@ class Stage1ManualTestRunner:
             blendshapes_path = self.data_path / "landmarks" / "blendshapes.npy"
             if not blendshapes_path.exists():
                 print(f"  [ERROR] Blendshapes not found: {blendshapes_path}")
-                print(f"  Run: python -m flash_lips.scripts.data.extract_blendshapes --name <character>")
+                print(f"  Run: python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <character>")
                 sys.exit(1)
             self._blendshapes = np.load(blendshapes_path)
             print(f"  [OK] Loaded blendshapes: {self._blendshapes.shape}")

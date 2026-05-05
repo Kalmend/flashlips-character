@@ -23,7 +23,7 @@ import logging
 
 import numpy as np
 
-from .config import PipelineConfig
+from ..data.config import PipelineConfig
 from ..utils.audio_quality import (
     detect_audio_presence_webrtc,
     detect_silence_gaps,
@@ -39,7 +39,7 @@ from ..utils.chunking import (
 logger = logging.getLogger(__name__)
 
 
-class Stage2DataPipeline:
+class AudioSequencePipeline:
     """
     Stage 2 audio-aware data preparation pipeline.
     
@@ -522,5 +522,5 @@ def prepare_stage2_data(character_dir: Path, config: PipelineConfig, effective_f
     Returns:
         Stage 2 pipeline results dictionary
     """
-    pipeline = Stage2DataPipeline(character_dir, config, effective_fps, original_fps)
+    pipeline = AudioSequencePipeline(character_dir, config, effective_fps, original_fps)
     return pipeline.run_full_pipeline()

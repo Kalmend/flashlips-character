@@ -264,10 +264,10 @@ class TestD8HorizontalFlip:
 
     def _run_dataset_getitem_with_seed(self, rng_state_val: int):
         """
-        Exercise CharacterDataset.__getitem__ using a mock filesystem.
+        Exercise VisualEditorDataset.__getitem__ using a mock filesystem.
         Injects the numpy RNG state so we can force a flip.
         """
-        from flash_lips.scripts.training.train_stage1 import CharacterDataset
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
         import tempfile, os
 
         # Build a minimal fake character directory
@@ -308,7 +308,7 @@ class TestD8HorizontalFlip:
             np.save(str(landmarks_dir / "landmarks.npy"), lm)
             (ref_dir / "reference_indices.txt").write_text("0\n")
 
-            ds = CharacterDataset("test_char", data_root=tmp, split="train")
+            ds = VisualEditorDataset("test_char", data_root=tmp, split="train")
 
             # Force the RNG to a state that will NOT flip (rand() < 0.5 → False)
             rng_no_flip = np.random.RandomState(rng_state_val)

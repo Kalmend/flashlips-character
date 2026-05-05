@@ -14,8 +14,8 @@ Detection failures are handled by interpolation from the nearest valid neighbour
 neighbours also failed) fall back to zeros.
 
 Usage:
-    python -m flash_lips.scripts.data.extract_blendshapes --name long_character
-    python -m flash_lips.scripts.data.extract_blendshapes --name long_character --overwrite
+    python -m flash_lips.scripts.preprocessing.extract_blendshapes --name long_character
+    python -m flash_lips.scripts.preprocessing.extract_blendshapes --name long_character --overwrite
 """
 
 import argparse

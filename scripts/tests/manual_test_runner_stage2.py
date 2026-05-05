@@ -101,7 +101,7 @@ class Stage2ManualTestRunner:
         if not self.data_path.exists():
             print(f"\n❌ Character data not found: {self.data_path}")
             print("Run the data preparation pipeline first:")
-            print(f"  python -m flash_lips.scripts.data.prepare_character --video VIDEO --name {character_name}")
+            print(f"  python -m flash_lips.scripts.preprocessing.prepare_character --video VIDEO --name {character_name}")
             sys.exit(1)
         
         # Load models

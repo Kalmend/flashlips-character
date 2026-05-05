@@ -32,7 +32,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
-from .config import CONFIG, VIDEO_EXTENSIONS
+from ..data.config import CONFIG, VIDEO_EXTENSIONS
 from .character_data_pipeline import CharacterDataPipeline, ProcessingStats
 
 # Set up rich console

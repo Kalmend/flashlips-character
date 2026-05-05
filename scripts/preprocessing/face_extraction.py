@@ -17,7 +17,7 @@ from typing import Optional, Tuple, List
 import cv2
 import numpy as np
 
-from .config import CONFIG
+from ..data.config import CONFIG
 
 logger = logging.getLogger(__name__)
 

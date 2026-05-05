@@ -1,40 +1,25 @@
 """
-Data preparation pipeline for character-specific lip-sync.
+Runtime data package — imported by training code.
 
-This package provides tools for:
-- Face extraction and alignment
-- Audio feature extraction (mel spectrograms)
-- Reference frame selection
-- Train/val/test split creation
+Contains:
+    VisualEditorDataset     Per-frame dataset for Stage 1 training
+    AudioPredictorDataset   Chunk-based dataset for Stage 2 training
+    CONFIG, FILES           Shared pipeline configuration constants
 
-Lazy imports are used to avoid loading heavy dependencies (insightface, librosa)
-when the module is just imported for type checking or documentation.
-
-Usage:
-    from flash_lips.scripts.data import FaceExtractor, MelExtractor
-    from flash_lips.scripts.data import CharacterDataPipeline
-    from flash_lips.scripts.data import CONFIG, FILES
+For data preparation (run once before training), see scripts.preprocessing.
 """
 
-# Configuration is lightweight, import directly
 from .config import CONFIG, FILES, VIDEO_EXTENSIONS, AUDIO_EXTENSIONS
+from .visual_editor_dataset import VisualEditorDataset
+from .audio_predictor_dataset import AudioPredictorDataset
 
 __all__ = [
-    # Configuration
     "CONFIG",
     "FILES",
     "VIDEO_EXTENSIONS",
     "AUDIO_EXTENSIONS",
-    # Face extraction
-    "FaceExtractor",
-    "extract_aligned_face",
-    # Audio features
-    "MelExtractor",
-    "extract_mel_features",
-    # Reference selection
-    "select_diverse_references",
-    # Pipeline
-    "CharacterDataPipeline",
+    "VisualEditorDataset",
+    "AudioPredictorDataset",
 ]
 
 
