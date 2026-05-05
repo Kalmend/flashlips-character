@@ -82,6 +82,21 @@ class VisualEditorDataset(Dataset):
         with open(split_file) as f:
             self.frame_indices = [int(line.strip()) for line in f]
 
+        # --- Frame integrity check ---
+        # If any frame referenced by the split file is missing on disk, the split
+        # files are stale (frames were deleted without running sync_character_data).
+        frames_dir = self.data_dir / "frames"
+        existing_frames = {int(p.stem) for p in frames_dir.glob("*.png")}
+        missing = [i for i in self.frame_indices if i not in existing_frames]
+        if missing:
+            raise FileNotFoundError(
+                f"{len(missing)} frame(s) in {split}.txt are missing from disk "
+                f"(e.g. {missing[:5]}{' ...' if len(missing) > 5 else ''}).  "
+                f"Did you delete frames manually?  Run:\n"
+                f"    python -m flash_lips.scripts.tools.sync_character_data "
+                f"--name {character_name}"
+            )
+
         # --- Blendshapes (fail fast) ---
         self.landmarks_file = self.data_dir / "landmarks" / "landmarks.npy"
         self.blendshapes_file = self.data_dir / "landmarks" / "blendshapes.npy"
