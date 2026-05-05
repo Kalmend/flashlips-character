@@ -157,9 +157,16 @@ def profile_training_pipeline(
     optimizer = torch.optim.AdamW(trainable, lr=1e-4)
 
     if use_compile and torch.cuda.is_available():
-        logger.info("Compiling lips_encoder and visual_editor.unet (first batch will be slow)...")
-        lips_encoder = torch.compile(lips_encoder, mode='reduce-overhead')
-        visual_editor.unet = torch.compile(visual_editor.unet, mode='reduce-overhead')
+        try:
+            import triton  # noqa: F401
+            backend_desc = "inductor/reduce-overhead"
+            _compile = lambda m: torch.compile(m, mode='reduce-overhead')  # noqa: E731
+        except ImportError:
+            backend_desc = "cudagraphs (Triton not available)"
+            _compile = lambda m: torch.compile(m, backend='cudagraphs')  # noqa: E731
+        logger.info("Compiling lips_encoder and visual_editor.unet (%s, first batch will be slow)...", backend_desc)
+        lips_encoder = _compile(lips_encoder)
+        visual_editor.unet = _compile(visual_editor.unet)
 
     # ---- Timers (one per stage) ---------------------------------------------
     # DataLoader uses wall-clock only (no CUDA work happens here).

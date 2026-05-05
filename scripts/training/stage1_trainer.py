@@ -15,6 +15,21 @@ from typing import Dict, Optional
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+
+
+def _compile(model: torch.nn.Module) -> torch.nn.Module:
+    """torch.compile with inductor when Triton is available, else CUDA Graphs.
+
+    - reduce-overhead (inductor): fused CUDA kernels via Triton — fastest, but
+      Triton is not available on Windows.
+    - cudagraphs: replays the captured CUDA Graph — same latency reduction,
+      no Triton required.
+    """
+    try:
+        import triton  # noqa: F401  (presence check only)
+        return torch.compile(model, mode='reduce-overhead')
+    except ImportError:
+        return torch.compile(model, backend='cudagraphs')
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
@@ -136,9 +151,14 @@ class Stage1Trainer:
         # batch is faster. Disabled on CPU (no benefit).
         # EMA and criterion are NOT compiled (eval-only / infrequently called).
         if use_compile and torch.cuda.is_available():
-            logger.info("Compiling lips_encoder and visual_editor.unet with torch.compile...")
-            self.lips_encoder = torch.compile(lips_encoder, mode='reduce-overhead')
-            visual_editor.unet = torch.compile(visual_editor.unet, mode='reduce-overhead')
+            try:
+                import triton  # noqa: F401
+                backend_desc = "inductor/reduce-overhead"
+            except ImportError:
+                backend_desc = "cudagraphs (Triton not available)"
+            logger.info("Compiling lips_encoder and visual_editor.unet (%s)...", backend_desc)
+            self.lips_encoder = _compile(lips_encoder)
+            visual_editor.unet = _compile(visual_editor.unet)
             logger.info("torch.compile done")
         
         # Exponential Moving Average for stable models
