@@ -7,6 +7,7 @@ not imported at training time; training code imports only from scripts.data.
 Typical run order:
     1. python -m flash_lips.scripts.preprocessing.prepare_character --video <path> --name <name>
     2. python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <name>
+    3. python -m flash_lips.scripts.preprocessing.precompute_latents --name <name>
 
 Entry points:
     CharacterDataPipeline   Core pipeline: video → frames, landmarks, audio, references

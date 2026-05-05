@@ -101,6 +101,9 @@ class TrainingStrategy(ABC):
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
+        z_gt: Optional[torch.Tensor] = None,
+        z_gt_masked: Optional[torch.Tensor] = None,
+        z_ref: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
@@ -121,6 +124,10 @@ class TrainingStrategy(ABC):
             blendshapes: (B, 52) MediaPipe blendshape coefficients for the GT frame.
                          Pre-extracted by extract_blendshapes.py and loaded by the dataset.
                          If None, the encoder must fall back gracefully (zeros).
+            z_gt: Pre-computed VAE latent of gt_frame (B, 4, 32, 32). When provided
+                  the frozen VAE encode call is skipped (saves ~100 ms/batch).
+            z_gt_masked: Pre-computed VAE latent of gt_frame_masked. Same shape.
+            z_ref: Pre-computed VAE latent of ref_frame. Same shape.
 
         Returns:
             Dictionary of losses (must include 'total')
@@ -169,6 +176,9 @@ class SelfReconStrategy(TrainingStrategy):
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
+        z_gt: Optional[torch.Tensor] = None,
+        z_gt_masked: Optional[torch.Tensor] = None,
+        z_ref: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         # ColorJitter applied to GT before extracting z_lips (FlashLips Appendix A.1):
         # breaks any z_lips→colour association. Loss compares against ORIGINAL gt_frame.
@@ -181,10 +191,15 @@ class SelfReconStrategy(TrainingStrategy):
 
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
 
+        # Use pre-computed latents when available (eliminates 3 frozen VAE encodes).
+        # Fall back to on-the-fly encoding when running without precompute_latents.
         with torch.no_grad():
-            z_gt = visual_editor.encode(gt_frame, deterministic=True)
-            z_ref = visual_editor.encode(ref_frame, deterministic=True)
-            z_gt_masked = visual_editor.encode(gt_frame_masked, deterministic=True)
+            if z_gt is None:
+                z_gt = visual_editor.encode(gt_frame, deterministic=True)
+            if z_ref is None:
+                z_ref = visual_editor.encode(ref_frame, deterministic=True)
+            if z_gt_masked is None:
+                z_gt_masked = visual_editor.encode(gt_frame_masked, deterministic=True)
 
         # Paper §3.1.1: reference is used unmasked.
         out = visual_editor(

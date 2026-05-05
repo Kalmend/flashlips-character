@@ -1,0 +1,227 @@
+"""
+Pre-compute VAE latents for all character frames.
+
+The frozen SDXL VAE encodes three tensors every training batch
+(target, masked-target, reference) — 32% of batch time on a typical GPU.
+Running them once and storing the results eliminates that cost entirely.
+
+Two files are written per character:
+    data/characters/{name}/latents/latents.npy
+        fp16, shape (max_stem+1, 4, 32, 32)
+        Row i = VAE latent of frame 000000{i:06d}.png
+
+    data/characters/{name}/latents/latents_masked.npy
+        fp16, same shape
+        Row i = VAE latent of the same frame with the mouth region zeroed
+
+Both files share the same stem-indexed layout as blendshapes.npy.
+Rows for deleted frames (gaps in the stem sequence) are filled with zeros;
+they are never referenced by the dataset's split files.
+
+Flip equivariance:
+    For a fully-convolutional VAE, encode(flip_h(x)) == flip_h(encode(x)).
+    The dataset applies torch.flip on the loaded latents rather than
+    re-encoding, so only the un-flipped latents need to be stored.
+
+Usage:
+    python -m flash_lips.scripts.preprocessing.precompute_latents --name <character>
+    python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --overwrite
+    python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --batch-size 16
+"""
+
+import argparse
+import logging
+from pathlib import Path
+from typing import List
+
+import numpy as np
+import torch
+from PIL import Image
+from tqdm import tqdm
+
+_ROOT = Path(__file__).parents[2]  # flash_lips/
+
+logger = logging.getLogger(__name__)
+
+# VAE output shape for 256×256 input: (4, 32, 32)
+LATENT_CHANNELS = 4
+LATENT_H = 32
+LATENT_W = 32
+
+
+def precompute_latents(
+    character_name: str,
+    data_root: Path = _ROOT / "data/characters",
+    batch_size: int = 8,
+    device: torch.device = None,
+    overwrite: bool = False,
+) -> None:
+    from flash_lips.scripts.models import VisualEditor
+    from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+    from flash_lips.scripts.training.mask_generator import MaskGenerator
+
+    char_dir = Path(data_root) / character_name
+    latents_dir = char_dir / "latents"
+    out_full    = latents_dir / "latents.npy"
+    out_masked  = latents_dir / "latents_masked.npy"
+
+    if out_full.exists() and out_masked.exists() and not overwrite:
+        logger.info(
+            f"Latent files already exist for '{character_name}'. "
+            "Use --overwrite to recompute."
+        )
+        return
+
+    latents_dir.mkdir(parents=True, exist_ok=True)
+
+    # ---- Validate required inputs -------------------------------------------
+    frames_dir = char_dir / "frames"
+    if not frames_dir.exists():
+        raise FileNotFoundError(
+            f"Frames directory not found: {frames_dir}. "
+            "Run: python -m flash_lips.scripts.preprocessing.prepare_character "
+            f"--name {character_name}"
+        )
+
+    landmarks_file = char_dir / "landmarks" / "landmarks.npy"
+    if not landmarks_file.exists():
+        raise FileNotFoundError(
+            f"Landmarks not found: {landmarks_file}. "
+            "Run: python -m flash_lips.scripts.preprocessing.prepare_character "
+            f"--name {character_name}"
+        )
+
+    # ---- Discover all frames ------------------------------------------------
+    frame_paths = sorted(frames_dir.glob("*.png"))
+    if not frame_paths:
+        raise FileNotFoundError(f"No PNG frames found in {frames_dir}")
+
+    stems = [int(p.stem) for p in frame_paths]
+    max_stem = max(stems)
+    n_total = max_stem + 1
+
+    logger.info(
+        f"Found {len(frame_paths)} frames for '{character_name}' "
+        f"(stems 0–{max_stem}, array size {n_total})"
+    )
+
+    # ---- Load landmarks and build MaskGenerator ----------------------------
+    landmarks = np.load(landmarks_file)
+    mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+
+    # ---- Load VAE -----------------------------------------------------------
+    if device is None:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    logger.info(f"Loading VAE ({VISUAL_EDITOR_CONFIG.VAE_MODEL_ID}) on {device} ...")
+    visual_editor = VisualEditor(
+        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
+        vae_model_id=VISUAL_EDITOR_CONFIG.VAE_MODEL_ID,
+        freeze_vae=True,
+    ).to(device)
+    visual_editor.eval()
+
+    # ---- Allocate output arrays (fp16 to halve disk/memory footprint) ------
+    arr_full   = np.zeros((n_total, LATENT_CHANNELS, LATENT_H, LATENT_W), dtype=np.float16)
+    arr_masked = np.zeros((n_total, LATENT_CHANNELS, LATENT_H, LATENT_W), dtype=np.float16)
+
+    # ---- Encode in batches --------------------------------------------------
+    def _load_frame(path: Path) -> torch.Tensor:
+        """Load PNG and return (3, 256, 256) float32 tensor in [0, 1]."""
+        img = Image.open(path).convert("RGB")
+        arr = np.array(img, dtype=np.float32) / 255.0
+        return torch.from_numpy(arr).permute(2, 0, 1)
+
+    n_frames = len(frame_paths)
+    n_failed = 0
+
+    with torch.no_grad():
+        for batch_start in tqdm(
+            range(0, n_frames, batch_size),
+            desc=f"Encoding latents — {character_name}",
+            unit="batch",
+        ):
+            batch_paths: List[Path] = frame_paths[batch_start : batch_start + batch_size]
+            batch_stems = [int(p.stem) for p in batch_paths]
+
+            imgs_full   = []
+            imgs_masked = []
+            valid_stems = []
+
+            for path, stem in zip(batch_paths, batch_stems):
+                try:
+                    img = _load_frame(path)
+                    mouth_mask = mask_gen.create_mouth_mask(stem)  # (1, H, W)
+                    img_masked = img * (1.0 - mouth_mask)
+                    imgs_full.append(img)
+                    imgs_masked.append(img_masked)
+                    valid_stems.append(stem)
+                except Exception as exc:
+                    logger.warning(f"Skipping frame {path.name}: {exc}")
+                    n_failed += 1
+
+            if not imgs_full:
+                continue
+
+            batch_full   = torch.stack(imgs_full).to(device)    # (B, 3, 256, 256)
+            batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, 256, 256)
+
+            z_full   = visual_editor.encode(batch_full,   deterministic=True)  # (B, 4, 32, 32)
+            z_masked = visual_editor.encode(batch_masked, deterministic=True)  # (B, 4, 32, 32)
+
+            z_full_np   = z_full.cpu().float().numpy().astype(np.float16)
+            z_masked_np = z_masked.cpu().float().numpy().astype(np.float16)
+
+            for i, stem in enumerate(valid_stems):
+                arr_full[stem]   = z_full_np[i]
+                arr_masked[stem] = z_masked_np[i]
+
+    # ---- Save ---------------------------------------------------------------
+    np.save(out_full,   arr_full)
+    np.save(out_masked, arr_masked)
+
+    size_mb = (out_full.stat().st_size + out_masked.stat().st_size) / 1024**2
+    logger.info(
+        f"Saved latents for '{character_name}': "
+        f"{out_full.name} + {out_masked.name}  ({size_mb:.0f} MB total)"
+    )
+    if n_failed:
+        logger.warning(f"{n_failed} frame(s) failed and were skipped (rows left as zeros).")
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Pre-compute frozen VAE latents for all character frames."
+    )
+    parser.add_argument("--name", required=True, help="Character name (data/characters/<name>)")
+    parser.add_argument(
+        "--data-root",
+        default=str(_ROOT / "data/characters"),
+        help="Root directory for character data",
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=8,
+        help="Frames to encode per GPU batch (default: 8)",
+    )
+    parser.add_argument(
+        "--overwrite", action="store_true",
+        help="Re-encode even if latent files already exist",
+    )
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    precompute_latents(
+        character_name=args.name,
+        data_root=Path(args.data_root),
+        batch_size=args.batch_size,
+        overwrite=args.overwrite,
+    )
+
+
+if __name__ == "__main__":
+    main()

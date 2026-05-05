@@ -262,6 +262,17 @@ class Stage1Trainer:
             if blendshapes is not None:
                 blendshapes = blendshapes.to(self.device)
 
+            # Pre-computed VAE latents (None when precompute_latents.py has not been run)
+            z_gt = batch.get('z_target')
+            if z_gt is not None:
+                z_gt = z_gt.to(self.device)
+            z_gt_masked = batch.get('z_target_masked')
+            if z_gt_masked is not None:
+                z_gt_masked = z_gt_masked.to(self.device)
+            z_ref = batch.get('z_reference')
+            if z_ref is not None:
+                z_ref = z_ref.to(self.device)
+
             # Forward pass with AMP
             with torch.amp.autocast('cuda', enabled=self.use_amp):
                 # Use training strategy to compute losses
@@ -280,6 +291,9 @@ class Stage1Trainer:
                     device=self.device,
                     lips_mask=lips_mask,
                     blendshapes=blendshapes,
+                    z_gt=z_gt,
+                    z_gt_masked=z_gt_masked,
+                    z_ref=z_ref,
                 )
                 
                 # Diagnostic: Check for NaN in individual loss components
@@ -395,6 +409,16 @@ class Stage1Trainer:
                 if blendshapes is not None:
                     blendshapes = blendshapes.to(self.device)
 
+                z_gt = batch.get('z_target')
+                if z_gt is not None:
+                    z_gt = z_gt.to(self.device)
+                z_gt_masked = batch.get('z_target_masked')
+                if z_gt_masked is not None:
+                    z_gt_masked = z_gt_masked.to(self.device)
+                z_ref = batch.get('z_reference')
+                if z_ref is not None:
+                    z_ref = z_ref.to(self.device)
+
                 # Use same strategy as training
                 losses = self.strategy.compute_losses(
                     batch_idx=0,  # Batch index not used in validation
@@ -410,6 +434,9 @@ class Stage1Trainer:
                     device=self.device,
                     lips_mask=lips_mask,
                     blendshapes=blendshapes,
+                    z_gt=z_gt,
+                    z_gt_masked=z_gt_masked,
+                    z_ref=z_ref,
                 )
                 
                 # Accumulate losses

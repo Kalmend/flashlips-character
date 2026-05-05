@@ -116,7 +116,7 @@ class FileNames:
     # Stage 1 subdirectories (within stage1/)
     REFERENCE_DIR: str = "reference_pool"
     SPLITS_DIR: str = "splits"
-    
+
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"
     CONFIDENCES_FILE: str = "confidences.npy"
