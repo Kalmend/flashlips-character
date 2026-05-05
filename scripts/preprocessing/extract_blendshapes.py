@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import json
 import logging
 import sys
 from pathlib import Path
@@ -30,63 +31,14 @@ _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 logger = logging.getLogger(__name__)
 
-# 52 ARKit blendshape names in MediaPipe output order
-BLENDSHAPE_NAMES: List[str] = [
-    "browDownLeft", "browDownRight", "browInnerUp",
-    "browOuterUpLeft", "browOuterUpRight",
-    "cheekPuff", "cheekSquintLeft", "cheekSquintRight",
-    "eyeBlinkLeft", "eyeBlinkRight",
-    "eyeLookDownLeft", "eyeLookDownRight",
-    "eyeLookInLeft", "eyeLookInRight",
-    "eyeLookOutLeft", "eyeLookOutRight",
-    "eyeLookUpLeft", "eyeLookUpRight",
-    "eyeSquintLeft", "eyeSquintRight",
-    "eyeWideLeft", "eyeWideRight",
-    "jawForward", "jawLeft", "jawOpen", "jawRight",
-    "mouthClose",
-    "mouthDimpleLeft", "mouthDimpleRight",
-    "mouthFrownLeft", "mouthFrownRight",
-    "mouthFunnel",
-    "mouthLeft",
-    "mouthLowerDownLeft", "mouthLowerDownRight",
-    "mouthPressLeft", "mouthPressRight",
-    "mouthPucker",
-    "mouthRight",
-    "mouthRollLower", "mouthRollUpper",
-    "mouthShrugLower", "mouthShrugUpper",
-    "mouthSmileLeft", "mouthSmileRight",
-    "mouthStretchLeft", "mouthStretchRight",
-    "mouthUpperUpLeft", "mouthUpperUpRight",
-    "noseSneerLeft", "noseSneerRight",
-]
+# Expected ARKit blendshape count from MediaPipe FaceLandmarker.
+# We do NOT hardcode names here: the actual category names and their order are
+# read from the first successful detection so that a model update is caught
+# immediately (count mismatch → ValueError) rather than silently producing
+# wrong values.  The names are saved alongside blendshapes.npy as
+# blendshapes_names.json for downstream reference.
+N_BLENDSHAPES = 52  # must match config.BLENDSHAPE_DIM
 
-N_BLENDSHAPES = len(BLENDSHAPE_NAMES)  # 52
-
-
-def _extract_frame(face_mesh, image_rgb: np.ndarray) -> Optional[np.ndarray]:
-    """
-    Run FaceMesh on one RGB frame and return (52,) float32 blendshape array,
-    or None on detection failure.
-    """
-    results = face_mesh.process(image_rgb)
-    if not results.multi_face_landmarks:
-        return None
-
-    # multi_face_blendshapes is available when we pass enable_face_geometry=False
-    # but blendshapes require the task API.  Use the solution-API path instead.
-    if not results.multi_face_blendshapes:
-        return None
-
-    # Take the first (and typically only) detected face
-    blendshapes = results.multi_face_blendshapes[0]
-
-    # Build ordered array matching BLENDSHAPE_NAMES
-    name_to_score = {bs.category_name: bs.score for bs in blendshapes}
-    vec = np.array(
-        [name_to_score.get(name, 0.0) for name in BLENDSHAPE_NAMES],
-        dtype=np.float32,
-    )
-    return vec
 
 
 def _interpolate_failures(
@@ -242,6 +194,7 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path
     arr = np.zeros((N, N_BLENDSHAPES), dtype=np.float32)
     valid_mask = np.zeros(N, dtype=bool)
     failed_indices = []
+    blendshape_names: Optional[List[str]] = None  # derived from first successful detection
 
     with mp_vision.FaceLandmarker.create_from_options(options) as landmarker:
         for i, frame_path in enumerate(frame_paths):
@@ -259,12 +212,22 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path
 
             if result.face_blendshapes:
                 bs_list = result.face_blendshapes[0]
-                name_to_score = {c.category_name: c.score for c in bs_list}
-                vec = np.array(
-                    [name_to_score.get(name, 0.0) for name in BLENDSHAPE_NAMES],
-                    dtype=np.float32,
-                )
-                arr[i] = vec
+
+                # Capture name order from the model on first success.
+                if blendshape_names is None:
+                    blendshape_names = [c.category_name for c in bs_list]
+                    if len(blendshape_names) != N_BLENDSHAPES:
+                        raise ValueError(
+                            f"MediaPipe returned {len(blendshape_names)} blendshapes, "
+                            f"expected {N_BLENDSHAPES}.  Update N_BLENDSHAPES in "
+                            "extract_blendshapes.py and config.BLENDSHAPE_DIM."
+                        )
+                    logger.info(
+                        f"Blendshape names read from model ({len(blendshape_names)} total): "
+                        + ", ".join(blendshape_names[:5]) + ", ..."
+                    )
+
+                arr[i] = np.array([c.score for c in bs_list], dtype=np.float32)
                 valid_mask[i] = True
             else:
                 failed_indices.append(i)
@@ -284,16 +247,71 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path
     if n_failed > 0:
         logger.info(f"Interpolating {n_failed} failed frames...")
         arr = _interpolate_failures(arr, valid_mask)
-        remaining_zero = (~valid_mask).sum()
-        if remaining_zero > 0:
-            logger.warning(
-                f"{remaining_zero} frames could not be recovered (isolated failures) "
-                "— left as zeros"
+        # Count frames still all-zero after interpolation (truly unrecoverable).
+        failed_idx_arr = np.array(failed_indices)
+        truly_zero = int(np.all(arr[failed_idx_arr] == 0.0, axis=1).sum())
+        if truly_zero > 0:
+            raise ValueError(
+                f"{truly_zero} frame(s) could not be recovered by interpolation and "
+                "would be left as zero vectors, which will corrupt model training.  "
+                "Re-examine the source video."
             )
+        logger.info(f"All {n_failed} failed frames recovered by interpolation.")
 
+    landmarks_dir = output_path.parent
     np.save(output_path, arr)
     logger.info(f"Saved blendshapes: {output_path}  shape={arr.shape}")
+
+    # Save the name→index mapping so downstream code can verify the column order.
+    if blendshape_names is not None:
+        names_path = landmarks_dir / "blendshapes_names.json"
+        names_path.write_text(json.dumps(blendshape_names, indent=2))
+        logger.info(f"Saved blendshape names → {names_path}")
+
+    # Save failed frame indices to the debug output directory.
+    debug_dir = _ROOT / "output" / "debug" / "extract_blendshapes"
+    debug_dir.mkdir(parents=True, exist_ok=True)
+    failed_path = debug_dir / f"{character_name}_failed_frames.npy"
+    np.save(failed_path, np.array(failed_indices, dtype=np.int32))
+    if failed_indices:
+        logger.info(f"Saved {len(failed_indices)} failed frame indices → {failed_path}")
+
     return output_path
+
+
+def _failure_summary(
+    failed_indices: np.ndarray,
+    character_name: str,
+    failed_path: Path,
+) -> str:
+    """
+    Build a human-readable run-length summary of failed frame indices.
+    Returns the summary as a string (caller decides whether to print/save).
+    """
+    if len(failed_indices) == 0:
+        return "No failed frames."
+
+    runs: list[tuple[int, int]] = []
+    start = prev = int(failed_indices[0])
+    for idx in failed_indices[1:]:
+        idx = int(idx)
+        if idx == prev + 1:
+            prev = idx
+        else:
+            runs.append((start, prev))
+            start = prev = idx
+    runs.append((start, prev))
+
+    lines = [f"{len(failed_indices)} failed frames in {len(runs)} run(s):"]
+    for s, e in runs:
+        span = f"frame {s}" if s == e else f"frames {s}\u2013{e}  ({e - s + 1} consecutive)"
+        lines.append(f"  {span}")
+    lines.append(
+        f"\nTo browse: python -m flash_lips.scripts.tools.frame_viewer "
+        f"--frames data/characters/{character_name}/frames "
+        f"--indices output/debug/extract_blendshapes/{character_name}_failed_frames.npy"
+    )
+    return "\n".join(lines)
 
 
 def main():
@@ -335,6 +353,17 @@ def main():
             overwrite=args.overwrite,
         )
         print(f"Done: {out}")
+
+        debug_dir = _ROOT / "output" / "debug" / "extract_blendshapes"
+        failed_path = debug_dir / f"{args.name}_failed_frames.npy"
+        failed_indices = np.load(failed_path) if failed_path.exists() else np.array([], dtype=np.int32)
+        summary = _failure_summary(failed_indices, args.name, failed_path)
+        if failed_indices.size > 0:
+            print(f"\n{summary}")
+            report_path = debug_dir / f"{args.name}_failures.txt"
+            report_path.write_text(summary)
+            logger.info(f"Failure report saved → {report_path}")
+
     except Exception as exc:
         logger.error(str(exc))
         sys.exit(1)

@@ -6,6 +6,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
+# test_real_data.py is a CLI tool (takes video_path as argv) — exclude from auto-collection.
+collect_ignore = ["test_real_data.py"]
+
 import cv2
 import numpy as np
 import pytest

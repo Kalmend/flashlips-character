@@ -7,7 +7,6 @@ audio-aware temporal sequence creation. Ensures training chunks contain speech d
 
 from typing import List, Tuple, Optional
 import numpy as np
-import webrtcvad
 import logging
 
 logger = logging.getLogger(__name__)
@@ -89,7 +88,14 @@ def detect_audio_presence_webrtc(
     # Convert float32 [-1, 1] to int16 for WebRTC
     waveform_int16 = (np.clip(waveform_flat, -1.0, 1.0) * 32767).astype(np.int16)
     
-    # Initialize WebRTC VAD
+    # Initialize WebRTC VAD (lazy import — only needed at call time)
+    try:
+        import webrtcvad
+    except ImportError:
+        raise ImportError(
+            "webrtcvad is required for audio quality detection. "
+            "Install with: pip install webrtcvad-wheels"
+        )
     vad = webrtcvad.Vad(aggressiveness)
     
     # Process audio in WebRTC frames (10/20/30ms chunks)
