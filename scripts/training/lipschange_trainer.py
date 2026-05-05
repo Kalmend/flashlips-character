@@ -75,7 +75,7 @@ class LipsChangeTrainer:
         use_ema: bool = True,
         ema_decay: float = 0.999,
         total_epochs: int = 10,
-        asymmetric_pixel_loss: bool = True,
+        asymmetric_pixel_loss: bool = False,
     ):
         self.asymmetric_pixel_loss = asymmetric_pixel_loss
 
