@@ -13,6 +13,31 @@ Always run pytest **without** `2>&1` redirection on Windows PowerShell:
 .venv\Scripts\python.exe -m pytest scripts/tests/ -q --tb=short 2>&1
 ```
 
+## Renaming and Moving Files
+
+Always use `git mv` to rename or move **tracked** files. Using PowerShell's
+`Rename-Item` or `Move-Item` on a tracked file causes git to see a deletion,
+and VS Code's SCM will automatically restore the "deleted" file from the index,
+creating a ghost copy alongside the new one.
+
+```powershell
+# Wrong — git sees delete + untracked new file; VS Code SCM restores the ghost
+Rename-Item scripts/data/old.py scripts/data/new.py
+
+# Correct — git stages a rename atomically; SCM stays clean
+git mv scripts/data/old.py scripts/data/new.py
+```
+
+`git mv` requires the destination directory to already exist on Windows:
+
+```powershell
+New-Item -ItemType Directory -Force scripts/preprocessing | Out-Null
+git mv scripts/data/foo.py scripts/preprocessing/foo.py
+```
+
+For **untracked** files (not yet committed), `Move-Item` is fine — git has no
+record of them to restore.
+
 ## Comment and Documentation Hygiene
 
 ### The Core Rule
@@ -36,9 +61,9 @@ fix them in the same commit. Do not leave them for a dedicated cleanup pass.
 | `# Dataset now returns frames directly` | "Now" makes this historical | Delete or rephrase to `# frames from dataset` |
 | `# D1/D2/D4 fix` | Internal ticket numbers are opaque to anyone not on that sprint | Delete the ticket reference, explain the decision if needed |
 | `# NEW:`, `# ADDED:` prefix | "New" is relative to a moment in time that passes | Delete the prefix; the code speaks for itself |
-| `# BUG:`, `# FIX:` in production code | Post-mortems belong in commit messages, not comments | Move to a commit message or ADR |
+| `# BUG:`, `# FIX:` in production code | Post-mortems belong in commit messages, not comments | Move to a commit message or ticket |
 | `# OLD (…): …` alongside `# NEW (…): …` | Inline before/after is a diff, not a comment | Delete; use `git log` for diffs |
-| `# See ADR-XXX for historical details` | Fine if the ADR exists; bad if pointing at change history | Allowed only when the ADR explains a non-obvious *current* design choice |
+| `# See ticket_XXX for historical details` | Fine if the ticket exists; bad if pointing at change history | Allowed only when the ticket explains a non-obvious *current* design choice |
 
 ### Good Comment Patterns
 
@@ -58,15 +83,12 @@ or clarify a subtle invariant. They do not narrate what changed.
 
 ### Documentation Files
 
-**ADR-XXX files** are design decision records. They are the correct place to record:
+**Ticket files** (`tickets/`) are the correct place to record design decisions within the scope of a ticket:
 - What alternatives were considered
 - What was changed and why
 - Historical context
 
-Keep that history in ADRs, not in source code comments.
-
-**Ticket files** (`tickets/`) track work in progress and completed tasks. Change history
-belongs there, not in source comments.
+Keep history in tickets and design decision documents, not in source code comments.
 
 **Docstrings** describe the current interface: arguments, return values, raised exceptions,
 and non-obvious behaviour. They must not describe what the function used to do.
