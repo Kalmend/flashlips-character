@@ -55,6 +55,10 @@ class LipsChangeTrainer:
         use_ema:               Exponential moving average of L_θ weights.
         ema_decay:             EMA decay rate (default 0.999).
         total_epochs:          Total fine-tuning epochs (controls cosine LR decay period).
+        asymmetric_pixel_loss: If True, pixel losses (l1_pixel_masked, l1_pixel_lips) are
+                               only applied in the (S̃→S) direction where the target is a real
+                               frame. Prevents brightness drift when R_φ produces muted mouths
+                               (small-data regime). If False, full paper loss in both directions.
     """
 
     def __init__(
@@ -71,7 +75,10 @@ class LipsChangeTrainer:
         use_ema: bool = True,
         ema_decay: float = 0.999,
         total_epochs: int = 10,
+        asymmetric_pixel_loss: bool = True,
     ):
+        self.asymmetric_pixel_loss = asymmetric_pixel_loss
+
         # R_phi is frozen — only used for pseudo-pair synthesis
         self.R_phi = reconstruction_editor.to(device)
         self.R_phi.eval()
@@ -124,6 +131,7 @@ class LipsChangeTrainer:
         logger.info(
             f"LipsChangeTrainer ready: "
             f"amp={use_amp}, ema={use_ema}, cosine_lr over {total_epochs} epochs, "
+            f"asymmetric_pixel_loss={asymmetric_pixel_loss}, "
             f"output={self.output_dir}"
         )
 
@@ -219,9 +227,59 @@ class LipsChangeTrainer:
             return_latent=True,
         )
 
-        losses = self.criterion(
-            out.image, target, out.z_out, z_target, mouth_mask, lips_mask
-        )
+        if not self.asymmetric_pixel_loss:
+            # Paper-faithful: full loss applied uniformly to both directions
+            losses = self.criterion(
+                out.image, target, out.z_out, z_target, mouth_mask, lips_mask
+            )
+            return losses
+
+        # Asymmetric mode: pixel losses only for real targets to avoid
+        # brightness drift from R_φ's muted synthetic outputs.
+        has_real_target = ~direction  # (B,) — True where target = S (real)
+
+        if has_real_target.any():
+            # Full loss (pixel + latent + perceptual) for real targets
+            real_losses = self.criterion(
+                out.image[has_real_target],
+                target[has_real_target],
+                out.z_out[has_real_target],
+                z_target[has_real_target],
+                mouth_mask[has_real_target],
+                lips_mask[has_real_target] if lips_mask is not None else None,
+            )
+        else:
+            real_losses = None
+
+        has_synth_target = direction  # (B,) — True where target = S̃
+        if has_synth_target.any():
+            # Latent + perceptual only (no pixel-level) for synthetic targets
+            synth_losses = self.criterion(
+                out.image[has_synth_target],
+                target[has_synth_target],
+                out.z_out[has_synth_target],
+                z_target[has_synth_target],
+                # Zero mask → pixel losses contribute 0
+                torch.zeros_like(mouth_mask[has_synth_target]),
+                None,
+            )
+        else:
+            synth_losses = None
+
+        # Merge: weighted average by proportion in batch
+        n_real = has_real_target.sum().item()
+        n_synth = has_synth_target.sum().item()
+        n_total = n_real + n_synth
+
+        losses: Dict[str, torch.Tensor] = {}
+        if real_losses is not None and synth_losses is not None:
+            for k in real_losses:
+                losses[k] = (real_losses[k] * n_real + synth_losses[k] * n_synth) / n_total
+        elif real_losses is not None:
+            losses = real_losses
+        else:
+            losses = synth_losses
+
         return losses
 
     # ------------------------------------------------------------------

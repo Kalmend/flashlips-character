@@ -40,6 +40,7 @@ def train_lipschange(
     batch_size: int = 4,
     lr: float = 5e-5,
     device: Optional[torch.device] = None,
+    asymmetric_pixel_loss: bool = True,
 ) -> None:
     """
     Fine-tune LipsChange model from a converged reconstruction checkpoint.
@@ -107,6 +108,7 @@ def train_lipschange(
         output_dir=output_dir,
         log_dir=log_dir,
         total_epochs=epochs,
+        asymmetric_pixel_loss=asymmetric_pixel_loss,
     )
 
     trainer.train(train_loader, val_loader, epochs=epochs)
@@ -144,6 +146,13 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--lr", type=float, default=5e-5)
+    parser.add_argument(
+        "--symmetric-loss",
+        action="store_true",
+        default=False,
+        help="Use paper-faithful symmetric loss (full loss in both directions). "
+             "Default is asymmetric: pixel losses only for real targets.",
+    )
 
     args = parser.parse_args()
 
@@ -164,6 +173,7 @@ def main() -> None:
         epochs=args.epochs,
         batch_size=args.batch_size,
         lr=args.lr,
+        asymmetric_pixel_loss=not args.symmetric_loss,
     )
 
 
