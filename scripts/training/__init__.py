@@ -10,7 +10,6 @@ from .losses import (
     VGGPerceptualLoss,
     VisualEditorLoss,
 )
-from .mask_generator import MaskGenerator
 from .stage1_trainer import Stage1Trainer
 
 __all__ = [
@@ -18,8 +17,6 @@ __all__ = [
     "VGGPerceptualLoss",
     "VGGFaceIdentityLoss",
     "VisualEditorLoss",
-    # Utilities
-    "MaskGenerator",
     # Trainer
     "Stage1Trainer",
 ]

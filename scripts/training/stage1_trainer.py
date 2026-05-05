@@ -305,6 +305,7 @@ class Stage1Trainer:
                 blendshapes = blendshapes.to(self.device)
 
             # Track whether this batch uses self or cross reconstruction
+            is_cross_batch = self._is_cross_reconstruction(batch_idx)
             if is_cross_batch:
                 n_cross += 1
             else:
