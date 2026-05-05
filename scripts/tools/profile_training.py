@@ -204,6 +204,10 @@ def profile_training_pipeline(
             mouth_mask    = batch["mouth_mask"].to(device, non_blocking=True)
             lips_mask     = batch["lips_mask"].to(device, non_blocking=True)
             blendshapes   = batch["blendshapes"].to(device, non_blocking=True)
+            # Pre-computed latents (None when precompute_latents.py has not been run)
+            z_gt        = batch["z_target"].to(device, non_blocking=True)        if "z_target"        in batch else None
+            z_gt_masked = batch["z_target_masked"].to(device, non_blocking=True) if "z_target_masked" in batch else None
+            z_ref       = batch["z_reference"].to(device, non_blocking=True)     if "z_reference"     in batch else None
             if use_cuda:
                 torch.cuda.synchronize()
 
@@ -214,12 +218,18 @@ def profile_training_pipeline(
             with torch.amp.autocast("cuda", enabled=use_amp):
                 z_lips = lips_encoder(blendshapes, target, mouth_mask)
 
-        # -- VAE encode ×3 (frozen; run under no_grad) --
+        # -- VAE encode ×3 — skipped when pre-computed latents are available --
         with t_vae.measure():
             with torch.no_grad(), torch.amp.autocast("cuda", enabled=use_amp):
-                z_gt        = visual_editor.encode(target,        deterministic=True)
-                z_gt_masked = visual_editor.encode(target_masked, deterministic=True)
-                z_ref       = visual_editor.encode(reference,     deterministic=True)
+                if z_gt is None:
+                    z_gt        = visual_editor.encode(target,        deterministic=True)
+                if z_gt_masked is None:
+                    z_gt_masked = visual_editor.encode(target_masked, deterministic=True)
+                if z_ref is None:
+                    z_ref       = visual_editor.encode(reference,     deterministic=True)
+                # Explicit sync so timer measures actual GPU work (near-zero when using cached latents)
+                if use_cuda:
+                    torch.cuda.synchronize()
 
         # -- UNet forward --
         with t_unet.measure():
@@ -355,7 +365,7 @@ def _print_hints(timers: List[Timer], batch_total_ms: float, num_workers: int) -
             " The mouth-crop CNN dominates; consider reducing MOUTH_CNN_BASE_CHANNELS"
             " or using a lighter backbone."
         )
-    if backward_pct > 45:
+    if backward_pct > 40:
         print(
             f"  [!] Backward pass is {backward_pct:.0f}%."
             " Gradient accumulation amortises the optimiser overhead over several batches."
