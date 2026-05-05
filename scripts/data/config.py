@@ -64,13 +64,6 @@ class PipelineConfig:
     DEFAULT_N_REFERENCES: int = 200
     DEFAULT_REFERENCE_METHOD: str = "kmeans"
     
-    # Mouth mask generation (for training with aligned 256x256 faces)
-    # Ellipse fallback parameters based on typical face alignment
-    ELLIPSE_MASK_CENTER_X: int = 128  # Horizontal center
-    ELLIPSE_MASK_CENTER_Y: int = 180  # Vertical center (mouth location)
-    ELLIPSE_MASK_WIDTH_RADIUS: int = 50   # Half-width of ellipse
-    ELLIPSE_MASK_HEIGHT_RADIUS: int = 30  # Half-height of ellipse
-    
     # Mask dilation (expands mask beyond landmark hull to ensure full coverage)
     # Increase these if mouth extends beyond landmarks (large lips, open mouth)
     MASK_DILATION_KERNEL_SIZE: int = 5    # Size of dilation kernel

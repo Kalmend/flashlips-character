@@ -126,14 +126,6 @@ self._blendshapes = np.load(blendshapes_path)
 3. **Debugging cost.** Diagnosing why a run underperformed is far harder than reading
    a `FileNotFoundError` at startup.
 
-### What is allowed
-
-A fallback is legitimate only when the degraded path is **explicitly documented,
-tested, and intentional** — e.g., the ellipse mask fallback in `MaskGenerator` when
-landmarks are unavailable, which is a real supported mode with its own test coverage.
-The distinction: optional feature that the system was designed to work without, versus
-required input that the system cannot function correctly without.
-
 ---
 
 ## Constants and Magic Numbers

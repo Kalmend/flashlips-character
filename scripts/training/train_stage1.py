@@ -122,12 +122,13 @@ class CharacterDataset(Dataset):
         Each worker loads its own copy on first access instead.
         """
         if self.mask_generator is None:
-            if self.landmarks_file.exists():
-                self._landmarks = np.load(self.landmarks_file)
-            else:
-                self._landmarks = None
-                logger.warning(f"Landmarks not found: {self.landmarks_file}, using ellipse masks")
-
+            if not self.landmarks_file.exists():
+                raise FileNotFoundError(
+                    f"Landmarks not found: {self.landmarks_file}. "
+                    "Run: python -m flash_lips.scripts.data.extract_landmarks --name "
+                    f"{self.landmarks_file.parents[1].name}"
+                )
+            self._landmarks = np.load(self.landmarks_file)
             self._blendshapes = np.load(self.blendshapes_file)
 
             self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)

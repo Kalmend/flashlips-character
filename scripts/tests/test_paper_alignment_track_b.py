@@ -295,6 +295,17 @@ class TestD8HorizontalFlip:
             (splits_dir / "val.txt").write_text("0\n")
             # Blendshapes required (no fallback) — write a single zero row
             np.save(str(landmarks_dir / "blendshapes.npy"), np.zeros((1, 52), dtype=np.float32))
+            # Landmarks required (no fallback) — write synthetic 106-pt landmarks
+            lm = np.zeros((1, 106, 2), dtype=np.float32)
+            for i in range(52, 72):
+                angle = (i - 52) / 20.0 * 2 * np.pi
+                lm[0, i] = [128 + 25 * np.cos(angle), 180 + 15 * np.sin(angle)]
+            lm[0, 0] = [128, 240]  # chin
+            for k, j in enumerate(range(4, 9)):
+                lm[0, j] = [80 + k * 5, 220 + k * 3]
+            for k, j in enumerate(range(20, 25)):
+                lm[0, j] = [175 + k * 3, 215 + k * 3]
+            np.save(str(landmarks_dir / "landmarks.npy"), lm)
             (ref_dir / "reference_indices.txt").write_text("0\n")
 
             ds = CharacterDataset("test_char", data_root=tmp, split="train")
@@ -358,18 +369,6 @@ class TestD9LowerFaceMask:
         assert CONFIG.INCLUDE_CHIN_IN_MOUTH_MASK is True, (
             "INCLUDE_CHIN_IN_MOUTH_MASK must be True so mouth_mask covers the lower face "
             "(used for L1_M_pix and L1_m_lat per paper §3.1.3)"
-        )
-
-    def test_ellipse_fallback_covers_lower_face(self):
-        """Fallback ellipse mask must cover the lower-face region."""
-        from flash_lips.scripts.training.mask_generator import MaskGenerator
-        gen = MaskGenerator(image_size=(256, 256), landmarks=None)
-        mask = gen.create_mouth_mask(frame_idx=0)  # triggers ellipse fallback
-        assert mask.shape == (1, 256, 256)
-        # Lower 40% of the image should have non-zero pixels
-        lower_region = mask[:, int(256 * 0.55):, :]
-        assert lower_region.sum() > 500, (
-            "Ellipse fallback mask covers too little of the lower face"
         )
 
     def test_landmark_mask_includes_chin_landmarks(self):

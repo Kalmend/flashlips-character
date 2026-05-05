@@ -1,13 +1,12 @@
 """
 Mask generation utilities for training data augmentation.
 
-Generates mouth region masks from facial landmarks or fallback ellipses.
+Generates mouth region masks from InsightFace 106-pt facial landmarks.
 
 Ticket: C1-3 (ticket_charspec_003_visual_editor.md) - Code quality improvements
 """
 
 import logging
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -20,15 +19,11 @@ logger = logging.getLogger(__name__)
 
 class MaskGenerator:
     """
-    Generates mouth region masks for training.
-    
-    Supports two modes:
-    1. Landmark-based: Uses facial landmarks to create precise mouth masks
-    2. Ellipse-based: Uses a fallback ellipse for when landmarks are unavailable
+    Generates mouth region masks for training from InsightFace 106-pt landmarks.
     
     Args:
         image_size: Size of the output mask (height, width)
-        landmarks: Optional array of facial landmarks (N, 106, 2) in InsightFace format
+        landmarks: Array of facial landmarks (N, 106, 2) in InsightFace format
     
     Example:
         >>> generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks_106)
@@ -40,15 +35,20 @@ class MaskGenerator:
     def __init__(
         self,
         image_size: tuple[int, int] = (256, 256),
-        landmarks: Optional[np.ndarray] = None,
+        landmarks: np.ndarray = None,
     ):
+        if landmarks is None:
+            raise ValueError(
+                "MaskGenerator requires landmarks (N, 106, 2). "
+                "Run: python -m flash_lips.scripts.data.extract_landmarks --name <character>"
+            )
         self.image_size = image_size
         self.landmarks = landmarks
         self.height, self.width = image_size
     
     def create_mouth_mask(self, frame_idx: int) -> torch.Tensor:
         """
-        Create mouth region mask for a specific frame.y
+        Create mouth region mask for a specific frame.
         
         Args:
             frame_idx: Index of the frame
@@ -56,10 +56,11 @@ class MaskGenerator:
         Returns:
             mask: Binary mask (1, H, W) where 1=mouth region
         """
-        if self.landmarks is not None and frame_idx < len(self.landmarks):
-            return self._create_landmark_mask(frame_idx)
-        else:
-            return self._create_ellipse_mask()
+        if frame_idx >= len(self.landmarks):
+            raise ValueError(
+                f"frame_idx {frame_idx} out of range for landmarks array of length {len(self.landmarks)}"
+            )
+        return self._create_landmark_mask(frame_idx)
     
     def _create_landmark_mask(self, frame_idx: int) -> torch.Tensor:
         """
@@ -121,31 +122,6 @@ class MaskGenerator:
         
         return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
     
-    def _create_ellipse_mask(self) -> torch.Tensor:
-        """
-        Create fallback ellipse mask.
-        
-        Uses configuration-defined ellipse parameters for typical
-        aligned 256x256 faces.
-        
-        Returns:
-            mask: Binary mask (1, H, W)
-        """
-        mask = np.zeros(self.image_size, dtype=np.float32)
-        
-        center = (
-            PIPELINE_CONFIG.ELLIPSE_MASK_CENTER_X,
-            PIPELINE_CONFIG.ELLIPSE_MASK_CENTER_Y
-        )
-        axes = (
-            PIPELINE_CONFIG.ELLIPSE_MASK_WIDTH_RADIUS,
-            PIPELINE_CONFIG.ELLIPSE_MASK_HEIGHT_RADIUS
-        )
-        
-        cv2.ellipse(mask, center, axes, 0, 0, 360, 1.0, -1)
-        
-        return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
-    
     def create_lips_mask(self, frame_idx: int) -> torch.Tensor:
         """
         Create tight lips mask for L_lips loss (FlashLips paper).
@@ -160,10 +136,11 @@ class MaskGenerator:
         Returns:
             mask: Binary mask (1, H, W) where 1=lips region (zeros if invalid)
         """
-        # Return zero mask if no landmarks available
-        if self.landmarks is None or frame_idx >= len(self.landmarks):
-            return torch.zeros((1, self.height, self.width), dtype=torch.float32)
-        
+        if frame_idx >= len(self.landmarks):
+            raise ValueError(
+                f"frame_idx {frame_idx} out of range for landmarks array of length {len(self.landmarks)}"
+            )
+
         landmarks = self.landmarks[frame_idx]  # (106, 2)
         
         # Extract mouth landmarks (same as mouth mask)
