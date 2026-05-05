@@ -54,8 +54,7 @@ class LipsChangeTrainer:
         use_amp:               Automatic mixed precision (auto-detected from CUDA).
         use_ema:               Exponential moving average of L_θ weights.
         ema_decay:             EMA decay rate (default 0.999).
-        total_epochs:          Total fine-tuning epochs (for warmup / patience scaling).
-        lr_schedule_pct:       Fraction of total_epochs used for warmup and LR patience.
+        total_epochs:          Total fine-tuning epochs (controls cosine LR decay period).
     """
 
     def __init__(
@@ -72,7 +71,6 @@ class LipsChangeTrainer:
         use_ema: bool = True,
         ema_decay: float = 0.999,
         total_epochs: int = 10,
-        lr_schedule_pct: float = 0.1,
     ):
         # R_phi is frozen — only used for pseudo-pair synthesis
         self.R_phi = reconstruction_editor.to(device)
@@ -106,13 +104,11 @@ class LipsChangeTrainer:
             for p in self.ema_editor.parameters():
                 p.requires_grad_(False)
 
-        # LR scheduling
-        warmup_epochs = max(1, int(total_epochs * lr_schedule_pct))
-        self.warmup_epochs = warmup_epochs
-        self.base_lrs = [g["lr"] for g in optimizer.param_groups]
-        self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode="min", factor=0.5,
-            patience=max(1, int(total_epochs * lr_schedule_pct)),
+        # LR scheduling — cosine decay from base_lr to 0 over total_epochs.
+        # ReduceLROnPlateau is unsuitable for short fine-tuning runs because
+        # oscillating val loss resets the patience counter before it ever fires.
+        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=total_epochs, eta_min=0.0
         )
 
         # TensorBoard
@@ -127,7 +123,7 @@ class LipsChangeTrainer:
 
         logger.info(
             f"LipsChangeTrainer ready: "
-            f"amp={use_amp}, ema={use_ema}, warmup={warmup_epochs} epochs, "
+            f"amp={use_amp}, ema={use_ema}, cosine_lr over {total_epochs} epochs, "
             f"output={self.output_dir}"
         )
 
@@ -159,11 +155,6 @@ class LipsChangeTrainer:
                 if ep is not None:
                     ep.data.mul_(self.ema_decay).add_(param.data, alpha=1.0 - self.ema_decay)
 
-    def _apply_warmup_lr(self, epoch: int) -> None:
-        if epoch < self.warmup_epochs:
-            scale = (epoch + 1) / self.warmup_epochs
-            for i, pg in enumerate(self.optimizer.param_groups):
-                pg["lr"] = self.base_lrs[i] * scale
 
     # ------------------------------------------------------------------
     # Training step
@@ -239,7 +230,6 @@ class LipsChangeTrainer:
 
     def train_epoch(self, dataloader: DataLoader) -> Dict[str, float]:
         self.L_theta.train()
-        self._apply_warmup_lr(self.current_epoch)
         current_lr = self.optimizer.param_groups[0]["lr"]
 
         total_losses: Dict[str, float] = {}
@@ -315,7 +305,7 @@ class LipsChangeTrainer:
             val_losses = self.val_epoch(val_loader)
 
             val_loss = val_losses["total"]
-            self.scheduler.step(val_loss)
+            self.scheduler.step()  # CosineAnnealingLR: step unconditionally each epoch
 
             # TensorBoard
             for k, v in train_losses.items():
@@ -331,6 +321,13 @@ class LipsChangeTrainer:
                 f"train_loss={train_losses['total']:.4f}, "
                 f"val_loss={val_loss:.4f}"
             )
+
+            # Delete previous latest checkpoints before writing the new one
+            for old in self.output_dir.glob("lipschange_latest_epoch*.pt"):
+                try:
+                    old.unlink()
+                except Exception as e:
+                    logger.warning(f"Failed to delete old checkpoint {old.name}: {e}")
 
             # Save latest checkpoint
             self._save(f"lipschange_latest_epoch{epoch:03d}.pt", epoch)

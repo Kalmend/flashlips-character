@@ -112,9 +112,9 @@ class Stage1Trainer:
         self.use_ema = use_ema
         self.ema_decay = ema_decay
         
-        # Calculate proportional warmup and patience (minimum 1 epoch)
+        # Calculate proportional warmup (minimum 1 epoch)
         self.warmup_epochs = max(1, int(total_epochs * lr_schedule_pct))
-        self.scheduler_patience = max(1, int(total_epochs * lr_schedule_pct))
+        cosine_epochs = max(1, total_epochs - self.warmup_epochs)
         
         # Auto-detect AMP support
         if use_amp is None:
@@ -136,12 +136,11 @@ class Stage1Trainer:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.writer = SummaryWriter(self.log_dir)
         
-        # Learning rate scheduler (patience scales with total epochs)
-        self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer,
-            mode='min',
-            factor=0.5,
-            patience=self.scheduler_patience,
+        # LR scheduler: cosine decay over epochs after warmup.
+        # ReduceLROnPlateau is unsuitable here because consistently improving
+        # loss resets the patience counter before it fires.
+        self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=cosine_epochs, eta_min=0.0
         )
         
         # Training state
@@ -155,7 +154,7 @@ class Stage1Trainer:
             f"Trainer initialized: strategy={self.strategy.get_description()}, "
             f"grad_accum={gradient_accumulation_steps}, "
             f"amp={use_amp}, ema={use_ema}, warmup={self.warmup_epochs} epochs ({lr_schedule_pct*100:.0f}%), "
-            f"patience={self.scheduler_patience} epochs ({lr_schedule_pct*100:.0f}%)"
+            f"cosine decay for remaining epochs"
         )
     
     def _create_ema_model(self, model: nn.Module) -> nn.Module:
@@ -594,8 +593,9 @@ class Stage1Trainer:
                 f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
             )
             
-            # Learning rate scheduling
-            self.scheduler.step(val_losses['total'])
+            # Learning rate scheduling: step cosine only after warmup
+            if self.current_epoch >= self.warmup_epochs:
+                self.scheduler.step()
             
             # Save checkpoint every 10% of epochs or when best
             is_best = val_losses['total'] < self.best_val_loss
