@@ -7,7 +7,10 @@ and runs MediaPipe FaceMesh (refine_landmarks=True) to obtain 52 blendshape
 coefficients per frame.
 
 Output:
-    data/characters/{character}/landmarks/blendshapes.npy   shape (N_frames, 52)
+    data/characters/{character}/landmarks/blendshapes.npy   shape (max_stem+1, 52)
+    Rows are indexed by the integer stem of the frame filename (e.g. frame
+    000019809.png → row 19809).  Rows for deleted frames are filled by
+    interpolation from neighbours; they are never referenced by the dataset.
 
 Detection failures are handled by interpolation from the nearest valid neighbours
 (one pass forward, one pass backward).  Any frames that cannot be recovered (all
@@ -122,7 +125,8 @@ def extract_blendshapes(
         raise FileNotFoundError(f"No PNG frames found in {frames_dir}")
 
     N = len(frame_paths)
-    logger.info(f"Extracting blendshapes for {character_name}: {N} frames")
+    max_stem = max(int(p.stem) for p in frame_paths)
+    logger.info(f"Extracting blendshapes for {character_name}: {N} frames (max stem={max_stem})")
 
     # Task API (mediapipe >= 0.10) required for blendshape extraction via FaceLandmarker
     use_task_api = hasattr(mp, "tasks")
@@ -134,7 +138,7 @@ def extract_blendshapes(
         try:
             return _extract_with_task_api(
                 mp, mp_python, mp_vision,
-                frame_paths, N, output_path, character_name
+                frame_paths, N, max_stem, output_path, character_name
             )
         except Exception as exc:
             logger.warning(
@@ -156,7 +160,7 @@ def extract_blendshapes(
     )
 
 
-def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path, character_name):
+def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, max_stem, output_path, character_name):
     """Use the MediaPipe Task API (>= 0.10) for blendshape extraction."""
     import os
 
@@ -191,16 +195,22 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path
 
     import cv2
 
-    arr = np.zeros((N, N_BLENDSHAPES), dtype=np.float32)
-    valid_mask = np.zeros(N, dtype=bool)
+    # Array indexed by frame stem, not by loop position, so that
+    # blendshapes[stem_idx] always corresponds to frame {stem_idx:06d}.png.
+    # Rows for deleted frames are filled by interpolation; they are never
+    # accessed by the dataset.
+    arr = np.zeros((max_stem + 1, N_BLENDSHAPES), dtype=np.float32)
+    valid_mask = np.zeros(max_stem + 1, dtype=bool)
     failed_indices = []
     blendshape_names: Optional[List[str]] = None  # derived from first successful detection
+    n_valid_count = 0
 
     with mp_vision.FaceLandmarker.create_from_options(options) as landmarker:
         for i, frame_path in enumerate(frame_paths):
+            stem_idx = int(frame_path.stem)
             img_bgr = cv2.imread(str(frame_path))
             if img_bgr is None:
-                failed_indices.append(i)
+                failed_indices.append(stem_idx)
                 continue
 
             img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
@@ -227,15 +237,15 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, output_path
                         + ", ".join(blendshape_names[:5]) + ", ..."
                     )
 
-                arr[i] = np.array([c.score for c in bs_list], dtype=np.float32)
-                valid_mask[i] = True
+                arr[stem_idx] = np.array([c.score for c in bs_list], dtype=np.float32)
+                valid_mask[stem_idx] = True
+                n_valid_count += 1
             else:
-                failed_indices.append(i)
+                failed_indices.append(stem_idx)
 
             if (i + 1) % 500 == 0 or i == N - 1:
-                n_valid = valid_mask[:i+1].sum()
                 logger.info(
-                    f"  [{i+1}/{N}] valid={n_valid} ({100*n_valid/(i+1):.1f}%)"
+                    f"  [{i+1}/{N}] valid={n_valid_count} ({100*n_valid_count/(i+1):.1f}%)"
                 )
 
     n_failed = len(failed_indices)
