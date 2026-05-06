@@ -431,16 +431,16 @@ def main():
         help="Export a chrome://tracing JSON via torch.profiler",
     )
     parser.add_argument(
-        "--compile", action="store_true", default=True,
-        help="Apply torch.compile to UNet and LipsEncoder (default: on)",
+        "--compile", action="store_true", default=False,
+        help="Apply torch.compile (cudagraphs on Windows, inductor on Linux). Default: off.",
     )
     parser.add_argument(
         "--no-compile", dest="compile", action="store_false",
-        help="Disable torch.compile",
+        help="Disable torch.compile (default)",
     )
     parser.add_argument(
         "--gradient-checkpointing", action="store_true",
-        help="Enable gradient checkpointing on UNet (less VRAM, ~30%% slower backward)",
+        help="Enable gradient checkpointing on UNet (fewer activation bytes, ~30%% slower backward)",
     )
     args = parser.parse_args()
 

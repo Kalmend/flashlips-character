@@ -105,7 +105,7 @@ class Stage1Trainer:
         ema_decay: float = 0.999,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
-        use_compile: bool = True,
+        use_compile: bool = False,
         use_gradient_checkpointing: bool = False,
     ):
         self.lips_encoder = lips_encoder

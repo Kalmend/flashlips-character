@@ -234,9 +234,9 @@ def main():
     parser.add_argument("--log-dir", type=Path, help="TensorBoard log directory")
     parser.add_argument("--gradient-accumulation-steps", type=int, default=2, help="Gradient accumulation steps (default: 2, effective batch = batch_size * steps)")
     parser.add_argument("--lr-schedule-pct", type=float, default=None, help="LR schedule percentage (warmup/patience as %% of total epochs, default: from config)")
-    parser.add_argument("--compile", action="store_true", default=True, help="torch.compile the UNet and LipsEncoder for ~15%% faster forward+backward (default: on; first batch is slow due to JIT compilation)")
-    parser.add_argument("--no-compile", dest="compile", action="store_false", help="Disable torch.compile (useful for debugging)")
-    parser.add_argument("--gradient-checkpointing", action="store_true", help="Enable gradient checkpointing on UNet: trade ~30%% more backward compute for ~40%% less activation VRAM, enabling larger batch sizes (e.g. batch_size=12 on a 16 GB GPU)")
+    parser.add_argument("--compile", action="store_true", default=False, help="torch.compile via cudagraphs (no Triton on Windows — minimal benefit; use on Linux with Triton for ~15%% speedup)")
+    parser.add_argument("--no-compile", dest="compile", action="store_false", help="Disable torch.compile (default)")
+    parser.add_argument("--gradient-checkpointing", action="store_true", help="Enable gradient checkpointing on UNet: trades ~30%% more backward compute for fewer activation bytes. Does not free enough VRAM to run batch_size=8 on a 16 GB GPU; mainly useful on Linux/cloud with larger VRAM.")
     
     args = parser.parse_args()
     
