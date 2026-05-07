@@ -1,0 +1,589 @@
+"""
+Remote training CLI for flash_lips on RunPod.
+
+Usage
+-----
+All commands auto-load RUNPOD_API_KEY from flash_lips/.env (or the shell env).
+
+  # 1. List available GPUs
+  python -m scripts.deployment.remote_train gpus
+
+  # 2. Launch a pod (saves pod ID to .runpod_pod.json)
+  python -m scripts.deployment.remote_train launch [--gpu "NVIDIA RTX A6000"]
+
+  # 3. Check pod status / SSH details
+  python -m scripts.deployment.remote_train status
+
+  # 4. Upload workspace + character data
+  python -m scripts.deployment.remote_train upload --character my_char [--skip-data]
+
+  # 5. Start training (background, logs -> training.log on pod)
+  python -m scripts.deployment.remote_train train --character my_char [training flags]
+
+  # 6. Stream training logs
+  python -m scripts.deployment.remote_train logs [--lines 100]
+
+  # 7. Download checkpoints to local checkpoints/
+  python -m scripts.deployment.remote_train download [--character my_char]
+
+  # 8. Terminate the pod
+  python -m scripts.deployment.remote_train stop
+
+  # End-to-end in one command
+  python -m scripts.deployment.remote_train all --character my_char [flags]
+
+Run any subcommand with -h for its full argument list.
+"""
+
+import argparse
+import logging
+import sys
+import time
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Bootstrap: make `flash_lips` importable when run as a script
+# ---------------------------------------------------------------------------
+_HERE = Path(__file__).resolve()
+_FLASH_LIPS_ROOT = _HERE.parents[2]   # flash_lips/
+_REPO_ROOT = _FLASH_LIPS_ROOT.parent  # ai-streamer/
+for _p in (_REPO_ROOT, _FLASH_LIPS_ROOT):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from scripts.deployment import config as CFG  # noqa: E402
+from scripts.deployment.pod_manager import (  # noqa: E402
+    get_pod,
+    get_ssh_info,
+    launch_pod,
+    list_gpus,
+    load_pod_id,
+    terminate_pod,
+    wait_for_pod,
+)
+from scripts.deployment.ssh_client import (  # noqa: E402
+    download_path,
+    interactive_ssh,
+    run_ssh,
+    upload_filtered,
+    upload_path,
+)
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s  %(levelname)-8s  %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Files / dirs excluded from the workspace upload
+# ---------------------------------------------------------------------------
+
+_UPLOAD_EXCLUDE = [
+    ".venv/",
+    ".git/",
+    "__pycache__/",
+    "*.pyc",
+    "*.egg-info/",
+    ".env",
+    "checkpoints/",
+    "temp/",
+    "output/",
+    ".runpod_pod.json",
+    ".coverage",
+    ".pytest_cache/",
+    "*.mp4",
+    "*.avi",
+    "*.mov",
+]
+
+# ---------------------------------------------------------------------------
+# Helper: resolve SSH connection info for the active pod
+# ---------------------------------------------------------------------------
+
+
+def _get_connection() -> tuple[str, int]:
+    """Return (host, ssh_port) for the currently active pod."""
+    pod_id = load_pod_id()
+    pod = get_pod(pod_id)
+    status = pod.get("desiredStatus", "UNKNOWN")
+    if status != "RUNNING":
+        raise RuntimeError(
+            f"Pod {pod_id} is not running (status={status}). "
+            "Check the RunPod dashboard or run 'status'."
+        )
+    return get_ssh_info(pod)
+
+
+# ---------------------------------------------------------------------------
+# Subcommand implementations
+# ---------------------------------------------------------------------------
+
+
+def cmd_gpus(_args: argparse.Namespace) -> None:
+    """List available GPU types."""
+    gpus = list_gpus()
+    if not gpus:
+        print("No GPUs returned -- check your API key.")
+        return
+    print(f"{'ID':<45}  {'Memory (GB)':>11}  {'$/hr':>8}")
+    print("-" * 70)
+    for g in sorted(gpus, key=lambda x: x.get("lowestPrice", {}).get("minimumBidPrice", 999)):
+        name = g.get("id", "?")
+        mem = g.get("memoryInGb", "?")
+        price = g.get("lowestPrice", {}).get("minimumBidPrice", "?")
+        print(f"{name:<45}  {mem!s:>11}  {price!s:>8}")
+
+
+def cmd_launch(args: argparse.Namespace) -> None:
+    """Launch a new pod."""
+    pod = launch_pod(
+        gpu_type_id=args.gpu,
+        image_name=args.image,
+        volume_in_gb=args.volume,
+        container_disk_in_gb=args.disk,
+        cloud_type=args.cloud,
+    )
+    pod_id = pod["id"]
+    print(f"\nPod launched: {pod_id}")
+    print("Waiting for it to come online...")
+    pod = wait_for_pod(pod_id)
+    host, port = get_ssh_info(pod)
+    print(f"\nReady!  SSH: ssh root@{host} -p {port}")
+    print(
+        "Next step:\n"
+        f"  python -m scripts.deployment.remote_train upload --character <name>"
+    )
+
+
+def cmd_status(_args: argparse.Namespace) -> None:
+    """Show active pod status and SSH connection details."""
+    pod_id = load_pod_id()
+    pod = get_pod(pod_id)
+    status = pod.get("desiredStatus", "UNKNOWN")
+    print(f"Pod ID : {pod_id}")
+    print(f"Status : {status}")
+    runtime = pod.get("runtime") or {}
+    ports = runtime.get("ports", [])
+    if ports:
+        host, port = get_ssh_info(pod)
+        print(f"SSH    : ssh root@{host} -p {port}")
+    else:
+        print("SSH    : (not yet available -- pod is still starting)")
+
+
+def cmd_upload(args: argparse.Namespace) -> None:
+    """Upload workspace code and optionally character data to the pod."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+
+    logger.info("Preparing remote workspace...")
+    run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {CFG.REMOTE_WORKSPACE}", key_path=key)
+
+    logger.info("Uploading source code (via runpodctl)...")
+    upload_filtered(
+        source_dir=CFG.LOCAL_ROOT,
+        host=host, port=port, user=CFG.SSH_USER,
+        remote_dir=CFG.REMOTE_WORKSPACE,
+        key_path=key,
+        exclude=_UPLOAD_EXCLUDE + (["data/"] if args.skip_data else []),
+    )
+
+    if not args.skip_data:
+        _upload_data(host, port, key, character=args.character)
+
+    _install_deps(host, port, key)
+
+    print(
+        "\nUpload complete.\n"
+        "Next step:\n"
+        f"  python -m scripts.deployment.remote_train train --character {args.character or '<name>'}"
+    )
+
+
+def _upload_data(host: str, port: int, key: str | None, character: str | None) -> None:
+    """Upload data/characters/<character> (or all of data/) to the pod."""
+    if character:
+        local_char_dir = CFG.LOCAL_DATA_DIR / "characters" / character
+        if not local_char_dir.exists():
+            raise FileNotFoundError(
+                f"Character data not found: {local_char_dir}\n"
+                "Run the preprocessing pipeline first."
+            )
+        remote_char_parent = f"{CFG.REMOTE_DATA_DIR}/characters/{character}"
+        run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {remote_char_parent}", key_path=key)
+        logger.info("Uploading character data: %s", character)
+        upload_path(
+            local_path=local_char_dir,
+            host=host, port=port, user=CFG.SSH_USER,
+            remote_dir=f"{CFG.REMOTE_DATA_DIR}/characters",
+            key_path=key,
+        )
+    else:
+        if not CFG.LOCAL_DATA_DIR.exists():
+            logger.warning("No local data/ directory found -- skipping data upload.")
+            return
+        run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {CFG.REMOTE_DATA_DIR}", key_path=key)
+        logger.info("Uploading full data directory...")
+        upload_path(
+            local_path=CFG.LOCAL_DATA_DIR,
+            host=host, port=port, user=CFG.SSH_USER,
+            remote_dir=CFG.REMOTE_WORKSPACE,
+            key_path=key,
+        )
+
+
+def _install_deps(host: str, port: int, key: str | None) -> None:
+    """Install Python dependencies on the remote pod."""
+    logger.info("Installing dependencies (this takes a few minutes the first time)...")
+    run_ssh(
+        host, port, CFG.SSH_USER,
+        f"cd {CFG.REMOTE_WORKSPACE} && "
+        "pip install --quiet --upgrade pip && "
+        "pip install --quiet -r requirements.cuda.txt && "
+        f"pip install --quiet -e {CFG.REMOTE_WORKSPACE}",
+        key_path=key,
+    )
+    logger.info("Dependencies installed.")
+
+
+def cmd_train(args: argparse.Namespace) -> None:
+    """Start training on the remote pod (runs in background via nohup)."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+
+    train_cmd = _build_train_command(args)
+    remote_cmd = (
+        f"cd {CFG.REMOTE_WORKSPACE} && "
+        f"nohup {train_cmd} "
+        f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
+        f"echo $! > {CFG.REMOTE_TRAIN_PID} && "
+        f"echo \"Training started (PID $(cat {CFG.REMOTE_TRAIN_PID}))\""
+    )
+
+    logger.info("Starting training on pod...")
+    run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
+
+    print(
+        f"\nTraining is running in the background on the pod.\n"
+        f"Log file: {CFG.REMOTE_TRAIN_LOG}\n"
+        "\nStream logs with:\n"
+        "  python -m scripts.deployment.remote_train logs\n"
+        "\nCheck if still running:\n"
+        "  python -m scripts.deployment.remote_train status-training"
+    )
+
+
+def _build_train_command(args: argparse.Namespace) -> str:
+    """Assemble the python train_stage1 command from CLI args."""
+    parts = [
+        "python -m flash_lips.scripts.training.train_stage1",
+        f"--character {args.character}",
+        f"--data-root {CFG.REMOTE_DATA_DIR}/characters",
+        f"--output-dir {CFG.REMOTE_CHECKPOINTS_DIR}",
+        f"--epochs {args.epochs}",
+        f"--batch-size {args.batch_size}",
+        f"--lr {args.lr}",
+        f"--gradient-accumulation-steps {args.grad_accum}",
+    ]
+    if args.compile:
+        parts.append("--compile")
+    if args.gradient_checkpointing:
+        parts.append("--gradient-checkpointing")
+    if args.strategy:
+        parts.append(f"--strategy {args.strategy}")
+    if args.log_dir:
+        parts.append(f"--log-dir {args.log_dir}")
+    return " ".join(parts)
+
+
+def cmd_status_training(_args: argparse.Namespace) -> None:
+    """Check whether the training process is still running on the pod."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+    result = run_ssh(
+        host, port, CFG.SSH_USER,
+        f"if [ -f {CFG.REMOTE_TRAIN_PID} ]; then "
+        f"  pid=$(cat {CFG.REMOTE_TRAIN_PID}); "
+        f"  if kill -0 $pid 2>/dev/null; then "
+        f"    echo \"RUNNING (PID $pid)\"; "
+        f"  else "
+        f"    echo \"FINISHED (PID $pid no longer active)\"; "
+        f"  fi; "
+        f"else "
+        f"  echo \"No training PID file found ({CFG.REMOTE_TRAIN_PID})\"; "
+        f"fi",
+        key_path=key,
+        capture=True,
+        check=False,
+    )
+    print(result.stdout.strip())
+
+
+def cmd_logs(args: argparse.Namespace) -> None:
+    """Stream the training log from the remote pod (Ctrl-C to stop)."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+
+    if args.lines:
+        tail_cmd = f"tail -n {args.lines} -f {CFG.REMOTE_TRAIN_LOG}"
+    else:
+        tail_cmd = f"tail -f {CFG.REMOTE_TRAIN_LOG}"
+
+    try:
+        run_ssh(host, port, CFG.SSH_USER, tail_cmd, key_path=key, check=False)
+    except KeyboardInterrupt:
+        print("\nLog streaming stopped.")
+
+
+def cmd_download(args: argparse.Namespace) -> None:
+    """Download checkpoints from the pod to local checkpoints/."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+
+    if args.character:
+        remote_src = f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}"
+        local_dst = CFG.LOCAL_CHECKPOINTS_DIR / args.character
+    else:
+        remote_src = CFG.REMOTE_CHECKPOINTS_DIR
+        local_dst = CFG.LOCAL_CHECKPOINTS_DIR
+
+    local_dst.mkdir(parents=True, exist_ok=True)
+    logger.info("Downloading checkpoints via runpodctl...")
+    download_path(
+        host=host, port=port, user=CFG.SSH_USER,
+        remote_path=remote_src,
+        local_dir=local_dst,
+        key_path=key,
+    )
+    print(f"\nCheckpoints downloaded to: {local_dst.resolve()}")
+
+
+def cmd_stop(args: argparse.Namespace) -> None:
+    """Terminate the active pod."""
+    pod_id = load_pod_id()
+    if not args.yes:
+        ans = input(f"Terminate pod {pod_id}? This cannot be undone. [y/N] ").strip().lower()
+        if ans != "y":
+            print("Aborted.")
+            return
+    terminate_pod(pod_id)
+    print("Pod terminated.")
+
+
+def cmd_shell(_args: argparse.Namespace) -> None:
+    """Open an interactive SSH shell on the pod."""
+    host, port = _get_connection()
+    interactive_ssh(host, port, CFG.SSH_USER, CFG.SSH_KEY_PATH)
+
+
+def cmd_all(args: argparse.Namespace) -> None:
+    """End-to-end: launch -> upload -> train -> monitor -> download -> stop."""
+    print("=== Step 1/6: Launch pod ===")
+    pod = launch_pod(
+        gpu_type_id=args.gpu,
+        image_name=args.image,
+        volume_in_gb=args.volume,
+        container_disk_in_gb=args.disk,
+        cloud_type=args.cloud,
+    )
+    pod_id = pod["id"]
+    pod = wait_for_pod(pod_id)
+    host, port = get_ssh_info(pod)
+    print(f"Pod ready: {pod_id}  SSH: {host}:{port}")
+
+    print("\n=== Step 2/6: Upload workspace ===")
+    key = CFG.SSH_KEY_PATH
+    run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {CFG.REMOTE_WORKSPACE}", key_path=key)
+    upload_filtered(
+        source_dir=CFG.LOCAL_ROOT,
+        host=host, port=port, user=CFG.SSH_USER,
+        remote_dir=CFG.REMOTE_WORKSPACE,
+        key_path=key,
+        exclude=_UPLOAD_EXCLUDE + (["data/"] if args.skip_data else []),
+    )
+    if not args.skip_data:
+        _upload_data(host, port, key, character=args.character)
+
+    print("\n=== Step 3/6: Install dependencies ===")
+    _install_deps(host, port, key)
+
+    print("\n=== Step 4/6: Start training ===")
+    train_cmd = _build_train_command(args)
+    remote_cmd = (
+        f"cd {CFG.REMOTE_WORKSPACE} && "
+        f"nohup {train_cmd} "
+        f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
+        f"echo $! > {CFG.REMOTE_TRAIN_PID}"
+    )
+    run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
+    print("Training started.")
+
+    print("\n=== Step 5/6: Monitoring (Ctrl-C to skip and proceed to download) ===")
+    try:
+        run_ssh(host, port, CFG.SSH_USER, f"tail -f {CFG.REMOTE_TRAIN_LOG}", key_path=key, check=False)
+    except KeyboardInterrupt:
+        print("\nMonitoring stopped. Waiting for training to finish...")
+        _wait_for_training(host, port, key)
+
+    print("\n=== Step 6/6: Download checkpoints ===")
+    local_dst = CFG.LOCAL_CHECKPOINTS_DIR / args.character
+    local_dst.mkdir(parents=True, exist_ok=True)
+    download_path(
+        host=host, port=port, user=CFG.SSH_USER,
+        remote_path=f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}",
+        local_dir=local_dst,
+        key_path=key,
+    )
+    print(f"Checkpoints saved to: {local_dst.resolve()}")
+
+    if args.stop_after:
+        print("\nTerminating pod...")
+        terminate_pod(pod_id)
+
+    print("\nDone!")
+
+
+def _wait_for_training(host: str, port: int, key: str | None) -> None:
+    """Poll the remote PID file until training finishes."""
+    print("Checking training status every 60s (Ctrl-C to abort wait)...")
+    while True:
+        result = run_ssh(
+            host, port, CFG.SSH_USER,
+            f"kill -0 $(cat {CFG.REMOTE_TRAIN_PID} 2>/dev/null) 2>/dev/null && echo running || echo done",
+            key_path=key, capture=True, check=False,
+        )
+        state = result.stdout.strip()
+        print(f"  Training: {state}")
+        if state == "done":
+            break
+        try:
+            time.sleep(60)
+        except KeyboardInterrupt:
+            print("\nWait aborted by user.")
+            break
+
+
+# ---------------------------------------------------------------------------
+# Argument parser
+# ---------------------------------------------------------------------------
+
+
+def _add_gpu_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--gpu", default=CFG.GPU_TYPE_ID, help="RunPod GPU type ID (default: %(default)s)")
+    p.add_argument("--image", default=CFG.DOCKER_IMAGE, help="Docker image (default: %(default)s)")
+    p.add_argument("--volume", type=int, default=CFG.VOLUME_IN_GB, help="Network volume GB (default: %(default)s)")
+    p.add_argument("--disk", type=int, default=CFG.CONTAINER_DISK_IN_GB, help="Container disk GB (default: %(default)s)")
+    p.add_argument("--cloud", default=CFG.CLOUD_TYPE, choices=["SECURE", "COMMUNITY"], help="Cloud type (default: %(default)s)")
+
+
+def _add_train_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--character", required=True, help="Character name to train")
+    p.add_argument("--epochs", type=int, default=100)
+    p.add_argument("--batch-size", type=int, default=4, dest="batch_size")
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--grad-accum", type=int, default=2, dest="grad_accum", help="Gradient accumulation steps")
+    p.add_argument("--compile", action="store_true", default=True, help="torch.compile (default: on for Linux pods)")
+    p.add_argument("--no-compile", dest="compile", action="store_false")
+    p.add_argument("--gradient-checkpointing", action="store_true")
+    p.add_argument("--strategy", choices=["self_only", "alternate", "cross_only"], default=None)
+    p.add_argument("--log-dir", default=None, dest="log_dir")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.deployment.remote_train",
+        description="flash_lips remote training on RunPod",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # gpus
+    sub.add_parser("gpus", help="List available GPU types and prices")
+
+    # launch
+    p_launch = sub.add_parser("launch", help="Launch a new RunPod pod")
+    _add_gpu_args(p_launch)
+
+    # status
+    sub.add_parser("status", help="Show active pod status and SSH details")
+
+    # upload
+    p_upload = sub.add_parser("upload", help="Upload workspace and data to pod")
+    p_upload.add_argument("--character", default=None, help="Upload only this character's data (default: all of data/)")
+    p_upload.add_argument("--skip-data", action="store_true", dest="skip_data", help="Skip uploading data/")
+
+    # train
+    p_train = sub.add_parser("train", help="Start training on the pod")
+    _add_train_args(p_train)
+
+    # status-training
+    sub.add_parser("status-training", help="Check whether training is still running")
+
+    # logs
+    p_logs = sub.add_parser("logs", help="Stream training logs (Ctrl-C to stop)")
+    p_logs.add_argument("--lines", type=int, default=50, help="Initial lines to show before following (default: 50)")
+
+    # download
+    p_dl = sub.add_parser("download", help="Download checkpoints from pod")
+    p_dl.add_argument("--character", default=None, help="Download only this character (default: all)")
+
+    # stop
+    p_stop = sub.add_parser("stop", help="Terminate the active pod")
+    p_stop.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
+
+    # shell
+    sub.add_parser("shell", help="Open interactive SSH shell on pod")
+
+    # all  (end-to-end)
+    p_all = sub.add_parser("all", help="End-to-end: launch -> upload -> train -> download")
+    _add_gpu_args(p_all)
+    _add_train_args(p_all)
+    p_all.add_argument("--skip-data", action="store_true", dest="skip_data")
+    p_all.add_argument("--stop-after", action="store_true", dest="stop_after", help="Terminate pod after downloading checkpoints")
+
+    return parser
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    dispatch = {
+        "gpus": cmd_gpus,
+        "launch": cmd_launch,
+        "status": cmd_status,
+        "upload": cmd_upload,
+        "train": cmd_train,
+        "status-training": cmd_status_training,
+        "logs": cmd_logs,
+        "download": cmd_download,
+        "stop": cmd_stop,
+        "shell": cmd_shell,
+        "all": cmd_all,
+    }
+
+    fn = dispatch.get(args.command)
+    if fn is None:
+        parser.print_help()
+        sys.exit(1)
+
+    try:
+        fn(args)
+    except (FileNotFoundError, ValueError, RuntimeError, TimeoutError) as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
