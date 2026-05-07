@@ -1,0 +1,14 @@
+# H100 SXM — 80 GB VRAM, RunPod cloud
+# Maximum throughput. Large batch, compile, no checkpointing needed.
+
+training:
+  batch_size: 32
+  gradient_accumulation_steps: 1  # effective batch 32
+
+performance:
+  compile: true
+  gradient_checkpointing: false
+
+dataloader:
+  num_workers: 8
+  val_num_workers: 4

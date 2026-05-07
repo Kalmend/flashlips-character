@@ -74,7 +74,10 @@ def run_ssh(
 ) -> subprocess.CompletedProcess:
     """Execute *command* on the remote host via SSH."""
     cmd = _ssh_base(host, port, user, key_path) + [command]
-    logger.debug("SSH: %s", " ".join(cmd))
+    dbg = " ".join(cmd)
+    if "RUNPOD_API_KEY" in dbg:
+        dbg = "<ssh command omitted: contains RUNPOD_API_KEY>"
+    logger.debug("SSH: %s", dbg)
     return subprocess.run(cmd, capture_output=capture, text=True, check=check)
 
 

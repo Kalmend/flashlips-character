@@ -1,0 +1,50 @@
+# =============================================================================
+# flash_lips Stage 1 Training Configuration
+#
+# This is the base configuration. All values here are defaults.
+# Override with a GPU profile:     --config rtx_4060_ti
+# Override individual values:      training.lr=2e-4
+# Both:                            --config h100_sxm training.epochs=200
+# =============================================================================
+
+# ---- Run metadata (must be provided at launch) ----
+run:
+  character: ???                # REQUIRED: character name
+  data_root: data/characters   # relative to flash_lips/
+  output_dir: checkpoints      # relative to flash_lips/
+  log_dir: null                # null = output_dir/<character>/logs
+  resume: null                 # path to checkpoint, null = auto-detect latest
+  seed: 42
+
+# ---- Training hyperparameters ----
+training:
+  epochs: 100
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+  gradient_accumulation_steps: 2
+  # effective batch = batch_size * gradient_accumulation_steps
+
+  # Strategy: self_only | alternate | cross_only
+  strategy: alternate
+  self_ratio: 1        # self-recon batches per cross-recon batch
+  warmup_epochs: 5     # pure self-recon before alternating
+
+  # LR schedule: warmup then cosine decay
+  lr_schedule_pct: 0.05  # fraction of total epochs used for warmup
+
+# ---- Performance / hardware tuning ----
+performance:
+  compile: false                 # torch.compile (inductor/cudagraphs)
+  gradient_checkpointing: false  # trade compute for VRAM
+  amp: true                      # automatic mixed precision
+  ema: true                      # exponential moving average
+  ema_decay: 0.999
+
+# ---- DataLoader ----
+dataloader:
+  num_workers: 4
+  val_num_workers: 2
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2

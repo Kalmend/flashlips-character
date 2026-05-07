@@ -1,0 +1,14 @@
+# RTX A6000 — 48 GB VRAM, RunPod cloud
+# Professional GPU, good VRAM/price balance.
+
+training:
+  batch_size: 16
+  gradient_accumulation_steps: 1  # effective batch 16
+
+performance:
+  compile: true
+  gradient_checkpointing: false
+
+dataloader:
+  num_workers: 8
+  val_num_workers: 4

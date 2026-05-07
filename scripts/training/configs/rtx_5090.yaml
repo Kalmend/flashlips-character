@@ -1,0 +1,14 @@
+# RTX 5090 — 32 GB VRAM, RunPod cloud
+# Large VRAM allows bigger batches without gradient checkpointing.
+
+training:
+  batch_size: 12
+  gradient_accumulation_steps: 1  # effective batch 12
+
+performance:
+  compile: true
+  gradient_checkpointing: false
+
+dataloader:
+  num_workers: 8
+  val_num_workers: 4

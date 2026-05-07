@@ -42,11 +42,16 @@ VOLUME_IN_GB = int(os.environ.get("RUNPOD_VOLUME_GB", "100"))
 # Ephemeral container disk (lost when pod stops).
 CONTAINER_DISK_IN_GB = int(os.environ.get("RUNPOD_CONTAINER_DISK_GB", "30"))
 
+# Where RunPod attaches the network volume inside the pod. Must match
+# ``volume_mount_path`` passed to ``runpod.create_pod``. Checkpoints live
+# under REMOTE_* so they land on persistent storage when volume_in_gb > 0.
+VOLUME_MOUNT_PATH = os.environ.get("RUNPOD_VOLUME_MOUNT_PATH", "/workspace")
+
 # ---------------------------------------------------------------------------
 # Remote paths (inside the pod)
 # ---------------------------------------------------------------------------
 
-REMOTE_ROOT = "/workspace"
+REMOTE_ROOT = VOLUME_MOUNT_PATH
 REMOTE_WORKSPACE = f"{REMOTE_ROOT}/flash_lips"
 REMOTE_DATA_DIR = f"{REMOTE_WORKSPACE}/data"
 REMOTE_CHECKPOINTS_DIR = f"{REMOTE_WORKSPACE}/checkpoints"
@@ -54,6 +59,9 @@ REMOTE_LOGS_DIR = f"{REMOTE_WORKSPACE}/logs"
 
 REMOTE_TRAIN_LOG = f"{REMOTE_WORKSPACE}/training.log"
 REMOTE_TRAIN_PID = f"{REMOTE_WORKSPACE}/training.pid"
+
+# On-pod metadata for auto GPU shutdown (lives on persistent volume under workspace).
+REMOTE_RUNPOD_DIR = f"{REMOTE_WORKSPACE}/output/runpod"
 
 # ---------------------------------------------------------------------------
 # Local paths
@@ -63,8 +71,11 @@ LOCAL_ROOT = Path(__file__).parents[2]  # flash_lips/
 LOCAL_DATA_DIR = LOCAL_ROOT / "data"
 LOCAL_CHECKPOINTS_DIR = LOCAL_ROOT / "checkpoints"
 
-# JSON file that stores the active pod ID between script invocations.
-POD_STATE_FILE = LOCAL_ROOT / ".runpod_pod.json"
+# API key and local RunPod session metadata (under output/ with the rest of artifacts).
+DOTENV_PATH = LOCAL_ROOT / ".env"
+LOCAL_RUNPOD_DIR = LOCAL_ROOT / "output" / "runpod"
+POD_STATE_FILE = LOCAL_RUNPOD_DIR / "active_pod.json"
+LAST_VOLUME_STATE_FILE = LOCAL_RUNPOD_DIR / "last_volume.json"
 
 # ---------------------------------------------------------------------------
 # SSH

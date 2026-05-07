@@ -1,0 +1,14 @@
+# RTX 4060 Ti — 8/16 GB VRAM, local Windows development
+# Baseline: ~1.5 it/s with these settings.
+
+training:
+  batch_size: 4
+  gradient_accumulation_steps: 2  # effective batch 8
+
+performance:
+  compile: false                  # no Triton on Windows, negligible benefit
+  gradient_checkpointing: false   # not enough VRAM savings to justify
+
+dataloader:
+  num_workers: 4
+  val_num_workers: 2

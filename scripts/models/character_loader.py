@@ -78,7 +78,7 @@ def _pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
     raise FileNotFoundError(
         f"No visual editor checkpoint found in {checkpoint_dir}.\n"
         "Train Stage 1 first:\n"
-        "  python -m flash_lips.scripts.training.train_stage1 --character <name>"
+        "  python -m flash_lips.scripts.training.train_stage1 run.character=<name>"
     )
 
 
@@ -100,7 +100,7 @@ def _pick_lips_encoder(checkpoint_dir: Path) -> Path:
     raise FileNotFoundError(
         f"No lips encoder checkpoint found in {checkpoint_dir}.\n"
         "Train Stage 1 first:\n"
-        "  python -m flash_lips.scripts.training.train_stage1 --character <name>"
+        "  python -m flash_lips.scripts.training.train_stage1 run.character=<name>"
     )
 
 

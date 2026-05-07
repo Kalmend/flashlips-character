@@ -64,5 +64,8 @@ pytest-cov>=4.1.0
 # Optional: Video processing utilities
 ffmpeg-python>=0.2.0
 
+# Training configuration (YAML + CLI overrides)
+omegaconf>=2.3.0
+
 # Remote training via RunPod
 runpod>=1.7.0

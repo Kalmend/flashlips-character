@@ -8,7 +8,7 @@ All commands auto-load RUNPOD_API_KEY from flash_lips/.env (or the shell env).
   # 1. List available GPUs
   python -m scripts.deployment.remote_train gpus
 
-  # 2. Launch a pod (saves pod ID to .runpod_pod.json)
+  # 2. Launch a pod (saves metadata under flash_lips/output/runpod/)
   python -m scripts.deployment.remote_train launch [--gpu "NVIDIA RTX A6000"]
 
   # 3. Check pod status / SSH details
@@ -17,11 +17,17 @@ All commands auto-load RUNPOD_API_KEY from flash_lips/.env (or the shell env).
   # 4. Upload workspace + character data
   python -m scripts.deployment.remote_train upload --character my_char [--skip-data]
 
-  # 5. Start training (background, logs -> training.log on pod)
-  python -m scripts.deployment.remote_train train --character my_char [training flags]
+  # 5. Start training (background -> training.log). By default the pod terminates
+  #    after training (GPU billing stops); use --no-auto-stop-gpu to leave it running.
 
   # 6. Stream training logs
   python -m scripts.deployment.remote_train logs [--lines 100]
+
+  # 6b. Watch GPU utilization (nvidia-smi on the pod)
+  python -m scripts.deployment.remote_train monitor [--interval 2]
+
+  # 6c. Last network volume id (for re-attaching disk after stop)
+  python -m scripts.deployment.remote_train volume-info
 
   # 7. Download checkpoints to local checkpoints/
   python -m scripts.deployment.remote_train download [--character my_char]
@@ -36,7 +42,10 @@ Run any subcommand with -h for its full argument list.
 """
 
 import argparse
+import base64
 import logging
+import os
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -53,11 +62,16 @@ for _p in (_REPO_ROOT, _FLASH_LIPS_ROOT):
 
 from scripts.deployment import config as CFG  # noqa: E402
 from scripts.deployment.pod_manager import (  # noqa: E402
-    get_pod,
+    clear_local_pod_state,
+    get_pod_maybe,
     get_ssh_info,
+    init_runpod,
     launch_pod,
     list_gpus,
+    load_last_network_volume_id,
     load_pod_id,
+    migrate_legacy_runpod_session_files,
+    save_pod_state_from_api,
     terminate_pod,
     wait_for_pod,
 )
@@ -94,7 +108,6 @@ _UPLOAD_EXCLUDE = [
     "checkpoints/",
     "temp/",
     "output/",
-    ".runpod_pod.json",
     ".coverage",
     ".pytest_cache/",
     "*.mp4",
@@ -110,7 +123,14 @@ _UPLOAD_EXCLUDE = [
 def _get_connection() -> tuple[str, int]:
     """Return (host, ssh_port) for the currently active pod."""
     pod_id = load_pod_id()
-    pod = get_pod(pod_id)
+    pod = get_pod_maybe(pod_id)
+    if pod is None:
+        clear_local_pod_state()
+        raise RuntimeError(
+            f"RunPod pod {pod_id} is not reachable (terminated or stale local metadata). "
+            f"Cleared {CFG.POD_STATE_FILE}. Run volume-info for last disk ID, "
+            "then attach it with launch --volume-id ..."
+        )
     status = pod.get("desiredStatus", "UNKNOWN")
     if status != "RUNNING":
         raise RuntimeError(
@@ -118,6 +138,52 @@ def _get_connection() -> tuple[str, int]:
             "Check the RunPod dashboard or run 'status'."
         )
     return get_ssh_info(pod)
+
+
+def _remote_training_via_ssh_command(args: argparse.Namespace, *, auto_stop_gpu: bool) -> str:
+    """Return the remote shell snippet: background decoded bash script writing training.log."""
+    pod_id = load_pod_id()
+    train_cmd = _build_train_command(args)
+
+    if auto_stop_gpu:
+        init_runpod()
+        api_key = os.environ.get("RUNPOD_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "RUNPOD_API_KEY must be set (flash_lips/.env or environment) "
+                "when GPU auto-stop is enabled."
+            )
+
+    script_lines = [
+        "set -eo pipefail",
+        f"mkdir -p {shlex.quote(CFG.REMOTE_RUNPOD_DIR)}",
+        f"echo {shlex.quote(pod_id)} > {shlex.quote(CFG.REMOTE_RUNPOD_DIR)}/pod_id.txt",
+    ]
+    if auto_stop_gpu:
+        script_lines.append(f"touch {shlex.quote(CFG.REMOTE_RUNPOD_DIR)}/enable_auto_stop")
+    else:
+        script_lines.append(f"rm -f {shlex.quote(CFG.REMOTE_RUNPOD_DIR)}/enable_auto_stop")
+
+    script_lines.extend([f"cd {shlex.quote(CFG.REMOTE_WORKSPACE)}", train_cmd, "ec=$?"])
+    if auto_stop_gpu:
+        script_lines.extend(
+            [
+                f"export RUNPOD_API_KEY={shlex.quote(api_key)}",
+                "python -m flash_lips.scripts.deployment.runpod_pod_shutdown --exit-code $ec || true",
+            ]
+        )
+    script_lines.append("exit $ec")
+
+    payload = "\n".join(script_lines) + "\n"
+    b64 = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+
+    # Background subshell so SSH returns immediately; avoids brittle quoting around $?, $ec.
+    return (
+        f"cd {CFG.REMOTE_WORKSPACE} && "
+        f"( printf %s {shlex.quote(b64)} | base64 -d | bash ) "
+        f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
+        f"echo $! > {CFG.REMOTE_TRAIN_PID}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -142,12 +208,15 @@ def cmd_gpus(_args: argparse.Namespace) -> None:
 
 def cmd_launch(args: argparse.Namespace) -> None:
     """Launch a new pod."""
+    vol_id = getattr(args, "volume_id", None) or None
     pod = launch_pod(
         gpu_type_id=args.gpu,
         image_name=args.image,
         volume_in_gb=args.volume,
         container_disk_in_gb=args.disk,
         cloud_type=args.cloud,
+        volume_mount_path=CFG.VOLUME_MOUNT_PATH,
+        network_volume_id=vol_id,
     )
     pod_id = pod["id"]
     print(f"\nPod launched: {pod_id}")
@@ -156,6 +225,8 @@ def cmd_launch(args: argparse.Namespace) -> None:
     host, port = get_ssh_info(pod)
     print(f"\nReady!  SSH: ssh root@{host} -p {port}")
     print(
+        f"Checkpoints and data are under {CFG.REMOTE_WORKSPACE} on the network volume mount "
+        f"({CFG.VOLUME_MOUNT_PATH}).\n"
         "Next step:\n"
         f"  python -m scripts.deployment.remote_train upload --character <name>"
     )
@@ -164,7 +235,22 @@ def cmd_launch(args: argparse.Namespace) -> None:
 def cmd_status(_args: argparse.Namespace) -> None:
     """Show active pod status and SSH connection details."""
     pod_id = load_pod_id()
-    pod = get_pod(pod_id)
+    pod = get_pod_maybe(pod_id)
+    if pod is None:
+        clear_local_pod_state()
+        print(
+            f"No RunPod pod data for saved id {pod_id} (likely terminated or stale).\n"
+            f"Cleared local metadata: {CFG.POD_STATE_FILE}"
+        )
+        vid = load_last_network_volume_id()
+        if vid:
+            print(f"Last network_volume_id from disk metadata: {vid}")
+        print("Launch again or use: launch --volume-id ...")
+        return
+    try:
+        save_pod_state_from_api(pod_id)
+    except Exception:
+        logger.debug("Could not refresh pod state file", exc_info=True)
     status = pod.get("desiredStatus", "UNKNOWN")
     print(f"Pod ID : {pod_id}")
     print(f"Status : {status}")
@@ -253,26 +339,38 @@ def _install_deps(host: str, port: int, key: str | None) -> None:
 
 
 def cmd_train(args: argparse.Namespace) -> None:
-    """Start training on the remote pod (runs in background via nohup)."""
+    """Start training on the remote pod (background job; writes training.log).
+
+    Unless --no-auto-stop-gpu is set, the pod terminates itself after training
+    exits so GPU billing stops (checkpoints remain on the network volume).
+    """
     host, port = _get_connection()
     key = CFG.SSH_KEY_PATH
 
-    train_cmd = _build_train_command(args)
-    remote_cmd = (
-        f"cd {CFG.REMOTE_WORKSPACE} && "
-        f"nohup {train_cmd} "
-        f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
-        f"echo $! > {CFG.REMOTE_TRAIN_PID} && "
-        f"echo \"Training started (PID $(cat {CFG.REMOTE_TRAIN_PID}))\""
-    )
+    auto_stop = getattr(args, "auto_stop_gpu", True)
+    try:
+        remote_cmd = _remote_training_via_ssh_command(args, auto_stop_gpu=auto_stop)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from None
 
-    logger.info("Starting training on pod...")
+    logger.info(
+        "Starting training on pod (GPU auto-stop after train: %s)...",
+        "on" if auto_stop else "off",
+    )
     run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
 
     print(
-        f"\nTraining is running in the background on the pod.\n"
+        "\nTraining is running in the background on the pod.\n"
         f"Log file: {CFG.REMOTE_TRAIN_LOG}\n"
-        "\nStream logs with:\n"
+    )
+    if auto_stop:
+        print(
+            "GPU auto-stop is enabled: after training exits, this pod terminates itself.\n"
+            "Checkpoints stay on the mounted network volume. Use volume-info after it stops,\n"
+            "then launch with --volume-id and run download.\n"
+        )
+    print(
+        "Stream logs with:\n"
         "  python -m scripts.deployment.remote_train logs\n"
         "\nCheck if still running:\n"
         "  python -m scripts.deployment.remote_train status-training"
@@ -280,25 +378,26 @@ def cmd_train(args: argparse.Namespace) -> None:
 
 
 def _build_train_command(args: argparse.Namespace) -> str:
-    """Assemble the python train_stage1 command from CLI args."""
+    """Assemble the python train_stage1 command from CLI args.
+
+    Passes --config (if given) plus fixed remote-path overrides and any
+    extra OmegaConf overrides the user supplied via --train-override.
+    """
     parts = [
         "python -m flash_lips.scripts.training.train_stage1",
-        f"--character {args.character}",
-        f"--data-root {CFG.REMOTE_DATA_DIR}/characters",
-        f"--output-dir {CFG.REMOTE_CHECKPOINTS_DIR}",
-        f"--epochs {args.epochs}",
-        f"--batch-size {args.batch_size}",
-        f"--lr {args.lr}",
-        f"--gradient-accumulation-steps {args.grad_accum}",
     ]
-    if args.compile:
-        parts.append("--compile")
-    if args.gradient_checkpointing:
-        parts.append("--gradient-checkpointing")
-    if args.strategy:
-        parts.append(f"--strategy {args.strategy}")
-    if args.log_dir:
-        parts.append(f"--log-dir {args.log_dir}")
+    if args.config:
+        parts.append(f"--config {args.config}")
+
+    parts += [
+        f"run.character={args.character}",
+        f"run.data_root={CFG.REMOTE_DATA_DIR}/characters",
+        f"run.output_dir={CFG.REMOTE_CHECKPOINTS_DIR}",
+    ]
+
+    for ov in (args.train_overrides or []):
+        parts.append(ov)
+
     return " ".join(parts)
 
 
@@ -368,12 +467,57 @@ def cmd_stop(args: argparse.Namespace) -> None:
     """Terminate the active pod."""
     pod_id = load_pod_id()
     if not args.yes:
-        ans = input(f"Terminate pod {pod_id}? This cannot be undone. [y/N] ").strip().lower()
+        ans = input(f"Terminate pod {pod_id}? GPU billing stops immediately. [y/N] ").strip().lower()
         if ans != "y":
             print("Aborted.")
             return
     terminate_pod(pod_id)
-    print("Pod terminated.")
+    vid = load_last_network_volume_id()
+    print(
+        "Pod terminated: compute is off (no hourly GPU charge).\n"
+        "Your checkpoints stay on the network volume disk (cheap storage billed separately).\n"
+        + (
+            f"Captured network_volume_id: {vid}\nAlso see: {CFG.LAST_VOLUME_STATE_FILE}\n"
+            if vid else f"If volume id was unknown, copy the disk ID from RunPod Dashboard -> Storage -> Network Volumes.\n"
+        )
+        + "\nLater: launch a NEW pod attached to this disk (--volume-id) or from the Dashboard, SSH in,\n"
+        f"verify files under {CFG.REMOTE_CHECKPOINTS_DIR}, run 'download --character NAME'.\n"
+    )
+
+
+def cmd_monitor(args: argparse.Namespace) -> None:
+    """Stream nvidia-smi from the pod (Ctrl-C to stop)."""
+    host, port = _get_connection()
+    key = CFG.SSH_KEY_PATH
+    iv = args.interval
+    if iv <= 0:
+        run_ssh(host, port, CFG.SSH_USER, "nvidia-smi", key_path=key, check=False)
+        return
+    sec = max(1, int(round(iv)))
+    print(f"nvidia-smi refresh every {sec}s (Ctrl-C to stop).\n")
+    run_ssh(host, port, CFG.SSH_USER, f"nvidia-smi -l {sec}", key_path=key, check=False)
+
+
+def cmd_volume_info(_args: argparse.Namespace) -> None:
+    """Show last captured network_volume_id and reminders for re-download."""
+    vid_disk = load_last_network_volume_id()
+    print("FLASH_LIPS remote paths (inside the pod):")
+    print(f"  Checkpoints : {CFG.REMOTE_CHECKPOINTS_DIR}")
+    print(f"  Volume mount: {CFG.VOLUME_MOUNT_PATH}")
+    print()
+    print(f"Last volume state   : {CFG.LAST_VOLUME_STATE_FILE}")
+    if vid_disk:
+        print(f"  network_volume_id : {vid_disk}")
+    else:
+        print("  network_volume_id : (unknown)")
+        print("Run 'status' while a pod is running to refresh metadata, or copy the disk ID")
+        print("from RunPod Dashboard -> Storage -> Network Volumes.")
+    print()
+    print("When you terminate the pod, GPU hourly billing stops. The network volume keeps files.")
+    print("To download later, start a NEW pod mounted to the same disk:")
+    print("  python -m scripts.deployment.remote_train launch --volume-id <id>")
+    print("Then:")
+    print("  python -m scripts.deployment.remote_train download --character <name>")
 
 
 def cmd_shell(_args: argparse.Namespace) -> None:
@@ -391,6 +535,8 @@ def cmd_all(args: argparse.Namespace) -> None:
         volume_in_gb=args.volume,
         container_disk_in_gb=args.disk,
         cloud_type=args.cloud,
+        volume_mount_path=CFG.VOLUME_MOUNT_PATH,
+        network_volume_id=args.volume_id,
     )
     pod_id = pod["id"]
     pod = wait_for_pod(pod_id)
@@ -414,13 +560,24 @@ def cmd_all(args: argparse.Namespace) -> None:
     _install_deps(host, port, key)
 
     print("\n=== Step 4/6: Start training ===")
-    train_cmd = _build_train_command(args)
-    remote_cmd = (
-        f"cd {CFG.REMOTE_WORKSPACE} && "
-        f"nohup {train_cmd} "
-        f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
-        f"echo $! > {CFG.REMOTE_TRAIN_PID}"
-    )
+    auto_kill = getattr(args, "auto_stop_gpu_after_train", False)
+    if auto_kill:
+        try:
+            remote_cmd = _remote_training_via_ssh_command(args, auto_stop_gpu=True)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from None
+        print(
+            "GPU auto-stop after train is enabled: the pod terminates when training exits.\n"
+            "Skipping download/stop-after in this workflow; use volume-info and a new pod to download.",
+        )
+    else:
+        train_cmd = _build_train_command(args)
+        remote_cmd = (
+            f"cd {CFG.REMOTE_WORKSPACE} && "
+            f"nohup {train_cmd} "
+            f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
+            f"echo $! > {CFG.REMOTE_TRAIN_PID}"
+        )
     run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
     print("Training started.")
 
@@ -430,6 +587,13 @@ def cmd_all(args: argparse.Namespace) -> None:
     except KeyboardInterrupt:
         print("\nMonitoring stopped. Waiting for training to finish...")
         _wait_for_training(host, port, key)
+
+    if auto_kill:
+        print("\n=== Step 6/6 (skipped): pod self-termination ===")
+        print("When training completes, checkpoints remain on the network volume.")
+        print("Run volume-info locally, launch with --volume-id, then download.")
+        print("\nDone!")
+        return
 
     print("\n=== Step 6/6: Download checkpoints ===")
     local_dst = CFG.LOCAL_CHECKPOINTS_DIR / args.character
@@ -480,19 +644,27 @@ def _add_gpu_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--volume", type=int, default=CFG.VOLUME_IN_GB, help="Network volume GB (default: %(default)s)")
     p.add_argument("--disk", type=int, default=CFG.CONTAINER_DISK_IN_GB, help="Container disk GB (default: %(default)s)")
     p.add_argument("--cloud", default=CFG.CLOUD_TYPE, choices=["SECURE", "COMMUNITY"], help="Cloud type (default: %(default)s)")
+    p.add_argument(
+        "--volume-id",
+        default=None,
+        dest="volume_id",
+        metavar="VOL_ID",
+        help="Reuse an existing RunPod Network Volume ID (disk survives pod termination). Ignored when empty.",
+    )
 
 
 def _add_train_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--character", required=True, help="Character name to train")
-    p.add_argument("--epochs", type=int, default=100)
-    p.add_argument("--batch-size", type=int, default=4, dest="batch_size")
-    p.add_argument("--lr", type=float, default=1e-4)
-    p.add_argument("--grad-accum", type=int, default=2, dest="grad_accum", help="Gradient accumulation steps")
-    p.add_argument("--compile", action="store_true", default=True, help="torch.compile (default: on for Linux pods)")
-    p.add_argument("--no-compile", dest="compile", action="store_false")
-    p.add_argument("--gradient-checkpointing", action="store_true")
-    p.add_argument("--strategy", choices=["self_only", "alternate", "cross_only"], default=None)
-    p.add_argument("--log-dir", default=None, dest="log_dir")
+    p.add_argument(
+        "--config", default=None,
+        help="Training config profile (e.g. rtx_4090, h100_sxm). "
+             "Corresponds to scripts/training/configs/<name>.yaml",
+    )
+    p.add_argument(
+        "--train-override", dest="train_overrides", action="append", default=None,
+        help="OmegaConf dot-list override forwarded to train_stage1 "
+             "(repeatable, e.g. --train-override training.epochs=200)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -518,12 +690,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_upload.add_argument("--character", default=None, help="Upload only this character's data (default: all of data/)")
     p_upload.add_argument("--skip-data", action="store_true", dest="skip_data", help="Skip uploading data/")
 
-    # train
+    # train (default: terminate pod after training to stop GPU billing; use --no-auto-stop-gpu to keep pod)
     p_train = sub.add_parser("train", help="Start training on the pod")
     _add_train_args(p_train)
+    p_train.add_argument(
+        "--no-auto-stop-gpu",
+        dest="auto_stop_gpu",
+        action="store_false",
+        default=True,
+        help="Do not terminate the pod when training exits (otherwise GPU billing stops automatically).",
+    )
 
     # status-training
     sub.add_parser("status-training", help="Check whether training is still running")
+
+    # monitor
+    p_mon = sub.add_parser("monitor", help="GPU utilization over SSH (nvidia-smi)")
+    p_mon.add_argument(
+        "--interval",
+        type=float,
+        default=2.0,
+        help="Seconds between samples via nvidia-smi -l (default: 2); use 0 for a single snapshot.",
+    )
+
+    # volume-info
+    sub.add_parser("volume-info", help="Show saved network volume ID and download-after-stop notes")
 
     # logs
     p_logs = sub.add_parser("logs", help="Stream training logs (Ctrl-C to stop)")
@@ -545,6 +736,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_gpu_args(p_all)
     _add_train_args(p_all)
     p_all.add_argument("--skip-data", action="store_true", dest="skip_data")
+    p_all.add_argument(
+        "--auto-stop-gpu-after-train",
+        action="store_true",
+        dest="auto_stop_gpu_after_train",
+        help="After training exits, terminate the pod from inside (skips Step 6 download on this SSH session). "
+        "Checkpoints remain on the network volume; reconnect with launch --volume-id to download.",
+    )
     p_all.add_argument("--stop-after", action="store_true", dest="stop_after", help="Terminate pod after downloading checkpoints")
 
     return parser
@@ -556,6 +754,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    migrate_legacy_runpod_session_files()
+
     parser = build_parser()
     args = parser.parse_args()
 
@@ -566,6 +766,8 @@ def main() -> None:
         "upload": cmd_upload,
         "train": cmd_train,
         "status-training": cmd_status_training,
+        "monitor": cmd_monitor,
+        "volume-info": cmd_volume_info,
         "logs": cmd_logs,
         "download": cmd_download,
         "stop": cmd_stop,

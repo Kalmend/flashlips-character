@@ -60,10 +60,13 @@ pip install -r flash_lips/requirements.txt
 # From the flash_lips/ directory:
 python -m scripts.deployment.remote_train all ^
     --character my_character ^
-    --epochs 100 ^
+    --config rtx_4090 ^
     --gpu "NVIDIA GeForce RTX 4090" ^
     --stop-after
 ```
+
+`--config rtx_4090` loads `scripts/training/configs/rtx_4090.yaml` which sets
+batch size, gradient accumulation, compile, etc. appropriate for 24 GB VRAM.
 
 This command:
 1. Launches a GPU pod on RunPod
@@ -74,6 +77,13 @@ This command:
 6. Streams training logs to your terminal
 7. Downloads the resulting checkpoints
 8. Terminates the pod (because `--stop-after` was set)
+
+For **overnight runs** where you might not return before training ends, prefer the
+step-by-step flow with default **`train`** (pod self-terminates after training, data on
+the volume). The **`all`** subcommand normally keeps the pod up through download; use
+**`--auto-stop-gpu-after-train`** if you want the pod to terminate when training finishes on
+that SSH session instead (checkpoint download moves to **`launch --volume-id`** +
+**`download`** later).
 
 ---
 
@@ -107,7 +117,7 @@ python -m scripts.deployment.remote_train launch ^
 
 - `--volume`: Network volume in GB, persists across pod restarts (charged separately).
 - `--disk`: Ephemeral container disk in GB (lost when pod stops).
-- The pod ID is saved to `.runpod_pod.json` so all subsequent commands find it automatically.
+- The pod ID (and optional volume id) is saved under `output/runpod/active_pod.json` so subsequent commands find the pod automatically. `output/` is gitignored.
 
 On success you will see the SSH address:
 ```
@@ -139,31 +149,84 @@ How the upload works:
 
 ### Step 5 -- Start training
 
+Training uses a YAML config system. Pick a GPU profile that matches your pod:
+
+```bash
+# RTX 4090 (24 GB) -- batch 8, compile on
+python -m scripts.deployment.remote_train train ^
+    --character my_character ^
+    --config rtx_4090
+
+# H100 SXM (80 GB) -- batch 32, compile on
+python -m scripts.deployment.remote_train train ^
+    --character my_character ^
+    --config h100_sxm
+
+# Override individual values on top of a profile
+python -m scripts.deployment.remote_train train ^
+    --character my_character ^
+    --config rtx_4090 ^
+    --train-override training.epochs=200 ^
+    --train-override training.lr=2e-4
+```
+
+Training starts in the **background** on the pod. Logs go to
+`/workspace/flash_lips/training.log` (see `REMOTE_*` in `scripts/deployment/config.py`).
+
+**GPU auto-stop (default):** When `train` returns, the job on the pod continues until
+training finishes, then the pod **terminates itself** via the RunPod API so you are
+not billed for an idle GPU overnight. Checkpoints and `output/runpod/` markers live
+on the **network volume** and survive. You need `RUNPOD_API_KEY` in local `flash_lips/.env`
+(or the environment): the launcher injects it only for that shutdown step on the pod.
+
+To **keep** the pod running after training (e.g. debugging), pass `--no-auto-stop-gpu`:
+
 ```bash
 python -m scripts.deployment.remote_train train ^
     --character my_character ^
-    --epochs 100 ^
-    --batch-size 4 ^
-    --grad-accum 2 ^
-    --compile ^
-    --strategy alternate
+    --config rtx_4090 ^
+    --no-auto-stop-gpu
 ```
 
-Training runs in the background on the pod via `nohup`. Logs are written to
-`/workspace/flash_lips/training.log`.
+**Available config profiles** (in `scripts/training/configs/`):
 
-**All `train_stage1.py` flags are supported:**
+| Profile | GPU | Batch | Accum | Effective batch | Compile |
+|---|---|---|---|---|---|
+| `rtx_4060_ti` | RTX 4060 Ti (8-16 GB) | 4 | 2 | 8 | off |
+| `rtx_4090` | RTX 4090 (24 GB) | 8 | 1 | 8 | on |
+| `rtx_5090` | RTX 5090 (32 GB) | 12 | 1 | 12 | on |
+| `a6000` | RTX A6000 (48 GB) | 16 | 1 | 16 | on |
+| `h100_sxm` | H100 SXM (80 GB) | 32 | 1 | 32 | on |
 
-| Flag | Default | Description |
-|---|---|---|
-| `--character` | required | Character name |
-| `--epochs` | 100 | Number of epochs |
-| `--batch-size` | 4 | Per-GPU batch size |
-| `--grad-accum` | 2 | Gradient accumulation steps (effective batch = batch x accum) |
-| `--lr` | 1e-4 | Learning rate |
-| `--compile` / `--no-compile` | on | `torch.compile` -- recommended on Linux pods |
-| `--gradient-checkpointing` | off | Trades compute for VRAM |
-| `--strategy` | from config | `self_only`, `alternate`, or `cross_only` |
+All other training parameters (learning rate, strategy, epochs, etc.) are inherited
+from `configs/base.yaml` and can be overridden per-invocation with `--train-override`.
+
+### Tune beyond YAML: real GPU telemetry
+
+YAML profiles are conservative starting points. On the pod, **observe real utilization**:
+
+```bash
+# Live refresh every ~2 seconds (Ctrl-C stops)
+python -m scripts.deployment.remote_train monitor --interval 2
+
+# Single snapshot (no loop)
+python -m scripts.deployment.remote_train monitor --interval 0
+
+# Equivalent over raw SSH once you know host and port:
+#   ssh root@HOST -p PORT nvidia-smi
+```
+
+**What ``nvidia-smi`` is telling you**
+
+| Observation | Typical meaning |
+|---|---|
+| GPU-Util oscillates roughly 80-100 percent while training batches | Healthy: GPU-bound |
+| GPU-Util very low (<30 percent), GPU Memory in use modest | Probably data-loader or CPU bottleneck: increase ``dataloader.num_workers`` via ``--train-override`` or raise ``batch_size`` if VRAM permits |
+| Memory-Usage pegged near total VRAM | OOM risk: smaller ``batch_size`` or ``performance.gradient_checkpointing=true`` |
+
+The RunPod **web dashboard** often shows coarse GPU/memory charts useful for spotting idle machines.
+
+---
 
 ### Step 6 -- Monitor logs
 
@@ -195,16 +258,50 @@ python -m scripts.deployment.remote_train download
 Downloads use `runpodctl send` (pod) / `runpodctl receive` (local).
 Checkpoints are saved to `flash_lips/checkpoints/<character>/`.
 
-### Step 8 -- Terminate the pod
+### Step 8 -- Stop **compute** immediately; keep checkpoints on disk
+
+Ending the GPU pod stops **hourly GPU billing**. Your **network volume**
+(created when you provision a pod with a non-zero disk size, or when you pass
+`--volume-id` to attach an existing disk) keeps its files on RunPod's storage;
+you pay a smaller **storage** fee until you delete that volume in the dashboard.
+
+1. Optional: ``python -m scripts.deployment.remote_train status-training`` — confirm training has finished.
+2. **Terminate the pod** (stops GPU meter immediately):
 
 ```bash
 python -m scripts.deployment.remote_train stop
-# Asks for confirmation; use --yes to skip
+# Skip prompt:
 python -m scripts.deployment.remote_train stop --yes
 ```
 
-**Important:** RunPod charges by the hour. Always terminate the pod when training is done.
-The `.runpod_pod.json` state file is deleted automatically on termination.
+3. After stop, the CLI records the disk UUID (when the API exposes it) in
+``flash_lips/output/runpod/last_volume.json``. Inspect reminders with:
+
+```bash
+python -m scripts.deployment.remote_train volume-info
+```
+
+If that file is empty, copy the **Network Volume ID** from RunPod Dashboard >
+**Storage** > **Network Volumes**.
+
+#### Download checkpoints later (your monitoring PC was offline)
+
+1. Spawn a **new** pod with the **same** network volume attached:
+
+```bash
+python -m scripts.deployment.remote_train launch ^
+    --volume-id YOUR_NETWORK_VOLUME_ID ^
+    --gpu "NVIDIA GeForce RTX 4090"
+```
+
+   The mount path must match what this repo expects: default **`/workspace`**
+   (set ``RUNPOD_VOLUME_MOUNT_PATH`` if your template differs).
+
+2. ``python -m scripts.deployment.remote_train download --character NAME``
+
+GPU cost only resumes for that brief session — not while the pod is terminated.
+The local ``output/runpod/active_pod.json`` reference is cleared when the pod is terminated;
+checkpoints remain on the detached disk.
 
 ---
 
@@ -212,8 +309,12 @@ The `.runpod_pod.json` state file is deleted automatically on termination.
 
 ### Resuming a disconnected session
 
-If your local terminal closes mid-training, the pod keeps running.
-Reconnect and check status with:
+If your local terminal closes mid-training, the pod keeps running until training
+finishes or you stop it. With the default **`train`** behavior (GPU auto-stop),
+the pod also terminates itself after training so you are not billed while away.
+
+Reconnect (while the pod is still running) or use `volume-info` after auto-stop:
+
 ```bash
 python -m scripts.deployment.remote_train status
 python -m scripts.deployment.remote_train status-training
@@ -250,7 +351,8 @@ python -m scripts.deployment.remote_train upload --character my_character --skip
 # Push updated code
 python -m scripts.deployment.remote_train upload --character my_character --skip-data
 # Restart training (previous checkpoints are auto-resumed by train_stage1.py)
-python -m scripts.deployment.remote_train train --character my_character --epochs 200
+python -m scripts.deployment.remote_train train --character my_character --config rtx_4090 ^
+    --train-override training.epochs=200
 ```
 
 ### GPU choice guide
@@ -272,6 +374,7 @@ python -m scripts.deployment.remote_train train --character my_character --epoch
 | `RUNPOD_CLOUD_TYPE` | `SECURE` | `SECURE` or `COMMUNITY` |
 | `RUNPOD_DOCKER_IMAGE` | `runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04` | Docker image |
 | `RUNPOD_VOLUME_GB` | `100` | Network volume size |
+| `RUNPOD_VOLUME_MOUNT_PATH` | `/workspace` | Where the network volume binds on the pod (must match checkpoints path) |
 | `RUNPOD_CONTAINER_DISK_GB` | `30` | Container disk size |
 | `RUNPOD_SSH_KEY_PATH` | system default | Path to SSH private key |
 | `RUNPOD_POD_READY_TIMEOUT` | `300` | Seconds to wait for pod startup |
@@ -282,10 +385,21 @@ python -m scripts.deployment.remote_train train --character my_character --epoch
 
 ```
 scripts/deployment/
-  config.py          # All default values and env-var overrides
-  pod_manager.py     # RunPod API: create / poll / terminate pods
-  ssh_client.py      # SSH command execution and runpodctl file transfer
-  remote_train.py    # CLI entry point (all subcommands)
+  config.py              # RunPod defaults and env-var overrides
+  pod_manager.py         # RunPod API: create / poll / terminate pods
+  ssh_client.py          # SSH command execution and runpodctl file transfer
+  remote_train.py        # CLI entry point (all subcommands)
+
+scripts/training/
+  configs/
+    base.yaml            # Full config schema with defaults
+    rtx_4060_ti.yaml     # Local dev (8-16 GB VRAM)
+    rtx_4090.yaml        # RunPod cloud (24 GB)
+    rtx_5090.yaml        # RunPod cloud (32 GB)
+    a6000.yaml           # RunPod cloud (48 GB)
+    h100_sxm.yaml        # RunPod cloud (80 GB)
+  train_config.py        # OmegaConf config loader (YAML + CLI merging)
+  train_stage1.py        # Training entry point (consumes config)
 ```
 
 ---

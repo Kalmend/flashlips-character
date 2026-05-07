@@ -12,3 +12,6 @@ where = [".."]
 include = ["flash_lips*"]
 
 [tool.pytest.ini_options]
+markers = [
+    "downloads: tests that fetch large pretrained weights (e.g. SDXL VAE)",
+]

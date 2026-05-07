@@ -704,49 +704,39 @@ class Stage1Trainer:
         lips_encoder_checkpoint: Path,
         device: torch.device,
         lr: float = 1e-4,
+        weight_decay: float = 1e-4,
         output_dir: Path = Path("checkpoints"),
         log_dir: Optional[Path] = None,
         training_strategy: Optional[str] = None,
+        gradient_accumulation_steps: int = 1,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
+        use_compile: bool = False,
+        use_gradient_checkpointing: bool = False,
+        use_amp: bool = None,
+        use_ema: bool = True,
+        ema_decay: float = 0.999,
+        self_ratio: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
+        warmup_epochs: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
     ) -> "Stage1Trainer":
-        """
-        Create trainer from existing checkpoints (for resuming training).
-        
-        Args:
-            visual_editor_checkpoint: Path to visual editor checkpoint
-            lips_encoder_checkpoint: Path to lips encoder checkpoint
-            device: Device to train on
-            lr: Learning rate
-            output_dir: Output directory for new checkpoints
-            log_dir: Log directory
-        
-        Returns:
-            Initialized trainer ready to resume training
-        """
-        # Load models
+        """Create trainer from existing checkpoints (for resuming training)."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
         lips_encoder_ckpt = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
-        
+
         lips_encoder = lips_encoder_ckpt.model
         visual_editor = visual_editor_ckpt.model
-        
-        # Create criterion
+
         criterion = VisualEditorLoss(use_vgg=True, use_vggface=True)
-        
-        # Create optimizer
         optimizer = torch.optim.AdamW(
             list(lips_encoder.parameters()) + list(visual_editor.parameters()),
             lr=lr,
-            weight_decay=1e-4,
+            weight_decay=weight_decay,
         )
-        
-        # Load optimizer state if available
+
         if visual_editor_ckpt.optimizer_state is not None:
             optimizer.load_state_dict(visual_editor_ckpt.optimizer_state)
             logger.info("Loaded optimizer state from checkpoint")
-        
-        # Create trainer
+
         trainer = cls(
             lips_encoder=lips_encoder,
             visual_editor=visual_editor,
@@ -756,8 +746,16 @@ class Stage1Trainer:
             output_dir=output_dir,
             log_dir=log_dir,
             training_strategy=training_strategy,
+            gradient_accumulation_steps=gradient_accumulation_steps,
             total_epochs=total_epochs,
             lr_schedule_pct=lr_schedule_pct,
+            use_compile=use_compile,
+            use_gradient_checkpointing=use_gradient_checkpointing,
+            use_amp=use_amp,
+            use_ema=use_ema,
+            ema_decay=ema_decay,
+            self_ratio=self_ratio,
+            warmup_epochs=warmup_epochs,
         )
         
         # Restore training state
