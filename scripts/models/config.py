@@ -110,11 +110,13 @@ class VisualEditorConfig:
     LIPS_MASK_THRESHOLD: int = 100  # Minimum pixels for lips mask to be valid
 
     # Training strategy
-    # Self-reconstruction (paper §3.1.1): z_lips extracted from blendshapes +
-    # mouth crop; visual editor reconstructs masked frame against original.
-    # ColorJitter (Appendix A.1) breaks z_lips→colour associations so no
-    # cross-reconstruction is needed for disentanglement.
-    TRAINING_STRATEGY: str = "self_only"
+    # Alternating self + cross-reconstruction (ADR-006): required for single-character
+    # training. self_only allows the model to ignore z_lips by copying mouth shape
+    # from the reference frame. cross_recon forces z_lips coupling by reconstructing
+    # a different frame's mouth onto the reference identity.
+    TRAINING_STRATEGY: str = "alternate"
+    TRAINING_STRATEGY_SELF_RATIO: int = 1    # self-recon batches per cross-recon batch
+    TRAINING_STRATEGY_WARMUP_EPOCHS: int = 5  # epochs of pure self-recon before alternating
 
     # Loss weights (from FlashLips paper - Equation 9)
     # ═══════════════════════════════════════════════════════════════════

@@ -49,6 +49,9 @@ def train_stage1(
     lr_schedule_pct: Optional[float] = None,
     use_compile: bool = True,
     use_gradient_checkpointing: bool = False,
+    training_strategy: Optional[str] = None,
+    self_ratio: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
+    warmup_epochs: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
 ):
     """
     Train Stage 1: Lips Encoder + Visual Editor jointly.
@@ -215,6 +218,9 @@ def train_stage1(
                 lr_schedule_pct=lr_schedule_pct if lr_schedule_pct is not None else VISUAL_EDITOR_CONFIG.LR_SCHEDULE_PERCENTAGE,
                 use_compile=use_compile,
                 use_gradient_checkpointing=use_gradient_checkpointing,
+                training_strategy=training_strategy or VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY,
+                self_ratio=self_ratio,
+                warmup_epochs=warmup_epochs,
             )
             start_epoch = 0
     
@@ -237,7 +243,28 @@ def main():
     parser.add_argument("--compile", action="store_true", default=False, help="torch.compile via cudagraphs (no Triton on Windows — minimal benefit; use on Linux with Triton for ~15%% speedup)")
     parser.add_argument("--no-compile", dest="compile", action="store_false", help="Disable torch.compile (default)")
     parser.add_argument("--gradient-checkpointing", action="store_true", help="Enable gradient checkpointing on UNet: trades ~30%% more backward compute for fewer activation bytes. Does not free enough VRAM to run batch_size=8 on a 16 GB GPU; mainly useful on Linux/cloud with larger VRAM.")
-    
+    parser.add_argument(
+        "--strategy",
+        choices=["self_only", "alternate", "cross_only"],
+        default=None,
+        help="Training strategy (default: from config, currently 'alternate'). "
+             "'self_only': self-recon only (z_lips coupling not enforced — not recommended for single-character). "
+             "'alternate': warmup self-recon then strict self/cross alternation. "
+             "'cross_only': cross-recon only (experimental).",
+    )
+    parser.add_argument(
+        "--self-ratio",
+        type=int,
+        default=VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
+        help="Self-recon batches per cross-recon batch for 'alternate' strategy (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--warmup-epochs",
+        type=int,
+        default=VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
+        help="Epochs of pure self-recon before alternating cross-recon begins (default: %(default)s).",
+    )
+
     args = parser.parse_args()
     
     train_stage1(
@@ -253,6 +280,9 @@ def main():
         lr_schedule_pct=args.lr_schedule_pct,
         use_compile=args.compile,
         use_gradient_checkpointing=args.gradient_checkpointing,
+        training_strategy=args.strategy,
+        self_ratio=args.self_ratio,
+        warmup_epochs=args.warmup_epochs,
     )
 
 

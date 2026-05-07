@@ -107,6 +107,8 @@ class Stage1Trainer:
         lr_schedule_pct: float = 0.05,
         use_compile: bool = False,
         use_gradient_checkpointing: bool = False,
+        self_ratio: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
+        warmup_epochs: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -120,7 +122,11 @@ class Stage1Trainer:
         if training_strategy is None:
             training_strategy = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY
         if isinstance(training_strategy, str):
-            self.strategy = create_strategy(training_strategy)
+            self.strategy = create_strategy(
+                training_strategy,
+                self_ratio=self_ratio,
+                warmup_epochs=warmup_epochs,
+            )
         else:
             self.strategy = training_strategy
         

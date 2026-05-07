@@ -151,6 +151,7 @@ class Stage1ManualTestRunner:
 
             self.visual_editor = models.visual_editor
             self.lips_encoder = models.lips_encoder
+            self.editor_type = models.editor_type
 
             tag = f"[{models.editor_type}]"
             print(f"  {tag} Visual Editor: {models.editor_path.name}")
@@ -355,12 +356,12 @@ class Stage1ManualTestRunner:
                 
                 # Create mask using same method as training
                 mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
-                
-                # Masked input
-                img_masked = img_tensor * (1 - mask)
-                
-                # Reconstruct — reference is unmasked (matches training, paper §3.1.1)
-                output = self.visual_editor(img_masked, img_tensor, z_lips)
+
+                # L_theta (lipschange) was trained on full unmasked frames;
+                # R_phi (stage1) was trained on mouth-masked frames.
+                editor_input = img_tensor if self.editor_type == "lipschange" else img_tensor * (1 - mask)
+
+                output = self.visual_editor(editor_input, img_tensor, z_lips)
 
                 # Convert back to numpy
                 output_np = output.cpu().squeeze(0).permute(1, 2, 0).numpy()
@@ -469,8 +470,10 @@ class Stage1ManualTestRunner:
             # Create mask for reference
             ref_frame_idx = int(ref_frame_path.stem)
             mask = self.mask_generator.create_mouth_mask(ref_frame_idx).unsqueeze(0).to(self.device)
-            ref_masked = ref_tensor * (1 - mask)
-            
+            # L_theta (lipschange) was trained on full unmasked frames;
+            # R_phi (stage1) was trained on mouth-masked frames.
+            ref_input = ref_tensor if self.editor_type == "lipschange" else ref_tensor * (1 - mask)
+
             print(f"\n  DEBUG: Reference frame {ref_frame_idx}")
             print(f"  DEBUG: Mask coverage: {mask.sum().item() / mask.numel() * 100:.1f}%")
             
@@ -493,9 +496,7 @@ class Stage1ManualTestRunner:
                 print(f"    z_lips mean: {z_lips.mean().item():.6f}, std: {z_lips.std().item():.6f}")
                 print(f"    z_lips min: {z_lips.min().item():.6f}, max: {z_lips.max().item():.6f}")
                 
-                # Reconstruct: reference identity + source mouth
-                # Reference is unmasked (matches training, paper §3.1.1)
-                output = self.visual_editor(ref_masked, ref_tensor, z_lips)
+                output = self.visual_editor(ref_input, ref_tensor, z_lips)
                 all_outputs.append(output.clone())
                 
                 # Convert back
@@ -561,7 +562,7 @@ class Stage1ManualTestRunner:
                 print(f"    z_lips tiled diff: {spatial_diff:.6f}")
                 
                 # Check full conditioning
-                z_masked = self.visual_editor.encode(ref_masked)
+                z_masked = self.visual_editor.encode(ref_input)
                 z_ref = self.visual_editor.encode(ref_tensor)
                 z_ref_adapted = self.visual_editor.ref_proj(z_ref)
                 
