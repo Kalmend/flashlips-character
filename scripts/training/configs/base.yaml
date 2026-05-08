@@ -25,13 +25,14 @@ training:
   gradient_accumulation_steps: 2
   # effective batch = batch_size * gradient_accumulation_steps
 
-  # Strategy: self_only | alternate | cross_only
-  strategy: alternate
-  self_ratio: 1        # self-recon batches per cross-recon batch
-  warmup_epochs: 5     # pure self-recon before alternating
+  # Strategy: self_recon (only option; corruption params control coupling pressure)
+  strategy: self_recon
+  ref_corrupt_sigma_max: 15.0  # max blur sigma for reference mouth; 0 = pure self-recon
+  ref_corrupt_probability: 0.8 # fraction of batches that apply corruption; 0 = disabled
 
   # LR schedule: warmup then cosine decay
   lr_schedule_pct: 0.05  # fraction of total epochs used for warmup
+  lr_min: 0.0            # cosine floor; set to e.g. 1e-5 for short trial runs to avoid dead LR tail
 
 # ---- Performance / hardware tuning ----
 performance:

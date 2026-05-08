@@ -30,6 +30,16 @@ def _compile(model: torch.nn.Module) -> torch.nn.Module:
         return torch.compile(model, mode='reduce-overhead')
     except ImportError:
         return torch.compile(model, backend='cudagraphs')
+
+
+def _strip_compile_prefix(state_dict: dict) -> dict:
+    """Remove the '_orig_mod.' prefix that torch.compile adds to state_dict keys.
+
+    When a model is wrapped by torch.compile, state_dict() returns keys like
+    '_orig_mod.layer.weight'. Loading that into an uncompiled model (e.g. EMA)
+    requires stripping the prefix first.
+    """
+    return {k.removeprefix('_orig_mod.'): v for k, v in state_dict.items()}
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
@@ -105,10 +115,11 @@ class Stage1Trainer:
         ema_decay: float = 0.999,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
+        lr_min: float = 0.0,
         use_compile: bool = False,
         use_gradient_checkpointing: bool = False,
-        self_ratio: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
-        warmup_epochs: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
+        sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
+        corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -124,8 +135,8 @@ class Stage1Trainer:
         if isinstance(training_strategy, str):
             self.strategy = create_strategy(
                 training_strategy,
-                self_ratio=self_ratio,
-                warmup_epochs=warmup_epochs,
+                sigma_max=sigma_max,
+                corrupt_probability=corrupt_probability,
             )
         else:
             self.strategy = training_strategy
@@ -185,7 +196,7 @@ class Stage1Trainer:
         # ReduceLROnPlateau is unsuitable here because consistently improving
         # loss resets the patience counter before it fires.
         self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer, T_max=cosine_epochs, eta_min=0.0
+            optimizer, T_max=cosine_epochs, eta_min=lr_min
         )
         
         # Training state
@@ -217,8 +228,8 @@ class Stage1Trainer:
                 unet_channel_mults=model.unet_channel_mults,
                 use_gradient_checkpointing=False,  # EMA is eval-only; no backward needed
             )
-            ema_model.ref_proj.load_state_dict(model.ref_proj.state_dict())
-            ema_model.unet.load_state_dict(model.unet.state_dict())
+            ema_model.ref_proj.load_state_dict(_strip_compile_prefix(model.ref_proj.state_dict()))
+            ema_model.unet.load_state_dict(_strip_compile_prefix(model.unet.state_dict()))
         else:
             ema_model = copy.deepcopy(model)
         ema_device = next(model.parameters()).device
@@ -235,10 +246,17 @@ class Stage1Trainer:
 
         def update_ema_params(ema_model: nn.Module, model: nn.Module) -> None:
             ema_params = dict(ema_model.named_parameters())
+            # torch.compile wraps compiled sub-modules and inserts '_orig_mod' into
+            # parameter paths (e.g. 'unet._orig_mod.layer.weight' when unet is compiled,
+            # or '_orig_mod.layer.weight' when the whole model is compiled).
+            # The EMA model is always uncompiled, so its names have no such prefix.
+            # Stripping '_orig_mod' path components is the accepted workaround.
+            # See: https://github.com/pytorch/pytorch/issues/101107
             for name, param in model.named_parameters():
                 if not param.requires_grad:
                     continue
-                ema_param = ema_params.get(name)
+                ema_name = '.'.join(p for p in name.split('.') if p != '_orig_mod')
+                ema_param = ema_params.get(ema_name)
                 if ema_param is None:
                     continue
                 ema_param.data.mul_(self.ema_decay).add_(param.data, alpha=1 - self.ema_decay)
@@ -711,13 +729,14 @@ class Stage1Trainer:
         gradient_accumulation_steps: int = 1,
         total_epochs: int = 100,
         lr_schedule_pct: float = 0.05,
+        lr_min: float = 0.0,
         use_compile: bool = False,
         use_gradient_checkpointing: bool = False,
         use_amp: bool = None,
         use_ema: bool = True,
         ema_decay: float = 0.999,
-        self_ratio: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_SELF_RATIO,
-        warmup_epochs: int = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY_WARMUP_EPOCHS,
+        sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
+        corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training)."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
@@ -749,13 +768,14 @@ class Stage1Trainer:
             gradient_accumulation_steps=gradient_accumulation_steps,
             total_epochs=total_epochs,
             lr_schedule_pct=lr_schedule_pct,
+            lr_min=lr_min,
             use_compile=use_compile,
             use_gradient_checkpointing=use_gradient_checkpointing,
             use_amp=use_amp,
             use_ema=use_ema,
             ema_decay=ema_decay,
-            self_ratio=self_ratio,
-            warmup_epochs=warmup_epochs,
+            sigma_max=sigma_max,
+            corrupt_probability=corrupt_probability,
         )
         
         # Restore training state

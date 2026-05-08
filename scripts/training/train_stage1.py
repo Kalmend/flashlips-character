@@ -87,9 +87,10 @@ def train_stage1(cfg: DictConfig):
     weight_decay = cfg.training.weight_decay
     grad_accum = cfg.training.gradient_accumulation_steps
     strategy = cfg.training.strategy
-    self_ratio = cfg.training.self_ratio
-    warmup_epochs = cfg.training.warmup_epochs
+    sigma_max = cfg.training.ref_corrupt_sigma_max
+    corrupt_probability = cfg.training.ref_corrupt_probability
     lr_schedule_pct = cfg.training.lr_schedule_pct
+    lr_min = cfg.training.lr_min
 
     # Performance flags
     use_compile = cfg.performance.compile
@@ -159,13 +160,14 @@ def train_stage1(cfg: DictConfig):
             gradient_accumulation_steps=grad_accum,
             total_epochs=epochs,
             lr_schedule_pct=lr_schedule_pct,
+            lr_min=lr_min,
             use_compile=use_compile,
             use_gradient_checkpointing=use_gradient_checkpointing,
             use_amp=use_amp,
             use_ema=use_ema,
             ema_decay=ema_decay,
-            self_ratio=self_ratio,
-            warmup_epochs=warmup_epochs,
+            sigma_max=sigma_max,
+            corrupt_probability=corrupt_probability,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -194,13 +196,14 @@ def train_stage1(cfg: DictConfig):
                 gradient_accumulation_steps=grad_accum,
                 total_epochs=epochs,
                 lr_schedule_pct=lr_schedule_pct,
+                lr_min=lr_min,
                 use_compile=use_compile,
                 use_gradient_checkpointing=use_gradient_checkpointing,
                 use_amp=use_amp,
                 use_ema=use_ema,
                 ema_decay=ema_decay,
-                self_ratio=self_ratio,
-                warmup_epochs=warmup_epochs,
+                sigma_max=sigma_max,
+                corrupt_probability=corrupt_probability,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -240,14 +243,15 @@ def train_stage1(cfg: DictConfig):
                 gradient_accumulation_steps=grad_accum,
                 total_epochs=epochs,
                 lr_schedule_pct=lr_schedule_pct,
+                lr_min=lr_min,
                 use_compile=use_compile,
                 use_gradient_checkpointing=use_gradient_checkpointing,
                 use_amp=use_amp,
                 use_ema=use_ema,
                 ema_decay=ema_decay,
                 training_strategy=strategy,
-                self_ratio=self_ratio,
-                warmup_epochs=warmup_epochs,
+                sigma_max=sigma_max,
+                corrupt_probability=corrupt_probability,
             )
             start_epoch = 0
 

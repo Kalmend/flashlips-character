@@ -110,13 +110,13 @@ class VisualEditorConfig:
     LIPS_MASK_THRESHOLD: int = 100  # Minimum pixels for lips mask to be valid
 
     # Training strategy
-    # Alternating self + cross-reconstruction (ADR-006): required for single-character
-    # training. self_only allows the model to ignore z_lips by copying mouth shape
-    # from the reference frame. cross_recon forces z_lips coupling by reconstructing
-    # a different frame's mouth onto the reference identity.
-    TRAINING_STRATEGY: str = "alternate"
-    TRAINING_STRATEGY_SELF_RATIO: int = 1    # self-recon batches per cross-recon batch
-    TRAINING_STRATEGY_WARMUP_EPOCHS: int = 5  # epochs of pure self-recon before alternating
+    # Self-reconstruction with optional reference mouth corruption.
+    # Corruption blurs the reference mouth with σ ~ Uniform(0, sigma_max) each batch,
+    # making ref_proj unreliable for mouth shape and forcing the model to use z_lips.
+    # sigma_max=0 or corrupt_probability=0 gives pure self-reconstruction (paper default).
+    TRAINING_STRATEGY: str = "self_recon"
+    REF_CORRUPT_SIGMA_MAX: float = 15.0   # max blur sigma in pixels; 0 = disabled
+    REF_CORRUPT_PROBABILITY: float = 0.8  # fraction of batches that apply corruption
 
     # Loss weights (from FlashLips paper - Equation 9)
     # ═══════════════════════════════════════════════════════════════════

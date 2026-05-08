@@ -1,14 +1,20 @@
 # RTX A6000 — 48 GB VRAM, RunPod cloud
 # Professional GPU, good VRAM/price balance.
+# VRAM budget: ~36 GB used at batch 16 (73%) → headroom for batch 24.
+# Increase batch_size toward 28 if no OOM; decrease if OOM occurs.
 
 training:
-  batch_size: 16
-  gradient_accumulation_steps: 1  # effective batch 16
+  batch_size: 24
+  gradient_accumulation_steps: 1  # effective batch 24
+  lr: 2.0e-4                      # linear scaling: batch 16→24 (1.5x) justifies ~1.5x LR; 2e-4 is standard for this scale
+  lr_min: 1.0e-5                  # cosine floor — prevents dead-LR tail in short (≤50 epoch) trial runs
+  ref_corrupt_probability: 0.0    # disable reference corruption: with batch=24 the averaging collapses z_lips to zero → black mask
 
 performance:
-  compile: true
+  compile: false  # compile=true breaks EMA updates (_orig_mod prefix mismatch); re-enable after fix is verified
   gradient_checkpointing: false
 
 dataloader:
   num_workers: 8
   val_num_workers: 4
+  prefetch_factor: 4

@@ -9,6 +9,24 @@ import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
+# Load .env early so all os.environ.get() calls below pick up the values.
+# This mirrors what pod_manager.init_runpod() does, but here we need it at
+# import time because module-level constants (e.g. SSH_KEY_PATH) are
+# evaluated before init_runpod() is ever called.
+# ---------------------------------------------------------------------------
+def _load_dotenv_early() -> None:
+    dotenv = Path(__file__).parents[2] / ".env"
+    if not dotenv.exists():
+        return
+    for line in dotenv.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip())
+
+_load_dotenv_early()
+
+# ---------------------------------------------------------------------------
 # Pod hardware
 # ---------------------------------------------------------------------------
 
@@ -53,6 +71,9 @@ VOLUME_MOUNT_PATH = os.environ.get("RUNPOD_VOLUME_MOUNT_PATH", "/workspace")
 
 REMOTE_ROOT = VOLUME_MOUNT_PATH
 REMOTE_WORKSPACE = f"{REMOTE_ROOT}/flash_lips"
+REMOTE_VENV = f"{REMOTE_WORKSPACE}/.venv"
+REMOTE_PYTHON = f"{REMOTE_WORKSPACE}/.venv/bin/python"
+REMOTE_PIP = f"{REMOTE_WORKSPACE}/.venv/bin/pip"
 REMOTE_DATA_DIR = f"{REMOTE_WORKSPACE}/data"
 REMOTE_CHECKPOINTS_DIR = f"{REMOTE_WORKSPACE}/checkpoints"
 REMOTE_LOGS_DIR = f"{REMOTE_WORKSPACE}/logs"
@@ -69,7 +90,7 @@ REMOTE_RUNPOD_DIR = f"{REMOTE_WORKSPACE}/output/runpod"
 
 LOCAL_ROOT = Path(__file__).parents[2]  # flash_lips/
 LOCAL_DATA_DIR = LOCAL_ROOT / "data"
-LOCAL_CHECKPOINTS_DIR = LOCAL_ROOT / "checkpoints"
+LOCAL_CHECKPOINTS_DIR = LOCAL_ROOT / "output" / "deployment"
 
 # API key and local RunPod session metadata (under output/ with the rest of artifacts).
 DOTENV_PATH = LOCAL_ROOT / ".env"

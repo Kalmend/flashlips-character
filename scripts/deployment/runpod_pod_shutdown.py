@@ -68,21 +68,21 @@ def main() -> int:
 
     runpod.api_key = api_key
     logging.info(
-        "Auto-stop GPU: terminating pod %s after training (train exit=%s)...",
+        "Auto-stop GPU: stopping pod %s after training (train exit=%s)...",
         pod_id,
         args.exit_code,
     )
     try:
-        runpod.terminate_pod(pod_id)
+        runpod.stop_pod(pod_id)
     except Exception:
         logging.exception(
-            "RunPod terminate_pod failed — stop the pod manually in the dashboard to avoid idle GPU billing."
+            "RunPod stop_pod failed — stop the pod manually in the dashboard to avoid idle GPU billing."
         )
         return 1
 
     marker.unlink(missing_ok=True)
     logging.info(
-        "Pod termination requested successfully. Hourly GPU billing should stop shortly; checkpoints remain on your network volume."
+        "Pod stop requested successfully. Hourly GPU billing should stop shortly; pod volume data is preserved."
     )
     return 0
 

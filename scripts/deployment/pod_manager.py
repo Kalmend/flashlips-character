@@ -193,7 +193,7 @@ def save_pod_state_from_api(pod_id: str) -> None:
 
 def launch_pod(
     name: str = POD_NAME,
-    gpu_type_id: str = GPU_TYPE_ID,
+    gpu_type_id: Optional[str] = GPU_TYPE_ID,
     image_name: str = DOCKER_IMAGE,
     gpu_count: int = GPU_COUNT,
     volume_in_gb: int = VOLUME_IN_GB,
@@ -203,11 +203,14 @@ def launch_pod(
     volume_mount_path: str = VOLUME_MOUNT_PATH,
     network_volume_id: Optional[str] = None,
 ) -> dict:
-    """Create a new RunPod pod and persist its ID. Returns the raw pod dict."""
+    """Create a new RunPod pod and persist its ID. Returns the raw pod dict.
+
+    Pass ``gpu_type_id=None`` to launch a CPU-only pod (no GPU billing).
+    """
     init_runpod()
     logger.info(
         "Launching pod '%s'  gpu=%s  image=%s  mount=%s  volume_gb=%s  attach_volume=%s",
-        name, gpu_type_id, image_name, volume_mount_path, volume_in_gb, network_volume_id or "(new)",
+        name, gpu_type_id or "CPU-only", image_name, volume_mount_path, volume_in_gb, network_volume_id or "(new)",
     )
 
     kwargs: dict[str, Any] = dict(
@@ -215,7 +218,7 @@ def launch_pod(
         image_name=image_name,
         gpu_type_id=gpu_type_id,
         cloud_type=cloud_type,
-        gpu_count=gpu_count,
+        gpu_count=gpu_count if gpu_type_id is not None else 0,
         volume_in_gb=volume_in_gb,
         container_disk_in_gb=container_disk_in_gb,
         ports="22/tcp",
@@ -291,11 +294,10 @@ def get_pod(pod_id: str) -> dict:
 
 
 def terminate_pod(pod_id: str) -> None:
-    """Terminate the pod and remove the local active-pod state file.
+    """Stop the pod (GPU billing stops; pod volume data survives while stopped).
 
-    GPU hourly billing stops immediately. Attached network volume data survives;
-    ``network_volume_id`` is persisted to LAST_VOLUME_STATE_FILE when the API exposes it,
-    plus you can always copy the disk ID from the RunPod dashboard.
+    Uses stop_pod rather than terminate_pod so the pod volume is preserved.
+    The pod can be restarted later via the RunPod dashboard or API.
     """
     init_runpod()
     try:
@@ -303,12 +305,35 @@ def terminate_pod(pod_id: str) -> None:
         if pod is not None:
             persist_pod_metadata(pod)
     except Exception:
-        logger.exception("Could not fetch pod metadata before terminate (disk ID may already be saved).")
+        logger.exception("Could not fetch pod metadata before stop (disk ID may already be saved).")
 
-    logger.info("Terminating pod %s...", pod_id)
-    runpod.terminate_pod(pod_id)
-    _clear_pod_state()
-    logger.info("Pod terminated (compute stopped).")
+    logger.info("Stopping pod %s...", pod_id)
+    runpod.stop_pod(pod_id)
+    # Do NOT clear pod state — the pod can be resumed later and we need the ID.
+    logger.info("Pod stopped (GPU compute off; pod volume preserved).")
+
+
+def resume_pod(pod_id: str, *, cpu_only: bool = False) -> dict:
+    """Resume a stopped pod and wait until it is SSH-reachable.
+
+    Pass ``cpu_only=True`` to resume without a GPU (e.g. for download-only
+    tasks). The pod's storage stays intact; only billing changes.
+    """
+    init_runpod()
+    gpu_count = 0 if cpu_only else GPU_COUNT
+    logger.info("Resuming pod %s (gpu_count=%d)...", pod_id, gpu_count)
+    runpod.resume_pod(pod_id, gpu_count=gpu_count)
+    return wait_for_pod(pod_id)
+
+
+def pod_is_running(pod_id: str) -> bool:
+    """Return True if the pod currently has RUNNING status with live ports."""
+    pod = get_pod_maybe(pod_id)
+    if pod is None:
+        return False
+    status = pod.get("desiredStatus", "")
+    ports = (pod.get("runtime") or {}).get("ports", [])
+    return status == "RUNNING" and bool(ports)
 
 
 def get_ssh_info(pod: dict) -> tuple[str, int]:

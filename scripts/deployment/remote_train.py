@@ -71,14 +71,18 @@ from scripts.deployment.pod_manager import (  # noqa: E402
     load_last_network_volume_id,
     load_pod_id,
     migrate_legacy_runpod_session_files,
+    pod_is_running,
+    resume_pod,
     save_pod_state_from_api,
     terminate_pod,
     wait_for_pod,
 )
 from scripts.deployment.ssh_client import (  # noqa: E402
+    download_dir_scp,
     download_path,
     interactive_ssh,
     run_ssh,
+    upload_dir_scp,
     upload_filtered,
     upload_path,
 )
@@ -106,6 +110,7 @@ _UPLOAD_EXCLUDE = [
     "*.egg-info/",
     ".env",
     "checkpoints/",
+    "data/",
     "temp/",
     "output/",
     ".coverage",
@@ -121,7 +126,7 @@ _UPLOAD_EXCLUDE = [
 
 
 def _get_connection() -> tuple[str, int]:
-    """Return (host, ssh_port) for the currently active pod."""
+    """Return (host, ssh_port) for the currently active pod, resuming it if stopped."""
     pod_id = load_pod_id()
     pod = get_pod_maybe(pod_id)
     if pod is None:
@@ -132,7 +137,12 @@ def _get_connection() -> tuple[str, int]:
             "then attach it with launch --volume-id ..."
         )
     status = pod.get("desiredStatus", "UNKNOWN")
-    if status != "RUNNING":
+    if status == "EXITED":
+        print(f"Pod {pod_id} is stopped — resuming...")
+        pod = resume_pod(pod_id)
+        save_pod_state_from_api(pod_id)
+        print("Pod resumed.")
+    elif status != "RUNNING":
         raise RuntimeError(
             f"Pod {pod_id} is not running (status={status}). "
             "Check the RunPod dashboard or run 'status'."
@@ -169,7 +179,7 @@ def _remote_training_via_ssh_command(args: argparse.Namespace, *, auto_stop_gpu:
         script_lines.extend(
             [
                 f"export RUNPOD_API_KEY={shlex.quote(api_key)}",
-                "python -m flash_lips.scripts.deployment.runpod_pod_shutdown --exit-code $ec || true",
+                f"{CFG.REMOTE_PYTHON} -m flash_lips.scripts.deployment.runpod_pod_shutdown --exit-code $ec || true",
             ]
         )
     script_lines.append("exit $ec")
@@ -277,7 +287,7 @@ def cmd_upload(args: argparse.Namespace) -> None:
         host=host, port=port, user=CFG.SSH_USER,
         remote_dir=CFG.REMOTE_WORKSPACE,
         key_path=key,
-        exclude=_UPLOAD_EXCLUDE + (["data/"] if args.skip_data else []),
+        exclude=_UPLOAD_EXCLUDE,
     )
 
     if not args.skip_data:
@@ -304,7 +314,7 @@ def _upload_data(host: str, port: int, key: str | None, character: str | None) -
         remote_char_parent = f"{CFG.REMOTE_DATA_DIR}/characters/{character}"
         run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {remote_char_parent}", key_path=key)
         logger.info("Uploading character data: %s", character)
-        upload_path(
+        upload_dir_scp(
             local_path=local_char_dir,
             host=host, port=port, user=CFG.SSH_USER,
             remote_dir=f"{CFG.REMOTE_DATA_DIR}/characters",
@@ -316,7 +326,7 @@ def _upload_data(host: str, port: int, key: str | None, character: str | None) -
             return
         run_ssh(host, port, CFG.SSH_USER, f"mkdir -p {CFG.REMOTE_DATA_DIR}", key_path=key)
         logger.info("Uploading full data directory...")
-        upload_path(
+        upload_dir_scp(
             local_path=CFG.LOCAL_DATA_DIR,
             host=host, port=port, user=CFG.SSH_USER,
             remote_dir=CFG.REMOTE_WORKSPACE,
@@ -325,14 +335,19 @@ def _upload_data(host: str, port: int, key: str | None, character: str | None) -
 
 
 def _install_deps(host: str, port: int, key: str | None) -> None:
-    """Install Python dependencies on the remote pod."""
-    logger.info("Installing dependencies (this takes a few minutes the first time)...")
+    """Install Python dependencies into the persistent workspace .venv.
+
+    The .venv lives inside the network volume mount so it survives pod
+    stop/resume cycles.  pip skips already-installed packages, so subsequent
+    calls after the first pod boot are fast.
+    """
+    logger.info("Installing dependencies into workspace .venv (fast on resume)...")
     run_ssh(
         host, port, CFG.SSH_USER,
-        f"cd {CFG.REMOTE_WORKSPACE} && "
-        "pip install --quiet --upgrade pip && "
-        "pip install --quiet -r requirements.cuda.txt && "
-        f"pip install --quiet -e {CFG.REMOTE_WORKSPACE}",
+        f"python -m venv {CFG.REMOTE_VENV} && "
+        f"{CFG.REMOTE_PIP} install --quiet --upgrade pip && "
+        f"{CFG.REMOTE_PIP} install --quiet -r {CFG.REMOTE_WORKSPACE}/requirements.cuda.txt && "
+        f"{CFG.REMOTE_PIP} install --quiet -e {CFG.REMOTE_WORKSPACE}",
         key_path=key,
     )
     logger.info("Dependencies installed.")
@@ -346,6 +361,15 @@ def cmd_train(args: argparse.Namespace) -> None:
     """
     host, port = _get_connection()
     key = CFG.SSH_KEY_PATH
+
+    if getattr(args, "fresh", False):
+        remote_ckpt = f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}"
+        logger.info("--fresh: removing remote checkpoints at %s", remote_ckpt)
+        run_ssh(host, port, CFG.SSH_USER, f"rm -rf {remote_ckpt}", key_path=key)
+
+    # Always install full requirements — container disk is wiped on pod stop/resume,
+    # so packages must be reinstalled. pip skips already-installed packages quickly.
+    _install_deps(host, port, key)
 
     auto_stop = getattr(args, "auto_stop_gpu", True)
     try:
@@ -384,7 +408,7 @@ def _build_train_command(args: argparse.Namespace) -> str:
     extra OmegaConf overrides the user supplied via --train-override.
     """
     parts = [
-        "python -m flash_lips.scripts.training.train_stage1",
+        f"{CFG.REMOTE_PYTHON} -m flash_lips.scripts.training.train_stage1",
     ]
     if args.config:
         parts.append(f"--config {args.config}")
@@ -441,9 +465,25 @@ def cmd_logs(args: argparse.Namespace) -> None:
 
 
 def cmd_download(args: argparse.Namespace) -> None:
-    """Download checkpoints from the pod to local checkpoints/."""
-    host, port = _get_connection()
+    """Download checkpoints from the pod to local checkpoints/.
+
+    If the pod is stopped, resumes it automatically, downloads, then stops it again.
+    If the pod is already running, downloads and prompts whether to stop it.
+    """
+    pod_id = load_pod_id()
     key = CFG.SSH_KEY_PATH
+
+    init_runpod()
+    running = pod_is_running(pod_id)
+    started_by_us = False
+
+    if not running:
+        print(f"Pod {pod_id} is stopped. Resuming in CPU-only mode to download...")
+        pod = resume_pod(pod_id, cpu_only=True)
+        host, port = get_ssh_info(pod)
+        started_by_us = True
+    else:
+        host, port = _get_connection()
 
     if args.character:
         remote_src = f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}"
@@ -453,35 +493,43 @@ def cmd_download(args: argparse.Namespace) -> None:
         local_dst = CFG.LOCAL_CHECKPOINTS_DIR
 
     local_dst.mkdir(parents=True, exist_ok=True)
-    logger.info("Downloading checkpoints via runpodctl...")
-    download_path(
+    logger.info("Downloading checkpoints via SCP (best/final only)...")
+    download_dir_scp(
         host=host, port=port, user=CFG.SSH_USER,
         remote_path=remote_src,
         local_dir=local_dst,
         key_path=key,
+        tar_exclude=["*epoch*.pt"],
     )
     print(f"\nCheckpoints downloaded to: {local_dst.resolve()}")
 
+    if started_by_us:
+        print("Stopping pod (resumed automatically for download)...")
+        terminate_pod(pod_id)
+    else:
+        ans = input("\nStop pod now? GPU billing stops; pod volume is preserved. [y/N] ").strip().lower()
+        if ans == "y":
+            terminate_pod(pod_id)
+        else:
+            print("Pod left running.")
+
 
 def cmd_stop(args: argparse.Namespace) -> None:
-    """Terminate the active pod."""
+    """Stop the active pod (GPU off, pod volume preserved)."""
     pod_id = load_pod_id()
     if not args.yes:
-        ans = input(f"Terminate pod {pod_id}? GPU billing stops immediately. [y/N] ").strip().lower()
+        ans = input(f"Stop pod {pod_id}? GPU billing stops; pod volume data is kept. [y/N] ").strip().lower()
         if ans != "y":
             print("Aborted.")
             return
     terminate_pod(pod_id)
     vid = load_last_network_volume_id()
     print(
-        "Pod terminated: compute is off (no hourly GPU charge).\n"
-        "Your checkpoints stay on the network volume disk (cheap storage billed separately).\n"
-        + (
-            f"Captured network_volume_id: {vid}\nAlso see: {CFG.LAST_VOLUME_STATE_FILE}\n"
-            if vid else f"If volume id was unknown, copy the disk ID from RunPod Dashboard -> Storage -> Network Volumes.\n"
-        )
-        + "\nLater: launch a NEW pod attached to this disk (--volume-id) or from the Dashboard, SSH in,\n"
-        f"verify files under {CFG.REMOTE_CHECKPOINTS_DIR}, run 'download --character NAME'.\n"
+        "Pod stopped: compute is off (no hourly GPU charge).\n"
+        "Pod volume data is preserved (billed at storage rate while stopped).\n"
+        "Restart the pod from the RunPod dashboard or re-launch to resume.\n"
+        + (f"Captured network_volume_id: {vid}\n" if vid else "")
+        + f"\nTo download checkpoints: restart the pod, then run 'download --character NAME'.\n"
     )
 
 
@@ -575,18 +623,31 @@ def cmd_all(args: argparse.Namespace) -> None:
         remote_cmd = (
             f"cd {CFG.REMOTE_WORKSPACE} && "
             f"nohup {train_cmd} "
-            f"> {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
+            f"< /dev/null > {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
             f"echo $! > {CFG.REMOTE_TRAIN_PID}"
         )
     run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
     print("Training started.")
 
     print("\n=== Step 5/6: Monitoring (Ctrl-C to skip and proceed to download) ===")
-    try:
-        run_ssh(host, port, CFG.SSH_USER, f"tail -f {CFG.REMOTE_TRAIN_LOG}", key_path=key, check=False)
-    except KeyboardInterrupt:
-        print("\nMonitoring stopped. Waiting for training to finish...")
-        _wait_for_training(host, port, key)
+    pid_check = run_ssh(
+        host, port, CFG.SSH_USER,
+        f"pid=$(cat {CFG.REMOTE_TRAIN_PID} 2>/dev/null); "
+        f"[ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null && echo running || echo done",
+        key_path=key, capture=True, check=False,
+    )
+    if pid_check.stdout.strip() == "running":
+        try:
+            run_ssh(
+                host, port, CFG.SSH_USER,
+                f"tail -f --pid=$(cat {CFG.REMOTE_TRAIN_PID}) {CFG.REMOTE_TRAIN_LOG}",
+                key_path=key, check=False,
+            )
+        except KeyboardInterrupt:
+            print("\nMonitoring stopped. Waiting for training to finish...")
+            _wait_for_training(host, port, key)
+    else:
+        print("Training already complete. Proceeding to download.")
 
     if auto_kill:
         print("\n=== Step 6/6 (skipped): pod self-termination ===")
@@ -607,7 +668,7 @@ def cmd_all(args: argparse.Namespace) -> None:
     print(f"Checkpoints saved to: {local_dst.resolve()}")
 
     if args.stop_after:
-        print("\nTerminating pod...")
+        print("\nStopping pod (GPU off, pod volume preserved)...")
         terminate_pod(pod_id)
 
     print("\nDone!")
@@ -664,6 +725,11 @@ def _add_train_args(p: argparse.ArgumentParser) -> None:
         "--train-override", dest="train_overrides", action="append", default=None,
         help="OmegaConf dot-list override forwarded to train_stage1 "
              "(repeatable, e.g. --train-override training.epochs=200)",
+    )
+    p.add_argument(
+        "--fresh", action="store_true", default=False,
+        help="Delete existing remote checkpoints for this character before training "
+             "(prevents auto-resume from a previous run).",
     )
 
 

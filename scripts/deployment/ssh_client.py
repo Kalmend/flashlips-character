@@ -13,16 +13,21 @@ Install runpodctl locally:
 
 import fnmatch
 import logging
+import shlex
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
-import uuid
 from pathlib import Path
 from typing import Sequence
 
 logger = logging.getLogger(__name__)
+
+# Temporary archives land here instead of the OS temp folder so they are
+# visible in the workspace and easy to inspect if a transfer fails.
+# They are always cleaned up by the finally blocks after each transfer.
+_WORKSPACE_TEMP = Path(__file__).parents[2] / "temp"
 
 # Options applied to every SSH call.
 _SSH_OPTS: list[str] = [
@@ -42,11 +47,6 @@ def _ssh_base(host: str, port: int, user: str, key_path: str | None) -> list[str
         cmd += ["-i", key_path]
     cmd.append(f"{user}@{host}")
     return cmd
-
-
-def _generate_code() -> str:
-    """A short unique code for a single runpodctl send/receive pair."""
-    return f"fl-{uuid.uuid4().hex[:16]}"
 
 
 def _ensure_runpodctl() -> None:
@@ -120,7 +120,8 @@ def _create_filtered_archive(
 
     Returns the path to the temporary ``.tar.gz`` file (caller must delete it).
     """
-    tmp_dir = Path(tempfile.mkdtemp(prefix="fl_upload_"))
+    _WORKSPACE_TEMP.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="fl_upload_", dir=_WORKSPACE_TEMP))
     archive_path = tmp_dir / "workspace.tar.gz"
 
     logger.info("Creating filtered archive of %s ...", source_dir)
@@ -153,26 +154,47 @@ def upload_path(
     """Upload a local file or directory to *remote_dir* on the pod.
 
     Workflow:
-      1. ``runpodctl send`` starts locally (background).
-      2. ``runpodctl receive`` runs on the pod via SSH.
-      3. If *extract* is True, the received .tar.gz is unpacked into
-         *remote_dir* and the archive is deleted.
+      1. ``runpodctl send`` starts locally; it generates a word code and
+         prints "code is: <code>" to stdout.
+      2. We read the code from the sender's stdout.
+      3. ``runpodctl receive <code>`` runs on the pod via SSH.
+      4. If *extract* is True, the received archive is unpacked into
+         *remote_dir* and deleted.
     """
     _ensure_runpodctl()
-    code = _generate_code()
     filename = local_path.name
 
-    logger.info("Sending  %s  (code=%s) ...", local_path, code)
+    logger.info("Sending  %s  via runpodctl ...", local_path)
 
-    # Start sender locally (blocks until receiver connects and finishes).
+    # Start sender locally — it blocks until the receiver connects and finishes.
+    # We let runpodctl generate its own relay code (don't pass --code).
     send_proc = subprocess.Popen(
-        [_RUNPODCTL, "send", str(local_path), "--code", code],
+        [_RUNPODCTL, "send", str(local_path)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
 
-    # Give the sender a moment to start listening.
-    time.sleep(3)
+    # Read lines from the sender until we find the generated code.
+    # v1.x prints the bare code as the first line; v2.x prints "code is: <code>".
+    code: str | None = None
+    assert send_proc.stdout is not None
+    for raw in send_proc.stdout:
+        line = raw.decode(errors="replace").strip()
+        if not line:
+            continue
+        if "code is:" in line:
+            code = line.split("code is:")[-1].strip()
+        else:
+            code = line
+        logger.info("runpodctl code: %s", code)
+        break
+
+    if not code:
+        send_proc.wait()
+        raise RuntimeError(
+            f"runpodctl send did not emit a code (exit={send_proc.returncode}). "
+            "Is runpodctl installed and the file path valid?"
+        )
 
     # Receiver on the pod fetches the file into remote_dir.
     receive_cmd = f"mkdir -p {remote_dir} && cd {remote_dir} && {_RUNPODCTL} receive {code}"
@@ -199,21 +221,125 @@ def upload_filtered(
     key_path: str | None = None,
     exclude: Sequence[str] = (),
 ) -> None:
-    """Archive *source_dir* (minus excluded patterns) and upload to pod.
+    """Archive *source_dir* (minus excluded patterns) and upload to pod via scp.
 
     The archive is extracted into *remote_dir* on the pod; the temporary
     local archive is deleted after the transfer.
     """
     archive = _create_filtered_archive(source_dir, exclude)
+    archive_name = archive.name
     try:
-        upload_path(
-            archive, host, port, user,
-            remote_dir=remote_dir,
+        size_mb = archive.stat().st_size / (1024 * 1024)
+        logger.info("Uploading %.1f MB archive via scp...", size_mb)
+
+        scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+        if key_path:
+            scp_cmd += ["-i", key_path]
+        scp_cmd += [str(archive), f"{user}@{host}:{remote_dir}/{archive_name}"]
+        subprocess.run(scp_cmd, check=True)
+
+        run_ssh(
+            host, port, user,
+            f"tar xzf {remote_dir}/{archive_name} -C {remote_dir} && rm {remote_dir}/{archive_name}",
             key_path=key_path,
-            extract=True,
         )
+        logger.info("Source upload complete.")
     finally:
         shutil.rmtree(archive.parent, ignore_errors=True)
+
+
+def upload_dir_scp(
+    local_path: Path,
+    host: str,
+    port: int,
+    user: str,
+    remote_dir: str,
+    key_path: str | None = None,
+) -> None:
+    """Upload a local directory to the pod using scp (faster than runpodctl for large dirs).
+
+    Creates an uncompressed tar (skipping gzip saves significant time for
+    already-compressed files such as PNGs), transfers via scp over the
+    existing SSH connection, then extracts on the pod.
+    """
+    archive_name = f"{local_path.name}.tar"
+    _WORKSPACE_TEMP.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="fl_upload_", dir=_WORKSPACE_TEMP))
+    archive_path = tmp_dir / archive_name
+    try:
+        logger.info("Creating archive of %s ...", local_path)
+        with tarfile.open(archive_path, "w:") as tar:
+            tar.add(local_path, arcname=local_path.name)
+        size_mb = archive_path.stat().st_size / (1024 * 1024)
+        logger.info("Archive ready: %.0f MB  —  uploading via scp...", size_mb)
+
+        scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+        if key_path:
+            scp_cmd += ["-i", key_path]
+        scp_cmd += [str(archive_path), f"{user}@{host}:{remote_dir}/{archive_name}"]
+        subprocess.run(scp_cmd, check=True)
+
+        run_ssh(
+            host, port, user,
+            f"tar xf {remote_dir}/{archive_name} -C {remote_dir} && rm {remote_dir}/{archive_name}",
+            key_path=key_path,
+        )
+        logger.info("Upload complete.")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def download_dir_scp(
+    host: str,
+    port: int,
+    user: str,
+    remote_path: str,
+    local_dir: Path,
+    key_path: str | None = None,
+    tar_exclude: Sequence[str] = (),
+) -> None:
+    """Download a remote directory from the pod via scp.
+
+    Tars the remote directory on the pod, scp's the archive locally,
+    extracts it into *local_dir*, then removes the remote archive.
+    Pass *tar_exclude* patterns (shell globs) to skip matching files from the
+    remote archive, e.g. ``['*epoch*.pt']`` to skip per-epoch checkpoints.
+    """
+    remote_parent = remote_path.rstrip("/").rsplit("/", 1)[0]
+    dir_name = remote_path.rstrip("/").rsplit("/", 1)[-1]
+    archive_name = f"{dir_name}.tar"
+    remote_archive = f"/workspace/{archive_name}"
+
+    local_dir.mkdir(parents=True, exist_ok=True)
+    _WORKSPACE_TEMP.mkdir(parents=True, exist_ok=True)
+    tmp_archive = _WORKSPACE_TEMP / archive_name
+
+    exclude_flags = "".join(f" --exclude='{p}'" for p in tar_exclude)
+    logger.info("Creating remote archive of %s ...", remote_path)
+    run_ssh(
+        host, port, user,
+        f"tar cf {remote_archive} -C {remote_parent}{exclude_flags} {dir_name}",
+        key_path=key_path,
+    )
+
+    logger.info("Downloading archive via scp ...")
+    scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+    if key_path:
+        scp_cmd += ["-i", key_path]
+    scp_cmd += [f"{user}@{host}:{remote_archive}", str(tmp_archive)]
+    subprocess.run(scp_cmd, check=True)
+
+    logger.info("Extracting into %s ...", local_dir)
+    with tarfile.open(tmp_archive, "r:") as tar:
+        tar.extractall(path=local_dir.parent)
+    tmp_archive.unlink(missing_ok=True)
+
+    run_ssh(
+        host, port, user,
+        f"rm {remote_archive}",
+        key_path=key_path,
+    )
+    logger.info("Download complete.")
 
 
 def download_path(
@@ -226,30 +352,62 @@ def download_path(
 ) -> None:
     """Download a file or directory from the pod to *local_dir*.
 
-    Workflow:
-      1. ``runpodctl send`` starts on the pod (background via nohup).
-      2. ``runpodctl receive`` runs locally.
+    Mirrors upload_path's approach: the pod runs ``runpodctl send``
+    synchronously via an SSH Popen so its stdout streams to us.  We read
+    the generated code from that stream, then start ``runpodctl receive``
+    locally while the sender is still alive.  Both processes finish
+    naturally when the transfer completes.
     """
     _ensure_runpodctl()
-    code = _generate_code()
     local_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info("Requesting  %s  from pod (code=%s) ...", remote_path, code)
+    logger.info("Starting runpodctl send for  %s  on pod ...", remote_path)
 
-    # Start sender on the pod in background.
-    run_ssh(
-        host, port, user,
-        f"nohup {_RUNPODCTL} send {remote_path} --code {code} > /dev/null 2>&1 &",
-        key_path=key_path,
+    # Run the pod sender synchronously (not in background).  SSH keeps the
+    # channel open and streams runpodctl's stdout back to us.
+    ssh_cmd = _ssh_base(host, port, user, key_path) + [
+        f"{_RUNPODCTL} send {shlex.quote(remote_path)}"
+    ]
+    send_proc = subprocess.Popen(
+        ssh_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
 
-    # Give the remote sender time to start.
-    time.sleep(3)
+    # Read lines until runpodctl emits its generated word code.
+    # v1.x (pod default) prints the bare code as the first line of stdout.
+    # v2.x prints "code is: <code>".  Handle both.
+    code: str | None = None
+    assert send_proc.stdout is not None
+    for line in send_proc.stdout:
+        line = line.strip()
+        if not line:
+            continue
+        if "code is:" in line:
+            code = line.split("code is:")[-1].strip()
+        else:
+            # v1.x: first non-empty stdout line is the bare code
+            code = line
+        logger.info("runpodctl code: %s", code)
+        break
 
-    # Receive locally.
-    logger.info("Receiving into %s ...", local_dir)
+    if not code:
+        send_proc.wait()
+        raise RuntimeError(
+            "runpodctl send on pod did not emit a code. "
+            "Is runpodctl installed on the pod and the path valid?"
+        )
+
+    # Receive locally while the pod sender is still running.
+    # Give the sender a moment to register the relay room before connecting.
+    time.sleep(4)
+    logger.info("Receiving (code=%s) into %s ...", code, local_dir)
     subprocess.run(
         [_RUNPODCTL, "receive", code],
         cwd=str(local_dir),
         check=True,
     )
+
+    # Wait for the pod sender to finish cleanly.
+    send_proc.wait()
