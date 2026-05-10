@@ -68,9 +68,9 @@ from scripts.deployment.pod_manager import (  # noqa: E402
     init_runpod,
     launch_pod,
     list_gpus,
+    list_pod_slots,
     load_last_network_volume_id,
     load_pod_id,
-    migrate_legacy_runpod_session_files,
     pod_is_running,
     resume_pod,
     save_pod_state_from_api,
@@ -125,22 +125,30 @@ _UPLOAD_EXCLUDE = [
 # ---------------------------------------------------------------------------
 
 
-def _get_connection() -> tuple[str, int]:
+def _add_slot_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--slot",
+        default="default",
+        metavar="NAME",
+        help="Experiment slot name (default: 'default'). Use different names to run multiple pods in parallel.",
+    )
+
+
+def _get_connection(slot: str = "default") -> tuple[str, int]:
     """Return (host, ssh_port) for the currently active pod, resuming it if stopped."""
-    pod_id = load_pod_id()
+    pod_id = load_pod_id(slot)
     pod = get_pod_maybe(pod_id)
     if pod is None:
-        clear_local_pod_state()
+        clear_local_pod_state(slot)
         raise RuntimeError(
-            f"RunPod pod {pod_id} is not reachable (terminated or stale local metadata). "
-            f"Cleared {CFG.POD_STATE_FILE}. Run volume-info for last disk ID, "
-            "then attach it with launch --volume-id ..."
+            f"RunPod pod {pod_id} (slot='{slot}') is not reachable (terminated or stale local metadata). "
+            f"Run volume-info for last disk ID, then attach it with launch --volume-id ..."
         )
     status = pod.get("desiredStatus", "UNKNOWN")
     if status == "EXITED":
         print(f"Pod {pod_id} is stopped — resuming...")
-        pod = resume_pod(pod_id)
-        save_pod_state_from_api(pod_id)
+        pod = resume_pod(pod_id, slot=slot)
+        save_pod_state_from_api(pod_id, slot=slot)
         print("Pod resumed.")
     elif status != "RUNNING":
         raise RuntimeError(
@@ -152,7 +160,7 @@ def _get_connection() -> tuple[str, int]:
 
 def _remote_training_via_ssh_command(args: argparse.Namespace, *, auto_stop_gpu: bool) -> str:
     """Return the remote shell snippet: background decoded bash script writing training.log."""
-    pod_id = load_pod_id()
+    pod_id = load_pod_id(slot)
     train_cmd = _build_train_command(args)
 
     if auto_stop_gpu:
@@ -227,41 +235,43 @@ def cmd_launch(args: argparse.Namespace) -> None:
         cloud_type=args.cloud,
         volume_mount_path=CFG.VOLUME_MOUNT_PATH,
         network_volume_id=vol_id,
+        slot=args.slot,
     )
     pod_id = pod["id"]
-    print(f"\nPod launched: {pod_id}")
+    print(f"\nPod launched: {pod_id}  slot='{args.slot}'")
     print("Waiting for it to come online...")
-    pod = wait_for_pod(pod_id)
+    pod = wait_for_pod(pod_id, slot=args.slot)
     host, port = get_ssh_info(pod)
     print(f"\nReady!  SSH: ssh root@{host} -p {port}")
     print(
         f"Checkpoints and data are under {CFG.REMOTE_WORKSPACE} on the network volume mount "
         f"({CFG.VOLUME_MOUNT_PATH}).\n"
         "Next step:\n"
-        f"  python -m scripts.deployment.remote_train upload --character <name>"
+        f"  python -m scripts.deployment.remote_train upload --character <name> --slot {args.slot}"
     )
 
 
 def cmd_status(_args: argparse.Namespace) -> None:
     """Show active pod status and SSH connection details."""
-    pod_id = load_pod_id()
+    slot = _args.slot
+    pod_id = load_pod_id(slot)
     pod = get_pod_maybe(pod_id)
     if pod is None:
-        clear_local_pod_state()
+        clear_local_pod_state(slot)
         print(
-            f"No RunPod pod data for saved id {pod_id} (likely terminated or stale).\n"
-            f"Cleared local metadata: {CFG.POD_STATE_FILE}"
+            f"No RunPod pod data for saved id {pod_id} (slot='{slot}', likely terminated or stale).\n"
+            "Launch again or use: launch --volume-id ..."
         )
         vid = load_last_network_volume_id()
         if vid:
             print(f"Last network_volume_id from disk metadata: {vid}")
-        print("Launch again or use: launch --volume-id ...")
         return
     try:
-        save_pod_state_from_api(pod_id)
+        save_pod_state_from_api(pod_id, slot=slot)
     except Exception:
         logger.debug("Could not refresh pod state file", exc_info=True)
     status = pod.get("desiredStatus", "UNKNOWN")
+    print(f"Slot   : {slot}")
     print(f"Pod ID : {pod_id}")
     print(f"Status : {status}")
     runtime = pod.get("runtime") or {}
@@ -275,7 +285,7 @@ def cmd_status(_args: argparse.Namespace) -> None:
 
 def cmd_upload(args: argparse.Namespace) -> None:
     """Upload workspace code and optionally character data to the pod."""
-    host, port = _get_connection()
+    host, port = _get_connection(args.slot)
     key = CFG.SSH_KEY_PATH
 
     logger.info("Preparing remote workspace...")
@@ -298,7 +308,7 @@ def cmd_upload(args: argparse.Namespace) -> None:
     print(
         "\nUpload complete.\n"
         "Next step:\n"
-        f"  python -m scripts.deployment.remote_train train --character {args.character or '<name>'}"
+        f"  python -m scripts.deployment.remote_train train --character {args.character or '<name>'} --slot {args.slot}"
     )
 
 
@@ -359,7 +369,7 @@ def cmd_train(args: argparse.Namespace) -> None:
     Unless --no-auto-stop-gpu is set, the pod terminates itself after training
     exits so GPU billing stops (checkpoints remain on the network volume).
     """
-    host, port = _get_connection()
+    host, port = _get_connection(args.slot)
     key = CFG.SSH_KEY_PATH
 
     if getattr(args, "fresh", False):
@@ -427,7 +437,7 @@ def _build_train_command(args: argparse.Namespace) -> str:
 
 def cmd_status_training(_args: argparse.Namespace) -> None:
     """Check whether the training process is still running on the pod."""
-    host, port = _get_connection()
+    host, port = _get_connection(_args.slot)
     key = CFG.SSH_KEY_PATH
     result = run_ssh(
         host, port, CFG.SSH_USER,
@@ -450,7 +460,7 @@ def cmd_status_training(_args: argparse.Namespace) -> None:
 
 def cmd_logs(args: argparse.Namespace) -> None:
     """Stream the training log from the remote pod (Ctrl-C to stop)."""
-    host, port = _get_connection()
+    host, port = _get_connection(args.slot)
     key = CFG.SSH_KEY_PATH
 
     if args.lines:
@@ -470,7 +480,8 @@ def cmd_download(args: argparse.Namespace) -> None:
     If the pod is stopped, resumes it automatically, downloads, then stops it again.
     If the pod is already running, downloads and prompts whether to stop it.
     """
-    pod_id = load_pod_id()
+    slot = args.slot
+    pod_id = load_pod_id(slot)
     key = CFG.SSH_KEY_PATH
 
     init_runpod()
@@ -479,11 +490,11 @@ def cmd_download(args: argparse.Namespace) -> None:
 
     if not running:
         print(f"Pod {pod_id} is stopped. Resuming in CPU-only mode to download...")
-        pod = resume_pod(pod_id, cpu_only=True)
+        pod = resume_pod(pod_id, cpu_only=True, slot=slot)
         host, port = get_ssh_info(pod)
         started_by_us = True
     else:
-        host, port = _get_connection()
+        host, port = _get_connection(slot)
 
     if args.character:
         remote_src = f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}"
@@ -516,7 +527,7 @@ def cmd_download(args: argparse.Namespace) -> None:
 
 def cmd_stop(args: argparse.Namespace) -> None:
     """Stop the active pod (GPU off, pod volume preserved)."""
-    pod_id = load_pod_id()
+    pod_id = load_pod_id(args.slot)
     if not args.yes:
         ans = input(f"Stop pod {pod_id}? GPU billing stops; pod volume data is kept. [y/N] ").strip().lower()
         if ans != "y":
@@ -535,7 +546,7 @@ def cmd_stop(args: argparse.Namespace) -> None:
 
 def cmd_monitor(args: argparse.Namespace) -> None:
     """Stream nvidia-smi from the pod (Ctrl-C to stop)."""
-    host, port = _get_connection()
+    host, port = _get_connection(args.slot)
     key = CFG.SSH_KEY_PATH
     iv = args.interval
     if iv <= 0:
@@ -548,18 +559,21 @@ def cmd_monitor(args: argparse.Namespace) -> None:
 
 def cmd_volume_info(_args: argparse.Namespace) -> None:
     """Show last captured network_volume_id and reminders for re-download."""
-    vid_disk = load_last_network_volume_id()
-    print("FLASH_LIPS remote paths (inside the pod):")
-    print(f"  Checkpoints : {CFG.REMOTE_CHECKPOINTS_DIR}")
-    print(f"  Volume mount: {CFG.VOLUME_MOUNT_PATH}")
+    print("Saved experiment slots:")
+    slots = list_pod_slots()
+    if slots:
+        for s in slots:
+            vid = s.get("network_volume_id") or "none"
+            print(f"  {s['slot']:<20}  pod={s['pod_id']}  volume={vid}")
+    else:
+        print("  (none)")
     print()
+    vid_disk = load_last_network_volume_id()
     print(f"Last volume state   : {CFG.LAST_VOLUME_STATE_FILE}")
     if vid_disk:
         print(f"  network_volume_id : {vid_disk}")
     else:
         print("  network_volume_id : (unknown)")
-        print("Run 'status' while a pod is running to refresh metadata, or copy the disk ID")
-        print("from RunPod Dashboard -> Storage -> Network Volumes.")
     print()
     print("When you terminate the pod, GPU hourly billing stops. The network volume keeps files.")
     print("To download later, start a NEW pod mounted to the same disk:")
@@ -568,14 +582,28 @@ def cmd_volume_info(_args: argparse.Namespace) -> None:
     print("  python -m scripts.deployment.remote_train download --character <name>")
 
 
+def cmd_pods(_args: argparse.Namespace) -> None:
+    """List all saved experiment slots."""
+    slots = list_pod_slots()
+    if not slots:
+        print("No saved slots. Run: python -m scripts.deployment.remote_train launch --slot <name>")
+        return
+    print(f"{'SLOT':<20}  {'POD ID':<25}  {'NETWORK VOLUME'}")
+    print("-" * 70)
+    for s in slots:
+        vid = s.get("network_volume_id") or "-"
+        print(f"{s['slot']:<20}  {s['pod_id']:<25}  {vid}")
+
+
 def cmd_shell(_args: argparse.Namespace) -> None:
     """Open an interactive SSH shell on the pod."""
-    host, port = _get_connection()
+    host, port = _get_connection(_args.slot)
     interactive_ssh(host, port, CFG.SSH_USER, CFG.SSH_KEY_PATH)
 
 
 def cmd_all(args: argparse.Namespace) -> None:
     """End-to-end: launch -> upload -> train -> monitor -> download -> stop."""
+    slot = args.slot
     print("=== Step 1/6: Launch pod ===")
     pod = launch_pod(
         gpu_type_id=args.gpu,
@@ -585,11 +613,12 @@ def cmd_all(args: argparse.Namespace) -> None:
         cloud_type=args.cloud,
         volume_mount_path=CFG.VOLUME_MOUNT_PATH,
         network_volume_id=args.volume_id,
+        slot=slot,
     )
     pod_id = pod["id"]
-    pod = wait_for_pod(pod_id)
+    pod = wait_for_pod(pod_id, slot=slot)
     host, port = get_ssh_info(pod)
-    print(f"Pod ready: {pod_id}  SSH: {host}:{port}")
+    print(f"Pod ready: {pod_id}  slot='{slot}'  SSH: {host}:{port}")
 
     print("\n=== Step 2/6: Upload workspace ===")
     key = CFG.SSH_KEY_PATH
@@ -744,19 +773,25 @@ def build_parser() -> argparse.ArgumentParser:
     # gpus
     sub.add_parser("gpus", help="List available GPU types and prices")
 
+    # pods
+    sub.add_parser("pods", help="List all saved experiment slots")
+
     # launch
     p_launch = sub.add_parser("launch", help="Launch a new RunPod pod")
     _add_gpu_args(p_launch)
+    _add_slot_arg(p_launch)
 
     # status
-    sub.add_parser("status", help="Show active pod status and SSH details")
+    p_status = sub.add_parser("status", help="Show active pod status and SSH details")
+    _add_slot_arg(p_status)
 
     # upload
     p_upload = sub.add_parser("upload", help="Upload workspace and data to pod")
     p_upload.add_argument("--character", default=None, help="Upload only this character's data (default: all of data/)")
     p_upload.add_argument("--skip-data", action="store_true", dest="skip_data", help="Skip uploading data/")
+    _add_slot_arg(p_upload)
 
-    # train (default: terminate pod after training to stop GPU billing; use --no-auto-stop-gpu to keep pod)
+    # train
     p_train = sub.add_parser("train", help="Start training on the pod")
     _add_train_args(p_train)
     p_train.add_argument(
@@ -766,9 +801,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Do not terminate the pod when training exits (otherwise GPU billing stops automatically).",
     )
+    _add_slot_arg(p_train)
 
     # status-training
-    sub.add_parser("status-training", help="Check whether training is still running")
+    p_st = sub.add_parser("status-training", help="Check whether training is still running")
+    _add_slot_arg(p_st)
 
     # monitor
     p_mon = sub.add_parser("monitor", help="GPU utilization over SSH (nvidia-smi)")
@@ -778,29 +815,35 @@ def build_parser() -> argparse.ArgumentParser:
         default=2.0,
         help="Seconds between samples via nvidia-smi -l (default: 2); use 0 for a single snapshot.",
     )
+    _add_slot_arg(p_mon)
 
     # volume-info
-    sub.add_parser("volume-info", help="Show saved network volume ID and download-after-stop notes")
+    sub.add_parser("volume-info", help="Show saved slots and network volume IDs")
 
     # logs
     p_logs = sub.add_parser("logs", help="Stream training logs (Ctrl-C to stop)")
     p_logs.add_argument("--lines", type=int, default=50, help="Initial lines to show before following (default: 50)")
+    _add_slot_arg(p_logs)
 
     # download
     p_dl = sub.add_parser("download", help="Download checkpoints from pod")
     p_dl.add_argument("--character", default=None, help="Download only this character (default: all)")
+    _add_slot_arg(p_dl)
 
     # stop
     p_stop = sub.add_parser("stop", help="Terminate the active pod")
     p_stop.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
+    _add_slot_arg(p_stop)
 
     # shell
-    sub.add_parser("shell", help="Open interactive SSH shell on pod")
+    p_shell = sub.add_parser("shell", help="Open interactive SSH shell on pod")
+    _add_slot_arg(p_shell)
 
     # all  (end-to-end)
     p_all = sub.add_parser("all", help="End-to-end: launch -> upload -> train -> download")
     _add_gpu_args(p_all)
     _add_train_args(p_all)
+    _add_slot_arg(p_all)
     p_all.add_argument("--skip-data", action="store_true", dest="skip_data")
     p_all.add_argument(
         "--auto-stop-gpu-after-train",
@@ -820,13 +863,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    migrate_legacy_runpod_session_files()
-
     parser = build_parser()
     args = parser.parse_args()
 
     dispatch = {
         "gpus": cmd_gpus,
+        "pods": cmd_pods,
         "launch": cmd_launch,
         "status": cmd_status,
         "upload": cmd_upload,

@@ -5,7 +5,7 @@ Covers:
 - SelfReconStrategy with corruption disabled produces valid loss dict
 - SelfReconStrategy with corruption enabled encodes corrupted reference
 - corrupt_reference_mouth: sigma=0 is identity, sigma>0 changes mouth region only
-- create_strategy() factory accepts "self_recon" / "self_only", rejects unknown names
+- create_strategy() factory accepts "self_recon", rejects unknown names
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
 
@@ -218,10 +218,6 @@ class TestVisualEditorLoss:
 class TestCreateStrategy:
     def test_self_recon(self):
         s = create_strategy("self_recon")
-        assert isinstance(s, SelfReconStrategy)
-
-    def test_self_only_alias(self):
-        s = create_strategy("self_only")
         assert isinstance(s, SelfReconStrategy)
 
     def test_custom_corruption_params(self):

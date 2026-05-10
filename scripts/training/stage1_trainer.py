@@ -81,7 +81,7 @@ class Stage1Trainer:
         device: Device to train on
         output_dir: Directory for checkpoints
         log_dir: Directory for TensorBoard logs
-        training_strategy: Optional[str] = None  (default: "self_only")
+        training_strategy: Optional[str] = None  (default: "self_recon")
         gradient_accumulation_steps: Number of steps to accumulate gradients (default: 1)
         use_amp: Whether to use automatic mixed precision (default: True if CUDA)
         use_ema: Whether to use exponential moving average (default: True)

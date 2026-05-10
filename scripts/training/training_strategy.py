@@ -308,7 +308,7 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
     Create a training strategy by name.
 
     Args:
-        strategy_name: One of "self_recon", "self_only" (alias).
+        strategy_name: "self_recon" (the only valid option).
         **kwargs:
             sigma_max (float):          Max blur sigma for reference corruption.
                                         0 = disabled (pure paper self-recon).
@@ -318,10 +318,9 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
     Returns:
         Configured TrainingStrategy instance.
     """
-    _valid = ("self_recon", "self_only")
-    if strategy_name not in _valid:
+    if strategy_name != "self_recon":
         raise ValueError(
-            f"Unknown strategy: {strategy_name!r}. Choose from {_valid}"
+            f"Unknown strategy: {strategy_name!r}. Only \"self_recon\" is supported."
         )
 
     strategy: TrainingStrategy = SelfReconStrategy(

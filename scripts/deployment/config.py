@@ -95,7 +95,7 @@ LOCAL_CHECKPOINTS_DIR = LOCAL_ROOT / "output" / "deployment"
 # API key and local RunPod session metadata (under output/ with the rest of artifacts).
 DOTENV_PATH = LOCAL_ROOT / ".env"
 LOCAL_RUNPOD_DIR = LOCAL_ROOT / "output" / "runpod"
-POD_STATE_FILE = LOCAL_RUNPOD_DIR / "active_pod.json"
+PODS_DIR = LOCAL_RUNPOD_DIR / "pods"  # one JSON per named experiment slot
 LAST_VOLUME_STATE_FILE = LOCAL_RUNPOD_DIR / "last_volume.json"
 
 # ---------------------------------------------------------------------------

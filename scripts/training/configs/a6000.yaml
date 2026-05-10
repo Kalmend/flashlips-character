@@ -8,10 +8,9 @@ training:
   gradient_accumulation_steps: 1  # effective batch 24
   lr: 2.0e-4                      # linear scaling: batch 16→24 (1.5x) justifies ~1.5x LR; 2e-4 is standard for this scale
   lr_min: 1.0e-5                  # cosine floor — prevents dead-LR tail in short (≤50 epoch) trial runs
-  ref_corrupt_probability: 0.0    # disable reference corruption: with batch=24 the averaging collapses z_lips to zero → black mask
 
 performance:
-  compile: false  # compile=true breaks EMA updates (_orig_mod prefix mismatch); re-enable after fix is verified
+  compile: false
   gradient_checkpointing: false
 
 dataloader:
