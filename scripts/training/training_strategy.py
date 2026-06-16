@@ -303,100 +303,197 @@ class SelfReconStrategy(TrainingStrategy):
         return "Self-reconstruction (paper §3.1.1)"
 
 
+class CrossReconStrategy(TrainingStrategy):
+    """
+    Cross-reconstruction training (ADR-006).
+
+    Extracts z_lips from gt_frame, then asks the Visual Editor to paint that
+    mouth shape onto ref_frame. Loss is region-specific:
+      - mouth region  → must match gt_frame (where z_lips came from)
+      - non-mouth     → must match ref_frame (identity to preserve)
+
+    The reference is passed UNMASKED, matching the paper (§3.1.1) and the
+    inference distribution. ref_proj sees the reference's own mouth, but z_lips
+    carries a *different* mouth shape. The mouth loss forces the UNet to follow
+    z_lips, teaching it to override whatever mouth appears in the reference.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.color_jitter = create_color_jitter_transform()
+
+    def compute_losses(
+        self,
+        batch_idx: int,
+        epoch: int,
+        lips_encoder: torch.nn.Module,
+        visual_editor: torch.nn.Module,
+        criterion: torch.nn.Module,
+        gt_frame: torch.Tensor,
+        gt_frame_masked: torch.Tensor,
+        ref_frame: torch.Tensor,
+        gt_mask: torch.Tensor,
+        ref_mask: torch.Tensor,
+        device: torch.device,
+        lips_mask: Optional[torch.Tensor] = None,
+        blendshapes: Optional[torch.Tensor] = None,
+        z_gt: Optional[torch.Tensor] = None,
+        z_gt_masked: Optional[torch.Tensor] = None,
+        z_ref: Optional[torch.Tensor] = None,
+    ) -> Dict[str, torch.Tensor]:
+        gt_for_lips = apply_color_jitter(
+            gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
+        )
+
+        if blendshapes is None:
+            raise ValueError(
+                "blendshapes is None — the dataset must always provide a 'blendshapes' key. "
+                "Check that blendshapes.npy exists and the DataLoader key is correct."
+            )
+
+        z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
+
+        with torch.no_grad():
+            if z_gt is None:
+                z_gt = visual_editor.encode(gt_frame, deterministic=True)
+            if z_ref is None:
+                z_ref = visual_editor.encode(ref_frame, deterministic=True)
+            ref_frame_masked = ref_frame * (1.0 - ref_mask)
+            z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
+
+        out = visual_editor(
+            ref_frame_masked,
+            ref_frame,
+            z_lips,
+            ref_mouth_mask=None,
+            z_masked=z_ref_masked,
+            z_ref=z_ref,
+            return_latent=True,
+        )
+        pred, z_pred = out.image, out.z_out
+
+        return criterion.compute_cross_recon_losses(
+            pred=pred,
+            z_pred=z_pred,
+            mouth_source=gt_frame,
+            z_mouth_source=z_gt,
+            identity_source=ref_frame,
+            z_identity_source=z_ref,
+            mouth_mask=ref_mask,
+            lips_mask=lips_mask,
+        )
+
+    def get_description(self) -> str:
+        return "Cross-reconstruction (ADR-006)"
+
+
+class AlternatingStrategy(TrainingStrategy):
+    """
+    Alternates self-reconstruction and cross-reconstruction 1:1 per batch (ADR-006).
+
+    Schedule:
+      - Epochs 0..warmup_epochs-1: self-recon only (reconstruction quality first)
+      - Epoch warmup_epochs onward: strict 1:1 self/cross alternation
+
+    Epoch rotation via (batch_idx + epoch) % cycle ensures every frame
+    participates in both strategies over two epochs regardless of dataset order.
+
+    Args:
+        warmup_epochs: epochs of pure self-recon before alternating starts (default 0)
+    """
+
+    def __init__(self, warmup_epochs: int = 0):
+        super().__init__()
+        self.self_strategy = SelfReconStrategy()
+        self.cross_strategy = CrossReconStrategy()
+        self.warmup_epochs = warmup_epochs
+
+    def compute_losses(
+        self,
+        batch_idx: int,
+        epoch: int,
+        lips_encoder: torch.nn.Module,
+        visual_editor: torch.nn.Module,
+        criterion: torch.nn.Module,
+        gt_frame: torch.Tensor,
+        gt_frame_masked: torch.Tensor,
+        ref_frame: torch.Tensor,
+        gt_mask: torch.Tensor,
+        ref_mask: torch.Tensor,
+        device: torch.device,
+        lips_mask: Optional[torch.Tensor] = None,
+        blendshapes: Optional[torch.Tensor] = None,
+        z_gt: Optional[torch.Tensor] = None,
+        z_gt_masked: Optional[torch.Tensor] = None,
+        z_ref: Optional[torch.Tensor] = None,
+    ) -> Dict[str, torch.Tensor]:
+        kwargs = dict(
+            batch_idx=batch_idx,
+            epoch=epoch,
+            lips_encoder=lips_encoder,
+            visual_editor=visual_editor,
+            criterion=criterion,
+            gt_frame=gt_frame,
+            gt_frame_masked=gt_frame_masked,
+            ref_frame=ref_frame,
+            gt_mask=gt_mask,
+            ref_mask=ref_mask,
+            device=device,
+            lips_mask=lips_mask,
+            blendshapes=blendshapes,
+            z_gt=z_gt,
+            z_gt_masked=z_gt_masked,
+            z_ref=z_ref,
+        )
+
+        if epoch < self.warmup_epochs:
+            return self.self_strategy.compute_losses(**kwargs)
+
+        # 1:1 alternation: even → self-recon, odd → cross-recon
+        if (batch_idx + epoch) % 2 == 0:
+            return self.self_strategy.compute_losses(**kwargs)
+        return self.cross_strategy.compute_losses(**kwargs)
+
+    def get_description(self) -> str:
+        return (
+            f"Alternating 1:1 self/cross (warmup_epochs={self.warmup_epochs})"
+        )
+
+
 def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStrategy:
     """
     Create a training strategy by name.
 
     Args:
-        strategy_name: "self_recon" (the only valid option).
+        strategy_name: One of "self_recon", "alternating".
         **kwargs:
             sigma_max (float):          Max blur sigma for reference corruption.
                                         0 = disabled (pure paper self-recon).
             corrupt_probability (float): Probability of applying corruption each batch.
                                         0 = disabled.
+            warmup_epochs (int):        Epochs of pure self-recon before alternating
+                                        starts. Only used by "alternating" (default 0).
 
     Returns:
         Configured TrainingStrategy instance.
     """
-    if strategy_name != "self_recon":
+    _valid = ("self_recon", "alternating")
+    if strategy_name not in _valid:
         raise ValueError(
-            f"Unknown strategy: {strategy_name!r}. Only \"self_recon\" is supported."
+            f"Unknown strategy: {strategy_name!r}. Choose from {_valid}"
         )
 
-    strategy: TrainingStrategy = SelfReconStrategy(
-        sigma_max=kwargs.get("sigma_max", VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX),
-        corrupt_probability=kwargs.get(
-            "corrupt_probability", VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY
-        ),
-    )
+    if strategy_name == "alternating":
+        strategy: TrainingStrategy = AlternatingStrategy(
+            warmup_epochs=kwargs.get("warmup_epochs", 0),
+        )
+    else:
+        strategy = SelfReconStrategy(
+            sigma_max=kwargs.get("sigma_max", VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX),
+            corrupt_probability=kwargs.get(
+                "corrupt_probability", VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY
+            ),
+        )
     logger.info(f"Training strategy: {strategy.get_description()}")
     return strategy
-
-
-import logging
-from abc import ABC, abstractmethod
-from typing import Dict, Optional
-
-import torch
-from torchvision import transforms
-
-from ..models.config import VISUAL_EDITOR_CONFIG
-
-logger = logging.getLogger(__name__)
-
-
-def create_color_jitter_transform() -> Optional[transforms.ColorJitter]:
-    """
-    Create ColorJitter transform based on config settings.
-    
-    Following FlashLips paper (Appendix A.1):
-    "ColorJitter with coefficient of 0.4 for hue, brightness, and contrast,
-     3.2 for saturation, and application probability of 0.9"
-    
-    Returns:
-        ColorJitter transform if enabled, None otherwise
-    """
-    if not VISUAL_EDITOR_CONFIG.COLOR_JITTER_ENABLED:
-        return None
-    
-    return transforms.ColorJitter(
-        brightness=VISUAL_EDITOR_CONFIG.COLOR_JITTER_BRIGHTNESS,
-        contrast=VISUAL_EDITOR_CONFIG.COLOR_JITTER_CONTRAST,
-        saturation=VISUAL_EDITOR_CONFIG.COLOR_JITTER_SATURATION,
-        hue=VISUAL_EDITOR_CONFIG.COLOR_JITTER_HUE,
-    )
-
-
-def apply_color_jitter(
-    target: torch.Tensor,
-    transform: Optional[transforms.ColorJitter],
-    probability: float = 0.9,
-) -> torch.Tensor:
-    """
-    Apply ColorJitter to target with given probability.
-    
-    CRITICAL: This breaks z_lips → color associations by ensuring
-    the same mouth shape appears with different colors during training.
-    
-    Args:
-        target: Target tensor (B, C, H, W) in [0, 1] range
-        transform: ColorJitter transform (or None to skip)
-        probability: Probability of applying jitter (default: 0.9 per FlashLips)
-    
-    Returns:
-        Augmented target (or original if transform is None or probability fails)
-    """
-    if transform is None:
-        return target
-    
-    # Apply per-sample with given probability
-    batch_size = target.shape[0]
-    augmented = target.clone()
-    
-    for i in range(batch_size):
-        if torch.rand(1).item() < probability:
-            # ColorJitter expects (C, H, W), works in [0, 1] range
-            augmented[i] = transform(target[i])
-    
-    return augmented
 

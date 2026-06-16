@@ -1,11 +1,16 @@
 """
-Unit tests for SelfReconStrategy (with reference mouth corruption) and create_strategy().
+Unit tests for SelfReconStrategy (with reference mouth corruption), CrossReconStrategy,
+AlternatingStrategy, and create_strategy().
 
 Covers:
 - SelfReconStrategy with corruption disabled produces valid loss dict
 - SelfReconStrategy with corruption enabled encodes corrupted reference
 - corrupt_reference_mouth: sigma=0 is identity, sigma>0 changes mouth region only
-- create_strategy() factory accepts "self_recon", rejects unknown names
+- CrossReconStrategy calls compute_cross_recon_losses with correct arguments
+- CrossReconStrategy always encodes ref_frame and ref_frame_masked
+- AlternatingStrategy routes to self-recon during warmup
+- AlternatingStrategy alternates 1:1 self/cross post-warmup via (batch_idx+epoch) % 2
+- create_strategy() factory accepts "self_recon" / "alternating", rejects unknown names
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
 
@@ -15,6 +20,8 @@ from unittest.mock import MagicMock
 
 from flash_lips.scripts.training.training_strategy import (
     SelfReconStrategy,
+    CrossReconStrategy,
+    AlternatingStrategy,
     corrupt_reference_mouth,
     create_strategy,
 )
@@ -232,4 +239,187 @@ class TestCreateStrategy:
     def test_unknown_raises(self):
         with pytest.raises(ValueError, match="Unknown strategy"):
             create_strategy("cross_only")
+
+    def test_alternating(self):
+        s = create_strategy("alternating")
+        assert isinstance(s, AlternatingStrategy)
+
+    def test_alternating_warmup_kwarg(self):
+        s = create_strategy("alternating", warmup_epochs=3)
+        assert s.warmup_epochs == 3
+
+
+# ---------------------------------------------------------------------------
+# CrossReconStrategy
+# ---------------------------------------------------------------------------
+
+def _cross_recon_losses():
+    return {
+        "total": torch.tensor(1.0),
+        "l1_latent": torch.tensor(0.2),
+        "l1_latent_masked": torch.tensor(0.2),
+        "l1_pixel_masked": torch.tensor(0.2),
+        "l1_pixel_lips": torch.tensor(0.2),
+        "vgg": torch.tensor(0.1),
+        "vggface": torch.tensor(0.1),
+    }
+
+
+class TestCrossReconStrategy:
+    @pytest.fixture
+    def device(self):
+        return torch.device("cpu")
+
+    def _run(self, device):
+        B = 2
+        strategy = CrossReconStrategy()
+        enc = _mock_encoder(device)
+        ve = _mock_visual_editor(device)
+        criterion = MagicMock()
+        criterion.compute_cross_recon_losses.return_value = _cross_recon_losses()
+        gt_frame = _rand(device, B, 3, 256, 256)
+        ref_frame = _rand(device, B, 3, 256, 256)
+        losses = strategy.compute_losses(
+            batch_idx=0, epoch=0,
+            lips_encoder=enc,
+            visual_editor=ve,
+            criterion=criterion,
+            gt_frame=gt_frame,
+            gt_frame_masked=_rand(device, B, 3, 256, 256),
+            ref_frame=ref_frame,
+            gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            device=device,
+            blendshapes=_rand(device, B, 52),
+        )
+        return losses, ve, criterion, gt_frame, ref_frame
+
+    def test_calls_compute_cross_recon_losses(self, device):
+        _, _, criterion, _, _ = self._run(device)
+        criterion.compute_cross_recon_losses.assert_called_once()
+        # Regular forward() must NOT be called
+        criterion.assert_not_called()
+
+    def test_cross_recon_losses_mouth_source_is_gt(self, device):
+        _, _, criterion, gt_frame, _ = self._run(device)
+        call_kwargs = criterion.compute_cross_recon_losses.call_args.kwargs
+        assert torch.equal(call_kwargs["mouth_source"], gt_frame)
+
+    def test_cross_recon_losses_identity_source_is_ref(self, device):
+        _, _, criterion, _, ref_frame = self._run(device)
+        call_kwargs = criterion.compute_cross_recon_losses.call_args.kwargs
+        assert torch.equal(call_kwargs["identity_source"], ref_frame)
+
+    def test_encodes_ref_frame(self, device):
+        """CrossRecon must encode ref_frame (for z_ref) and ref_frame_masked."""
+        _, ve, _, _, _ = self._run(device)
+        # At minimum: z_ref (ref_frame) + z_ref_masked (ref_frame * (1-mask))
+        assert ve.encode.call_count >= 2
+
+    def test_missing_blendshapes_raises(self, device):
+        B = 2
+        strategy = CrossReconStrategy()
+        with pytest.raises(ValueError, match="blendshapes"):
+            strategy.compute_losses(
+                batch_idx=0, epoch=0,
+                lips_encoder=_mock_encoder(device),
+                visual_editor=_mock_visual_editor(device),
+                criterion=MagicMock(),
+                gt_frame=_rand(device, B, 3, 256, 256),
+                gt_frame_masked=_rand(device, B, 3, 256, 256),
+                ref_frame=_rand(device, B, 3, 256, 256),
+                gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+                ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+                device=device,
+                blendshapes=None,
+            )
+
+    def test_description(self, device):
+        assert "Cross" in CrossReconStrategy().get_description()
+
+
+# ---------------------------------------------------------------------------
+# AlternatingStrategy
+# ---------------------------------------------------------------------------
+
+class TestAlternatingStrategy:
+    @pytest.fixture
+    def device(self):
+        return torch.device("cpu")
+
+    def _make_common_kwargs(self, device):
+        B = 2
+        ve = _mock_visual_editor(device)
+        criterion = MagicMock()
+        criterion.return_value = {"total": torch.tensor(1.0)}
+        criterion.compute_cross_recon_losses.return_value = _cross_recon_losses()
+        return dict(
+            lips_encoder=_mock_encoder(device),
+            visual_editor=ve,
+            criterion=criterion,
+            gt_frame=_rand(device, B, 3, 256, 256),
+            gt_frame_masked=_rand(device, B, 3, 256, 256),
+            ref_frame=_rand(device, B, 3, 256, 256),
+            gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            device=device,
+            blendshapes=_rand(device, B, 52),
+        ), criterion
+
+    def test_warmup_always_self_recon(self, device):
+        """All batches during warmup must use self-recon (criterion(), not compute_cross_recon_losses)."""
+        strategy = AlternatingStrategy(warmup_epochs=5)
+        kwargs, criterion = self._make_common_kwargs(device)
+        for batch_idx in range(4):
+            criterion.reset_mock()
+            strategy.compute_losses(batch_idx=batch_idx, epoch=2, **kwargs)
+            criterion.assert_called_once()
+            criterion.compute_cross_recon_losses.assert_not_called()
+
+    def test_post_warmup_even_is_self_recon(self, device):
+        """(batch_idx + epoch) % 2 == 0 → self-recon."""
+        strategy = AlternatingStrategy(warmup_epochs=0)
+        kwargs, criterion = self._make_common_kwargs(device)
+        # batch_idx=0, epoch=0 → 0 % 2 == 0 → self
+        strategy.compute_losses(batch_idx=0, epoch=0, **kwargs)
+        criterion.assert_called_once()
+        criterion.compute_cross_recon_losses.assert_not_called()
+
+    def test_post_warmup_odd_is_cross_recon(self, device):
+        """(batch_idx + epoch) % 2 == 1 → cross-recon."""
+        strategy = AlternatingStrategy(warmup_epochs=0)
+        kwargs, criterion = self._make_common_kwargs(device)
+        # batch_idx=1, epoch=0 → 1 % 2 == 1 → cross
+        strategy.compute_losses(batch_idx=1, epoch=0, **kwargs)
+        criterion.compute_cross_recon_losses.assert_called_once()
+        criterion.assert_not_called()
+
+    def test_alternation_pattern_over_batches(self, device):
+        """Verify strict alternation: self, cross, self, cross across 4 batches."""
+        strategy = AlternatingStrategy(warmup_epochs=0)
+        kwargs, criterion = self._make_common_kwargs(device)
+        expected = ["self", "cross", "self", "cross"]
+        for batch_idx, expected_type in enumerate(expected):
+            criterion.reset_mock()
+            strategy.compute_losses(batch_idx=batch_idx, epoch=0, **kwargs)
+            if expected_type == "self":
+                criterion.assert_called_once()
+                criterion.compute_cross_recon_losses.assert_not_called()
+            else:
+                criterion.compute_cross_recon_losses.assert_called_once()
+                criterion.assert_not_called()
+
+    def test_epoch_rotation(self, device):
+        """Epoch parity shifts the alternation so batch_idx=0 flips between epochs."""
+        strategy = AlternatingStrategy(warmup_epochs=0)
+        kwargs, criterion = self._make_common_kwargs(device)
+        # epoch=1, batch_idx=0 → (0+1)%2 == 1 → cross
+        strategy.compute_losses(batch_idx=0, epoch=1, **kwargs)
+        criterion.compute_cross_recon_losses.assert_called_once()
+
+    def test_description(self, device):
+        s = AlternatingStrategy(warmup_epochs=3)
+        desc = s.get_description()
+        assert "Alternating" in desc
+        assert "3" in desc
 

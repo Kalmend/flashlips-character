@@ -412,3 +412,99 @@ class VisualEditorLoss(nn.Module):
         
         return losses
 
+    def compute_cross_recon_losses(
+        self,
+        pred: torch.Tensor,
+        z_pred: torch.Tensor,
+        mouth_source: torch.Tensor,
+        z_mouth_source: torch.Tensor,
+        identity_source: torch.Tensor,
+        z_identity_source: torch.Tensor,
+        mouth_mask: torch.Tensor,
+        lips_mask: Optional[torch.Tensor] = None,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        Region-specific loss for cross-reconstruction training.
+
+        In cross-recon a frame B is reconstructed with z_lips taken from frame A.
+        The output must satisfy two targets simultaneously:
+          - mouth region  → match mouth_source (frame A, where z_lips came from)
+          - non-mouth     → match identity_source (frame B, whose identity to preserve)
+
+        Args:
+            pred:              Visual Editor output image (B, 3, H, W) in [0, 1]
+            z_pred:            Output latent (B, 4, h, w)
+            mouth_source:      Frame A — z_lips source; mouth target (B, 3, H, W)
+            z_mouth_source:    VAE latent of mouth_source (B, 4, h, w)
+            identity_source:   Frame B — identity target (B, 3, H, W)
+            z_identity_source: VAE latent of identity_source (B, 4, h, w)
+            mouth_mask:        Binary mask (B, 1, H, W), 1 = mouth region of frame B
+            lips_mask:         Optional tight lips mask (B, 1, H, W)
+
+        Returns:
+            Dictionary of losses (same keys as forward(), includes 'total').
+        """
+        losses = {}
+
+        mask_small = F.interpolate(
+            mouth_mask.float(),
+            size=z_pred.shape[-2:],
+            mode='nearest',
+        )
+        inv_mask_small = 1.0 - mask_small
+
+        # Latent L1 — non-mouth region → identity_source
+        inv_support_latent = inv_mask_small.sum().clamp(min=1)
+        losses['l1_latent'] = (
+            ((z_pred - z_identity_source).abs() * inv_mask_small).sum()
+            / inv_support_latent
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT
+        )
+
+        # Latent L1 — mouth region → mouth_source
+        mask_support_latent = mask_small.sum().clamp(min=1)
+        losses['l1_latent_masked'] = (
+            ((z_pred - z_mouth_source).abs() * mask_small).sum()
+            / mask_support_latent
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT_MASKED
+        )
+
+        # Pixel L1 — mouth region → mouth_source
+        mask_support_pixel = mouth_mask.sum().clamp(min=1)
+        losses['l1_pixel_masked'] = (
+            ((pred - mouth_source).abs() * mouth_mask).sum()
+            / mask_support_pixel
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
+        )
+
+        # Pixel L1 — tight lips region → mouth_source
+        if lips_mask is not None:
+            lips_support = lips_mask.sum()
+            if lips_support >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
+                losses['l1_pixel_lips'] = (
+                    ((pred - mouth_source).abs() * lips_mask).sum()
+                    / lips_support.clamp(min=1)
+                    * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
+                )
+            else:
+                losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+        else:
+            losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+
+        # Perceptual losses — full image vs identity_source.
+        if self.use_vgg:
+            losses['vgg'] = self.vgg(pred, identity_source) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGG
+        else:
+            losses['vgg'] = torch.tensor(0.0, device=pred.device)
+
+        if self.use_vggface:
+            losses['vggface'] = (
+                self.vggface(pred, identity_source) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGGFACE
+            )
+        else:
+            losses['vggface'] = torch.tensor(0.0, device=pred.device)
+
+        losses['total'] = sum(losses.values())
+
+        return losses
+

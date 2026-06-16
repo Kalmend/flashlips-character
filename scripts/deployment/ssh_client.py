@@ -297,6 +297,7 @@ def download_dir_scp(
     local_dir: Path,
     key_path: str | None = None,
     tar_exclude: Sequence[str] = (),
+    tmp_prefix: str = "fl_dl_",
 ) -> None:
     """Download a remote directory from the pod via scp.
 
@@ -304,6 +305,8 @@ def download_dir_scp(
     extracts it into *local_dir*, then removes the remote archive.
     Pass *tar_exclude* patterns (shell globs) to skip matching files from the
     remote archive, e.g. ``['*epoch*.pt']`` to skip per-epoch checkpoints.
+    Pass *tmp_prefix* to guarantee unique local temp filenames when multiple
+    downloads run concurrently.
     """
     remote_parent = remote_path.rstrip("/").rsplit("/", 1)[0]
     dir_name = remote_path.rstrip("/").rsplit("/", 1)[-1]
@@ -312,7 +315,7 @@ def download_dir_scp(
 
     local_dir.mkdir(parents=True, exist_ok=True)
     _WORKSPACE_TEMP.mkdir(parents=True, exist_ok=True)
-    tmp_archive = _WORKSPACE_TEMP / archive_name
+    tmp_archive = Path(tempfile.mktemp(prefix=tmp_prefix, suffix=".tar", dir=_WORKSPACE_TEMP))
 
     exclude_flags = "".join(f" --exclude='{p}'" for p in tar_exclude)
     logger.info("Creating remote archive of %s ...", remote_path)
@@ -331,7 +334,15 @@ def download_dir_scp(
 
     logger.info("Extracting into %s ...", local_dir)
     with tarfile.open(tmp_archive, "r:") as tar:
-        tar.extractall(path=local_dir.parent)
+        # Strip the leading directory component (dir_name/) so contents land
+        # directly in local_dir rather than local_dir/<dir_name>/...
+        prefix = dir_name + "/"
+        for member in tar.getmembers():
+            if member.name == dir_name:
+                continue  # skip the root directory entry itself
+            if member.name.startswith(prefix):
+                member.name = member.name[len(prefix):]
+            tar.extract(member, path=local_dir)
     tmp_archive.unlink(missing_ok=True)
 
     run_ssh(

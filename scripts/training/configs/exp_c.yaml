@@ -1,11 +1,12 @@
 # Experiment C:1:1 cross-reconstruction with no reference mouth corruption.
 
 training:
+  epochs: 50
   batch_size: 24
   gradient_accumulation_steps: 1  # effective batch 24
   lr: 2.0e-4                      # linear scaling: batch 16→24 (1.5x) justifies ~1.5x LR; 2e-4 is standard for this scale
   lr_min: 1.0e-5                  # cosine floor — prevents dead-LR tail in short (≤50 epoch) trial runs
-  strategy: cross_recon
+  strategy: alternating
   ref_corrupt_sigma_max: 0
   ref_corrupt_probability: 0
 

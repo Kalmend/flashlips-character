@@ -160,7 +160,7 @@ def _get_connection(slot: str = "default") -> tuple[str, int]:
 
 def _remote_training_via_ssh_command(args: argparse.Namespace, *, auto_stop_gpu: bool) -> str:
     """Return the remote shell snippet: background decoded bash script writing training.log."""
-    pod_id = load_pod_id(slot)
+    pod_id = load_pod_id(args.slot)
     train_cmd = _build_train_command(args)
 
     if auto_stop_gpu:
@@ -182,7 +182,16 @@ def _remote_training_via_ssh_command(args: argparse.Namespace, *, auto_stop_gpu:
     else:
         script_lines.append(f"rm -f {shlex.quote(CFG.REMOTE_RUNPOD_DIR)}/enable_auto_stop")
 
-    script_lines.extend([f"cd {shlex.quote(CFG.REMOTE_WORKSPACE)}", train_cmd, "ec=$?"])
+    # Write the Python training PID so `kill $(cat training.pid)` targets the
+    # right process — not the bash wrapper that nohup runs.
+    script_lines.extend([
+        f"cd {shlex.quote(CFG.REMOTE_WORKSPACE)}",
+        f"{train_cmd} &",
+        f"train_pid=$!",
+        f"echo $train_pid > {shlex.quote(CFG.REMOTE_TRAIN_PID)}",
+        f"wait $train_pid",
+        f"ec=$?",
+    ])
     if auto_stop_gpu:
         script_lines.extend(
             [
@@ -458,6 +467,36 @@ def cmd_status_training(_args: argparse.Namespace) -> None:
     print(result.stdout.strip())
 
 
+def cmd_kill_training(args: argparse.Namespace) -> None:
+    """Kill the entire training process tree on the pod (process group)."""
+    host, port = _get_connection(args.slot)
+    key = CFG.SSH_KEY_PATH
+
+    # Kill by process group so dataloader workers and child processes all die.
+    kill_cmd = (
+        f"if [ ! -f {CFG.REMOTE_TRAIN_PID} ]; then "
+        f"  echo 'No training PID file — nothing to kill.'; exit 0; "
+        f"fi; "
+        f"pid=$(cat {CFG.REMOTE_TRAIN_PID}); "
+        f"if ! kill -0 $pid 2>/dev/null; then "
+        f"  echo \"PID $pid is not running — already finished.\"; exit 0; "
+        f"fi; "
+        f"pgid=$(ps -o pgid= -p $pid 2>/dev/null | tr -d ' '); "
+        f"if [ -n \"$pgid\" ] && [ \"$pgid\" != '0' ]; then "
+        f"  kill -- -$pgid 2>/dev/null || true; "
+        f"  echo \"Sent SIGTERM to process group $pgid (PID $pid).\"; "
+        f"else "
+        f"  kill $pid 2>/dev/null || true; "
+        f"  echo \"Sent SIGTERM to PID $pid (could not determine process group).\"; "
+        f"fi; "
+        f"rm -f {CFG.REMOTE_TRAIN_PID}"
+    )
+    result = run_ssh(host, port, CFG.SSH_USER, kill_cmd, key_path=key, capture=True, check=False)
+    print(result.stdout.strip())
+    if result.stderr.strip():
+        print(result.stderr.strip())
+
+
 def cmd_logs(args: argparse.Namespace) -> None:
     """Stream the training log from the remote pod (Ctrl-C to stop)."""
     host, port = _get_connection(args.slot)
@@ -498,10 +537,10 @@ def cmd_download(args: argparse.Namespace) -> None:
 
     if args.character:
         remote_src = f"{CFG.REMOTE_CHECKPOINTS_DIR}/{args.character}"
-        local_dst = CFG.LOCAL_CHECKPOINTS_DIR / args.character
+        local_dst = CFG.LOCAL_CHECKPOINTS_DIR / f"{args.character}_{slot}"
     else:
         remote_src = CFG.REMOTE_CHECKPOINTS_DIR
-        local_dst = CFG.LOCAL_CHECKPOINTS_DIR
+        local_dst = CFG.LOCAL_CHECKPOINTS_DIR / f"all_{slot}"
 
     local_dst.mkdir(parents=True, exist_ok=True)
     logger.info("Downloading checkpoints via SCP (best/final only)...")
@@ -511,8 +550,20 @@ def cmd_download(args: argparse.Namespace) -> None:
         local_dir=local_dst,
         key_path=key,
         tar_exclude=["*epoch*.pt"],
+        tmp_prefix=f"fl_dl_{slot}_",
     )
     print(f"\nCheckpoints downloaded to: {local_dst.resolve()}")
+
+    # Never stop the pod while training is running.
+    training_check = run_ssh(
+        host, port, CFG.SSH_USER,
+        f"pid=$(cat {CFG.REMOTE_TRAIN_PID} 2>/dev/null); "
+        f"[ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null && echo running || echo done",
+        key_path=key, capture=True, check=False,
+    )
+    if training_check.stdout.strip() == "running":
+        print("Training is still running — leaving pod up.")
+        return
 
     if started_by_us:
         print("Stopping pod (resumed automatically for download)...")
@@ -651,9 +702,8 @@ def cmd_all(args: argparse.Namespace) -> None:
         train_cmd = _build_train_command(args)
         remote_cmd = (
             f"cd {CFG.REMOTE_WORKSPACE} && "
-            f"nohup {train_cmd} "
-            f"< /dev/null > {CFG.REMOTE_TRAIN_LOG} 2>&1 & "
-            f"echo $! > {CFG.REMOTE_TRAIN_PID}"
+            f"nohup bash -c '{train_cmd} & train_pid=$!; echo $train_pid > {CFG.REMOTE_TRAIN_PID}; wait $train_pid' "
+            f"< /dev/null > {CFG.REMOTE_TRAIN_LOG} 2>&1 &"
         )
     run_ssh(host, port, CFG.SSH_USER, remote_cmd, key_path=key)
     print("Training started.")
@@ -807,6 +857,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("status-training", help="Check whether training is still running")
     _add_slot_arg(p_st)
 
+    # kill-training
+    p_kt = sub.add_parser("kill-training", help="Kill the training process tree on the pod")
+    _add_slot_arg(p_kt)
+
     # monitor
     p_mon = sub.add_parser("monitor", help="GPU utilization over SSH (nvidia-smi)")
     p_mon.add_argument(
@@ -874,6 +928,7 @@ def main() -> None:
         "upload": cmd_upload,
         "train": cmd_train,
         "status-training": cmd_status_training,
+        "kill-training": cmd_kill_training,
         "monitor": cmd_monitor,
         "volume-info": cmd_volume_info,
         "logs": cmd_logs,

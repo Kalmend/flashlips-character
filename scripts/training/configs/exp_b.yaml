@@ -1,6 +1,7 @@
 # Experiment B: self-recon with no reference mouth corruption.
 
 training:
+  epochs: 50
   batch_size: 24
   gradient_accumulation_steps: 1  # effective batch 24
   lr: 2.0e-4                      # linear scaling: batch 16→24 (1.5x) justifies ~1.5x LR; 2e-4 is standard for this scale
