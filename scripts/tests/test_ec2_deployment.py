@@ -366,6 +366,29 @@ class TestSetType:
         client.modify_instance_attribute.assert_called_once_with(InstanceId=_T2, InstanceType={"Value": "g6e.xlarge"})
         assert state.instance_type == "g6e.xlarge" and state.state == "stopped"
 
+    def test_set_type_waits_for_describe_to_show_the_new_type(self, tmp_path, monkeypatch):
+        client = _fake_ec2()
+        describe = client.describe_instances.side_effect
+        stale = iter([True, True, False])
+
+        def eventually_consistent(**kw):
+            response = describe(**kw)
+            if "InstanceIds" in kw and next(stale, False):
+                response["Reservations"][0]["Instances"][0]["InstanceType"] = "g4dn.12xlarge"
+            return response
+        client.describe_instances.side_effect = eventually_consistent
+        sleeps = []
+        monkeypatch.setattr(ec2_manager.time, "sleep", sleeps.append)
+        state = self._hosts(tmp_path, client).set_type("trainer-2", "g6e.xlarge")
+        assert state.instance_type == "g6e.xlarge" and len(sleeps) == 2
+
+    def test_set_type_gives_up_when_the_type_never_shows(self, tmp_path, monkeypatch):
+        client = _fake_ec2()
+        client.modify_instance_attribute.side_effect = None
+        monkeypatch.setattr(ec2_manager.time, "sleep", lambda s: None)
+        with pytest.raises(RuntimeError, match="still reports g4dn.12xlarge"):
+            self._hosts(tmp_path, client).set_type("trainer-2", "g6e.xlarge")
+
     def test_aws_refusal_becomes_runtime_error(self, tmp_path):
         client = _fake_ec2()
         client.modify_instance_attribute.side_effect = _client_error("IncorrectInstanceState", "not stopped")

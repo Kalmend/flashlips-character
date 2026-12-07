@@ -1,0 +1,19 @@
+# NVIDIA L40S — 48 GB VRAM (44.4 GiB usable), Ada (sm_89): EC2 g6e.xlarge / g6e.2xlarge, one GPU
+# fp16 autocast with a GradScaler, as on the T4 (performance.amp; the trainers set
+# dtype=torch.float16). bf16 for the VAE is EX-20's question, not this config's.
+# Batch 16 with accumulation 1, as DP-02 recommends (effective batch 16, the same as a 4-GPU
+# T4 run at batch 4 per GPU). Peak memory at batch 16: 30.8 GiB allocated, 35.5 GiB reserved,
+# about 9 GiB of headroom; batch 24 does not fit (DP-03).
+
+training:
+  batch_size: 16
+  gradient_accumulation_steps: 1  # effective batch 16
+
+performance:
+  amp: true                       # fp16
+  compile: false
+  gradient_checkpointing: false
+
+dataloader:
+  num_workers: 3                  # g6e.xlarge has 4 vCPUs; 3 workers keep the GPU fed (DP-03)
+  val_num_workers: 2

@@ -7,6 +7,7 @@ Instances are never launched or terminated here.
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,8 @@ _CREDENTIAL_ERROR_CODES = {
     "AuthFailure",
 }
 _WAITER_DELAY = 10
+_TYPE_CHANGE_POLLS = 10
+_TYPE_CHANGE_POLL_SECONDS = 3
 
 
 class AwsCredentialsError(RuntimeError):
@@ -296,10 +299,16 @@ class Ec2Hosts:
             ) from exc
         except BotoCoreError as exc:
             raise _translate(exc, self.settings) from exc
-        state = self.describe_one(host)
-        if state.instance_type != instance_type:
-            raise RuntimeError(f"{host} still reports {state.instance_type} after the change to {instance_type}")
-        return state
+        # describe_instances is eventually consistent: the new type can take a few seconds to show.
+        for _ in range(_TYPE_CHANGE_POLLS):
+            state = self.describe_one(host)
+            if state.instance_type == instance_type:
+                return state
+            time.sleep(_TYPE_CHANGE_POLL_SECONDS)
+        raise RuntimeError(
+            f"{host} still reports {state.instance_type} {_TYPE_CHANGE_POLLS * _TYPE_CHANGE_POLL_SECONDS} s "
+            f"after the change to {instance_type}"
+        )
 
     def start(self, host: str) -> HostState:
         """Start the instance and wait until EC2 reports it running."""
@@ -323,7 +332,7 @@ class Ec2Hosts:
             message = exc.response.get("Error", {}).get("Message", "")
             hint = (" AWS has no free capacity for this instance type in the host's zone right now: "
                     "retry later, or change the type with set-type." if code == "InsufficientInstanceCapacity" else "")
-            raise RuntimeError(f"Cannot start {host}: {code}: {message}.{hint}") from exc
+            raise RuntimeError(f"Cannot start {host}: {code}: {message.rstrip('.')}.{hint}") from exc
         except BotoCoreError as exc:
             raise _translate(exc, self.settings) from exc
         self._wait("instance_running", instance_id)

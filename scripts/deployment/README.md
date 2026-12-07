@@ -2,8 +2,9 @@
 
 Two remote training targets:
 
-- **EC2 hosts** (the main target for experiments): Trainer-1 and Trainer-2, two AWS g4dn.12xlarge
-  instances with 4× NVIDIA T4 (16 GB) each. CLI: `python -m scripts.deployment.ec2`.
+- **EC2 hosts** (the main target for experiments): Trainer-1, an AWS g4dn.12xlarge with 4× NVIDIA
+  T4 (16 GB), and Trainer-2, a g6e.2xlarge with 1× NVIDIA L40S (48 GB); `status` shows each
+  host's type, and `set-type` changes it. CLI: `python -m scripts.deployment.ec2`.
 - **RunPod** pods: `python -m scripts.deployment.remote_train` (see [RunPod](#remote-training-runpod) below).
 
 Both use `ssh_client.py` for SSH. Local training uses `train_stage1.py` directly.
@@ -14,7 +15,8 @@ Both use `ssh_client.py` for SSH. Local training uses `train_stage1.py` directly
 
 ### Rules
 
-- **Hosts stay up between jobs, but never sit idle for days.** Each costs about $3.9/hour.
+- **Hosts stay up between jobs, but never sit idle for days.** A g4dn.12xlarge costs about
+  $3.9/hour, a g6e.2xlarge about $2.2/hour.
   Agents do not stop a host at the end of a task, nor for a stretch of coding between runs,
   unless they are told to; leave it running with no run of yours active.
 - **Every host stops itself when idle**: a systemd timer on the host (the idle watchdog) runs
@@ -176,6 +178,12 @@ python -m scripts.deployment.ec2 setup trainer-2           # driver, and torch k
 `status` shows each host's instance type. A one-GPU host works like a four-GPU one: `--gpu auto`
 takes GPU 0, and `--gpus N` above the host's count fails with `NO_FREE_GPU`.
 
+A type can lack capacity in the host's zone: `start` then fails with
+`InsufficientInstanceCapacity` and the host stays stopped. Retry a few minutes later, or set
+another type. On 2026-12-07 g6e.xlarge, g6e.2xlarge and g7e.2xlarge had no capacity in us-east-1b
+for about 16 minutes (DP-03). The idle watchdog stops a host after a day, so the next `start` of
+a scarce type can meet the same error.
+
 ### What is on a host
 
 Under `EC2_REMOTE_ROOT` (`/home/ubuntu/flash_lips`):
@@ -215,8 +223,9 @@ state in `/var/lib/flash-lips-watchdog/`) and, when the driver needs it, NVIDIA 
    `-headless` twins at the same version: the GUI wheels need `libGL.so.1`, which a server
    need not have (Trainer-2 has none), and the headless ones provide the same `cv2`.
 4. Checks that the venv's torch sees as many GPUs as `nvidia-smi`, and that its build has kernels
-   for them (`torch.cuda.get_arch_list()` against the GPU's compute capability: the cu126 wheels
-   stop at sm_90, so they run on a T4 or an L40S but not on a Blackwell GPU). Prints the venv's
+   for them (`torch.cuda.get_arch_list()` against the GPU's compute capability). The cu128
+   wheels in `requirements.cuda.txt` cover sm_70 to sm_120: the T4, the L40S and the RTX PRO 6000
+   Blackwell; a cu126 build stops at sm_90 and has no kernels for Blackwell. Prints the venv's
    TF32 defaults (cuDNN convolutions on, matmul off, for torch 2.9.1).
 5. Prints disk use: the filesystem, our directories, and the rest of the home directory.
 
@@ -300,7 +309,7 @@ Go to **RunPod → Settings → SSH Public Keys** and paste the contents of
     training.strategy=alternating
 ```
 
-Available `--config` profiles: `rtx_4060_ti`, `rtx_4090`, `rtx_5090`, `h100_sxm`, `a6000`, `t4`.
+Available `--config` profiles: `rtx_4060_ti`, `rtx_4090`, `rtx_5090`, `h100_sxm`, `a6000`, `t4`, `l40s`.
 All settings and their defaults are in `scripts/training/configs/base.yaml`.
 
 ---
