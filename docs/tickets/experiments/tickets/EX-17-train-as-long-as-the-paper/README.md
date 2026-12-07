@@ -1,0 +1,36 @@
+# EX-17: Train as long as the paper
+
+| | |
+|---|---|
+| **Type** | Experiment (training length and schedule; no code change beyond config) |
+| **Category** | Training recipe |
+| **Source** | [AUDIT.md](../../../research/AUDIT.md) §2 and §3 E6 (about 35k steps here against the paper's 1M iterations) |
+| **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (the sync-based validation shows when to stop), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) |
+| **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (a long run needs a remote GPU) |
+| **Estimate** | Half a day of work, plus a long training run |
+| **Status** | Proposed (2026-12-07) |
+
+## Motivation
+
+The paper trains the reconstruction editor for 1M iterations at batch 32 with OneCycle from 1e-4 to 1e-8, then LipsChange for 200k. The repo's experiment configs (`exp_a/b/c.yaml`) run 50 epochs at batch 24 with cosine decay from 2e-4: about 35k steps on about 19.8k frames ([AUDIT.md](../../../research/AUDIT.md) §2). A deterministic L1 editor learns the average mouth first and the extremes last, so a run 30 times shorter than the paper's may simply have stopped before the mouth learned to open. One character needs fewer steps than 100,000 identities, but nobody has measured how many.
+
+**Example.** If the validation lips L1 and the mouth-opening ratio are still improving at the end of the baseline run, the run stopped early, and the muted mouth is partly under-training.
+
+## What to try
+
+1. Read the baseline's curves (EX-02): validation `l1_pixel_lips`, EX-01's mouth-opening ratio and Sync-C over training. Are they still improving at the end?
+2. If so, continue from the baseline checkpoint to 150k, 300k and 1M steps with the paper's OneCycle schedule, keeping a checkpoint at each, and measure each.
+3. Watch for over-fitting to the training frames: compare self-driven metrics on training and held-out frames.
+
+## How to measure
+
+EX-01's mouth-opening ratio, Sync-C and LPIPS on held-out frames, against steps.
+
+## Out of scope
+
+- Changing the model or losses.
+
+## Done when
+
+- [ ] Mouth opening and Sync-C against training steps, up to where they stop improving.
+- [ ] The step count for the recipe, recorded here.

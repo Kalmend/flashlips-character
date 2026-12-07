@@ -1,0 +1,102 @@
+# Experiments
+
+| | |
+|---|---|
+| **Baseline** | `main` @ `ef8f068` |
+| **Status** | Proposed (2026-12-07): every ticket is an idea from the research, not yet decided or scheduled |
+| **Sources** | [LANDSCAPE.md](../research/LANDSCAPE.md) (RS-02, §1 and §7), [PAPER.md](../research/PAPER.md) (RS-01, §3 and §4), [AUDIT.md](../research/AUDIT.md) (RS-03, §2 to §4), [DECISIONS.md](../research/DECISIONS.md) (D3), the old design records in `docs/old-stale-docs/design_decisions/` |
+| **Owner** | Oliver |
+
+## Summary
+
+The ideas the research suggested trying against the two symptoms: a muted mouth, and a generated region whose colour does not match the face around it. Each ticket is one experiment: what to change, how to measure it, and what result would count. None is a fix yet: a ticket that works becomes a change to the code through its own ticket.
+
+Two things come before any of them:
+
+1. **A way to measure** ([EX-01](tickets/EX-01-an-evaluation-harness/README.md)). Without numbers for lip sync, mouth opening and seam colour, no experiment can show it helped.
+2. **A baseline** ([EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md)): the current code trained on the dataset RS-04 picks, measured by EX-01. The earlier footage and models are lost, so every experiment compares against this run.
+
+**Bugs first** ([D2](../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment)). The bugs RS-03 found are their own epic, [bugs](../bugs/README.md), and are fixed before EX-02, so the baseline measures the design and not those bugs.
+
+**A deviation is not a defect** ([D1](../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse)). Several experiments here test a part of this code that differs from the paper on purpose: the ColorJitter scope (EX-06), the shape of z_lips (EX-08), the reference pool and blur (EX-10), the mel + TCN Stage 2 (EX-12), the training budget (EX-17), cross-reconstruction (EX-18) and the whole-image perceptual term of a cross sample (EX-19). In each, the repo's choice is the **incumbent**: it stays unless the alternative wins on the experiment's metrics without losing on the others, speed included. Where the research names one of these as a likely cause, read it as a hypothesis, and where a cheap test can rule the hypothesis out (EX-06 step 1, EX-10 step 1), it runs first.
+
+## Order
+
+```
+bugs (groups 1-3) ─┐
+RS-04 (dataset) ───┼-> EX-01 (harness) -> EX-02 (baseline) -> EX-03 (other editors on the same footage)
+                                                           \-> the cheap ones first, no retraining: EX-09, EX-04, EX-05, EX-06's and EX-10's first steps
+                                                           \-> EX-19 step 1 (measure the A/B gap, no training)
+                                                           \-> then retraining: EX-19, EX-06, EX-17, EX-18, EX-08, EX-10, EX-11
+                                                           \-> Stage 2: EX-12, EX-13, EX-14, then EX-15
+```
+
+The cheap experiments run on the baseline's checkpoints at inference, so they cost minutes. The others each need a Stage 1 or Stage 2 training run.
+
+## Tickets
+
+### Measurement and baselines
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-01](tickets/EX-01-an-evaluation-harness/README.md) | An evaluation harness: lip sync, mouth opening, seam colour and speed; checkpoints chosen by sync score | RS-04 | 2-3 days | Proposed |
+| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | Proposed |
+| [EX-03](tickets/EX-03-other-editors-on-the-same-footage/README.md) | Other editors on the same footage: ComplexSync and MuseTalk 1.5 | EX-01 | 2 days | Proposed |
+
+### Seam against expressiveness
+
+The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.md#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)): a cross-reconstruction sample judges the mouth region against one frame and the face against another, so the output either shows a seam or a muted mouth. [RS-05](../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) researches alternatives.
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Proposed |
+
+### Colour seam
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-04](tickets/EX-04-lab-colour-harmonisation-after-decoding/README.md) | LAB colour harmonisation from a skin ring, after decoding (no retraining) | EX-02 | 1-2 days | Proposed |
+| [EX-05](tickets/EX-05-source-latents-outside-the-mouth/README.md) | Source latents outside the mouth before decoding (no retraining) | EX-02 | 1 day | Proposed |
+| [EX-06](tickets/EX-06-colour-augmentation-of-the-whole-stage-1-sample/README.md) | Colour augmentation of the whole Stage 1 sample, against the current lips-encoder-only scope. A cheap shift test runs first and may close it | EX-02 | Half a day; 1 day + training if needed | Proposed |
+| [EX-07](tickets/EX-07-compositing-where-the-seam-sits/README.md) | Compositing: the seam away from the lips, and no switch between generated and original frames | EX-02, RS-03 | 1-2 days | Proposed |
+
+### Lips representation and expressiveness
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-08](tickets/EX-08-z-lips-as-in-v3/README.md) | The shape of z_lips: the current 32-D sum against v3's 12-D concatenation, and blendshapes alone without the RGB mouth-crop branch (first: what the crop adds, at inference) | EX-02 | 1-2 days + training | Proposed |
+| [EX-09](tickets/EX-09-can-the-editor-open-the-mouth-wider/README.md) | Can the editor open the mouth wider? A gain on the mouth blendshapes, and the mask at full jaw-open (no retraining) | EX-02 | 1 day | Proposed |
+| [EX-10](tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) | The reference must not supply the mouth: one random or perturbed reference | EX-02 | 1 day + training | Proposed |
+| [EX-11](tickets/EX-11-a-sync-or-lip-reading-loss/README.md) | A sync or lip-reading loss on the editor's output | EX-01, EX-02 | 2-3 days + training | Proposed |
+
+### Audio (Stage 2)
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-12](tickets/EX-12-pretrained-streaming-speech-features/README.md) | Pretrained streaming speech features against the current mel + causal TCN | BUG-04, EX-02 | 2-3 days + training | Proposed |
+| [EX-13](tickets/EX-13-stage-2-conditioning-from-v3/README.md) | Stage 2 conditioning from v3: K = 4 reference lips vectors and an audio emotion class | EX-12 | 2 days + training | Proposed |
+| [EX-14](tickets/EX-14-audio2face-3d-drives-the-blendshape-branch/README.md) | NVIDIA Audio2Face-3D drives the blendshape branch | EX-02 | 3-4 days | Proposed |
+| [EX-15](tickets/EX-15-cross-audio-supervision-end-to-end/README.md) | Cross-audio supervision in an end-to-end fine-tune of Stage 2 and the editor | EX-11, EX-12 | 3 days + training | Proposed |
+
+### Training recipe
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
+| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed | BUG-06, EX-02 | 1 day + training | Proposed |
+| [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Proposed |
+
+### Temporal stability
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [EX-16](tickets/EX-16-smoothed-face-alignment/README.md) | Smoothed face alignment across frames | EX-02, EX-07 | 1 day | Proposed |
+
+## Not tickets here
+
+Ideas from the research that are deliberately left out:
+
+- **Per-identity NeRF and Gaussian heads.** They assume a static camera and background, and the character moves between scenes (LANDSCAPE §4).
+- **Image-to-video animators** (FlashHead, AURA, AVTR-1). They generate the head from one still image, so the character's own motion and scenes are lost.
+- **One-step distillation recipes** (LANDSCAPE §7.4). flash-lips is one step by construction; these matter only if a diffusion editor replaces it.
+- **Lip Forcing 1.3B.** A candidate for EX-03 once its weights are released; nothing to try before then.

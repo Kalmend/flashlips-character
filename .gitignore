@@ -42,3 +42,6 @@ dist/
 *.mp4
 *.avi
 *.mov
+
+# The FlashLips paper (arXiv:2512.20033); download it from arXiv, not this repository
+docs/old-stale-docs/*.pdf

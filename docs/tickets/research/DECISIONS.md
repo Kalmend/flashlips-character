@@ -1,0 +1,70 @@
+# Decisions
+
+Oliver's decisions on the research. Where they differ from [PAPER.md](PAPER.md), [LANDSCAPE.md](LANDSCAPE.md) or [AUDIT.md](AUDIT.md), this file wins.
+
+## D1: A deviation from the paper is not a defect until an experiment shows it is worse
+
+Decided by Oliver, 2026-12-07.
+
+Several parts of this code differ from FlashLips v3 on purpose: they are attempts at improvements, or use different models suited to one character. Such a deviation is a hypothesis, not a fault. It stays the default until an experiment, measured on the same data and budget, shows the paper's version (or another alternative) is better. "The paper does it differently" is never enough on its own.
+
+What this means for the tickets:
+
+- An experiment that touches a deviation compares the repo's choice (the incumbent) against the alternative. The incumbent stays unless the alternative wins on the experiment's metrics without losing on the others (speed included: this is a real-time system).
+- The research documents list deviations among the "causes" of the two symptoms. Read those as hypotheses to test, not findings.
+- A **bug against the code's own intent** is different: code that does not do what its own comments, README or config say it does. Those are defects whatever the paper says, and they are fixed without an experiment.
+
+### The deviations, classified
+
+From the README ("Why I built this", the comparison tables), the audit ([AUDIT.md](AUDIT.md) §2) and the old design records in `docs/old-stale-docs/design_decisions/`. Rows marked "unconfirmed" follow [D4](#d4-additions-whose-purpose-is-not-recorded-are-incumbents-too).
+
+| Deviation | Class | Basis | Tested by |
+|---|---|---|---|
+| MediaPipe 52 blendshapes and an MLP instead of the frozen EmoPortraits backbone | Intentional | README: identity-invariant by construction, no neural backbone on the GPU | (none proposed) |
+| Pre-computed VAE latents | Intentional | README: removed about 32% of batch time. The latent-space flip that came with it is a bug (below) | |
+| A curated reference pool | Intentional | README: "Single-character-friendly reference selection" | [EX-10](../experiments/tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) |
+| ColorJitter only on the lips-encoder input | Intentional | README: "*only* to the frame feeding the lips encoder … forcing z_lips to encode geometry only". v3 does not say which tensors are jittered (PAPER.md §3) | [EX-06](../experiments/tickets/EX-06-colour-augmentation-of-the-whole-stage-1-sample/README.md) |
+| Cross-reconstruction and alternating strategies | Intentional | README: stops the editor copying the reference's mouth. ADR-002: with self-reconstruction alone the editor ignored z_lips. The default config is `self_recon` | [EX-18](../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) |
+| The cross-reconstruction perceptual terms judge the whole image against frame B | Intentional ([D3](#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)) | Oliver: a cohesive face without a seam | [EX-19](../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) |
+| Stage 2: mel features, a 1D CNN and a causal TCN instead of wav2vec 2.0 and a flow-matching transformer | Intentional | README table. Its non-causal GroupNorm is a bug (below) | [EX-12](../experiments/tickets/EX-12-pretrained-streaming-speech-features/README.md) |
+| The reference's mouth blurred (σ ≤ 15, p = 0.8) | Intentional, unconfirmed (D4) | A repo addition with its own config keys. Its docstring: when σ is large the model must rely on z_lips (`training_strategy.py:197-203`) | [EX-10](../experiments/tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) |
+| An EMA of the weights | Intentional, unconfirmed (D4) | A repo addition; not in v3. The old docs say only "for stable models". Its BatchNorm statistics are a bug (below) | |
+| 50 epochs, batch 24, cosine from 2e-4 (about 35k steps) | Intentional, unconfirmed (D4) | A budget choice in the experiment configs; the old docs give no reason | [EX-17](../experiments/tickets/EX-17-train-as-long-as-the-paper/README.md) |
+| z_lips as the sum of two 32-D vectors | Reading of an unclear paper | v3 §3.1.1 writes a sum; its Fig. 4, §5 and Table A.3 describe 12-D concatenated. Commit `b52bcd4` set the sum "to match paper" | [EX-08](../experiments/tickets/EX-08-z-lips-as-in-v3/README.md) |
+| 52 input channels split 4 + 16 + 32 | Reading of an unclear paper | v3 gives the total only | [EX-08](../experiments/tickets/EX-08-z-lips-as-in-v3/README.md) |
+| No emotion class, no K reference vectors in Stage 2 | Not implemented | README: "Not implemented" | [EX-13](../experiments/tickets/EX-13-stage-2-conditioning-from-v3/README.md) |
+| No distilled inference encoder | Not implemented | README: "Pending" | |
+| No paste-back into the full frame | Not implemented | v3 describes none either | [EX-07](../experiments/tickets/EX-07-compositing-where-the-seam-sits/README.md) |
+
+### Bugs against the code's own intent
+
+These are defects whatever the paper says (AUDIT.md §1, §3, §5; each one filed is re-read in the code by the main session). They are tickets in [bugs](../bugs/README.md):
+
+- The EMA update copies parameters only, so the EMA lips encoder's BatchNorm statistics never change, and the loader prefers that encoder.
+- Inference and the Stage 2 targets crop the mouth with a default box; training crops it with the mask's box.
+- The latent-space flip rests on `flip(encode(x)) == encode(flip(x))`, which the code's own comment asserts and which does not hold for the VAE.
+- The "causal TCN" uses GroupNorm over time, so audio from later in a chunk changes earlier frames.
+- The alternating strategy ignores the reference-blur settings in its config.
+- The other items in AUDIT.md §5 (the Stage 2 `NameError`, the wrong `source_indices.npy` folder, the resume schedule, the landmark indices, the silent fallbacks against AGENTS.md, and the rest).
+
+One finding sat between the two classes, the cross-reconstruction perceptual loss. It was filed as BUG-05 and is now a deliberate design choice under test ([D3](#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)).
+
+## D2: Fix the bugs before any architectural experiment
+
+Decided by Oliver, 2026-12-07.
+
+The [bugs](../bugs/README.md) are a category of their own, and they come first. Several can produce the two symptoms on their own (the EMA encoder's statistics, the mouth-crop box, the latent flip), and an experiment run on top of them measures the bugs, not the idea. The baseline run ([EX-02](../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md)) waits for bug groups 1 to 3; the architectural experiments wait for the baseline. None of the bug fixes needs the dataset, so they can start while it is downloaded and prepared.
+
+## D3: The whole-image perceptual term in cross-reconstruction is deliberate, and undecided
+
+Decided by Oliver, 2026-12-07.
+
+In a cross-reconstruction sample the VGG and VGGFace terms compare the whole output with frame B, the mouth region included (`losses.py:494-505`). This is deliberate: judging the mouth region against frame A alone fits that region to A and nothing ties it to the face around it, so the output shows a seam; judging the whole image against B drives a cohesive face. Its cost is that B's mouth becomes a target too, which mutes the mouth and overfits easily to an almost motionless animation. Whether it was the right choice is not decided, and this trade-off is one of the main reasons the project stopped in June 2026.
+
+So it is not a bug (it was filed as BUG-05, now [EX-19](../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md)). It is the incumbent under D1, tested against alternatives that give the mouth's shape and the face's appearance separate sources. [RS-05](tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) researches those alternatives, and EX-19 tries them alongside the incumbent. The [visual](../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html) explains the composition.
+
+## D4: Additions whose purpose is not recorded are incumbents too
+
+Decided by Oliver, 2026-12-07.
+
+The reference-mouth blur, the EMA of the weights and the training budget were added without a recorded reason, and Oliver cannot confirm one; the old design records (`docs/old-stale-docs/`) do not give one either. They are treated as deliberate deviations under D1: they stay as they are until an experiment shows them worse, and each may help or hurt. Bugs inside them are still bugs (the EMA's BatchNorm statistics, [BUG-01](../bugs/tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md)).

@@ -1,5 +1,20 @@
 # Agent & Contributor Guidelines
 
+## Branches
+
+- **`dev`** (tracks `origin/dev`): work is committed here as it lands: code, tests and
+  ticket docs (`docs/tickets/`), in logical commits.
+- **`main`**: releases. A batch of `dev` is merged into `main` once an experiment has
+  shown that it improves the model; untested work stays on `dev`.
+- Every training or profiling run whose results go into a ticket runs from a
+  committed revision, and the ticket records the commit hash, so that each
+  number can be traced to the code that produced it.
+- Subagents leave their changes uncommitted. The session that started them reviews the
+  changes, runs the tests and commits.
+- The repository is public. Never commit instance IDs, IP addresses, key file names,
+  account numbers or other projects' names. Those settings live in the gitignored
+  `.env` (see `.env.example`).
+
 ## Running Tests
 
 Always run pytest **without** `2>&1` redirection on Windows PowerShell:

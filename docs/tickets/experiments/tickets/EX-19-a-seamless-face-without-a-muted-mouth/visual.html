@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EX-19: cross-reconstruction, where the mouth's targets come from</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --card: #f6f8fa;
+    --a: #c2410c; --a-soft: #fde6d8; --b: #1d4ed8; --b-soft: #dbe6fe;
+    --want: #15803d; --want-soft: #dcf5e3;
+    --skin-b: #e9c6a3; --skin-a: #cf9c6c; --ink: #3b2f2a; --mouth: #7a2e2e; --inner: #3a1414;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --card: #161b22;
+      --a: #fb923c; --a-soft: #3b2312; --b: #7aa2ff; --b-soft: #16233f;
+      --want: #4ade80; --want-soft: #11301c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+  p, li { max-width: 78ch; }
+  .lede { color: var(--muted); margin: 0 0 8px; }
+  .a { color: var(--a); font-weight: 600; }
+  .b { color: var(--b); font-weight: 600; }
+  .want { color: var(--want); font-weight: 600; }
+  code { font: 0.88em ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--card);
+         padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); }
+  figure { margin: 16px 0; }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 6px; max-width: 78ch; }
+  svg text { fill: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  svg .small { font-size: 12px; fill: var(--muted); }
+  svg .lbl { font-size: 14px; font-weight: 600; }
+  .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  .box-a { fill: var(--a-soft); stroke: var(--a); stroke-width: 1.5; }
+  .box-b { fill: var(--b-soft); stroke: var(--b); stroke-width: 1.5; }
+  .box-w { fill: var(--want-soft); stroke: var(--want); stroke-width: 1.5; }
+  .arrow { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+  .tgt-a { stroke: var(--a); stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+  .tgt-b { stroke: var(--b); stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .panel h3 { font-size: 0.98rem; margin: 0 0 8px; }
+  .panel p { font-size: 0.9rem; margin: 8px 0 0; }
+  .panel svg { width: 100%; height: auto; display: block; background: var(--bg); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.93rem; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--card); }
+  td.ca { background: var(--a-soft); }
+  td.cb { background: var(--b-soft); }
+  td.cw { background: var(--want-soft); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--card); }
+  .card h3 { margin: 0 0 6px; font-size: 1rem; }
+  .pro::before { content: "+ "; color: var(--want); font-weight: 700; }
+  .con::before { content: "− "; color: var(--a); font-weight: 700; }
+  .card ul { list-style: none; padding-left: 0; margin: 8px 0 0; }
+  .answer { border-left: 4px solid var(--want); background: var(--want-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; }
+  .timeline { list-style: none; padding: 0; margin: 0; }
+  .timeline li { position: relative; padding: 0 0 14px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
+  .timeline li::before { content: ""; position: absolute; left: -7px; top: 6px; width: 12px; height: 12px;
+                         border-radius: 50%; background: var(--bg); border: 2px solid var(--muted); }
+  .timeline b { display: inline-block; min-width: 8.5em; }
+  .note { color: var(--muted); font-size: 0.88rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Cross-reconstruction: where the mouth's targets come from</h1>
+<p class="lede">EX-19. One frame <span class="a">A</span> gives the mouth, another frame <span class="b">B</span> gives the face. No real frame shows <span class="b">B</span>'s face with <span class="a">A</span>'s mouth, so the output is judged against both, and inside the mouth region they disagree.</p>
+
+<h2>1. The two kinds of training sample</h2>
+
+<figure>
+<svg viewBox="0 0 980 270" role="img" aria-label="Self-reconstruction: frame A is blanked and rebuilt, judged against A everywhere">
+  <defs><marker id="ah1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker></defs>
+  <text x="20" y="18" class="lbl">Self-reconstruction (the paper; the repo's default <tspan font-family="monospace">self_recon</tspan>)</text>
+  <rect x="20" y="50" width="150" height="56" rx="8" class="box-a"/>
+  <text x="95" y="74" text-anchor="middle" class="lbl">Frame A</text><text x="95" y="93" text-anchor="middle" class="small">target</text>
+  <rect x="20" y="180" width="150" height="56" rx="8" class="box"/>
+  <text x="95" y="204" text-anchor="middle" class="lbl">Frame R</text><text x="95" y="223" text-anchor="middle" class="small">another frame</text>
+  <rect x="230" y="34" width="210" height="48" rx="8" class="box-a"/>
+  <text x="335" y="54" text-anchor="middle" class="lbl">Lips encoder → z_lips</text><text x="335" y="72" text-anchor="middle" class="small">blendshapes + mouth crop, colour-jittered</text>
+  <rect x="230" y="102" width="210" height="48" rx="8" class="box-a"/>
+  <text x="335" y="122" text-anchor="middle" class="lbl">A, lower face blanked</text><text x="335" y="140" text-anchor="middle" class="small">input (z_masked)</text>
+  <rect x="230" y="184" width="210" height="48" rx="8" class="box"/>
+  <text x="335" y="204" text-anchor="middle" class="lbl">R as reference</text><text x="335" y="222" text-anchor="middle" class="small">mouth blurred in 80% of batches</text>
+  <rect x="500" y="100" width="130" height="80" rx="8" class="box"/>
+  <text x="565" y="136" text-anchor="middle" class="lbl">Editor</text><text x="565" y="155" text-anchor="middle" class="small">UNet → Δz</text>
+  <rect x="680" y="110" width="90" height="60" rx="8" class="box"/>
+  <text x="725" y="145" text-anchor="middle" class="lbl">Output</text>
+  <rect x="810" y="95" width="160" height="90" rx="8" class="box-a"/>
+  <text x="890" y="122" text-anchor="middle" class="lbl">Everything → A</text>
+  <text x="890" y="142" text-anchor="middle" class="small">L1 latent, pixel, lips,</text>
+  <text x="890" y="158" text-anchor="middle" class="small">VGG, VGGFace</text>
+  <text x="890" y="176" text-anchor="middle" class="small">all terms agree</text>
+  <path d="M170,78 L230,58" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M170,78 L230,126" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M170,208 L230,208" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M440,58 L500,118" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M440,126 L500,140" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M440,208 L500,164" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M630,140 L680,140" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M770,140 L810,140" class="arrow" marker-end="url(#ah1)"/>
+  <path d="M95,50 L95,30 L890,30 L890,95" class="tgt-a" marker-end="url(#ah1)"/>
+  <text x="520" y="46" class="small">A's own pixels are the target</text>
+</svg>
+</figure>
+
+<figure>
+<svg viewBox="0 0 980 300" role="img" aria-label="Cross-reconstruction: frame B is blanked and rebuilt with z_lips from A; the mouth region is judged against A, the rest and the whole image against B">
+  <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker></defs>
+  <text x="20" y="18" class="lbl">Cross-reconstruction (this repo: every other batch of <tspan font-family="monospace">alternating</tspan>, as in exp_c)</text>
+  <rect x="20" y="50" width="150" height="56" rx="8" class="box-a"/>
+  <text x="95" y="74" text-anchor="middle" class="lbl">Frame A</text><text x="95" y="93" text-anchor="middle" class="small">mouth source</text>
+  <rect x="20" y="186" width="150" height="56" rx="8" class="box-b"/>
+  <text x="95" y="210" text-anchor="middle" class="lbl">Frame B</text><text x="95" y="229" text-anchor="middle" class="small">identity source</text>
+  <rect x="230" y="40" width="210" height="48" rx="8" class="box-a"/>
+  <text x="335" y="60" text-anchor="middle" class="lbl">Lips encoder → z_lips</text><text x="335" y="78" text-anchor="middle" class="small">blendshapes + mouth crop, colour-jittered</text>
+  <rect x="230" y="140" width="210" height="48" rx="8" class="box-b"/>
+  <text x="335" y="160" text-anchor="middle" class="lbl">B, lower face blanked</text><text x="335" y="178" text-anchor="middle" class="small">input (z_masked)</text>
+  <rect x="230" y="206" width="210" height="48" rx="8" class="box-b"/>
+  <text x="335" y="226" text-anchor="middle" class="lbl">B, unmasked, as reference</text><text x="335" y="244" text-anchor="middle" class="small">B's own mouth is visible</text>
+  <rect x="500" y="120" width="130" height="80" rx="8" class="box"/>
+  <text x="565" y="156" text-anchor="middle" class="lbl">Editor</text><text x="565" y="175" text-anchor="middle" class="small">UNet → Δz</text>
+  <rect x="680" y="130" width="90" height="60" rx="8" class="box"/>
+  <text x="725" y="165" text-anchor="middle" class="lbl">Output</text>
+  <rect x="810" y="40" width="160" height="70" rx="8" class="box-a"/>
+  <text x="890" y="64" text-anchor="middle" class="lbl">Inside the hole → A</text>
+  <text x="890" y="84" text-anchor="middle" class="small">L1 latent, L1 pixel,</text>
+  <text x="890" y="100" text-anchor="middle" class="small">L1 lips (A's lips mask)</text>
+  <rect x="810" y="128" width="160" height="50" rx="8" class="box-b"/>
+  <text x="890" y="150" text-anchor="middle" class="lbl">Outside the hole → B</text>
+  <text x="890" y="168" text-anchor="middle" class="small">L1 latent</text>
+  <rect x="810" y="196" width="160" height="60" rx="8" class="box-b"/>
+  <text x="890" y="219" text-anchor="middle" class="lbl">Whole image → like B</text>
+  <text x="890" y="239" text-anchor="middle" class="small">VGG, VGGFace (mouth too)</text>
+  <path d="M170,78 L230,64" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M170,214 L230,164" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M170,214 L230,230" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M440,64 L500,138" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M440,164 L500,160" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M440,230 L500,184" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M630,160 L680,160" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M770,160 L810,76" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M770,160 L810,153" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M770,160 L810,226" class="arrow" marker-end="url(#ah2)"/>
+  <path d="M95,50 L95,30 L890,30 L890,40" class="tgt-a" marker-end="url(#ah2)"/>
+  <text x="520" y="46" class="small">A's pixels are the mouth target</text>
+  <path d="M95,242 L95,284 L976,284 L976,226 L970,226" class="tgt-b" marker-end="url(#ah2)"/>
+  <text x="500" y="278" class="small">B's pixels are the target outside, and for the whole image</text>
+</svg>
+<figcaption>Code: <code>training_strategy.py:325-384</code> (the cross sample), <code>losses.py:449-509</code> (its losses). The "hole" is B's mouth mask, described next.</figcaption>
+</figure>
+
+<h2>2. The masks: which frame each comes from</h2>
+
+<div class="panels">
+  <div class="panel">
+    <h3><span class="b">B</span>'s mouth mask: the hole</h3>
+    <svg viewBox="0 0 256 256" role="img" aria-label="Face B with a closed mouth; the hole covers the lower face from below the nose to the chin">
+      <ellipse cx="128" cy="132" rx="92" ry="118" style="fill:var(--skin-b)"/>
+      <ellipse cx="79" cy="90" rx="13" ry="7" style="fill:var(--ink)"/><ellipse cx="177" cy="90" rx="13" ry="7" style="fill:var(--ink)"/>
+      <path d="M128 100 L119 148 Q128 156 137 148" fill="none" stroke-width="2" style="stroke:var(--ink)"/>
+      <path d="M98 192 Q113 184 128 188 Q143 184 158 192 Q128 200 98 192 Z" style="fill:var(--mouth)"/>
+      <path d="M58 160 Q128 148 198 160 Q226 198 214 232 Q186 270 128 270 Q70 270 42 232 Q30 198 58 160 Z" fill-opacity="0.28" stroke-width="2" stroke-dasharray="6 4" style="fill:var(--b);stroke:var(--b)"/>
+    </svg>
+    <p>Blanked out of the editor's input; the editor fills it. Drawn from B's landmarks: the mouth (InsightFace 52–71) plus the chin and both lower jaw lines (0, 4–8, 20–24), grown by about 20 px (<code>mask_generator.py:80-110</code>). It is the whole lower face, not just the lips.</p>
+  </div>
+  <div class="panel">
+    <h3><span class="a">A</span>'s lips mask</h3>
+    <svg viewBox="0 0 256 256" role="img" aria-label="Face A with an open mouth; a tight outline around the lips">
+      <ellipse cx="128" cy="132" rx="92" ry="118" style="fill:var(--skin-a)"/>
+      <ellipse cx="79" cy="90" rx="13" ry="7" style="fill:var(--ink)"/><ellipse cx="177" cy="90" rx="13" ry="7" style="fill:var(--ink)"/>
+      <path d="M128 100 L119 148 Q128 156 137 148" fill="none" stroke-width="2" style="stroke:var(--ink)"/>
+      <path d="M96 190 Q112 178 128 184 Q144 178 160 190 Q150 222 128 224 Q106 222 96 190 Z" style="fill:var(--mouth)"/>
+      <path d="M105 192 Q128 189 151 192 Q145 213 128 215 Q111 213 105 192 Z" style="fill:var(--inner)"/>
+      <path d="M88 189 Q112 168 128 176 Q144 168 168 189 Q157 233 128 233 Q99 233 88 189 Z" fill="none" stroke-width="2.5" style="stroke:var(--a)"/>
+    </svg>
+    <p>The tight outline of A's lips (the same landmarks, grown by about 6 px). It marks where A's lips are, so they can be judged against A at weight 100. A is drawn in a different light on purpose: frames differ in pose and lighting.</p>
+  </div>
+  <div class="panel">
+    <h3>In a cross sample</h3>
+    <svg viewBox="0 0 256 256" role="img" aria-label="Face B with the hole; A's lips outline sits inside the hole">
+      <ellipse cx="128" cy="132" rx="92" ry="118" style="fill:var(--skin-b)"/>
+      <ellipse cx="79" cy="90" rx="13" ry="7" style="fill:var(--ink)"/><ellipse cx="177" cy="90" rx="13" ry="7" style="fill:var(--ink)"/>
+      <path d="M128 100 L119 148 Q128 156 137 148" fill="none" stroke-width="2" style="stroke:var(--ink)"/>
+      <path d="M58 160 Q128 148 198 160 Q226 198 214 232 Q186 270 128 270 Q70 270 42 232 Q30 198 58 160 Z" stroke-width="2" stroke-dasharray="6 4" style="fill:var(--bg);stroke:var(--b)"/>
+      <path d="M88 189 Q112 168 128 176 Q144 168 168 189 Q157 233 128 233 Q99 233 88 189 Z" stroke-width="2.5" style="fill:var(--a-soft);stroke:var(--a)"/>
+      <text x="128" y="44" text-anchor="middle" style="font-size:13px;font-weight:600;fill:var(--b)">outside: B</text>
+      <text x="128" y="207" text-anchor="middle" style="font-size:12px;font-weight:600;fill:var(--a)">lips: A</text>
+      <text x="62" y="182" style="font-size:12px;font-weight:600;fill:var(--fg)">hole:</text>
+      <text x="44" y="248" style="font-size:11px;fill:var(--fg)">L1 → A, VGG → B</text>
+    </svg>
+    <p>The hole must be B's, because it is B that is blanked and rebuilt. The lips mask must be A's, because it is A's lips that are judged. Both are in the same aligned 256² crop (mouth corners at the same height), so A's lips nearly always fall inside B's hole. Only a big difference in jaw opening or head turn puts them outside, where the lips term asks for A and the outside term for B.</p>
+  </div>
+</div>
+
+<h2>3. What each term asks for</h2>
+
+<table>
+  <thead><tr><th>Region</th><th>Term</th><th>Weight</th><th>Target</th></tr></thead>
+  <tbody>
+    <tr><td>Inside B's mouth mask</td><td>L1 latent</td><td>0.1</td><td class="ca">A</td></tr>
+    <tr><td>Inside B's mouth mask</td><td>L1 pixel</td><td>10</td><td class="ca">A</td></tr>
+    <tr><td>A's lips mask</td><td>L1 pixel</td><td>100</td><td class="ca">A</td></tr>
+    <tr><td>Outside B's mouth mask</td><td>L1 latent</td><td>0.1</td><td class="cb">B</td></tr>
+    <tr><td>Whole image, mouth included</td><td>VGG</td><td>50</td><td class="cb">B</td></tr>
+    <tr><td>Whole image, mouth included</td><td>VGGFace</td><td>5</td><td class="cb">B</td></tr>
+    <tr><td>(input, not a loss)</td><td>Reference</td><td></td><td class="cb">B, its mouth visible</td></tr>
+    <tr><td>(input, not a loss)</td><td>The hole's outline</td><td></td><td class="cb">drawn from B's jaw, so it hints how open B's mouth is</td></tr>
+  </tbody>
+</table>
+<p class="note">Weights from <code>scripts/models/config.py:129-134</code>. They are not comparable across terms, because each term has its own scale. Which side wins inside the hole is an empirical question. The muted mouth suggests B does.</p>
+<p><b>B's mouth is pulled on three ways, not one:</b> the perceptual terms, the reference (B with its mouth visible), and possibly the hole's own outline. A fix to the loss alone leaves the other two. RS-05 found that none of 20 published editors judges different regions of one sample against different frames. They keep one real frame as the target, or judge the mouth by shape only (<a href="../../../research/COHESION.md">COHESION.md</a>).</p>
+
+<h2>4. Why they disagree: each frame comes as a bundle</h2>
+
+<table>
+  <thead><tr><th></th><th>Target <span class="a">A</span></th><th>Target <span class="b">B</span></th><th><span class="want">Wanted</span></th></tr></thead>
+  <tbody>
+    <tr><th>Mouth shape</th><td class="ca">A's</td><td class="cb">B's</td><td class="cw">A's</td></tr>
+    <tr><th>Head pose (jaw, chin)</th><td class="ca">A's</td><td class="cb">B's</td><td class="cw">B's</td></tr>
+    <tr><th>Lighting and skin colour</th><td class="ca">A's</td><td class="cb">B's</td><td class="cw">B's</td></tr>
+  </tbody>
+</table>
+<p>Every term asks for <em>all</em> of one frame. The wanted output, <span class="want">A's mouth in B's pose and light</span>, exists in no frame. So inside the hole the A terms and the B terms disagree whenever A and B differ in more than the mouth. ColorJitter (ADR-005) stops z_lips carrying colour, but the L1 target is still A's real pixels, so A's lighting stays in the target. <span class="note">(inferred from the code)</span></p>
+
+<h2>5. Two ways the balance tips</h2>
+
+<div class="two">
+  <div class="card">
+    <h3>Region split: the perceptual terms only outside the hole</h3>
+    <svg viewBox="0 0 256 256" width="160" role="img" aria-label="Open mouth, but the lower face is a different colour from the upper face">
+      <defs><clipPath id="faceclip"><ellipse cx="128" cy="132" rx="92" ry="118"/></clipPath></defs>
+      <ellipse cx="128" cy="132" rx="92" ry="118" style="fill:var(--skin-b)"/>
+      <path d="M58 160 Q128 148 198 160 Q226 198 214 232 Q186 270 128 270 Q70 270 42 232 Q30 198 58 160 Z" clip-path="url(#faceclip)" style="fill:var(--skin-a)"/>
+      <ellipse cx="79" cy="90" rx="13" ry="7" style="fill:var(--ink)"/><ellipse cx="177" cy="90" rx="13" ry="7" style="fill:var(--ink)"/>
+      <path d="M128 100 L119 148 Q128 156 137 148" fill="none" stroke-width="2" style="stroke:var(--ink)"/>
+      <path d="M96 190 Q112 178 128 184 Q144 178 160 190 Q150 222 128 224 Q106 222 96 190 Z" style="fill:var(--mouth)"/>
+      <path d="M105 192 Q128 189 151 192 Q145 213 128 215 Q111 213 105 192 Z" style="fill:var(--inner)"/>
+    </svg>
+    <ul>
+      <li class="pro">The mouth follows A, so it moves fully.</li>
+      <li class="con">The hole is painted in A's pose and light, and nothing ties it to B's face around it, so a seam appears wherever they differ.</li>
+      <li class="note">The README's stated split, and ADR-002's January 2026 fix. ADR-005 then records "persistent color/lighting leakage from the mouth source frame".</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Whole image against B: the incumbent</h3>
+    <svg viewBox="0 0 256 256" width="160" role="img" aria-label="Uniform skin colour, mouth only half open">
+      <ellipse cx="128" cy="132" rx="92" ry="118" style="fill:var(--skin-b)"/>
+      <ellipse cx="79" cy="90" rx="13" ry="7" style="fill:var(--ink)"/><ellipse cx="177" cy="90" rx="13" ry="7" style="fill:var(--ink)"/>
+      <path d="M128 100 L119 148 Q128 156 137 148" fill="none" stroke-width="2" style="stroke:var(--ink)"/>
+      <path d="M97 191 Q112 181 128 186 Q144 181 159 191 Q148 208 128 209 Q108 208 97 191 Z" style="fill:var(--mouth)"/>
+      <path d="M106 193 Q128 191 150 193 Q144 202 128 203 Q112 202 106 193 Z" style="fill:var(--inner)"/>
+    </svg>
+    <ul>
+      <li class="pro">The perceptual terms see across the hole's edge and pull it toward B, so the face is cohesive and has no seam.</li>
+      <li class="con">They pull the mouth toward B's shape as well, and the reference shows B's mouth. The result sits between A and B: muted, and easy to overfit to an almost motionless animation.</li>
+      <li class="note">Deliberate (Oliver, 2026-12-07; the code since May 2026).</li>
+    </ul>
+  </div>
+</div>
+
+<h2>6. How it got here</h2>
+<ul class="timeline">
+  <li><b>Jan 2026</b> ADR-002: self-reconstruction alone let the editor ignore z_lips, so cross-reconstruction was added. Its first losses judged the whole latent and the whole image (VGG) against B, and z_lips was still ignored ("zlips_gradients 0.000000"). On 23 January they were split by region. A second bug, the target frame used as the reference, was fixed the same day by feeding B <em>with its mouth masked</em> as the reference.</li>
+  <li><b>Feb 2026</b> ADR-005: cross-reconstruction showed colour and lighting leaking from the mouth source frame. Cross-reconstruction alone made the editor ignore z_lips and output "default faces". ColorJitter on the lips encoder's input was added.</li>
+  <li><b>May 2026</b> <code>5889be0</code>: in the current repository, the perceptual terms judge the whole image against B again, deliberately. The comment then read: VGG and VGGFace features are "mostly independent of mouth shape". The latent L1 stays split by region. B is fed unmasked as the reference, on purpose.</li>
+  <li><b>Jun 2026</b> <code>2ddfe9b</code>: the alternating strategy (<code>exp_c</code>). Work stops on this trade-off.</li>
+</ul>
+
+<h2>7. Ways out, as RS-05 ranked them</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Idea</th><th>Mouth shape judged by</th><th>Appearance from</th><th>Cost</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><b>B's mouth out of the reference:</b> blur or blank it, as self samples and ADR-002's January fix do</td><td>(removes one pull toward B)</td><td>B</td><td>~5 lines</td></tr>
+    <tr><td>2</td><td><b>Shape-only mouth on cross samples</b> (VidDub): no appearance target inside the hole; perceptual terms outside it only</td><td class="ca">A's shape: frozen lips encoder, lip-opening regressor or sync expert</td><td class="cw">B outside; the hole learned from self samples</td><td>A loss term</td></tr>
+    <tr><td>3</td><td><b>Self-reconstruction only,</b> a reference that cannot supply the mouth, plus a shape term (the literature's default; EX-18)</td><td>the frame, plus shape</td><td>the frame</td><td>Config</td></tr>
+    <tr><td>4</td><td><b>A hole that does not follow B's jaw</b> (measure the leak first; EX-09)</td><td></td><td></td><td>New masked latents</td></tr>
+    <tr><td>5</td><td><b>Near or matched pairs,</b> with the region split</td><td class="ca">A</td><td class="cw">B ≈ A (barely differ)</td><td>Pair sampling</td></tr>
+    <tr><td>6</td><td><b>Region split, with the colour step removed at compositing</b> (EX-04); the pose step stays</td><td class="ca">A</td><td class="cw">harmonised to B</td><td>Inference, per frame</td></tr>
+    <tr><td>7</td><td><b>Colour-matched target, fitted on skin only</b> (a low-pass form would carry B's mouth in)</td><td class="ca">A</td><td class="cw">B's skin colour</td><td>~50 lines</td></tr>
+    <tr><td>8</td><td><b>A discriminator as the cohesion term</b> in the hole (rejected in ADR-002 without a test; most editors use one)</td><td class="ca">A</td><td class="cw">"looks real"</td><td>A PatchGAN, tuning</td></tr>
+    <tr><td>9</td><td><b>Gradient-domain mouth loss</b> (Poisson idea; no lip-sync paper uses it)</td><td class="ca">A's gradients</td><td class="cw">B at the boundary</td><td>~20 lines</td></tr>
+  </tbody>
+</table>
+<p class="note">Not worth a run: tuning the VGG weight (it only moves between seam and mute), or a perceptual term that skips only the lips (the chin still gets pulled toward B's). EX-19 first measures, without training, the colour and pose gap between A and B, and how much the hole's outline gives away.</p>
+
+<h2>8. The question: does a region split lose the cohesive face?</h2>
+<div class="answer">
+  <p><b>Yes, very likely, when A and B differ in pose or light.</b> With the perceptual terms only outside the hole, every term inside it asks for A's pixels: A's lower face, in A's pose and A's light. Nothing asks the hole to agree with B's face around it, so any difference is trained in as an edge. The hole is the whole lower face, not just the lips, so this is a lot of pixels.</p>
+  <p>The whole-image perceptual term is the only term that ties the hole to its surroundings. It does this by pulling the hole's content toward B, shape included. That is the mute. Tuning the balance moves along the same line between "seam" and "muted". Leaving that line needs a target with A's shape and B's appearance. No frame provides one, so the ways out in §7 either build one (near pairs, a colour-matched A) or judge shape and appearance separately (gradient-domain, shape-only).</p>
+</div>
+
+</main>
+</body>
+</html>

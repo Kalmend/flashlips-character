@@ -1,0 +1,18 @@
+# Data
+
+| | |
+|---|---|
+| **Baseline** | `main` @ `ef8f068` |
+| **Status** | In progress (2026-12-07): the addresses, the 25 fps copies, the clip and the split are on Trainer-1; preparing the clip waits for [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) |
+| **Source** | [DATASET.md](../research/DATASET.md) (RS-04) |
+| **Owner** | Oliver |
+
+The footage the experiments train and measure on. The earlier footage is lost. RS-04 picked the Obama weekly addresses for training, measured on the AD-NeRF `Obama` clip, which has published numbers for Wav2Lip and RAD-NeRF. The data lives on the trainers' disks, which keep it while a host is stopped. Only the test clips and small samples come to the local machine.
+
+**Licence.** The addresses are US government works and not copyrighted, but they show a political figure. They are for research only: no public demo, and no product.
+
+## Tickets
+
+| Ticket | What | Depends on | Estimate | Status |
+|---|---|---|---|---|
+| [DA-01](tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) | The Obama addresses and the benchmark clip on the trainers, at 25 fps, split, prepared | DP-01, [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | 1 day | In progress: data, split and the clip's source done; preparation waits for SU-02 |

@@ -1,0 +1,97 @@
+# EX-19: A seamless face without a muted mouth: the targets of cross-reconstruction
+
+| | |
+|---|---|
+| **Type** | Experiment (a deliberate design choice against alternatives) |
+| **Category** | Seam against expressiveness |
+| **Source** | Oliver (2026-12-07, [D3](../../../research/DECISIONS.md#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)); [AUDIT.md](../../../research/AUDIT.md) §3 E3, §4 C3; `docs/old-stale-docs/design_decisions/` ADR-002 and ADR-005. Filed first as BUG-05 |
+| **Visual** | [visual.html](visual.html): the two training samples, the masks, the loss map, the trade-off and the ways out |
+| **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
+| **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
+| **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
+| **Status** | Proposed (2026-12-07). Incumbent: the whole-image perceptual term |
+
+## Motivation
+
+In a cross-reconstruction sample the editor gets frame B with its lower face blanked out, frame B again as the reference, and z_lips from another frame A. There is no real frame showing B's face with A's mouth, so the output is judged against two frames: inside the blanked region against A (latent, pixel and lips L1), outside against B (latent L1), and as a whole against B (VGG and VGGFace, `losses.py:494-505`).
+
+That last choice is deliberate. Oliver's reason: judging the mouth region against A alone fits the region to A and nothing ties it to the face around it, so the output shows a seam; comparing the whole image with B drives a cohesive face. The comment that came with it in May 2026 (`5889be0`) gave another: VGG and VGGFace features are "mostly independent of mouth shape". Its cost is that B's mouth is a target too, so the mouth is pulled toward a blend of A and B. It produces normal faces without a seam, but the motion is muted and overfits easily to an almost motionless animation. This trade-off is one of the main reasons the project stopped in June 2026.
+
+**Example.** A has the mouth wide open, B has it closed. Inside the blanked region the L1 terms ask for A's open mouth, and the perceptual terms ask for an image that looks like B, closed mouth included; the reference shows B's closed mouth as well. A half-open mouth satisfies both partly. If the region were judged against A only, the mouth would open fully, but the region is B's whole lower face (mouth, jaw and chin landmarks, grown by about 20 px: `mask_generator.py:80-110`), so it would also be painted in A's head pose and A's lighting, and wherever those differ from B the edge of the region shows.
+
+## Why the targets disagree
+
+Each frame supplies its mouth shape, head pose and lighting together. The output needs **A's shape with B's pose and lighting**, and no frame has that. Every term in the loss asks for all of one frame, so inside the blanked region they disagree whenever A and B differ in more than the mouth.
+
+| Region | Term | Weight | Target |
+|---|---|---|---|
+| Inside B's mouth mask | L1 latent | 0.1 | A |
+| Inside B's mouth mask | L1 pixel | 10 | A |
+| A's lips mask | L1 pixel | 100 | A |
+| Outside B's mouth mask | L1 latent | 0.1 | B |
+| Whole image | VGG | 50 | B |
+| Whole image | VGGFace | 5 | B |
+| (input) | Reference | | B, its mouth visible to `ref_proj` |
+
+The weights are not comparable across terms (each has its own scale); which side wins is an empirical question, and the muted mouth suggests B does.
+
+**B's mouth is pulled on three ways, not one** (COHESION §1):
+- the perceptual terms;
+- the reference, which is B with its mouth visible;
+- possibly the hole itself, whose outline is drawn from B's own jaw landmarks, so its shape tells the editor how far B's jaw is open (`mask_generator.py:80-110`).
+
+A variant that changes only the loss leaves the other two.
+
+**No published editor does this.** None of the 20 editors RS-05 read judges different regions of one sample against different frames. When the mouth and the face must come from different sources, they keep one real frame as the target and put the mismatch on the input side (X-Dub, TBDub, LiveSync, FlashLips' own synthetic-to-real pairs). Or they drop the mouth's reconstruction loss on that sample and let a sync expert judge it (VidDub).
+
+ColorJitter on the lips encoder's input (ADR-005) stops z_lips carrying colour. It does not change the L1 target, which is A's real pixels, so it does not remove A's lighting from cross samples. I
+
+**The masks.** The mouth mask is B's: it is the region blanked out of the editor's input, the hole the editor fills. The lips mask is A's: the tight outline of A's lips, used to judge them against A. Both are drawn in the same aligned 256² crop, where the mouth corners sit at the same height, and B's mask covers the whole lower face, so A's lips nearly always fall inside it. The edge case is a large difference in jaw opening or head turn: where A's lips fall outside B's mask, the lips term asks for A and the outside term asks for B.
+
+## History
+
+From `docs/old-stale-docs/design_decisions/` and git:
+- **ADR-002 (January 2026).** Cross-reconstruction was added because, with self-reconstruction alone, the editor ignored z_lips. The first version compared the whole latent and the whole image (VGG) with B; z_lips was still ignored ("zlips_gradients 0.000000"), and on 2026-01-23 the losses were made region-specific: VGG on the non-mouth region against B, the mouth against A. A second bug, the target frame fed as the reference, was fixed the same day by feeding B **with its mouth masked** as the reference. The current code feeds B unmasked, on purpose (`training_strategy.py:315-318`).
+- **ADR-005 (February 2026).** Cross-reconstruction then showed "persistent color/lighting leakage from the mouth source frame", and with cross-reconstruction alone the editor "ignored z_lips entirely and generated default faces". ColorJitter on the lips encoder's input was the answer.
+- **May 2026** (`5889be0`, the current repository's history starts on 2026-05-04). The whole-image perceptual term against B came back, deliberately; the latent L1 stayed split by region.
+- **June 2026** (`2ddfe9b`). The alternating strategy (`exp_c`).
+
+## What to try
+
+Cross samples run today only as half of the `alternating` strategy (`create_strategy` has no cross-only name), so the variants train with `alternating` ([BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) first).
+
+1. **Measure first, no training.** On the RS-04 data:
+   - **The A/B gap:** for random cross pairs as the dataset draws them, the colour difference (ΔE in LAB) between A and B in a ring of skin around B's mouth mask, and their pose difference from the landmarks. Split it by whether A and B come from the same video.
+   - **The mask leak** (COHESION §1.4, with [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md)): how well B's jaw opening can be predicted from the outline of B's hole alone.
+2. **Variants.** Each is a Stage 1 run with the same data, steps and seed. They are in RS-05's order ([COHESION.md](../../../research/COHESION.md) §1, where each has its evidence and risks):
+   - **0. Incumbent:** the whole-image perceptual term against B, with B unmasked as the reference.
+   - **1. B's mouth out of the reference:** pass the cross sample's reference through `corrupt_reference_mouth` with B's mask (as self samples do), or as B·(1 − mask) (ADR-002's January form). About 5 lines. Run it as "0b", the incumbent with this change alone, to separate this cause from the loss; if it helps, apply it to every arm.
+   - **2. Shape-only mouth on cross samples** (VidDub's recipe):
+     - on cross samples only, drop every appearance target inside the hole (the in-hole latent, pixel and lips L1);
+     - restrict VGG and VGGFace to outside the hole;
+     - judge the mouth by shape: a **frozen** copy of the lips encoder on the output against z_lips of A, a lip-opening regressor, or a sync expert ([EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md));
+     - the hole's appearance is learned from the self samples.
+   - **3. A hole that does not follow B's jaw:** a template mask, if step 1 finds a leak. It needs new masked latents.
+   - **4. Near or matched pairs, with the region split.** A and B are close in pose and skin colour but differ at the lips: from the same video, seconds apart, or matched by a pair table.
+   - **5. Region split, with the colour step removed at compositing** ([EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md)). This removes the colour step, but not the pose step.
+   - **6. Colour-matched target, fitted on skin only.** Move A's colour to B's using statistics from the skin, not the lips. A low-pass form like A + blur(B) − blur(A) would carry B's mouth into the target at low frequency.
+   - **7. A discriminator (PatchGAN) as the cohesion term,** in place of VGG against B inside the hole. ADR-002 rejected discriminators without a test; most editors RS-05 read use one.
+   - **8. Gradient-domain mouth loss:** match A's gradients inside the hole and let B's pixels at its edge set the colour. No lip-sync paper uses one.
+
+   Not worth a run: tuning the VGG weight on cross samples (it only moves between seam and mute), and a perceptual term that skips only the lips (the chin, which moves with the jaw, would still be pulled toward B's).
+
+   Self-reconstruction alone, with a reference that cannot supply the mouth and a shape term, is the literature's default and [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s arm.
+
+## How to measure
+
+EX-01's mouth-opening ratio (output against the frame z_lips came from), seam ΔE at the mask edge, Sync-C on audio-driven output, identity similarity to the character, and LPIPS on held-out self-driven frames. Report cross-driven results split by the A/B colour difference from step 1, so a seam that follows lighting differences shows up.
+
+## Out of scope
+
+- A new editor architecture. Stage 2.
+
+## Done when
+
+- [ ] Step 1's numbers on the RS-04 data are recorded here.
+- [ ] Each variant against the incumbent on the metrics above.
+- [ ] The outcome is recorded here and in D3. The incumbent stays unless a variant opens the mouth more without a worse seam or identity.

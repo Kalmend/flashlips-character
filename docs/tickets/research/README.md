@@ -1,0 +1,35 @@
+# Research: what changed, and why the output fails
+
+| | |
+|---|---|
+| **Baseline** | `main` @ `ef8f068` (2026-06-16) |
+| **Status** | Done (2026-12-07): RS-01 to RS-05 done. The audit's bugs are tickets in [bugs](../bugs/README.md), first; the ideas to try are tickets in [experiments](../experiments/README.md) |
+| **Documents** | [PAPER.md](PAPER.md) (RS-01), [LANDSCAPE.md](LANDSCAPE.md) (RS-02), [AUDIT.md](AUDIT.md) (RS-03), [DATASET.md](DATASET.md) (RS-04), [COHESION.md](COHESION.md) (RS-05), [DECISIONS.md](DECISIONS.md) (Oliver's decisions, which win over the research) |
+| **Owner** | Oliver |
+
+## Summary
+
+The implementation follows FlashLips v3 (arXiv:2512.20033v3, April 2026) with deliberate changes for a single character: MediaPipe blendshapes instead of the EmoPortraits backbone, pre-computed SDXL VAE latents, a causal TCN over mel features instead of the paper's transformer over wav2vec, and cross-reconstruction training. Training ran on RunPod. The results had two faults:
+
+1. **Lost expressiveness.** The mouth opens and shapes less than the audio, or the source frame, asks for.
+2. **Colour mismatch.** The generated region does not match the colour of the face around it.
+
+Six months on, three things may have changed: the paper (new versions, an official code release), the field (new open-source real-time lip-sync, especially for one known identity), and the models available to read the code. This epic gathers the facts before any code changes.
+
+## Questions this epic answers
+
+- Has the paper changed since v3, and does any change touch what this code relies on (losses, the lips encoder, the self-refinement stage, compositing, colour handling)? Is there official code or weights?
+- Is there an open-source project that already does real-time lip-sync of one predefined character better, or a method worth borrowing?
+- Are the two symptoms caused by bugs in this code, by its deviations from the paper, or by the design itself?
+
+The answers lead to one decision: **fix this design, change parts of it, or replace it.** That decision is Oliver's and is made after the three tickets report.
+
+## Tickets
+
+| Ticket | What | Depends on | Status |
+|---|---|---|---|
+| [RS-01](tickets/RS-01-paper-revisions-since-v3/README.md) | The paper since v3: new versions, official code, follow-up work | | Done: no new version, no code; two disagreements with the code on z_lips and ColorJitter |
+| [RS-02](tickets/RS-02-open-source-landscape/README.md) | Open-source real-time lip-sync for a known character, December 2026 | | Done: nothing open meets the whole use case; keep flash-lips, benchmark ComplexSync and MuseTalk, borrow colour and sync fixes |
+| [RS-03](tickets/RS-03-audit-against-the-two-symptoms/README.md) | Audit of this code against the paper and the two symptoms | [SU-01](../setup/tickets/SU-01-a-fresh-checkout-runs-its-tests/README.md) | Done: mainly bugs and mismatches between training and inference (EMA BatchNorm, mouth crop, latent flip), then the ColorJitter scope; the VAE is ruled out |
+| [RS-04](tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) | A training dataset for one character, with a quality bar (the earlier footage is lost) | | Done: the Obama weekly addresses (17 h, public domain, research use only), measured on the AD-NeRF `Obama` clip against published Wav2Lip and RAD-NeRF numbers; May as a second benchmark |
+| [RS-05](tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) | A cohesive face without a muted mouth: how other editors supervise the mouth's shape and the face's appearance, and stop the reference supplying the mouth | | Done: no published editor mixes targets within a sample; first try B's mouth out of the reference, then a shape-only mouth on cross samples (VidDub) |
