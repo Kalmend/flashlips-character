@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-07): step 2's learning-rate check is running |
+| **Status** | In progress (2026-12-07): learning rate chosen (1e-4); the full Stage 1 run is next |
 
 ## Motivation
 
@@ -50,7 +50,26 @@ Two 10-epoch Stage 1 runs from commit `fd67b80`, identical except for the learni
 
 Both validate every epoch, and score the first 250 frames of `obama_bench_test` with EX-01's sync validation (live and EMA). The full run takes the rate with the lower validation loss; Sync-C and the opening ratio are reported beside it. The cosine schedule runs over the 10 epochs, so both rates are compared under the same decay.
 
-An epoch takes about 6 minutes of training and 1 minute of validation (loss, then sync for the live and the EMA models).
+An epoch takes about 6 minutes of training and 1 minute of validation (loss, then sync for the live and the EMA models). `ex02-lr2e-4` ran from `98e24b9`, which differs from `fd67b80` only in this ticket; its first start failed because Trainer-2 lacked the clip's source video, which the sync validation reads (`data/obama/benchmark/25fps/Obama_test.mp4`).
+
+Result (validation loss is the total of the training losses on the 750 validation frames; Sync-C and the opening ratio on the first 250 frames of `obama_bench_test`, audio not yet offset-corrected, which Sync-C's ±15-frame search absorbs):
+
+| Epoch | Val loss 1e-4 | Val loss 2e-4 | EMA val loss 1e-4 | EMA val loss 2e-4 | Sync-C 1e-4 | Sync-C 2e-4 | EMA Sync-C 1e-4 | EMA Sync-C 2e-4 | Opening 1e-4 | Opening 2e-4 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 71.71 | 74.45 | 129.75 | 129.77 | 5.98 | 5.89 | 1.83 | 1.79 | 0.85 | 0.82 |
+| 2 | 64.42 | 65.31 | 113.90 | 115.45 | 6.88 | 6.73 | 2.11 | 1.97 | 0.90 | 1.00 |
+| 3 | 60.33 | 61.66 | 97.32 | 100.28 | 7.18 | 6.87 | 3.66 | 2.90 | 0.89 | 0.74 |
+| 4 | 59.50 | 60.17 | 83.32 | 86.31 | 7.40 | 7.34 | 5.89 | 4.82 | 0.91 | 0.93 |
+| 5 | 58.11 | 59.16 | 73.05 | 75.52 | 7.41 | 7.64 | 6.63 | 6.18 | 0.89 | 0.85 |
+| 6 | 57.48 | 57.33 | 66.17 | 68.05 | 7.45 | 7.51 | 7.08 | 7.02 | 0.81 | 0.90 |
+| 7 | 56.36 | 56.39 | 61.78 | 63.18 | 7.15 | 7.19 | 7.29 | 7.32 | 0.93 | 0.94 |
+| 8 | 55.51 | 55.79 | 58.96 | 59.95 | 7.35 | 7.41 | 7.39 | 7.41 | 0.96 | 0.92 |
+| 9 | 55.15 | 55.36 | 57.18 | 57.90 | 7.34 | 7.31 | 7.47 | 7.41 | 0.94 | 0.94 |
+| 10 | **54.87** | 55.01 | **56.12** | 56.63 | 7.46 | 7.33 | 7.51 | 7.47 | 0.94 | 0.95 |
+
+**Chosen: 1e-4** (the base rate). Its validation loss is lower in 9 of 10 epochs and at the end (54.87 against 55.01; EMA 56.12 against 56.63, lower in every epoch), and its final Sync-C is higher too. The margin is small (about 0.3%) and each rate ran once with one seed.
+
+After 10 epochs the Stage 1 editor, driven by the held-out frames' own z_lips, opens the mouth to 0.93-0.95 of the ground truth: the muted mouth barely shows at this stage.
 
 ### Before Stage 2
 
