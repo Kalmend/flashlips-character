@@ -40,7 +40,7 @@ The cheap experiments run on the baseline's checkpoints at inference, so they co
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-01](tickets/EX-01-an-evaluation-harness/README.md) | An evaluation harness: lip sync, mouth opening, seam colour and speed; checkpoints chosen by sync score | RS-04 | 2-3 days | In progress: harness and Stage 1 hook done |
-| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: learning rate chosen (1e-4); full Stage 1 run next |
+| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: Stage 1 training, two seeds |
 | [EX-03](tickets/EX-03-other-editors-on-the-same-footage/README.md) | Other editors on the same footage: ComplexSync and MuseTalk 1.5 | EX-01 | 2 days | Proposed |
 
 ### Seam against expressiveness

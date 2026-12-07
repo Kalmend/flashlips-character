@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-07): learning rate chosen (1e-4); the full Stage 1 run is next |
+| **Status** | In progress (2026-12-08): the full Stage 1 runs (two seeds) are training |
 
 ## Motivation
 
@@ -70,6 +70,23 @@ Result (validation loss is the total of the training losses on the 750 validatio
 **Chosen: 1e-4** (the base rate). Its validation loss is lower in 9 of 10 epochs and at the end (54.87 against 55.01; EMA 56.12 against 56.63, lower in every epoch), and its final Sync-C is higher too. The margin is small (about 0.3%) and each rate ran once with one seed.
 
 After 10 epochs the Stage 1 editor, driven by the held-out frames' own z_lips, opens the mouth to 0.93-0.95 of the ground truth: the muted mouth barely shows at this stage.
+
+### Step 2: the full Stage 1 runs
+
+Both from commit `7a2b2e8`, `l40s.yaml` as it is (100 epochs, learning rate 1e-4, validation every epoch), with the sync validation on `obama_bench_test`:
+
+| Run | Host | Seed | Started (UTC) |
+|---|---|---|---|
+| `ex02-stage1` | Trainer-1 | 42 (base) | 2026-12-07 21:47 |
+| `ex02-stage1-seed43` | Trainer-2 | 43 | 2026-12-07 22:10 |
+
+The second seed is Oliver's choice (2026-12-08): it measures the run-to-run spread, so that later experiments can tell a gain from seed noise. Each takes about 12 h.
+
+Before they started, both trainers re-did the audio of the benchmark characters with DA-02 (`prepare_character --audio-only`, commit `8dee0df` on Trainer-1, `7a2b2e8` for `obama_bench_test` on Trainer-2): offset −6 for `Obama_train.mp4` and `Obama_test.mp4`, validation passed. Frames, landmarks, Stage 1 splits and latents are unchanged, so the learning-rate runs above and these runs see the same Stage 1 data; only the sync validation's audio moved, which Sync-C's offset search absorbs.
+
+### Stage 2's data
+
+On the protocol split, Stage 2 gets 42 training sequences and about 86 chunks of 2 s from `obama_bench_train` (about 3 minutes of speech), and `obama_bench_test` 5. A Stage 2 trained on that little may look muted for want of data, not because of its design. DA-01 left it to this ticket whether to add the weekly addresses (DATASET.md §1, the use-case run); to decide before Stage 2 trains.
 
 ### Before Stage 2
 
