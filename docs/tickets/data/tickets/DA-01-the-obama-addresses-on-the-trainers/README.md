@@ -7,7 +7,7 @@
 | **Related** | [DATASET.md](../../../research/DATASET.md) §1, §2, §3.1 and §4.1; [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md); [BUG-17](../../../bugs/tickets/BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md) |
 | **Baseline** | `main` @ `ef8f068` |
 | **Estimate** | 1 day, plus download and preprocessing time on the host |
-| **Status** | In progress (2026-12-07): the data, the split and the clip's source are done. The clip's preparation fails validation because of three environment problems (audio, blendshapes, InsightFace on CPU); see What was done. They are [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) |
+| **Status** | Done (2026-12-07): the data, the split and the clip's source are done. After [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (`dev` @ `f31f6a9`), both parts of the clip are prepared on Trainer-1 and pass the pipeline's validation; see What was done |
 
 ## Motivation
 
@@ -44,12 +44,12 @@ The baseline (EX-02) and every experiment after it need footage of one character
 
 - [x] The raw addresses, their manifest and the 25 fps copies are on one trainer, and the download can be repeated on the other.
 - [x] The clip's train and test files exist; the address it came from is identified and excluded, or recorded as not found.
-- [ ] A prepared character from the clip's train part passes the pipeline's own validation.
+- [x] A prepared character from the clip's train part passes the pipeline's own validation.
 - [x] The host is left idle with no job running; the watchdog stops it after a day.
 
 ## What was done
 
-On Trainer-1, 2026-12-07, from `main` @ `ef8f068` plus uncommitted work (the `ec2 job` snapshots). `scripts/preprocessing/` was unchanged from `ef8f068`.
+On Trainer-1, 2026-12-07, from `main` @ `ef8f068` plus uncommitted work (the `ec2 job` snapshots). `scripts/preprocessing/` was unchanged from `ef8f068`. The clip's second preparation ran from `dev` @ `f31f6a9`, after SU-02.
 
 **The script.** `scripts/tools/obama_dataset.py` has seven subcommands, each resumable: `index`, `download`, `encode`, `clip`, `transcribe`, `match` and `split`. It writes everything under `--root` (on a host, `EC2_REMOTE_ROOT/data/obama`) and keeps the provenance in `manifest.json`. Each job owns its top-level keys, so jobs can run at the same time. The unit tests are in `scripts/tests/test_obama_dataset.py` (32 tests, HTTP faked). To repeat everything on another host, after `ec2 setup`:
 
@@ -91,7 +91,7 @@ Confidence is very high. No weekly address contains these frames, so none is exc
 
 **Split** (`split` in the manifest): seed 0, 20% of whole addresses with a verified 25 fps copy. 310 addresses (20.1 h) for training and 77 (5.2 h) held out. None is excluded, because the clip comes from no weekly address.
 
-**Preparation of the clip** (jobs `obama-bench-prepare` and `obama-bench-prepare-2`, snapshots `28548d3132fa` and `92e8799697fd` on `ef8f068`, characters `obama_bench_train` and `obama_bench_test` in `data/characters/`). Neither character passes `prepare_character --validate-only`; the host environment breaks two steps:
+**First preparation of the clip** (jobs `obama-bench-prepare` and `obama-bench-prepare-2`, snapshots `28548d3132fa` and `92e8799697fd` on `ef8f068`, characters `obama_bench_train` and `obama_bench_test` in `data/characters/`). Neither character passed `prepare_character --validate-only`; the host environment broke two steps, and SU-02 fixed them:
 
 | Step | train | test | Note |
 |---|---|---|---|
@@ -101,10 +101,25 @@ Confidence is very high. No weekly address contains these frames, so none is exc
 | `extract_blendshapes` | **failed** | **failed** | MediaPipe 1.3.0 needs `libGLESv2.so.2` (Ubuntu package `libgles2`), which the host lacks; `extract_blendshapes.py:139-147` catches it and reports "requires mediapipe >= 0.10" instead |
 | `precompute_latents` | 7,104 latents, 111 MB, 13 min | 706, 11 MB | |
 
-Model files are kept under `EC2_REMOTE_ROOT`: `data/models/face_landmarker.task`, InsightFace `buffalo_l` in `cache/home/.insightface` (the jobs set `HOME`), and Whisper in `cache/huggingface`. The raw and 25 fps files are kept, so the clip can be prepared again once the three environment problems are fixed.
+**The clip, prepared again** (jobs `su02-bench-train` and `su02-bench-test`, snapshot `f31f6a9a9c8b`, which is `dev` @ `f31f6a9` unchanged). Each job deleted its character and ran `prepare_character`, `extract_blendshapes`, `precompute_latents` and `prepare_character --validate-only`, on one T4 each, at the same time. Both characters pass validation:
 
-**Local copies** (gitignored) in `output/ec2/trainer-1/obama-samples/output/`: `clip/Obama_train.mp4` and `clip/Obama_test.mp4`, 8 train and 4 test face crops in `crops/`, the transcript and `source_check/`. The final manifest is `output/ec2/trainer-1/obama-split/output/manifest.json`, and every job's log is in `output/ec2/trainer-1/obama-*/`.
+| Step | train (`obama_bench_train`) | test (`obama_bench_test`) |
+|---|---|---|
+| Face extraction, on the GPU | 7,104 of 7,272 frames in 3 min 51 s, 31.3 frames/s; 168 without a face, 82 gaps, as in the first run | 706 of 728 in 28 s; 8 gaps |
+| Mean detection confidence | 0.852 | 0.846 |
+| Audio | mel (7,104, 80), waveform (7,104, 640) at 16 kHz | (706, 80), (706, 640) |
+| Stage 1 splits, reference pool | 6,039 / 710 / 355; 200 references | 601 / 70 / 35; 200 |
+| Stage 2 | 75.4% of frames have speech; 49 sequences of 50+ frames, split 43 / 4 / 2 | 71.0% speech; 4 sequences, 2 / 1 / 1 |
+| `extract_blendshapes` | 7,104 of 7,104 faces (100%), 92 s | 706 of 706 |
+| `precompute_latents` | 7,104 latents, 111 MB, 12 min | 706, 11 MB, 1 min 13 s |
+| `--validate-only` | PASSED | PASSED |
 
-**Writes outside `EC2_REMOTE_ROOT`.** The launcher sets only `HF_HOME` and `TORCH_HOME`. Any job that imports `flash_lips.scripts.data` imports torch, which leaves a temp dir in `/tmp`; InsightFace writes to `~/.insightface`, and matplotlib and fontconfig to `~/.cache` and `~/.config`. The pipeline jobs therefore set `HOME`, `XDG_CACHE_HOME`, `TMPDIR` and `MPLCONFIGDIR` under `cache/`. Two things written outside before that was in place were removed: one `/tmp/tmp*` dir from the first encode job, and `~/.cache/{matplotlib,fontconfig}` plus `~/.config/matplotlib` from an `ec2 exec` that imported mediapipe.
+Validation warns that each part has 0 Stage 2 training chunks. It counts continuous runs within the Stage 1 train frames, and that split is random per frame ([BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md)); it passes anyway ([BUG-14](../../../bugs/tickets/BUG-14-silent-fallbacks-against-agents-md/README.md) item 8). The Stage 1 split and the reference pool will change with BUG-07 and BUG-09; those steps are to be run again then, not the rest.
+
+Model files are kept under `EC2_REMOTE_ROOT`: `data/models/face_landmarker.task`, InsightFace `buffalo_l` in `cache/home/.insightface`, the SDXL VAE and Whisper in `cache/huggingface`. The raw and 25 fps files are kept.
+
+**Local copies** (gitignored) in `output/ec2/trainer-1/obama-samples/output/`: `clip/Obama_train.mp4` and `clip/Obama_test.mp4`, 8 train and 4 test face crops in `crops/`, the transcript and `source_check/`. The final manifest is `output/ec2/trainer-1/obama-split/output/manifest.json`, and every job's log is in `output/ec2/trainer-1/obama-*/`. The second preparation's logs, sample crops and `metadata.json` are in `output/ec2/trainer-1/su02-bench-{train,test}/`.
+
+**Writes outside `EC2_REMOTE_ROOT`.** Any job that imports `flash_lips.scripts.data` imports torch, which leaves a temp dir in `/tmp`; InsightFace writes to `~/.insightface`, and matplotlib and fontconfig to `~/.cache` and `~/.config`. The first jobs set `HOME`, `XDG_CACHE_HOME`, `TMPDIR` and `MPLCONFIGDIR` under `cache/` themselves; since SU-02 the launcher sets them for every run. Two things written outside before that was in place were removed: one `/tmp/tmp*` dir from the first encode job, and `~/.cache/{matplotlib,fontconfig}` plus `~/.config/matplotlib` from an `ec2 exec` that imported mediapipe. The second preparation's jobs wrote nothing outside the root (checked against a marker file made when each started).
 
 **The host** was left running with no job active (policy of 2026-12-07: the idle watchdog stops it after 24 h).

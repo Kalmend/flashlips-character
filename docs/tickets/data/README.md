@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | In progress (2026-12-07): the addresses, the 25 fps copies, the clip and the split are on Trainer-1; preparing the clip waits for [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) |
+| **Status** | Done (2026-12-07): the addresses, the 25 fps copies, the clip and the split are on Trainer-1, and both parts of the clip are prepared and pass validation (after [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)) |
 | **Source** | [DATASET.md](../research/DATASET.md) (RS-04) |
 | **Owner** | Oliver |
 
@@ -15,4 +15,4 @@ The footage the experiments train and measure on. The earlier footage is lost. R
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [DA-01](tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) | The Obama addresses and the benchmark clip on the trainers, at 25 fps, split, prepared | DP-01, [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | 1 day | In progress: data, split and the clip's source done; preparation waits for SU-02 |
+| [DA-01](tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) | The Obama addresses and the benchmark clip on the trainers, at 25 fps, split, prepared | DP-01, [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | 1 day | Done (2026-12-07): data, split and the clip's source; both parts of the clip prepared and validated on Trainer-1 |
