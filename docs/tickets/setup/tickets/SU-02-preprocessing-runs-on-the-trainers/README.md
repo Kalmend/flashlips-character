@@ -6,7 +6,7 @@
 | **Depends on** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) |
 | **Related** | [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (found these), [SU-01](../SU-01-a-fresh-checkout-runs-its-tests/README.md) (pinning), [BUG-14](../../../bugs/tickets/BUG-14-silent-fallbacks-against-agents-md/README.md) items 4–5 (how the failures are reported) |
 | **Estimate** | Half a day |
-| **Status** | Proposed (2026-12-07). One decision for Oliver: how MediaPipe gets its GL library on the hosts (item 2) |
+| **Status** | Approved by Oliver (2026-12-07), with option a for item 2: the GL library unpacked under the root |
 
 ## Motivation
 
@@ -31,7 +31,7 @@ DA-01 ran `prepare_character`, `extract_blendshapes` and `precompute_latents` on
 ## What changes
 
 1. **Audio through ffmpeg.** Decode the video's audio track with ffmpeg to 16 kHz mono (as `obama_dataset.py`'s `decode_audio` does), then compute the mel and waveform from that array. Both audio paths then share one decoder, and librosa needs no fallback. Pinning librosa below 1.0 with audioread is the alternative; it ties the repo to an old librosa.
-2. **MediaPipe's GL library on the hosts.** Oliver decides:
+2. **MediaPipe's GL library on the hosts.** Oliver chose a (2026-12-07):
    - **a. Unpack it under the root** (recommended). `apt-get download libgles2` and its dependencies, `dpkg -x` them into `EC2_REMOTE_ROOT/tools/gl`, and add that folder to `LD_LIBRARY_PATH` in the launcher. Nothing is installed system-wide, which keeps DP-01's rule for hosts that are not ours.
    - **b. `sudo apt-get install libgles2`** on both hosts. It is simpler, and it is the first system package this project would add.
 3. **onnxruntime-gpu matches the venv's CUDA.** Pin it to the last build for CUDA 12, or install the CUDA 13 cuBLAS and cuDNN wheels into the venv. `prepare_character` raises on a host with a GPU when `CUDAExecutionProvider` cannot load, rather than running on the CPU.

@@ -7,7 +7,7 @@
 | **Related** | [BUG-18](../../../bugs/tickets/BUG-18-training-with-torch-compile-fails/README.md) (compile), [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) and [EX-17](../../../experiments/tickets/EX-17-train-as-long-as-the-paper/README.md) (the long runs this pays for) |
 | **Baseline** | `main` @ `ef8f068` plus DP-01 |
 | **Estimate** | 1 day to profile and take the quick wins; 1-2 days for multi-GPU |
-| **Status** | Done (2026-12-07), agent: profiled; loss read-back buffered, stored latents for cross samples, DDP and `ec2 train --gpus N`; 3.5× on one host's four T4s |
+| **Status** | Done (2026-12-07), agent: profiled; loss read-back buffered, stored latents for cross samples, DDP and `ec2 train --gpus N`; 3.5× on one host's four T4s. Oliver (2026-12-07): follow the batch recommendation (accumulation 1 under DDP, and a learning-rate check of 1e-4 against 2e-4), set for whichever GPU DP-03 picks |
 
 ## Motivation
 

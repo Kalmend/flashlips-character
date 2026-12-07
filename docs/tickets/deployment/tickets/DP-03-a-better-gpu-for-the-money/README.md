@@ -32,6 +32,7 @@ Check them in the console before deciding.
    - data-loader wait (a 4-vCPU size may starve the loader; if it does, try the 2xlarge).
 3. The same on g7e.2xlarge.
 4. Pick the type with the lowest cost per 50-epoch run. Keep it on Trainer-2, or switch back to g4dn.12xlarge.
+5. **Set the training config for the chosen type** (Oliver, 2026-12-07): a config like `t4.yaml` with the per-GPU batch, accumulation and effective batch, following DP-02's recommendation (accumulation 1 under DDP). The learning rate for that effective batch is checked in [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) step 2.
 
 ## Out of scope
 
@@ -42,3 +43,4 @@ Check them in the console before deciding.
 
 - [ ] A table of samples/s, $/h and cost per 50-epoch run for the T4 host, g6e and g7e is recorded here.
 - [ ] Trainer-2's type is chosen and recorded, along with the quota it uses.
+- [ ] A training config for that type is committed.

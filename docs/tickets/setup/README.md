@@ -7,4 +7,4 @@ A fresh checkout of this repo installs, imports and runs its tests on Windows, o
 | Ticket | What | Status |
 |---|---|---|
 | [SU-01](tickets/SU-01-a-fresh-checkout-runs-its-tests/README.md) | A fresh checkout installs and runs its tests | In progress |
-| [SU-02](tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | Preprocessing runs on the trainers: audio from MP4, MediaPipe's GL library, InsightFace on the GPU, jobs inside the root | Proposed; one decision for Oliver |
+| [SU-02](tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | Preprocessing runs on the trainers: audio from MP4, MediaPipe's GL library, InsightFace on the GPU, jobs inside the root | Approved; in progress |
