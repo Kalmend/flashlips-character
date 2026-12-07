@@ -7,7 +7,7 @@
 | **Related** | [EX-20](../../../experiments/tickets/EX-20-an-fp16-vae/README.md) (the VAE's precision) |
 | **Baseline** | `dev` @ `c15d78d` |
 | **Estimate** | Half a day, and a few dollars of instance time |
-| **Status** | In progress (2026-12-07), agent: the L40S measured (g6e.xlarge's 4 vCPUs emulated), cost table and `l40s.yaml` drafted; g7e.2xlarge not measured (no capacity in us-east-1b); Trainer-2 left on g6e.2xlarge until Oliver picks the type |
+| **Status** | Done (2026-12-07). Oliver chose the L40S on g6e.2xlarge for **both** trainers (waiting for capacity when needed is acceptable to him) and adopted `l40s.yaml`, with validation every N epochs added before EX-02. g7e.2xlarge not measured: no capacity in us-east-1b |
 
 ## Motivation
 
@@ -120,6 +120,6 @@ A scarce type has a cost the table does not show: when the idle watchdog stops t
 
 ## Done when
 
-- [ ] A table of samples/s, $/h and cost per 50-epoch run for the T4 host, g6e and g7e is recorded here. (The T4 host and the L40S are; g7e is not measured: no capacity.)
-- [ ] Trainer-2's type is chosen and recorded, along with the quota it uses. (Oliver picks; Trainer-2 runs as g6e.2xlarge meanwhile, 8 vCPUs.)
-- [ ] A training config for that type is committed. (`l40s.yaml` drafted.)
+- [x] A table of samples/s, $/h and cost per 50-epoch run for the T4 host, g6e and g7e is recorded here. (The T4 host and the L40S are; g7e is not measured: no capacity.)
+- [x] Trainer-2's type is chosen and recorded, along with the quota it uses. g6e.2xlarge for both trainers (Oliver, 2026-12-07): 8 vCPUs each, 16 of the 96-vCPU G/VT quota. Trainer-1 changes after its current job.
+- [x] A training config for that type is committed: `l40s.yaml` (batch 16, accumulation 1), adopted by Oliver.
