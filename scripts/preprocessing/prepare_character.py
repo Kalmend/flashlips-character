@@ -332,19 +332,16 @@ Examples:
     console.print("[bold]Processing videos...[/bold]\n")
     stats_dict: Dict[str, ProcessingStats] = {}
     
+    # A video that fails (no face model, unreadable audio, ...) stops the run: a character
+    # missing part of its data would only fail validation at the end, or training later.
     for video in videos:
         console.print(f"[bold blue]Processing: {video.name}[/bold blue]")
-        try:
-            stats = pipeline.process_video(
-                str(video),
-                max_frames=args.max_frames,
-                skip_audio=args.skip_audio,
-            )
-            stats_dict[str(video)] = stats
-        except Exception as e:
-            console.print(f"[red]Error processing {video.name}: {e}[/red]")
-            if args.verbose:
-                console.print_exception()
+        stats = pipeline.process_video(
+            str(video),
+            max_frames=args.max_frames,
+            skip_audio=args.skip_audio,
+        )
+        stats_dict[str(video)] = stats
     
     if stats_dict:
         display_results(stats_dict)

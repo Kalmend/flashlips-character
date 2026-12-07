@@ -19,6 +19,7 @@ from pathlib import Path
 from .ec2_config import (
     HOST_FILES_DIR,
     HOST_REPORT_SCRIPT,
+    PREPROCESSING_ENV_SCRIPT,
     LAUNCH_SCRIPT,
     NVIDIA_DRIVER_BRANCH,
     PYTHON_VERSION,
@@ -414,6 +415,21 @@ def check_torch(target: SshTarget, layout: RemoteLayout, expected_gpus: int) -> 
             "This GPU needs a torch build for a newer CUDA (the index URL in requirements.cuda.txt)."
         )
     return info
+
+
+def prepare_preprocessing_env(target: SshTarget, layout: RemoteLayout, timeout: float = 1800) -> str:
+    """Make the venv ready for preprocessing and check it; return the script's report.
+
+    Runs host_files/preprocessing_env.py, which unpacks MediaPipe's GL library under
+    ROOT/tools/gl, swaps the CPU onnxruntime that insightface pulls in for onnxruntime-gpu,
+    fetches the FaceLandmarker model, then checks audio decoding, MediaPipe and InsightFace
+    on the GPU. It runs after every requirements install, which brings the CPU onnxruntime
+    back. Raises (through target.run) when a check fails.
+    """
+    script = f"{layout.setup}/{PREPROCESSING_ENV_SCRIPT}"
+    command = (f"mkdir -p {shlex.quote(layout.setup)} && cat > {shlex.quote(script)} && "
+               f"{layout.python} {shlex.quote(script)} {shlex.quote(layout.root)}")
+    return target.run(command, input=_host_file(PREPROCESSING_ENV_SCRIPT), timeout=timeout).stdout
 
 
 # ---------------------------------------------------------------------------

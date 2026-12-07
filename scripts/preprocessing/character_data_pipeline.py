@@ -27,11 +27,22 @@ import numpy as np
 from tqdm import tqdm
 
 from ..data.config import CONFIG, FILES
+from ..models.config import AUDIO_PREDICTOR_CONFIG
 from .face_extraction import FaceExtractor
-from .audio_features import MelExtractor
+from .audio_features import MelExtractor, load_audio
 from .reference_selection import select_diverse_references
 
 logger = logging.getLogger(__name__)
+
+
+def _audio_failure(video_path: Path, error: object) -> RuntimeError:
+    """The error raised when a video's audio cannot be read: a character needs its audio."""
+    return RuntimeError(
+        f"Audio extraction failed for {video_path}: {error}. Without it the character has no "
+        "mel spectrograms and no Stage 2 waveform. Check that the file has an audio track "
+        "(ffprobe, or av.open(path).streams.audio in Python) and that PyAV is installed "
+        "(pip install -r requirements.txt), then run prepare_character again with --clean."
+    )
 
 
 @dataclass
@@ -454,16 +465,18 @@ class CharacterDataPipeline:
         
         Note: Mel extraction uses effective_fps for backward compatibility,
         but raw audio uses target_fps for Stage 2 consistency.
+
+        Raises:
+            RuntimeError: the video's audio cannot be read.
         """
         logger.info("Extracting audio features...")
         audio_result = self.mel_extractor.extract_from_video(
             str(video_path),
             target_fps=effective_fps
         )
-        
+
         if not audio_result.success:
-            logger.error(f"Audio extraction failed: {audio_result.error_message}")
-            return
+            raise _audio_failure(video_path, audio_result.error_message)
         
         # Full mel features for all video frames
         full_mel_features = audio_result.mel_features
@@ -518,27 +531,24 @@ class CharacterDataPipeline:
         - timestamp for source_idx=4: 4/30 = 0.133s (original video timebase)
         
         Saves: audio/waveform_16khz.npy - (N_frames, samples_per_frame) float32
-        
+
         Args:
             video_path: Path to source video
             effective_fps: Output FPS after frame skipping (for audio segment duration)
             original_fps: Original video FPS (for timestamp calculation)
             source_indices: Frame indices in original video (at original_fps timing)
+
+        Raises:
+            RuntimeError: the video's audio cannot be read.
         """
-        try:
-            import librosa
-        except ImportError:
-            logger.warning("librosa not installed, skipping raw audio extraction")
-            return
-        
         logger.info("Extracting raw audio waveform...")
-        
+
+        # The Stage 2 model's sample rate
+        sr = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
         try:
-            # Load audio at 16kHz (Stage 2 requirement)
-            waveform, sr = librosa.load(str(video_path), sr=16000, mono=True)
-        except Exception as e:
-            logger.error(f"Failed to load audio from {video_path}: {e}")
-            return
+            waveform = load_audio(video_path, sr)
+        except (OSError, ValueError, RuntimeError) as e:
+            raise _audio_failure(video_path, e) from e
         
         # CRITICAL FPS USAGE:
         # - original_fps: Used for timestamp calculation (source_indices are in original timebase)

@@ -1,19 +1,21 @@
 """
 Audio feature extraction module for character-specific lip-sync.
 
-Provides mel spectrogram extraction aligned to video frames.
+Provides audio decoding (``load_audio``) and mel spectrogram extraction aligned to
+video frames.
 
 Usage:
-    from flash_lips.scripts.data.audio_features import MelExtractor
-    
+    from flash_lips.scripts.preprocessing.audio_features import MelExtractor, load_audio
+
     extractor = MelExtractor(n_mels=80, sample_rate=16000)
     mel_features = extractor.extract_from_video(video_path, target_fps=25.0)
+    waveform = load_audio(video_path, sample_rate=16000)
 """
 
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Tuple, Union
 
 import numpy as np
 
@@ -22,31 +24,69 @@ from ..data.config import CONFIG, VIDEO_EXTENSIONS
 logger = logging.getLogger(__name__)
 
 
+def load_audio(path: Union[str, Path], sample_rate: int) -> np.ndarray:
+    """Mono float32 samples of the first audio stream of *path* at *sample_rate* Hz.
+
+    *path* may be an audio file or a video file (MP4, MKV, ...). The stream is decoded
+    with PyAV, which bundles FFmpeg's libraries in its wheels, so no system ffmpeg is
+    needed. The channels are then averaged and the result resampled with librosa's
+    default resampler (soxr_hq): the same steps as ``librosa.load(path, sr=sample_rate,
+    mono=True)``, which gives the same samples for a WAV file.
+
+    Raises:
+        FileNotFoundError: *path* does not exist.
+        ValueError: the file has no audio stream, or its audio stream has no samples.
+        RuntimeError: FFmpeg cannot open or decode the file; FFmpeg's error is chained.
+    """
+    import av
+    import librosa
+
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Audio source not found: {path}")
+
+    planes = []
+    native_rate = None
+    try:
+        with av.open(str(path)) as container:
+            if not container.streams.audio:
+                raise ValueError(f"{path} has no audio stream")
+            stream = container.streams.audio[0]
+            # Converts the sample format only (to float planar); layout and rate are kept.
+            to_float = av.AudioResampler(format="fltp")
+            for frame in container.decode(stream):
+                if native_rate is None:
+                    native_rate = frame.sample_rate
+                planes.extend(f.to_ndarray() for f in to_float.resample(frame))
+            planes.extend(f.to_ndarray() for f in to_float.resample(None))
+    except av.error.FFmpegError as exc:
+        raise RuntimeError(f"FFmpeg cannot decode the audio of {path}: {exc}") from exc
+
+    if not planes or native_rate is None:
+        raise ValueError(f"The audio stream of {path} has no samples")
+
+    y = librosa.to_mono(np.concatenate(planes, axis=1))  # (channels, samples) -> (samples,)
+    if native_rate != sample_rate:
+        y = librosa.resample(y, orig_sr=native_rate, target_sr=sample_rate)
+    return y.astype(np.float32, copy=False)
+
+
 def _handle_audio_extraction(
     extraction_fn: Callable[[], 'AudioExtractionResult'],
     context: str,
 ) -> 'AudioExtractionResult':
     """
     Common error handling wrapper for audio extraction methods.
-    
+
     Args:
         extraction_fn: Function that performs the extraction
         context: Description for error messages (e.g., "file path/to/audio.wav")
-        
+
     Returns:
         AudioExtractionResult with success or error information
     """
     try:
         return extraction_fn()
-    except ImportError:
-        return AudioExtractionResult(
-            mel_features=np.array([]),
-            sample_rate=0,
-            n_frames=0,
-            duration_seconds=0.0,
-            success=False,
-            error_message="librosa not installed. Install with: pip install librosa"
-        )
     except Exception as e:
         logger.error(f"Failed to extract audio from {context}: {e}")
         return AudioExtractionResult(
@@ -131,17 +171,13 @@ class MelExtractor:
         
         Args:
             audio_path: Path to audio file (wav, mp3, etc.)
-            
+
         Returns:
             AudioExtractionResult with mel features
         """
         def _extract():
-            import librosa
-            
-            # Load audio file
-            y, sr = librosa.load(audio_path, sr=self.sample_rate, mono=True)
-            
-            return self._extract_mel(y, sr)
+            y = load_audio(audio_path, self.sample_rate)
+            return self._extract_mel(y, self.sample_rate)
         
         return _handle_audio_extraction(_extract, f"file {audio_path}")
     
@@ -163,13 +199,8 @@ class MelExtractor:
             AudioExtractionResult with mel features aligned to video frames
         """
         def _extract():
-            import librosa
-            
-            # Load audio from video
-            y, sr = librosa.load(video_path, sr=self.sample_rate, mono=True)
-            
-            # Extract mel spectrogram
-            result = self._extract_mel(y, sr)
+            y = load_audio(video_path, self.sample_rate)
+            result = self._extract_mel(y, self.sample_rate)
             
             if not result.success:
                 return result

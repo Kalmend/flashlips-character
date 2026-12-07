@@ -3,7 +3,7 @@
 Extract MediaPipe ARKit blendshape coefficients from pre-aligned face frames.
 
 Reads each frame from  data/characters/{character}/frames/{idx:06d}.png
-and runs MediaPipe FaceMesh (refine_landmarks=True) to obtain 52 blendshape
+and runs MediaPipe's FaceLandmarker (Task API) to obtain 52 blendshape
 coefficients per frame.
 
 Output:
@@ -13,8 +13,11 @@ Output:
     interpolation from neighbours; they are never referenced by the dataset.
 
 Detection failures are handled by interpolation from the nearest valid neighbours
-(one pass forward, one pass backward).  Any frames that cannot be recovered (all
-neighbours also failed) fall back to zeros.
+(one pass forward, one pass backward).  If any frame cannot be recovered (all
+neighbours also failed), extraction raises ValueError.
+
+Errors from MediaPipe (import, model loading, a missing system library such as
+libGLESv2.so.2 on a headless Linux host) reach the caller unchanged.
 
 Usage:
     python -m flash_lips.scripts.preprocessing.extract_blendshapes --name long_character
@@ -24,7 +27,6 @@ Usage:
 import argparse
 import json
 import logging
-import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -95,15 +97,9 @@ def extract_blendshapes(
     Returns:
         Path to the saved blendshapes.npy file.
     """
-    try:
-        import mediapipe as mp
-        from mediapipe.tasks import python as mp_python
-        from mediapipe.tasks.python import vision as mp_vision
-    except ImportError:
-        raise ImportError(
-            "mediapipe is required for blendshape extraction. "
-            "Install it with:  pip install mediapipe"
-        )
+    import mediapipe as mp
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision as mp_vision
 
     char_dir = Path(data_root) / character_name
     frames_dir = char_dir / "frames"
@@ -128,35 +124,9 @@ def extract_blendshapes(
     max_stem = max(int(p.stem) for p in frame_paths)
     logger.info(f"Extracting blendshapes for {character_name}: {N} frames (max stem={max_stem})")
 
-    # Task API (mediapipe >= 0.10) required for blendshape extraction via FaceLandmarker
-    use_task_api = hasattr(mp, "tasks")
-
-    # ------------------------------------------------------------------
-    # Task API path (FaceLandmarker) — supports blendshapes natively
-    # ------------------------------------------------------------------
-    if use_task_api:
-        try:
-            return _extract_with_task_api(
-                mp, mp_python, mp_vision,
-                frame_paths, N, max_stem, output_path, character_name
-            )
-        except Exception as exc:
-            logger.warning(
-                f"Task API extraction failed ({exc}); "
-                "blendshape extraction requires mediapipe >= 0.10 with Task API"
-            )
-
-    # ------------------------------------------------------------------
-    # Task API unavailable or failed: blendshape extraction is not possible
-    # with solutions.face_mesh (it does not expose blendshape coefficients)
-    # ------------------------------------------------------------------
-    raise RuntimeError(
-        "MediaPipe blendshape extraction requires mediapipe >= 0.10 with the "
-        "Task API and a face_landmarker model file.  "
-        "Install: pip install mediapipe>=0.10\n"
-        "Download model: "
-        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task\n"
-        "Then re-run with MEDIAPIPE_FACE_LANDMARKER_PATH pointing to that file."
+    return _extract_with_task_api(
+        mp, mp_python, mp_vision,
+        frame_paths, N, max_stem, output_path, character_name
     )
 
 
@@ -356,27 +326,23 @@ def main():
         datefmt="%H:%M:%S",
     )
 
-    try:
-        out = extract_blendshapes(
-            character_name=args.name,
-            data_root=args.data_root,
-            overwrite=args.overwrite,
-        )
-        print(f"Done: {out}")
+    # Any error propagates with its traceback (exit status 1).
+    out = extract_blendshapes(
+        character_name=args.name,
+        data_root=args.data_root,
+        overwrite=args.overwrite,
+    )
+    print(f"Done: {out}")
 
-        debug_dir = _ROOT / "output" / "debug" / "extract_blendshapes"
-        failed_path = debug_dir / f"{args.name}_failed_frames.npy"
-        failed_indices = np.load(failed_path) if failed_path.exists() else np.array([], dtype=np.int32)
-        summary = _failure_summary(failed_indices, args.name, failed_path)
-        if failed_indices.size > 0:
-            print(f"\n{summary}")
-            report_path = debug_dir / f"{args.name}_failures.txt"
-            report_path.write_text(summary)
-            logger.info(f"Failure report saved → {report_path}")
-
-    except Exception as exc:
-        logger.error(str(exc))
-        sys.exit(1)
+    debug_dir = _ROOT / "output" / "debug" / "extract_blendshapes"
+    failed_path = debug_dir / f"{args.name}_failed_frames.npy"
+    failed_indices = np.load(failed_path) if failed_path.exists() else np.array([], dtype=np.int32)
+    summary = _failure_summary(failed_indices, args.name, failed_path)
+    if failed_indices.size > 0:
+        print(f"\n{summary}")
+        report_path = debug_dir / f"{args.name}_failures.txt"
+        report_path.write_text(summary)
+        logger.info(f"Failure report saved → {report_path}")
 
 
 if __name__ == "__main__":

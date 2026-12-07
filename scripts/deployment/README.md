@@ -184,7 +184,13 @@ Under `EC2_REMOTE_ROOT` (`/home/ubuntu/flash_lips`):
 repo.git/                  bare repo: each run's snapshot commit under refs/flash-lips-runs/<run>
 venv/                      shared Python 3.12 venv from requirements.cuda.txt (uv)
 tools/  cache/             uv, uv-managed Python; uv, Hugging Face and torch caches (pretrained weights)
+tools/gl/lib/              libGLESv2.so.2 for MediaPipe, unpacked from the Ubuntu package libgles2
+                           (not installed system-wide); first on every run's LD_LIBRARY_PATH
+cache/{home,xdg,tmp,matplotlib}/  every run's HOME, XDG_CACHE_HOME, TMPDIR and MPLCONFIGDIR, so that
+                           nothing a run writes lands outside EC2_REMOTE_ROOT (InsightFace's models
+                           are in cache/home/.insightface)
 data/                      shared datasets (data/characters/<name>/...)
+data/models/               face_landmarker.task, MediaPipe's model (MEDIAPIPE_FACE_LANDMARKER_PATH)
 locks/gpu<N>.lock          per-GPU lock
 runs/<run>/code/           the run's code snapshot (PYTHONPATH via runs/<run>/pkg/flash_lips -> ../code)
 runs/<run>/output/         run.output_dir: checkpoints and TensorBoard logs

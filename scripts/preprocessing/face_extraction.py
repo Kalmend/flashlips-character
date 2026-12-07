@@ -43,6 +43,43 @@ CANONICAL_LANDMARKS_5_NORMALIZED = np.array([
     [0.65, 0.75],  # Right mouth corner
 ], dtype=np.float32)
 
+CUDA_PROVIDER = "CUDAExecutionProvider"
+CPU_PROVIDER = "CPUExecutionProvider"
+
+
+def _cuda_provider_error(detail: str) -> RuntimeError:
+    import onnxruntime as ort
+
+    return RuntimeError(
+        f"A CUDA GPU is visible, but {detail} (onnxruntime {ort.__version__}, providers "
+        f"{ort.get_available_providers()}). InsightFace would run on the CPU, several times "
+        "slower. onnxruntime-gpu must be the version requirements.txt pins (a build for "
+        "torch's CUDA 12), and the CPU package onnxruntime, which insightface pulls in, must "
+        "not overwrite its files. Fix the venv: pip uninstall -y onnxruntime, then pip install "
+        "--force-reinstall --no-deps onnxruntime-gpu==<the pinned version> (uv: uv pip "
+        "uninstall onnxruntime; uv pip install --reinstall --no-deps onnxruntime-gpu==<version>). "
+        "To run on the CPU on purpose, hide the GPU: CUDA_VISIBLE_DEVICES=\"\"."
+    )
+
+
+def onnx_providers() -> List[str]:
+    """ONNX Runtime providers for InsightFace: CUDA when this process sees a CUDA GPU.
+
+    torch is imported first: it loads the CUDA 12 runtime, cuBLAS and cuDNN from its own
+    wheels, and onnxruntime-gpu's CUDA provider uses those already loaded libraries.
+
+    Raises:
+        RuntimeError: a CUDA GPU is visible but onnxruntime has no CUDA provider.
+    """
+    import torch
+    import onnxruntime as ort
+
+    if not torch.cuda.is_available():
+        return [CPU_PROVIDER]
+    if CUDA_PROVIDER not in ort.get_available_providers():
+        raise _cuda_provider_error("this onnxruntime has no CUDA provider")
+    return [CUDA_PROVIDER, CPU_PROVIDER]
+
 
 class FaceExtractor:
     """Face detection and alignment using InsightFace.
@@ -65,7 +102,9 @@ class FaceExtractor:
             target_size: Output face crop size (square)
             det_size: Detection input size for InsightFace
             model_name: InsightFace model name (buffalo_l recommended)
-            providers: ONNX runtime providers (auto-detect if None)
+            providers: ONNX runtime providers; None picks them with onnx_providers()
+                (CUDA when a CUDA GPU is visible). The analyzer loads on first use and
+                raises RuntimeError when CUDA is requested but a model gets only the CPU.
         """
         self.target_size = target_size
         self.det_size = det_size
@@ -84,40 +123,27 @@ class FaceExtractor:
         """Lazy initialization of InsightFace analyzer."""
         if self._face_analyzer is not None:
             return
-        
-        try:
-            from insightface.app import FaceAnalysis
-            
-            # Auto-detect providers if not specified
-            providers = self._providers
-            if providers is None:
-                try:
-                    import onnxruntime as ort
-                    available = ort.get_available_providers()
-                    if 'CUDAExecutionProvider' in available:
-                        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
-                    else:
-                        providers = ['CPUExecutionProvider']
-                except ImportError:
-                    providers = ['CPUExecutionProvider']
-            
-            self._face_analyzer = FaceAnalysis(
-                name=self.model_name,
-                providers=providers,
+
+        providers = self._providers if self._providers is not None else onnx_providers()
+        from insightface.app import FaceAnalysis
+
+        analyzer = FaceAnalysis(name=self.model_name, providers=providers)
+        analyzer.prepare(ctx_id=0, det_size=self.det_size)
+
+        # onnxruntime falls back to the CPU, with only a log line, when the CUDA provider
+        # cannot load its libraries; each session reports what it really got.
+        if CUDA_PROVIDER in providers:
+            on_cpu = sorted(
+                name for name, model in analyzer.models.items()
+                if CUDA_PROVIDER not in model.session.get_providers()
             )
-            self._face_analyzer.prepare(ctx_id=0, det_size=self.det_size)
-            
-            logger.info(f"InsightFace analyzer loaded with providers: {providers}")
-            
-        except ImportError as e:
-            logger.error(f"InsightFace not installed: {e}")
-            raise RuntimeError(
-                "InsightFace is required for face extraction. "
-                "Install with: pip install insightface onnxruntime-gpu"
-            )
-        except Exception as e:
-            logger.error(f"Failed to initialize InsightFace: {e}")
-            raise
+            if on_cpu:
+                raise _cuda_provider_error(
+                    f"InsightFace's models {on_cpu} could not load the CUDA provider"
+                )
+
+        self._face_analyzer = analyzer
+        logger.info(f"InsightFace analyzer loaded with providers: {providers}")
     
     @property
     def face_analyzer(self):
@@ -147,10 +173,12 @@ class FaceExtractor:
                 face_crop=None, landmarks=None, transform=None,
                 bbox=None, confidence=0.0, success=False
             )
-        
+
+        # Loaded outside the per-frame error handling: a model that cannot load stops the run
+        analyzer = self.face_analyzer
         try:
             # Detect faces
-            faces = self.face_analyzer.get(frame)
+            faces = analyzer.get(frame)
             
             if not faces:
                 return FaceExtractionResult(

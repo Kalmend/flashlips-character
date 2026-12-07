@@ -708,6 +708,16 @@ class TestHostOps:
         with pytest.raises(RuntimeError, match="sees 1 GPUs, nvidia-smi sees 4"):
             ec2_host.check_torch(self._torch_target(), RemoteLayout("/r"), expected_gpus=4)
 
+    def test_prepare_preprocessing_env_sends_the_script_and_runs_it_on_the_root(self):
+        target = MagicMock()
+        target.run.return_value = subprocess.CompletedProcess("", 0, stdout="CHECK audio ok\n")
+        out = ec2_host.prepare_preprocessing_env(target, RemoteLayout("/r"))
+        command = target.run.call_args.args[0]
+        assert out == "CHECK audio ok\n"
+        assert f"cat > /r/setup/{ec2_config.PREPROCESSING_ENV_SCRIPT}" in command
+        assert command.endswith(f"/r/setup/{ec2_config.PREPROCESSING_ENV_SCRIPT} /r")
+        assert target.run.call_args.kwargs["input"] == ec2_host._host_file(ec2_config.PREPROCESSING_ENV_SCRIPT)
+
     def test_requirements_hash_ignores_line_endings(self, tmp_path):
         for name in ec2_config.REQUIREMENTS_FILES:
             (tmp_path / name).write_bytes(b"torch==2.9.1\r\n")

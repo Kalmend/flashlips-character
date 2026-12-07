@@ -1,5 +1,5 @@
 # Character-Specific Lip-Sync System Requirements
-# For tickets C1-1, C1-2, C1-3: Data Preparation, Lips Encoder, Visual Editor
+# Data preparation, lips encoder, visual editor and audio predictor
 
 # NOTE (CUDA / Windows):
 # - This file is intentionally "portable" (CPU or CUDA).
@@ -20,26 +20,38 @@ torchaudio>=2.0.0
 # Audio processing
 librosa>=0.10.0
 soundfile>=0.12.0
+# Decodes the audio track of videos (MP4 etc.); its wheels bundle FFmpeg's libraries, so no
+# system ffmpeg is needed (librosa >= 1.0 reads only what libsndfile reads: not MP4)
+av>=12.0
 
 # Face detection and analysis
 insightface>=0.7.3
-onnxruntime-gpu>=1.15.0  # Use onnxruntime for CPU-only systems
+# onnxruntime-gpu 1.26.0 is the last PyPI build for CUDA 12, the CUDA of the torch wheels in
+# requirements.cuda.txt (1.27 and later need CUDA 13). Its CUDA provider uses the CUDA 12
+# runtime, cuBLAS and cuDNN that torch loads (face_extraction imports torch first).
+onnxruntime-gpu==1.26.0
+# insightface requires the CPU package onnxruntime, which installs into the same onnxruntime/
+# directory: pinned to the same version so their shared files match. The GPU build must be the
+# one installed last; when the CUDA provider is missing, reinstall it:
+#   pip uninstall -y onnxruntime && pip install --force-reinstall --no-deps onnxruntime-gpu==1.26.0
+# (ec2 setup does this on the EC2 hosts.)
+onnxruntime==1.26.0
 
-# CUDA support (cuDNN/cuBLAS for onnxruntime-gpu)
-# NOTE: On Windows, you must add the DLL paths to PATH before running:
-#   export PATH="$VIRTUAL_ENV/lib/site-packages/nvidia/cudnn/bin:$VIRTUAL_ENV/lib/site-packages/nvidia/cublas/bin:$PATH"
+# cuDNN/cuBLAS wheels for CUDA 12 (on Linux torch requires them anyway; activate_cuda.sh puts
+# their DLL folders on PATH on Windows, which preprocessing does not need: it loads torch's)
 nvidia-cudnn-cu12>=9.0.0
 nvidia-cublas-cu12>=12.0.0
 
-# VAE and diffusion models (C1-3: Visual Editor)
+# VAE and diffusion models (visual editor)
 diffusers>=0.25.0
 transformers>=4.35.0  # Required by diffusers
 accelerate>=0.24.0    # Optional, for faster VAE loading
 
-# MediaPipe — blendshape extraction (Track A D3 fix: expression encoder)
+# MediaPipe — blendshape extraction (expression encoder). On Linux it needs libGLESv2.so.2
+# (Ubuntu package libgles2) even on the CPU; the EC2 hosts get it under EC2_REMOTE_ROOT/tools/gl.
 mediapipe>=0.10.0
 
-# Face recognition for VGGFace identity loss (C1-3: Visual Editor)
+# Face recognition for VGGFace identity loss (visual editor)
 facenet-pytorch>=2.5.0
 
 # Progress and logging
@@ -54,7 +66,7 @@ scikit-learn>=1.3.0
 # binaries and does not depend on pkg_resources (broken on newer pip/setuptools).
 webrtcvad-wheels>=2.0.10
 
-# Training utilities (C1-3: Visual Editor training)
+# Training utilities
 tensorboard>=2.15.0
 
 # Testing

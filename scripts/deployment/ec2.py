@@ -47,6 +47,7 @@ from .ec2_host import (
     install_watchdog,
     kill_run,
     launch_run,
+    prepare_preprocessing_env,
     requirements_hash,
     venv_requirements_hash,
     wait_for_ssh,
@@ -370,6 +371,7 @@ def cmd_setup(args: argparse.Namespace) -> None:
     before, after = ensure_driver(target)
     installed = ensure_python_env(target, layout, LOCAL_ROOT)
     torch_info = check_torch(target, layout, expected_gpus=after.gpu_count)
+    print(prepare_preprocessing_env(target, layout).rstrip())
     print(f"\n{args.host} is set up.")
     print(f"  kernel {after.kernel}; NVIDIA driver {before.version} -> {after.version}; {after.gpu_count} GPUs")
     print(f"  torch {torch_info['torch']} (CUDA {torch_info['cuda']}) sees {torch_info['gpus']} GPUs: "

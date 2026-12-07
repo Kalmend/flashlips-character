@@ -69,6 +69,7 @@ WATCHDOG_SERVICE = "flash-lips-idle-watchdog.service"
 WATCHDOG_TIMER = "flash-lips-idle-watchdog.timer"
 LAUNCH_SCRIPT = "flash-lips-launch.sh"
 HOST_REPORT_SCRIPT = "host_report.py"
+PREPROCESSING_ENV_SCRIPT = "preprocessing_env.py"
 
 # Requirements the shared venv is built from, hashed to tell whether a run's code
 # needs a different venv than the host has.

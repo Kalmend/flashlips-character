@@ -15,7 +15,10 @@
 #
 # The run's processes get FLASH_LIPS_RUN=RUN (the idle watchdog's sign of a training run),
 # CUDA_VISIBLE_DEVICES=<the GPUs>, PYTHONPATH=ROOT/runs/RUN/pkg (pkg/flash_lips links to
-# ../code, so `flash_lips` imports the run's own code) and the host's shared model caches.
+# ../code, so `flash_lips` imports the run's own code), the host's shared model caches, and
+# HOME, XDG_CACHE_HOME, TMPDIR and MPLCONFIGDIR under ROOT/cache, so that nothing they write
+# lands outside ROOT. LD_LIBRARY_PATH starts with ROOT/tools/gl/lib, where setup unpacks the
+# GL library MediaPipe needs (libGLESv2.so.2) without installing it system-wide.
 #
 # Writes in ROOT/runs/RUN: gpu (the indices, comma-separated), started_at, pid (the run's
 # process group), train.log, and when COMMAND ends: exit_code, finished_at.
@@ -154,6 +157,14 @@ export PYTHONPATH="$RUN_DIR/pkg"
 export PYTHONUNBUFFERED=1
 export HF_HOME="$ROOT/cache/huggingface"
 export TORCH_HOME="$ROOT/cache/torch"
+export MEDIAPIPE_FACE_LANDMARKER_PATH="$ROOT/data/models/face_landmarker.task"
+# The home directory holds InsightFace's models (~/.insightface) and fontconfig's cache
+export HOME="$ROOT/cache/home"
+export XDG_CACHE_HOME="$ROOT/cache/xdg"
+export TMPDIR="$ROOT/cache/tmp"
+export MPLCONFIGDIR="$ROOT/cache/matplotlib"
+mkdir -p "$HOME" "$XDG_CACHE_HOME" "$TMPDIR" "$MPLCONFIGDIR"
+export LD_LIBRARY_PATH="$ROOT/tools/gl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 # setsid: the run gets its own process group (pid), so `kill -- -<pid>` reaches the
 # trainer and its DataLoader workers. The TERM/INT trap lets the wrapper record the exit
