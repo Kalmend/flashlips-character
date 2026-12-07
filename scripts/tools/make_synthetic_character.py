@@ -10,6 +10,7 @@ Layout written (as VisualEditorDataset reads it):
     <out>/<name>/frames/000000.png ...         256x256 RGB
     <out>/<name>/landmarks/landmarks.npy        (N, 106, 2) float32
     <out>/<name>/landmarks/blendshapes.npy      (N, 52) float32
+    <out>/<name>/landmarks/blendshapes_names.json  column names (MediaPipe's order)
     <out>/<name>/stage1/splits/{train,val,test}.txt
     <out>/<name>/stage1/reference_pool/reference_indices.txt
 
@@ -18,6 +19,7 @@ Usage:
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import cv2
@@ -30,6 +32,22 @@ _SIZE = PIPELINE_CONFIG.DEFAULT_FACE_SIZE
 _VAL_FRACTION = 0.1
 _REFERENCE_COUNT = 8
 _MOUTH_CENTER = (128, 182)
+
+# MediaPipe FaceLandmarker's blendshape names, in its order (extract_blendshapes.py
+# writes the same list, read from the model, next to blendshapes.npy)
+MEDIAPIPE_BLENDSHAPE_NAMES = [
+    "_neutral", "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft",
+    "browOuterUpRight", "cheekPuff", "cheekSquintLeft", "cheekSquintRight", "eyeBlinkLeft",
+    "eyeBlinkRight", "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight",
+    "eyeLookOutLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight", "eyeSquintLeft",
+    "eyeSquintRight", "eyeWideLeft", "eyeWideRight", "jawForward", "jawLeft", "jawOpen",
+    "jawRight", "mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft",
+    "mouthFrownRight", "mouthFunnel", "mouthLeft", "mouthLowerDownLeft", "mouthLowerDownRight",
+    "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight", "mouthRollLower",
+    "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper", "mouthSmileLeft", "mouthSmileRight",
+    "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight",
+    "noseSneerLeft", "noseSneerRight",
+]
 
 
 def _landmarks(opening: float) -> np.ndarray:
@@ -86,6 +104,7 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Pat
         cv2.imwrite(str(frames_dir / FILES.FRAME_PATTERN.format(i)), img[:, :, ::-1])
     np.save(landmarks_dir / FILES.LANDMARKS_FILE, landmarks)
     np.save(landmarks_dir / "blendshapes.npy", blendshapes)
+    (landmarks_dir / FILES.BLENDSHAPE_NAMES_FILE).write_text(json.dumps(MEDIAPIPE_BLENDSHAPE_NAMES, indent=2))
 
     indices = np.arange(frames)
     n_val = max(2, int(frames * _VAL_FRACTION))

@@ -132,7 +132,8 @@ def load_character_models(
     le_path = _pick_lips_encoder(checkpoint_dir)
 
     logger.info(f"Visual editor  ({editor_type}): {ve_path.name}")
-    logger.info(f"Lips encoder:  {le_path.name}")
+    encoder_weights = "EMA" if "_ema_" in le_path.name else "live"
+    logger.info(f"Lips encoder:  {le_path.name} ({encoder_weights} weights)")
 
     ve_ckpt = _load_ve_checkpoint(ve_path, device=device, load_optimizer=False)
     visual_editor = ve_ckpt.model

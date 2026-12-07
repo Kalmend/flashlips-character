@@ -129,36 +129,6 @@ def corrupt_reference_mouth(
     return ref_frame * (1.0 - ref_mask) + blurred * ref_mask
 
 
-def encode_where_inexact(
-    visual_editor: torch.nn.Module,
-    images: torch.Tensor,
-    stored: Optional[torch.Tensor],
-    exact: Optional[torch.Tensor],
-) -> torch.Tensor:
-    """VAE latents of `images`: the stored latent where it is exact, a fresh encode elsewhere.
-
-    Args:
-        visual_editor: provides encode().
-        images:        (B, 3, H, W) images in [0, 1].
-        stored:        (B, 4, h, w) pre-computed latents, or None to encode every row.
-        exact:         (B,) bool CPU tensor, True where `stored` is the latent of `images`.
-                       On the CPU, picking the rows to encode needs no GPU sync.
-    """
-    if stored is None:
-        return visual_editor.encode(images, deterministic=True)
-    if exact is None:
-        raise ValueError("stored latents need their per-row `exact` flags")
-    redo = torch.nonzero(~exact.bool()).flatten()
-    if redo.numel() == 0:
-        return stored
-    if redo.numel() == exact.numel():
-        return visual_editor.encode(images, deterministic=True)
-    rows = redo.to(images.device)
-    latents = stored.clone()
-    latents[rows] = visual_editor.encode(images[rows], deterministic=True).to(latents.dtype)
-    return latents
-
-
 class TrainingStrategy(ABC):
     """Abstract base class for training strategies."""
 
@@ -182,7 +152,6 @@ class TrainingStrategy(ABC):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
-        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
@@ -206,13 +175,20 @@ class TrainingStrategy(ABC):
             z_ref:           Pre-computed VAE latent of ref_frame.
             z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_mask), the
                              editor input of cross-reconstruction.
-            z_cross_input_exact: (B,) bool CPU tensor: True where z_cross_input is exactly
-                             that latent. Rows that are not are encoded from the image.
 
         Returns:
             Dictionary of losses including 'total'.
         """
         pass
+
+    def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
+        """Losses of one validation batch (same arguments as compute_losses).
+
+        A validation pass must measure the same thing in every epoch, so that the
+        best checkpoint is chosen by comparing like with like. For a single strategy
+        that is its training loss.
+        """
+        return self.compute_losses(**kwargs)
 
     @abstractmethod
     def get_description(self) -> str:
@@ -286,7 +262,6 @@ class SelfReconStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
-        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         # ColorJitter applied to GT before extracting z_lips (FlashLips Appendix A.1):
         # breaks any z_lips→colour association. Loss compares against ORIGINAL gt_frame.
@@ -379,7 +354,6 @@ class CrossReconStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
-        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         gt_for_lips = apply_color_jitter(
             gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
@@ -399,9 +373,9 @@ class CrossReconStrategy(TrainingStrategy):
             if z_ref is None:
                 z_ref = visual_editor.encode(ref_frame, deterministic=True)
             ref_frame_masked = ref_frame * (1.0 - ref_mask)
-            z_ref_masked = encode_where_inexact(
-                visual_editor, ref_frame_masked, z_cross_input, z_cross_input_exact
-            )
+            z_ref_masked = z_cross_input
+            if z_ref_masked is None:
+                z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
 
         out = visual_editor(
             ref_frame_masked,
@@ -440,13 +414,26 @@ class AlternatingStrategy(TrainingStrategy):
     Epoch rotation via (batch_idx + epoch) % cycle ensures every frame
     participates in both strategies over two epochs regardless of dataset order.
 
+    Validation measures both halves on every batch and reports them apart
+    ('self_*', 'cross_*'); the unprefixed losses are their mean, the same 1:1 mix
+    in every epoch, warmup included.
+
     Args:
-        warmup_epochs: epochs of pure self-recon before alternating starts (default 0)
+        warmup_epochs:       epochs of pure self-recon before alternating starts (default 0)
+        sigma_max:           reference-blur sigma_max of the self-recon half
+        corrupt_probability: reference-blur probability of the self-recon half
     """
 
-    def __init__(self, warmup_epochs: int = 0):
+    def __init__(
+        self,
+        warmup_epochs: int = 0,
+        sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
+        corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
+    ):
         super().__init__()
-        self.self_strategy = SelfReconStrategy()
+        self.self_strategy = SelfReconStrategy(
+            sigma_max=sigma_max, corrupt_probability=corrupt_probability,
+        )
         self.cross_strategy = CrossReconStrategy()
         self.warmup_epochs = warmup_epochs
 
@@ -469,7 +456,6 @@ class AlternatingStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
-        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         kwargs = dict(
             batch_idx=batch_idx,
@@ -489,7 +475,6 @@ class AlternatingStrategy(TrainingStrategy):
             z_gt_masked=z_gt_masked,
             z_ref=z_ref,
             z_cross_input=z_cross_input,
-            z_cross_input_exact=z_cross_input_exact,
         )
 
         if epoch < self.warmup_epochs:
@@ -500,9 +485,19 @@ class AlternatingStrategy(TrainingStrategy):
             return self.self_strategy.compute_losses(**kwargs)
         return self.cross_strategy.compute_losses(**kwargs)
 
+    def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
+        """Both halves on every batch: 'self_*' and 'cross_*', and their mean unprefixed."""
+        self_losses = self.self_strategy.compute_losses(**kwargs)
+        cross_losses = self.cross_strategy.compute_losses(**kwargs)
+        losses = {key: (self_losses[key] + cross_losses[key]) / 2 for key in self_losses}
+        losses.update({f"self_{key}": value for key, value in self_losses.items()})
+        losses.update({f"cross_{key}": value for key, value in cross_losses.items()})
+        return losses
+
     def get_description(self) -> str:
         return (
-            f"Alternating 1:1 self/cross (warmup_epochs={self.warmup_epochs})"
+            f"Alternating 1:1 self/cross (warmup_epochs={self.warmup_epochs}; "
+            f"self half: {self.self_strategy.get_description()})"
         )
 
 
@@ -513,10 +508,11 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
     Args:
         strategy_name: One of "self_recon", "alternating".
         **kwargs:
-            sigma_max (float):          Max blur sigma for reference corruption.
-                                        0 = disabled (pure paper self-recon).
-            corrupt_probability (float): Probability of applying corruption each batch.
-                                        0 = disabled.
+            sigma_max (float):          Max blur sigma for reference corruption, in
+                                        "self_recon" and in the self-recon half of
+                                        "alternating". 0 = disabled (pure paper self-recon).
+            corrupt_probability (float): Probability of applying corruption each batch
+                                        (both strategies). 0 = disabled.
             warmup_epochs (int):        Epochs of pure self-recon before alternating
                                         starts. Only used by "alternating" (default 0).
 
@@ -529,17 +525,19 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
             f"Unknown strategy: {strategy_name!r}. Choose from {_valid}"
         )
 
+    corruption = dict(
+        sigma_max=kwargs.get("sigma_max", VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX),
+        corrupt_probability=kwargs.get(
+            "corrupt_probability", VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY
+        ),
+    )
     if strategy_name == "alternating":
         strategy: TrainingStrategy = AlternatingStrategy(
             warmup_epochs=kwargs.get("warmup_epochs", 0),
+            **corruption,
         )
     else:
-        strategy = SelfReconStrategy(
-            sigma_max=kwargs.get("sigma_max", VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX),
-            corrupt_probability=kwargs.get(
-                "corrupt_probability", VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY
-            ),
-        )
+        strategy = SelfReconStrategy(**corruption)
     logger.info(f"Training strategy: {strategy.get_description()}")
     return strategy
 

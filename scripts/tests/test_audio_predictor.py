@@ -5,6 +5,8 @@ Tests cover:
 - Mel spectrogram encoder
 - Audio CNN encoder
 - Temporal predictor with flow matching
+- Causality: no output depends on audio more than LOOKAHEAD_FRAMES ahead, and a clip run in
+  chunks (with context) gives the output of one pass
 - Integration tests
 - Performance benchmarks
 
@@ -176,17 +178,18 @@ class TestAudioToLipsPredictor:
         assert not torch.allclose(v1, v2, atol=1e-4)
     
     def test_predictor_causal(self, predictor):
-        """Test no future information leakage (causal padding)."""
-        # This is tested implicitly by TemporalConvBlock
-        # which uses causal padding
+        """Changing the features from frame 30 on changes no earlier output."""
+        predictor.eval()
         audio_features = torch.randn(1, 50, 256)
         z_t = torch.randn(1, 50, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
         t = torch.tensor([0.5])
-        
-        v = predictor(audio_features, z_t, t)
-        
-        # Output temporal dimension should match input
+        later = audio_features.clone()
+        later[:, 30:] = torch.randn(1, 20, 256)
+        with torch.no_grad():
+            v, v_later = predictor(audio_features, z_t, t), predictor(later, z_t, t)
         assert v.shape[1] == audio_features.shape[1]
+        assert torch.equal(v[:, :30], v_later[:, :30])
+        assert not torch.equal(v[:, 30:], v_later[:, 30:])
     
     def test_predictor_sample_shape(self, predictor):
         """Test sample() output matches forward output shape."""
@@ -413,14 +416,16 @@ class TestTemporalConvBlock:
     """Test temporal convolution block."""
     
     def test_temporal_conv_causal(self):
-        """Test causal padding (no future leakage)."""
+        """Changing the input from step 30 on changes no earlier output step."""
         block = TemporalConvBlock(channels=128, kernel_size=3, dilation=1)
+        block.eval()
         x = torch.randn(2, 128, 50)
-        
-        out = block(x)
-        
-        # Output should have same temporal dimension
+        later = x.clone()
+        later[:, :, 30:] = torch.randn(2, 128, 20)
+        with torch.no_grad():
+            out, out_later = block(x), block(later)
         assert out.shape == x.shape
+        assert torch.equal(out[:, :, :30], out_later[:, :, :30])
     
     def test_temporal_conv_residual(self):
         """Test residual connection."""
@@ -433,6 +438,73 @@ class TestTemporalConvBlock:
         # With zero input, output should be close to zero due to residual
         # (though not exactly zero due to normalization)
         assert out.abs().mean() < 1.0
+
+
+# ============================================================================
+# Causality of the whole Stage 2 model (waveform → velocity)
+# ============================================================================
+
+_SAMPLES_PER_FRAME = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE // AUDIO_PREDICTOR_CONFIG.VIDEO_FPS
+_LOOKAHEAD = AUDIO_PREDICTOR_CONFIG.LOOKAHEAD_FRAMES
+# Frames of past audio an output frame can depend on: the TCN's receptive field (two
+# convolutions per block) plus a margin for the audio encoder's convolutions and mel window
+_PAST_CONTEXT = (
+    2 * (AUDIO_PREDICTOR_CONFIG.KERNEL_SIZE - 1) * (2 ** AUDIO_PREDICTOR_CONFIG.N_LAYERS - 1) + 4
+)
+
+
+class TestStage2Causality:
+    """The pipeline's output frame k depends on no audio after the first 10 ms of frame
+    k + LOOKAHEAD_FRAMES, and not on how the audio is cut into chunks."""
+
+    @pytest.fixture
+    def pipeline(self):
+        torch.manual_seed(0)
+        return AudioPipeline(
+            audio_encoder=AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
+        ).eval()
+
+    @staticmethod
+    def _velocity(pipeline, waveform, z_t, t):
+        with torch.no_grad():
+            return pipeline.predictor(pipeline.audio_encoder(waveform), z_t, t)
+
+    def test_perturbing_audio_changes_no_earlier_output(self, pipeline):
+        frames = 100
+        waveform = 0.1 * torch.randn(1, frames * _SAMPLES_PER_FRAME)
+        z_t = torch.randn(1, frames, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
+        t = torch.tensor([0.5])
+        base = self._velocity(pipeline, waveform, z_t, t)
+        assert base.shape[1] == frames
+        for cut in (20, 47, 60, 83):
+            perturbed = waveform.clone()
+            perturbed[:, cut * _SAMPLES_PER_FRAME:] += 0.1 * torch.randn_like(
+                perturbed[:, cut * _SAMPLES_PER_FRAME:]
+            )
+            changed = (self._velocity(pipeline, perturbed, z_t, t) - base).abs().amax(-1)[0] > 0
+            first_changed = int(torch.nonzero(changed)[0])
+            # No earlier frame changes, and LOOKAHEAD_FRAMES is not larger than it needs to be
+            assert first_changed == cut - _LOOKAHEAD, cut
+
+    def test_chunks_with_context_give_the_one_pass_output(self, pipeline):
+        chunk_lengths = [37, 50, 13, 100, 80, 120]
+        frames = sum(chunk_lengths)
+        waveform = 0.1 * torch.randn(1, frames * _SAMPLES_PER_FRAME)
+        z_t = torch.randn(1, frames, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
+        t = torch.tensor([0.5])
+        one_pass = self._velocity(pipeline, waveform, z_t, t)
+
+        start = 0
+        for length in chunk_lengths:
+            end = start + length
+            # The chunk plus the past it depends on and the look-ahead, within the clip
+            first, last = max(0, start - _PAST_CONTEXT), min(frames, end + _LOOKAHEAD)
+            window = waveform[:, first * _SAMPLES_PER_FRAME:last * _SAMPLES_PER_FRAME]
+            chunked = self._velocity(pipeline, window, z_t[:, first:last], t)
+            torch.testing.assert_close(
+                chunked[:, start - first:end - first], one_pass[:, start:end], rtol=1e-5, atol=1e-5,
+            )
+            start = end
 
 
 # ============================================================================

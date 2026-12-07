@@ -10,6 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from typing import Optional, Generator
 
+from .audio_encoder import TimeStepLayerNorm
 from .config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 
 
@@ -17,7 +18,8 @@ class TemporalConvBlock(nn.Module):
     """
     Single temporal convolution block with dilation.
     
-    Uses causal padding to prevent future information leakage.
+    Causal: the convolutions are padded on the left only and the normalisation is
+    per time step, so an output frame depends on no later input frame.
     """
     
     def __init__(
@@ -50,8 +52,8 @@ class TemporalConvBlock(nn.Module):
             padding=self.padding, dilation=dilation
         )
         
-        self.norm1 = nn.GroupNorm(32, channels)
-        self.norm2 = nn.GroupNorm(32, channels)
+        self.norm1 = TimeStepLayerNorm(channels)
+        self.norm2 = TimeStepLayerNorm(channels)
         self.dropout = nn.Dropout(dropout)
         
     def forward(self, x: torch.Tensor) -> torch.Tensor:

@@ -178,6 +178,14 @@ class AudioPredictorConfig:
     N_LAYERS: int = 6
     KERNEL_SIZE: int = 3
     DROPOUT: float = 0.1
+
+    # Look-ahead of Stage 2, in video frames: the z_lips of frame k depends on no audio
+    # after the first 10 ms of frame k + LOOKAHEAD_FRAMES. The mel window reaches
+    # N_FFT / 2 samples past its centre and the audio encoder's convolutions are
+    # symmetric; the TCN is causal and every normalisation is per time step. The last
+    # of the three frames enters only through the tail of the mel window (a relative
+    # effect near 1e-5), so in practice the look-ahead is about two frames (80 ms).
+    LOOKAHEAD_FRAMES: int = 3
     
     # Flow matching configuration
     N_INFERENCE_STEPS: int = 10  # ODE integration steps

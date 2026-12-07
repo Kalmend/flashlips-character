@@ -43,6 +43,36 @@ from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 logger = logging.getLogger(__name__)
 
 
+def z_lips_targets(
+    lips_encoder: FlashLipsEncoder,
+    frames: torch.Tensor,
+    blendshapes: torch.Tensor,
+    mouth_masks: torch.Tensor,
+) -> torch.Tensor:
+    """The Stage 2 targets: the lips encoder's z_lips of every frame of a batch of chunks.
+
+    The mouth crop comes from the same masks the Stage 1 dataset uses, so a frame's
+    target is the z_lips the encoder computes for it in Stage 1.
+
+    Args:
+        lips_encoder: frozen lips encoder (eval mode).
+        frames:       (B, T, H, W, 3) RGB in [0, 1], as AudioPredictorDataset returns them.
+        blendshapes:  (B, T, 52).
+        mouth_masks:  (B, T, 1, H, W).
+
+    Returns:
+        (B, T, M) z_lips.
+    """
+    B, T, H, W, C = frames.shape
+    # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
+    frames_flat = frames.permute(0, 1, 4, 2, 3).reshape(B * T, C, H, W)
+    return lips_encoder(
+        blendshapes.reshape(B * T, -1),
+        frames_flat,
+        mouth_masks.reshape(B * T, 1, H, W),
+    ).view(B, T, -1)
+
+
 def train_stage2(
     character_name: str,
     data_root: Path = _ROOT / "data/characters",
@@ -198,15 +228,12 @@ def train_stage2(
             audio = batch['audio'].to(device)
             frames = batch['frames'].to(device)
             blendshapes = batch['blendshapes'].to(device)  # (B, T, 52)
-            
+            mouth_masks = batch['mouth_masks'].to(device)  # (B, T, 1, H, W)
+            B = frames.shape[0]
+
             # Get ground truth z_lips from Lips Encoder
-            B, T, H, W, C = frames.shape
-            # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
-            frames = frames.permute(0, 1, 4, 2, 3)
-            frames_flat = frames.reshape(B * T, C, H, W)
-            blendshapes_flat = blendshapes.reshape(B * T, -1)  # (B*T, 52)
             with torch.no_grad():
-                z_lips_gt = lips_encoder(blendshapes_flat, frames_flat).view(B, T, -1)
+                z_lips_gt = z_lips_targets(lips_encoder, frames, blendshapes, mouth_masks)
             t = torch.rand(B, device=device)
             
             # Forward pass
@@ -242,13 +269,9 @@ def train_stage2(
                     audio = batch['audio'].to(device)
                     frames = batch['frames'].to(device)
                     blendshapes = batch['blendshapes'].to(device)  # (B, T, 52)
-                    
-                    B, T, H, W, C = frames.shape
-                    # (B, T, H, W, C) -> (B, T, C, H, W) -> (B*T, C, H, W)
-                    frames = frames.permute(0, 1, 4, 2, 3)
-                    frames_flat = frames.reshape(B * T, C, H, W)
-                    blendshapes_flat = blendshapes.reshape(B * T, -1)  # (B*T, 52)
-                    z_lips_gt = lips_encoder(blendshapes_flat, frames_flat).view(B, T, -1)
+                    mouth_masks = batch['mouth_masks'].to(device)  # (B, T, 1, H, W)
+                    B = frames.shape[0]
+                    z_lips_gt = z_lips_targets(lips_encoder, frames, blendshapes, mouth_masks)
 
                     t = torch.rand(B, device=device)
                     v_pred, v_target = audio_pipeline(audio, z_lips_gt, t)

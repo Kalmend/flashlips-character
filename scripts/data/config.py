@@ -117,8 +117,17 @@ class FileNames:
     REFERENCE_DIR: str = "reference_pool"
     SPLITS_DIR: str = "splits"
 
+    # Pre-computed VAE latents (precompute_latents.py), one row per frame stem:
+    # the frame, the frame with its mouth zeroed, and the same two of the mirrored frame
+    LATENTS_DIR: str = "latents"
+    LATENTS_FILE: str = "latents.npy"
+    LATENTS_MASKED_FILE: str = "latents_masked.npy"
+    LATENTS_FLIPPED_FILE: str = "latents_flipped.npy"
+    LATENTS_MASKED_FLIPPED_FILE: str = "latents_masked_flipped.npy"
+
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"
+    BLENDSHAPE_NAMES_FILE: str = "blendshapes_names.json"  # column names of blendshapes.npy
     CONFIDENCES_FILE: str = "confidences.npy"
     SOURCE_INDICES_FILE: str = "source_indices.npy"  # Maps output frame → source video frame
     MEL_SPECTROGRAMS_FILE: str = "mel_spectrograms.npy"

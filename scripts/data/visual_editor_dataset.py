@@ -15,9 +15,10 @@ Run data preparation first:
     python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <name>
 """
 
+import json
 import logging
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Sequence
 
 import cv2
 import numpy as np
@@ -33,6 +34,29 @@ logger = logging.getLogger(__name__)
 
 # Seed of the reference and flip draws
 DEFAULT_RNG_SEED = 42
+
+
+def blendshape_flip_order(names: Sequence[str]) -> np.ndarray:
+    """Column order that mirrors a blendshape vector: `vector[order]` is the vector of
+    the horizontally flipped face.
+
+    Every `*Left` coefficient takes its `*Right` partner's value and the reverse
+    (mouthLeft/mouthRight, mouthSmileLeft/mouthSmileRight, eyeBlinkLeft/eyeBlinkRight, ...);
+    the others keep their place.
+
+    Raises:
+        ValueError: a `*Left` or `*Right` name has no partner.
+    """
+    index = {name: i for i, name in enumerate(names)}
+    order = np.arange(len(names))
+    for i, name in enumerate(names):
+        for side, other in (("Left", "Right"), ("Right", "Left")):
+            if name.endswith(side):
+                partner = name[: -len(side)] + other
+                if partner not in index:
+                    raise ValueError(f"Blendshape {name!r} has no {partner!r} to swap with")
+                order[i] = index[partner]
+    return order
 
 
 class VisualEditorDataset(Dataset):
@@ -51,7 +75,9 @@ class VisualEditorDataset(Dataset):
         frame_idx       integer index of this frame in the character data
 
     Random horizontal flip (p=0.5) is applied consistently to all spatial
-    tensors per FlashLips Appendix A.1.
+    tensors per FlashLips Appendix A.1. A flipped sample's blendshapes swap their
+    left/right pairs, and its pre-computed latents are the stored latents of the
+    flipped images.
 
     Args:
         character_name: Directory name under data_root.
@@ -109,6 +135,16 @@ class VisualEditorDataset(Dataset):
                 f"--name {character_name}"
             )
 
+        # --- Blendshape column names (fail fast): a flip swaps the left/right pairs ---
+        names_file = self.data_dir / "landmarks" / FILES.BLENDSHAPE_NAMES_FILE
+        if not names_file.exists():
+            raise FileNotFoundError(
+                f"Blendshape names not found: {names_file}. The flip augmentation swaps "
+                "the left/right blendshapes by name. Run: python -m "
+                f"flash_lips.scripts.preprocessing.extract_blendshapes --name {character_name}"
+            )
+        self._blendshape_flip_order = blendshape_flip_order(json.loads(names_file.read_text()))
+
         # Lazy-loaded per worker to avoid Windows pickling overhead.
         self._landmarks = None
         self._blendshapes = None
@@ -116,13 +152,25 @@ class VisualEditorDataset(Dataset):
 
         # --- Pre-computed VAE latents (optional, produced by precompute_latents.py) ---
         # When present, they replace the frozen VAE encodes of fixed frames (about a
-        # quarter of a Stage 1 step on a T4). Latents are stored un-flipped; see
-        # __getitem__ for flipped samples.
-        self._latents_full_file   = self.data_dir / "latents" / "latents.npy"
-        self._latents_masked_file = self.data_dir / "latents" / "latents_masked.npy"
-        self.has_precomputed_latents = (
-            self._latents_full_file.exists() and self._latents_masked_file.exists()
-        )
+        # quarter of a Stage 1 step on a T4). A flipped sample takes its latents from
+        # the files of the flipped frames.
+        latents_dir = self.data_dir / FILES.LATENTS_DIR
+        self._latents_full_file   = latents_dir / FILES.LATENTS_FILE
+        self._latents_masked_file = latents_dir / FILES.LATENTS_MASKED_FILE
+        self._latents_full_flipped_file   = latents_dir / FILES.LATENTS_FLIPPED_FILE
+        self._latents_masked_flipped_file = latents_dir / FILES.LATENTS_MASKED_FLIPPED_FILE
+        latent_files = [
+            self._latents_full_file, self._latents_masked_file,
+            self._latents_full_flipped_file, self._latents_masked_flipped_file,
+        ]
+        missing_latents = [f.name for f in latent_files if not f.exists()]
+        if 0 < len(missing_latents) < len(latent_files):
+            raise FileNotFoundError(
+                f"Incomplete pre-computed latents in {latents_dir}: missing {missing_latents}. "
+                "Run: python -m flash_lips.scripts.preprocessing.precompute_latents "
+                f"--name {character_name} --overwrite"
+            )
+        self.has_precomputed_latents = not missing_latents
         if self.has_precomputed_latents:
             logger.info(
                 f"Pre-computed latents found for '{character_name}' — "
@@ -134,8 +182,7 @@ class VisualEditorDataset(Dataset):
                 "Run: python -m flash_lips.scripts.preprocessing.precompute_latents "
                 f"--name {character_name}"
             )
-        self._latents_full   = None  # lazy-loaded
-        self._latents_masked = None  # lazy-loaded
+        self._latents = None  # lazy-loaded: {flipped: (full, masked)}
 
         # --- Reference pool ---
         ref_file = (
@@ -175,14 +222,24 @@ class VisualEditorDataset(Dataset):
             )
         self._landmarks = np.load(self.landmarks_file)
         self._blendshapes = np.load(self.blendshapes_file)
+        if self._blendshapes.shape[1] != len(self._blendshape_flip_order):
+            raise ValueError(
+                f"{self.blendshapes_file} has {self._blendshapes.shape[1]} columns but "
+                f"{FILES.BLENDSHAPE_NAMES_FILE} names {len(self._blendshape_flip_order)}. "
+                "Re-run extract_blendshapes."
+            )
         from ..training.mask_generator import MaskGenerator
         self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
 
         if self.has_precomputed_latents:
             # mmap avoids loading the full array on every worker — OS page cache
             # ensures data is only read from disk once across all workers.
-            self._latents_full   = np.load(self._latents_full_file,   mmap_mode='r')
-            self._latents_masked = np.load(self._latents_masked_file, mmap_mode='r')
+            def load(path: Path) -> np.ndarray:
+                return np.load(path, mmap_mode='r')
+            self._latents = {
+                False: (load(self._latents_full_file), load(self._latents_masked_file)),
+                True: (load(self._latents_full_flipped_file), load(self._latents_masked_flipped_file)),
+            }
 
     def _load_frame(self, idx: int) -> torch.Tensor:
         """Load PNG frame and return (3, H, W) tensor in [0, 1]."""
@@ -211,7 +268,8 @@ class VisualEditorDataset(Dataset):
         lips_mask = self.mask_generator.create_lips_mask(frame_idx)
 
         # Horizontal flip — FlashLips Appendix A.1: p=0.5.
-        # All spatial tensors must flip together.
+        # All spatial tensors must flip together; the blendshapes swap left and right.
+        blendshapes = self._blendshapes[frame_idx]
         flipped = self.rng.rand() < 0.5
         if flipped:
             target = torch.flip(target, dims=[-1])
@@ -220,6 +278,7 @@ class VisualEditorDataset(Dataset):
             mouth_mask = torch.flip(mouth_mask, dims=[-1])
             reference_mask = torch.flip(reference_mask, dims=[-1])
             lips_mask = torch.flip(lips_mask, dims=[-1])
+            blendshapes = blendshapes[self._blendshape_flip_order]
 
         item = {
             "target": target,
@@ -228,33 +287,25 @@ class VisualEditorDataset(Dataset):
             "mouth_mask": mouth_mask,
             "reference_mask": reference_mask,
             "lips_mask": lips_mask,
-            "blendshapes": torch.from_numpy(self._blendshapes[frame_idx]).float(),
+            "blendshapes": torch.from_numpy(np.ascontiguousarray(blendshapes)).float(),
             "frame_idx": frame_idx,
         }
 
         if self.has_precomputed_latents:
-            # Load pre-computed latents (fp16 → fp32 for training stability).
-            # Latents are stored un-flipped; when the augmentation fires they are flipped
-            # along the width, which only approximates the latent of the flipped image
-            # (BUG-03).
-            z_target   = torch.from_numpy(self._latents_full[frame_idx].copy()).float()
-            z_t_masked = torch.from_numpy(self._latents_masked[frame_idx].copy()).float()
-            z_ref_lat  = torch.from_numpy(self._latents_full[ref_idx].copy()).float()
-            z_ref_masked = torch.from_numpy(self._latents_masked[ref_idx].copy()).float()
-            if flipped:
-                z_target   = torch.flip(z_target,   dims=[-1])
-                z_t_masked = torch.flip(z_t_masked, dims=[-1])
-                z_ref_lat  = torch.flip(z_ref_lat,  dims=[-1])
-                z_ref_masked = torch.flip(z_ref_masked, dims=[-1])
-            item["z_target"]         = z_target
-            item["z_target_masked"]  = z_t_masked
-            item["z_reference"]      = z_ref_lat
-            # Latent of the reference with its mouth zeroed (reference * (1 - reference_mask)),
-            # the editor input of a cross-reconstruction sample. For an unflipped frame the
-            # stored row is the latent of exactly that image (same MaskGenerator mask, equal
-            # up to fp16 storage); a flipped one is not, so it is marked inexact and the
-            # strategy encodes the image instead.
-            item["z_reference_masked"] = z_ref_masked
-            item["z_reference_masked_exact"] = not flipped
+            # The stored VAE latents of the images above (fp16 → fp32 for training
+            # stability): a flipped sample reads the files of the flipped frames.
+            # The masked files hold the latents of frame * (1 - mouth mask), the same
+            # MaskGenerator mask, so z_reference_masked is the latent of
+            # reference * (1 - reference_mask), the editor input of a
+            # cross-reconstruction sample.
+            full, masked = self._latents[flipped]
+
+            def latent(rows: np.ndarray, idx: int) -> torch.Tensor:
+                return torch.from_numpy(rows[idx].copy()).float()
+
+            item["z_target"]           = latent(full, frame_idx)
+            item["z_target_masked"]    = latent(masked, frame_idx)
+            item["z_reference"]        = latent(full, ref_idx)
+            item["z_reference_masked"] = latent(masked, ref_idx)
 
         return item

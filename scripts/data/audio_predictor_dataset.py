@@ -8,6 +8,8 @@ Each sample is a fixed-length temporal chunk:
     audio       (chunk_samples,)   waveform at 16 kHz
     frames      (T, H, W, 3)       RGB face crops in [0, 1]
     blendshapes (T, 52)            MediaPipe ARKit coefficients per frame
+    mouth_masks (T, 1, H, W)       mouth mask per frame, as the Stage 1 dataset builds it
+                                   (the lips encoder crops the mouth from it)
 
 Chunks are built from CONTINUOUS sequences only (no temporal gaps).
 Stage 2 temporal splits (stage2/splits/) are preferred over Stage 1 random
@@ -154,6 +156,16 @@ class AudioPredictorDataset(Dataset):
         self._blendshapes = np.load(blendshapes_path)  # (N_frames, 52)
         logger.info(f"Loaded blendshapes: {self._blendshapes.shape}")
 
+        # --- Landmarks for the mouth masks (fail fast); MaskGenerator built per worker ---
+        self.landmarks_file = self.character_path / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE
+        if not self.landmarks_file.exists():
+            raise FileNotFoundError(
+                f"Landmarks not found: {self.landmarks_file}. The lips encoder crops the "
+                "mouth from the landmark mask. Run: python -m "
+                f"flash_lips.scripts.preprocessing.prepare_character --name {character_name}"
+            )
+        self.mask_generator = None
+
         # --- Build chunks from continuous sequences ---
         stride = max(1, int(self.chunk_frames * (1.0 - chunk_overlap)))
         self.chunks, continuous_seqs = create_continuous_chunks(
@@ -236,6 +248,16 @@ class AudioPredictorDataset(Dataset):
     # Dataset protocol
     # ------------------------------------------------------------------
 
+    def _mouth_mask(self, frame_idx: int) -> torch.Tensor:
+        """(1, H, W) mouth mask of a frame, built as VisualEditorDataset builds it."""
+        if self.mask_generator is None:
+            from ..training.mask_generator import MaskGenerator
+            self.mask_generator = MaskGenerator(
+                image_size=(PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
+                landmarks=np.load(self.landmarks_file),
+            )
+        return self.mask_generator.create_mouth_mask(frame_idx)
+
     def __getitem__(self, idx: int) -> dict:
         chunk = self.chunks[idx]
         frames = np.stack([self._load_frame(fi) for fi in chunk])  # (T, H, W, 3)
@@ -245,4 +267,5 @@ class AudioPredictorDataset(Dataset):
             "audio": torch.from_numpy(audio),
             "frames": torch.from_numpy(frames),
             "blendshapes": torch.from_numpy(blendshapes).float(),
+            "mouth_masks": torch.stack([self._mouth_mask(fi) for fi in chunk]),  # (T, 1, H, W)
         }

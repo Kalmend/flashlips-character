@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-02](../BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) (the other half of the z_lips mismatch), [BUG-14](../BUG-14-silent-fallbacks-against-agents-md/README.md) |
 | **Estimate** | Half a day |
-| **Status** | Open |
+| **Status** | Done (2026-12-07); the old-volume check is open |
 
 ## Motivation
 
@@ -31,5 +31,19 @@
 
 ## Done when
 
-- [ ] The three tests pass.
+- [x] The three tests pass.
 - [ ] If the old training volume still exists: `lips_encoder_ema_best.pt`'s mouth-CNN buffers are printed, confirming (`num_batches_tracked == 0`, `running_var == 1`) or ruling out that the first attempt ran with this bug.
+
+## What was done
+
+- `scripts/training/stage1_trainer.py`: `_update_ema` averages the trainable parameters and copies every buffer (BatchNorm `running_mean`, `running_var`, `num_batches_tracked`) from the live model. A live parameter or buffer with no EMA counterpart raises `KeyError`; the `_orig_mod.` prefix `torch.compile` adds is stripped before matching. Validation runs on the EMA models too (`validate_ema`, logged as `val_ema/*`). `*_ema_best.pt` is saved when the EMA validation loss improves (`best_ema_val_loss`, kept in the checkpoint for resume), and the EMA checkpoints store the EMA losses.
+- `scripts/models/character_loader.py`: the log line names the lips encoder it loaded and whether it holds EMA or live weights.
+- Tests, `scripts/tests/test_stage1_trainer.py::TestEma` (6):
+  - after training steps the EMA BatchNorm buffers equal the live ones, with `num_batches_tracked > 0`;
+  - a missing buffer raises, and so does a missing parameter;
+  - decay 0 gives the live z_lips;
+  - the EMA models are validated on their own;
+  - `ema_best` follows the EMA loss, not the live one.
+- The old checkpoints load as before, since the keys are unchanged.
+- Not done: the old-volume check. It needs the old training volume, and this work used no host.
+- Seen, not changed: a resumed run rebuilds the EMA models from the live weights rather than loading the EMA checkpoint (`from_checkpoints`). This belongs with [BUG-10](../BUG-10-resume-restarts-the-learning-rate-schedule/README.md)'s resume work.

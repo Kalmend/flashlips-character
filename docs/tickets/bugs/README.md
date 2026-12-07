@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | Open (2026-12-07): filed from the code audit; none fixed |
+| **Status** | In progress (2026-12-07): group 1 fixed, two of its tickets wait on files outside the fix's scope |
 | **Source** | [AUDIT.md](../research/AUDIT.md) (RS-03) §1, §3 to §5, [DATASET.md](../research/DATASET.md) (RS-04) §2, [COHESION.md](../research/COHESION.md) (RS-05) §7 and DP-01's smoke runs, with the main session re-reading every claim filed here in the code |
 | **Owner** | Oliver |
 
@@ -29,11 +29,11 @@ then EX-01 and EX-02
 
 | Ticket | What | Symptom | Estimate | Status |
 |---|---|---|---|---|
-| [BUG-01](tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md) | The EMA models never update their BatchNorm statistics, and are chosen by the live models' loss | Expressiveness | Half a day | Open |
-| [BUG-02](tickets/BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) | Inference and the Stage 2 targets crop the mouth with a different box from training | Expressiveness | 1 day | Open |
-| [BUG-03](tickets/BUG-03-the-flip-augmentation-is-wrong-for-latents-and-blendshapes/README.md) | The flip augmentation is wrong for pre-computed latents and for blendshapes | Both | 1 day | Open |
-| [BUG-04](tickets/BUG-04-the-causal-tcn-is-not-causal/README.md) | The "causal" TCN of Stage 2 is not causal | Expressiveness (audio-driven), streaming | Half a day | Open |
-| [BUG-06](tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) | The alternating strategy ignores its config, and its validation alternates by epoch | Both (`exp_c`) | Half a day | Open |
+| [BUG-01](tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md) | The EMA models never update their BatchNorm statistics, and are chosen by the live models' loss | Expressiveness | Half a day | Done; old-volume check open |
+| [BUG-02](tickets/BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) | Inference and the Stage 2 targets crop the mouth with a different box from training | Expressiveness | 1 day | Done |
+| [BUG-03](tickets/BUG-03-the-flip-augmentation-is-wrong-for-latents-and-blendshapes/README.md) | The flip augmentation is wrong for pre-computed latents and for blendshapes | Both | 1 day | Blocked: `precompute_latents.py` patch to apply |
+| [BUG-04](tickets/BUG-04-the-causal-tcn-is-not-causal/README.md) | The "causal" TCN of Stage 2 is not causal | Expressiveness (audio-driven), streaming | Half a day | Done; Stage 2 needs retraining |
+| [BUG-06](tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) | The alternating strategy ignores its config, and its validation alternates by epoch | Both (`exp_c`) | Half a day | Blocked: deployment README fix |
 
 ### Group 2: training and measurement are correct
 

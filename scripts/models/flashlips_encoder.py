@@ -36,6 +36,37 @@ from .config import FLASHLIPS_ENCODER_CONFIG
 
 logger = logging.getLogger(__name__)
 
+# The mouth crop extends the mask's bounding box by this fraction of its height and width
+MOUTH_CROP_MARGIN = 0.1
+
+
+def mouth_crop_box(mouth_mask: torch.Tensor) -> Tuple[int, int, int, int]:
+    """The box the lips encoder crops the mouth from: the mask's bounding box plus
+    MOUTH_CROP_MARGIN of its size on each side, clipped to the image.
+
+    Args:
+        mouth_mask: (H, W) mask, 1 = mouth region (the dataset's mouth mask).
+
+    Returns:
+        (y0, y1, x0, x1), inclusive pixel bounds.
+
+    Raises:
+        ValueError: the mask is empty.
+    """
+    H, W = mouth_mask.shape
+    ys, xs = torch.where(mouth_mask > 0.5)
+    if len(ys) == 0:
+        raise ValueError(
+            "Empty mouth mask: the lips encoder crops the mouth from the mask's bounding box. "
+            "Pass the mask the dataset builds from the frame's landmarks "
+            "(MaskGenerator.create_mouth_mask)."
+        )
+    y0, y1 = ys.min().item(), ys.max().item()
+    x0, x1 = xs.min().item(), xs.max().item()
+    py = max(1, int((y1 - y0) * MOUTH_CROP_MARGIN))
+    px = max(1, int((x1 - x0) * MOUTH_CROP_MARGIN))
+    return max(0, y0 - py), min(H - 1, y1 + py), max(0, x0 - px), min(W - 1, x1 + px)
+
 
 class MouthCropCNN(nn.Module):
     """
@@ -203,7 +234,7 @@ class FlashLipsEncoder(nn.Module):
         face_crops: torch.Tensor,
         mouth_mask: torch.Tensor,
     ) -> torch.Tensor:
-        """Crop mouth region from face image using mask bounding box.
+        """Crop the mouth region of each face with mouth_crop_box.
 
         Args:
             face_crops: (B, 3, H, W) aligned face images in [0, 1]
@@ -212,20 +243,10 @@ class FlashLipsEncoder(nn.Module):
         Returns:
             (B, 3, mouth_crop_size, mouth_crop_size)
         """
-        B, _C, H, W = face_crops.shape
+        B = face_crops.shape[0]
         crops = []
         for b in range(B):
-            ys, xs = torch.where(mouth_mask[b, 0] > 0.5)
-            if len(ys) > 0:
-                y0, y1 = ys.min().item(), ys.max().item()
-                x0, x1 = xs.min().item(), xs.max().item()
-                py = max(1, int((y1 - y0) * 0.1))
-                px = max(1, int((x1 - x0) * 0.1))
-                y0 = max(0, y0 - py);  y1 = min(H - 1, y1 + py)
-                x0 = max(0, x0 - px);  x1 = min(W - 1, x1 + px)
-            else:
-                y0, y1 = int(H * 0.5), int(H * 0.9)
-                x0, x1 = int(W * 0.25), int(W * 0.75)
+            y0, y1, x0, x1 = mouth_crop_box(mouth_mask[b, 0])
             crop = face_crops[b:b+1, :, y0:y1+1, x0:x1+1]
             crop = F.interpolate(
                 crop,
@@ -239,7 +260,7 @@ class FlashLipsEncoder(nn.Module):
         self,
         blendshapes: torch.Tensor,
         face_crops: torch.Tensor,
-        mouth_mask: Optional[torch.Tensor] = None,
+        mouth_mask: torch.Tensor,
     ) -> torch.Tensor:
         """Compute z_lips from pre-extracted blendshapes + mouth crop.
 
@@ -248,24 +269,26 @@ class FlashLipsEncoder(nn.Module):
                          pre-loaded from blendshapes.npy by the dataset.
             face_crops:  (B, 3, H, W) aligned face images in [0, 1] range.
                          Used only for the mouth-crop CNN residual path.
-            mouth_mask:  (B, 1, H, W) binary mask marking the mouth region.
-                         If None, a default bottom-centre region is used.
+            mouth_mask:  (B, 1, H, W) binary mask marking the mouth region: the mask
+                         the Stage 1 dataset builds for the same frame, so that the crop
+                         is the one the encoder was trained on.
 
         Returns:
             z_lips: (B, M) lip-pose vector (M = z_main_dim = z_add_dim)
+
+        Raises:
+            ValueError: mouth_mask is None or empty for a sample.
         """
-        B = blendshapes.shape[0]
-        device = blendshapes.device
+        if mouth_mask is None:
+            raise ValueError(
+                "mouth_mask is required: the mouth crop comes from the mask's bounding box. "
+                "Pass MaskGenerator.create_mouth_mask(frame_idx) for each frame."
+            )
 
         # Expression branch: blendshape MLP
         z_main = self.blendshape_mlp(blendshapes)  # (B, M)
 
         # Detail branch: mouth-crop CNN residual
-        if mouth_mask is None:
-            H, W = face_crops.shape[2], face_crops.shape[3]
-            mouth_mask = torch.zeros(B, 1, H, W, device=device)
-            mouth_mask[:, :, int(H*0.55):int(H*0.95), int(W*0.25):int(W*0.75)] = 1.0
-
         mouth_crops = self._extract_mouth_crop(face_crops, mouth_mask)
         z_add = self.mouth_cnn(mouth_crops)  # (B, M)
 

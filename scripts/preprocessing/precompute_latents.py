@@ -5,7 +5,7 @@ The frozen SDXL VAE encodes three tensors every training batch
 (target, masked-target, reference) — 32% of batch time on a typical GPU.
 Running them once and storing the results eliminates that cost entirely.
 
-Two files are written per character:
+Four files are written per character:
     data/characters/{name}/latents/latents.npy
         fp16, shape (max_stem+1, 4, 32, 32)
         Row i = VAE latent of frame 000000{i:06d}.png
@@ -14,14 +14,15 @@ Two files are written per character:
         fp16, same shape
         Row i = VAE latent of the same frame with the mouth region zeroed
 
-Both files share the same stem-indexed layout as blendshapes.npy.
+    data/characters/{name}/latents/latents_flipped.npy
+    data/characters/{name}/latents/latents_masked_flipped.npy
+        The same two latents of the horizontally flipped frame: the dataset's
+        flip augmentation reads them. The VAE's kernels are not mirror-symmetric,
+        so flipping a stored latent is not the latent of the flipped frame.
+
+All files share the same stem-indexed layout as blendshapes.npy.
 Rows for deleted frames (gaps in the stem sequence) are filled with zeros;
 they are never referenced by the dataset's split files.
-
-Flip equivariance:
-    For a fully-convolutional VAE, encode(flip_h(x)) == flip_h(encode(x)).
-    The dataset applies torch.flip on the loaded latents rather than
-    re-encoding, so only the un-flipped latents need to be stored.
 
 Usage:
     python -m flash_lips.scripts.preprocessing.precompute_latents --name <character>
@@ -58,14 +59,18 @@ def precompute_latents(
 ) -> None:
     from flash_lips.scripts.models import VisualEditor
     from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+    from flash_lips.scripts.data.config import FileNames as FILES
     from flash_lips.scripts.training.mask_generator import MaskGenerator
 
     char_dir = Path(data_root) / character_name
-    latents_dir = char_dir / "latents"
-    out_full    = latents_dir / "latents.npy"
-    out_masked  = latents_dir / "latents_masked.npy"
+    latents_dir = char_dir / FILES.LATENTS_DIR
+    out_full    = latents_dir / FILES.LATENTS_FILE
+    out_masked  = latents_dir / FILES.LATENTS_MASKED_FILE
+    out_full_flipped   = latents_dir / FILES.LATENTS_FLIPPED_FILE
+    out_masked_flipped = latents_dir / FILES.LATENTS_MASKED_FLIPPED_FILE
+    out_files = (out_full, out_masked, out_full_flipped, out_masked_flipped)
 
-    if out_full.exists() and out_masked.exists() and not overwrite:
+    if all(f.exists() for f in out_files) and not overwrite:
         logger.info(
             f"Latent files already exist for '{character_name}'. "
             "Use --overwrite to recompute."
@@ -122,8 +127,11 @@ def precompute_latents(
     visual_editor.eval()
 
     # ---- Allocate output arrays (fp16 to halve disk/memory footprint) ------
-    arr_full   = np.zeros((n_total, LATENT_CHANNELS, LATENT_H, LATENT_W), dtype=np.float16)
-    arr_masked = np.zeros((n_total, LATENT_CHANNELS, LATENT_H, LATENT_W), dtype=np.float16)
+    shape = (n_total, LATENT_CHANNELS, LATENT_H, LATENT_W)
+    arr_full   = np.zeros(shape, dtype=np.float16)
+    arr_masked = np.zeros(shape, dtype=np.float16)
+    arr_full_flipped   = np.zeros(shape, dtype=np.float16)
+    arr_masked_flipped = np.zeros(shape, dtype=np.float16)
 
     # ---- Encode in batches --------------------------------------------------
     def _load_frame(path: Path) -> torch.Tensor:
@@ -131,6 +139,11 @@ def precompute_latents(
         img = Image.open(path).convert("RGB")
         arr = np.array(img, dtype=np.float32) / 255.0
         return torch.from_numpy(arr).permute(2, 0, 1)
+
+    def _encode(images: torch.Tensor) -> np.ndarray:
+        """(B, 4, 32, 32) fp16 latents of (B, 3, 256, 256) images."""
+        z = visual_editor.encode(images, deterministic=True)
+        return z.cpu().float().numpy().astype(np.float16)
 
     n_frames = len(frame_paths)
     n_failed = 0
@@ -166,24 +179,26 @@ def precompute_latents(
             batch_full   = torch.stack(imgs_full).to(device)    # (B, 3, 256, 256)
             batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, 256, 256)
 
-            z_full   = visual_editor.encode(batch_full,   deterministic=True)  # (B, 4, 32, 32)
-            z_masked = visual_editor.encode(batch_masked, deterministic=True)  # (B, 4, 32, 32)
-
-            z_full_np   = z_full.cpu().float().numpy().astype(np.float16)
-            z_masked_np = z_masked.cpu().float().numpy().astype(np.float16)
-
-            for i, stem in enumerate(valid_stems):
-                arr_full[stem]   = z_full_np[i]
-                arr_masked[stem] = z_masked_np[i]
+            # The flipped masked image is flip(frame * (1 - mask)), which is what the
+            # dataset's flipped target_masked and reference * (1 - reference_mask) are.
+            for arr, images in (
+                (arr_full, batch_full),
+                (arr_masked, batch_masked),
+                (arr_full_flipped, torch.flip(batch_full, dims=[-1])),
+                (arr_masked_flipped, torch.flip(batch_masked, dims=[-1])),
+            ):
+                z = _encode(images)
+                for i, stem in enumerate(valid_stems):
+                    arr[stem] = z[i]
 
     # ---- Save ---------------------------------------------------------------
-    np.save(out_full,   arr_full)
-    np.save(out_masked, arr_masked)
+    for path, arr in zip(out_files, (arr_full, arr_masked, arr_full_flipped, arr_masked_flipped)):
+        np.save(path, arr)
 
-    size_mb = (out_full.stat().st_size + out_masked.stat().st_size) / 1024**2
+    size_mb = sum(f.stat().st_size for f in out_files) / 1024**2
     logger.info(
         f"Saved latents for '{character_name}': "
-        f"{out_full.name} + {out_masked.name}  ({size_mb:.0f} MB total)"
+        f"{', '.join(f.name for f in out_files)}  ({size_mb:.0f} MB total)"
     )
     if n_failed:
         logger.warning(f"{n_failed} frame(s) failed and were skipped (rows left as zeros).")

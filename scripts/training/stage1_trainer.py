@@ -251,9 +251,10 @@ class Stage1Trainer:
             optimizer, T_max=cosine_epochs, eta_min=lr_min
         )
         
-        # Training state
+        # Training state; the live and the EMA models each keep their best validation loss.
         self.current_epoch = 0
         self.best_val_loss = float('inf')
+        self.best_ema_val_loss = float('inf')
         
         # Store base learning rates for warmup
         self.base_lrs = [param_group['lr'] for param_group in optimizer.param_groups]
@@ -293,30 +294,44 @@ class Stage1Trainer:
         return ema_model
     
     def _update_ema(self):
-        """Update EMA models."""
+        """Update the EMA models from the live ones.
+
+        Trainable parameters are averaged with ema_decay. Buffers (BatchNorm running
+        statistics and num_batches_tracked) are copied: they are statistics of the data,
+        not weights, and the EMA model is evaluated on the same data.
+
+        Raises:
+            KeyError: a parameter or buffer of a live model has no counterpart in its EMA model.
+        """
         if not self.use_ema:
             return
 
-        def update_ema_params(ema_model: nn.Module, model: nn.Module) -> None:
-            ema_params = dict(ema_model.named_parameters())
+        def ema_counterpart(ema_tensors: Dict[str, torch.Tensor], name: str, kind: str) -> torch.Tensor:
             # torch.compile wraps compiled sub-modules and inserts '_orig_mod' into
-            # parameter paths (e.g. 'unet._orig_mod.layer.weight' when unet is compiled,
-            # or '_orig_mod.layer.weight' when the whole model is compiled).
+            # parameter and buffer paths (e.g. 'unet._orig_mod.layer.weight' when unet is
+            # compiled, or '_orig_mod.layer.weight' when the whole model is compiled).
             # The EMA model is always uncompiled, so its names have no such prefix.
             # Stripping '_orig_mod' path components is the accepted workaround.
             # See: https://github.com/pytorch/pytorch/issues/101107
+            ema_name = '.'.join(p for p in name.split('.') if p != '_orig_mod')
+            ema_tensor = ema_tensors.get(ema_name)
+            if ema_tensor is None:
+                raise KeyError(f"The EMA model has no {kind} '{ema_name}' (live model: '{name}')")
+            return ema_tensor
+
+        def update(ema_model: nn.Module, model: nn.Module) -> None:
+            ema_params = dict(ema_model.named_parameters())
             for name, param in model.named_parameters():
-                if not param.requires_grad:
-                    continue
-                ema_name = '.'.join(p for p in name.split('.') if p != '_orig_mod')
-                ema_param = ema_params.get(ema_name)
-                if ema_param is None:
-                    continue
-                ema_param.data.mul_(self.ema_decay).add_(param.data, alpha=1 - self.ema_decay)
+                ema_param = ema_counterpart(ema_params, name, "parameter")
+                if param.requires_grad:
+                    ema_param.mul_(self.ema_decay).add_(param, alpha=1 - self.ema_decay)
+            ema_buffers = dict(ema_model.named_buffers())
+            for name, buffer in model.named_buffers():
+                ema_counterpart(ema_buffers, name, "buffer").copy_(buffer)
 
         with torch.no_grad():
-            update_ema_params(self.ema_lips_encoder, self.lips_encoder)
-            update_ema_params(self.ema_visual_editor, self.visual_editor)
+            update(self.ema_lips_encoder, self.lips_encoder)
+            update(self.ema_visual_editor, self.visual_editor)
     
     def _apply_warmup_lr(self, epoch: int):
         """
@@ -338,8 +353,7 @@ class Stage1Trainer:
     
     def _batch_to_device(self, batch: Dict) -> Dict[str, Optional[torch.Tensor]]:
         """The strategy inputs of a batch, on the device (copies are asynchronous from
-        pinned memory). Pre-computed latents are None when the dataset has none;
-        z_cross_input_exact stays on the CPU."""
+        pinned memory). Pre-computed latents are None when the dataset has none."""
         def to_device(key: str) -> Optional[torch.Tensor]:
             value = batch.get(key)
             return None if value is None else value.to(self.device, non_blocking=True)
@@ -356,7 +370,6 @@ class Stage1Trainer:
             z_gt_masked=to_device('z_target_masked'),
             z_ref=to_device('z_reference'),
             z_cross_input=to_device('z_reference_masked'),
-            z_cross_input_exact=batch.get('z_reference_masked_exact'),
         )
 
     def _barrier(self) -> None:
@@ -534,86 +547,115 @@ class Stage1Trainer:
         
         return avg_losses
     
-    def validate(self, dataloader: DataLoader) -> Dict[str, float]:
+    def _evaluate(
+        self,
+        dataloader: DataLoader,
+        lips_encoder: nn.Module,
+        visual_editor: nn.Module,
+        tag: str,
+    ) -> Dict[str, float]:
+        """Average validation losses of the given models, logged to TensorBoard under `tag`.
+
+        Each batch is measured with the strategy's validation losses, which are the same
+        measurement in every epoch, so epochs can be compared.
         """
-        Validate on validation set (rank 0 only when distributed).
-        
-        Args:
-            dataloader: Validation dataloader
-        
-        Returns:
-            Dictionary of average losses
-        """
-        self.lips_encoder.eval()
-        self.visual_editor.eval()
-        
+        lips_encoder.eval()
+        visual_editor.eval()
+
         total_losses = {}
         n_batches = 0
-        
+
         with torch.no_grad():
             pbar = tqdm(
                 dataloader,
-                desc="Validation",
+                desc=f"Validation ({tag})",
                 mininterval=0.2,
                 miniters=1,
                 file=sys.stdout,
                 dynamic_ncols=True,
             )
-            for batch in pbar:
-                # Use same strategy as training
-                losses = self.strategy.compute_losses(
-                    batch_idx=0,  # Batch index not used in validation
+            for batch_idx, batch in enumerate(pbar):
+                losses = self.strategy.compute_validation_losses(
+                    batch_idx=batch_idx,
                     epoch=self.current_epoch,
-                    lips_encoder=self.lips_encoder,
-                    visual_editor=self.visual_editor,
+                    lips_encoder=lips_encoder,
+                    visual_editor=visual_editor,
                     criterion=self.criterion,
                     device=self.device,
                     **self._batch_to_device(batch),
                 )
-                
+
                 # Accumulate losses
                 for key, value in losses.items():
                     if key not in total_losses:
                         total_losses[key] = 0.0
                     total_losses[key] += value.item()
-                
+
                 n_batches += 1
-        
+
         # Average losses
         if n_batches == 0:
             logger.warning("No batches processed in validation!")
             return {key: 0.0 for key in ['total', 'l1_latent', 'l1_pixel_masked', 'vgg', 'vggface']}
-        
+
         avg_losses = {k: v / n_batches for k, v in total_losses.items()}
-        
+
         # Log to tensorboard
         for key, value in avg_losses.items():
-            self.writer.add_scalar(f'val/{key}', value, self.current_epoch)
-        
+            self.writer.add_scalar(f'{tag}/{key}', value, self.current_epoch)
+
         return avg_losses
+
+    def validate(self, dataloader: DataLoader) -> Dict[str, float]:
+        """
+        Validate the live models (rank 0 only when distributed); logged under 'val/'.
+
+        Args:
+            dataloader: Validation dataloader
+
+        Returns:
+            Dictionary of average losses
+        """
+        return self._evaluate(dataloader, self.lips_encoder, self.visual_editor, 'val')
+
+    def validate_ema(self, dataloader: DataLoader) -> Dict[str, float]:
+        """Validate the EMA models (rank 0 only); logged under 'val_ema/'."""
+        return self._evaluate(dataloader, self.ema_lips_encoder, self.ema_visual_editor, 'val_ema')
     
-    def save_checkpoint(self, epoch: int, val_losses: Dict[str, float], is_best: bool = False):
+    def save_checkpoint(
+        self,
+        epoch: int,
+        val_losses: Dict[str, float],
+        is_best: bool = False,
+        ema_val_losses: Optional[Dict[str, float]] = None,
+        is_ema_best: bool = False,
+    ):
         """
         Save model checkpoints (latest and best only to save disk space).
-        
+
         Saves:
         - "latest_epochXXX" checkpoint (for resuming training, includes epoch number)
-        - "best" checkpoint (best validation loss)
-        - Optionally EMA versions of both
-        
+        - "best" checkpoint (best validation loss of the live models)
+        - EMA versions of both when EMA is on; "ema_best" when the EMA models' own
+          validation loss is the best so far
+
         Old "latest" checkpoints are automatically deleted.
-        
+
         Args:
             epoch: Current epoch number
-            val_losses: Validation losses for this epoch
-            is_best: Whether this is the best model so far
+            val_losses: Validation losses of the live models for this epoch
+            is_best: Whether the live models are the best so far
+            ema_val_losses: Validation losses of the EMA models for this epoch
+            is_ema_best: Whether the EMA models are the best so far
         """
         extra_state = {
             'val_losses': val_losses,
             'best_val_loss': self.best_val_loss,
+            'best_ema_val_loss': self.best_ema_val_loss,
             'use_ema': self.use_ema,
             'gradient_accumulation_steps': self.gradient_accumulation_steps,
         }
+        ema_extra_state = {**extra_state, 'val_losses': ema_val_losses}
         
         # Delete old "latest" checkpoints before saving new ones
         for pattern in [
@@ -656,18 +698,18 @@ class Stage1Trainer:
                 epoch,
                 self.output_dir,
                 filename=f"lips_encoder_ema_latest_epoch{epoch:03d}.pt",
-                extra_state=extra_state,
+                extra_state=ema_extra_state,
             )
-            
+
             save_visual_editor(
                 self.ema_visual_editor,
                 None,
                 epoch,
                 self.output_dir,
                 filename=f"visual_editor_ema_latest_epoch{epoch:03d}.pt",
-                extra_state=extra_state,
+                extra_state=ema_extra_state,
             )
-        
+
         # Also save as "best" if this is the best model
         if is_best:
             logger.info(f"New best model! Val loss: {self.best_val_loss:.4f}")
@@ -687,25 +729,26 @@ class Stage1Trainer:
                 filename="visual_editor_best.pt",
                 extra_state=extra_state,
             )
-            
-            # Also save EMA as best
-            if self.use_ema:
-                save_flashlips_encoder(
-                    self.ema_lips_encoder,
-                    None,
-                    epoch,
-                    self.output_dir,
-                    filename="lips_encoder_ema_best.pt",
-                    extra_state=extra_state,
-                )
-                save_visual_editor(
-                    self.ema_visual_editor,
-                    None,
-                    epoch,
-                    self.output_dir,
-                    filename="visual_editor_ema_best.pt",
-                    extra_state=extra_state,
-                )
+
+        # The EMA models are "best" by their own validation loss
+        if is_ema_best:
+            logger.info(f"New best EMA model! Val loss: {self.best_ema_val_loss:.4f}")
+            save_flashlips_encoder(
+                self.ema_lips_encoder,
+                None,
+                epoch,
+                self.output_dir,
+                filename="lips_encoder_ema_best.pt",
+                extra_state=ema_extra_state,
+            )
+            save_visual_editor(
+                self.ema_visual_editor,
+                None,
+                epoch,
+                self.output_dir,
+                filename="visual_editor_ema_best.pt",
+                extra_state=ema_extra_state,
+            )
     
     def train(
         self,
@@ -761,13 +804,24 @@ class Stage1Trainer:
                     f"Val losses: total={val_losses['total']:.4f}, "
                     f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
                 )
+                is_best = val_losses['total'] < self.best_val_loss
+                if is_best:
+                    self.best_val_loss = val_losses['total']
+
+                ema_val_losses, is_ema_best = None, False
+                if self.use_ema:
+                    ema_val_losses = self.validate_ema(val_loader)
+                    logger.info(f"EMA val losses: total={ema_val_losses['total']:.4f}")
+                    is_ema_best = ema_val_losses['total'] < self.best_ema_val_loss
+                    if is_ema_best:
+                        self.best_ema_val_loss = ema_val_losses['total']
 
                 # Save checkpoint every 10% of epochs or when best
-                is_best = val_losses['total'] < self.best_val_loss
-                if (epoch + 1) % save_interval == 0 or is_best:
-                    if is_best:
-                        self.best_val_loss = val_losses['total']
-                    self.save_checkpoint(epoch, val_losses, is_best=is_best)
+                if (epoch + 1) % save_interval == 0 or is_best or is_ema_best:
+                    self.save_checkpoint(
+                        epoch, val_losses, is_best=is_best,
+                        ema_val_losses=ema_val_losses, is_ema_best=is_ema_best,
+                    )
             self._barrier()
         
         # Save final models
@@ -857,13 +911,14 @@ class Stage1Trainer:
         
         # Restore training state
         trainer.current_epoch = visual_editor_ckpt.metadata.get('epoch', 0)
-        trainer.best_val_loss = visual_editor_ckpt.metadata.get('extra_state', {}).get(
-            'best_val_loss', float('inf')
-        )
-        
+        extra_state = visual_editor_ckpt.metadata.get('extra_state', {})
+        trainer.best_val_loss = extra_state.get('best_val_loss', float('inf'))
+        trainer.best_ema_val_loss = extra_state.get('best_ema_val_loss', float('inf'))
+
         logger.info(
             f"Resumed from epoch {trainer.current_epoch}, "
-            f"best_val_loss={trainer.best_val_loss:.4f}"
+            f"best_val_loss={trainer.best_val_loss:.4f}, "
+            f"best_ema_val_loss={trainer.best_ema_val_loss:.4f}"
         )
         
         return trainer

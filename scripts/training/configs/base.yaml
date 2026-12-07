@@ -25,7 +25,8 @@ training:
   gradient_accumulation_steps: 2
   # effective batch = batch_size * gradient_accumulation_steps
 
-  # Strategy: self_recon (only option; corruption params control coupling pressure)
+  # Strategy: self_recon or alternating (1:1 self/cross). The corruption params set the
+  # reference-mouth blur of self_recon and of alternating's self-recon half.
   strategy: self_recon
   ref_corrupt_sigma_max: 15.0  # max blur sigma for reference mouth; 0 = pure self-recon
   ref_corrupt_probability: 0.8 # fraction of batches that apply corruption; 0 = disabled

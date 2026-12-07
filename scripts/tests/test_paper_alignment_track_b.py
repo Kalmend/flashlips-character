@@ -4,6 +4,7 @@ Track B paper-alignment tests: D5 (LipsChange), D7 (ref masking), D8 (flip), D9 
 All tests run without loading the SDXL VAE or any large model.
 VisualEditor is stubbed where needed so the VAE is never instantiated.
 """
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -292,8 +293,12 @@ class TestD8HorizontalFlip:
 
             (splits_dir / "train.txt").write_text("0\n")
             (splits_dir / "val.txt").write_text("0\n")
-            # Blendshapes required (no fallback) — write a single zero row
-            np.save(str(landmarks_dir / "blendshapes.npy"), np.zeros((1, 52), dtype=np.float32))
+            # Blendshapes and their names required (no fallback): one row of distinct values
+            from flash_lips.scripts.tools.make_synthetic_character import MEDIAPIPE_BLENDSHAPE_NAMES
+            n_blendshapes = len(MEDIAPIPE_BLENDSHAPE_NAMES)
+            np.save(str(landmarks_dir / "blendshapes.npy"),
+                    np.arange(n_blendshapes, dtype=np.float32)[None] / n_blendshapes)
+            (landmarks_dir / "blendshapes_names.json").write_text(json.dumps(MEDIAPIPE_BLENDSHAPE_NAMES))
             # Landmarks required (no fallback) — write synthetic 106-pt landmarks
             lm = np.zeros((1, 106, 2), dtype=np.float32)
             for i in range(52, 72):
@@ -348,13 +353,20 @@ class TestD8HorizontalFlip:
                 f"Tensor '{key}' was not consistently flipped"
             )
 
-    def test_flip_does_not_change_blendshapes(self):
-        """Blendshapes are geometry coefficients — they must NOT be flipped."""
+    def test_flip_swaps_only_the_left_right_blendshapes(self):
+        """A mirrored face's *Left coefficient is the original's *Right and the reverse;
+        the other coefficients keep their values."""
+        from flash_lips.scripts.tools.make_synthetic_character import MEDIAPIPE_BLENDSHAPE_NAMES
         no_flip, flipped = self._run_dataset_getitem_with_seed(1)
-        # Both should have the same blendshape values (from same frame)
-        assert torch.allclose(no_flip["blendshapes"], flipped["blendshapes"]), (
-            "Blendshapes changed with horizontal flip — only spatial tensors should flip"
-        )
+        value = dict(zip(MEDIAPIPE_BLENDSHAPE_NAMES, no_flip["blendshapes"].tolist()))
+        mirrored = [
+            value[name[:-4] + "Right"] if name.endswith("Left")
+            else value[name[:-5] + "Left"] if name.endswith("Right")
+            else value[name]
+            for name in MEDIAPIPE_BLENDSHAPE_NAMES
+        ]
+        assert not torch.equal(flipped["blendshapes"], no_flip["blendshapes"])
+        assert flipped["blendshapes"].tolist() == mirrored
 
 
 # ===========================================================================

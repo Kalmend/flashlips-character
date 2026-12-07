@@ -184,7 +184,7 @@ def check_zlips_gradient_flow(character_name: str, checkpoint_path: str):
     # Forward pass
     # blendshapes: zeros for gradient-flow check (random tensors, no real frames)
     dummy_blendshapes = torch.zeros(target.shape[0], 52, device=target.device)
-    z_lips = lips_encoder(dummy_blendshapes, target)
+    z_lips = lips_encoder(dummy_blendshapes, target, mask)
     output = visual_editor(reference_masked, reference, z_lips, mouth_mask=mask)
     
     # Compute simple loss
@@ -281,8 +281,10 @@ def check_zlips_sensitivity(character_name: str, checkpoint_path: str):
         src2_idx = int(src2_frame.stem)
         src1_bs = torch.from_numpy(blendshapes_data[src1_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
         src2_bs = torch.from_numpy(blendshapes_data[src2_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
-        z_lips1 = lips_encoder(src1_bs, src1_tensor)
-        z_lips2 = lips_encoder(src2_bs, src2_tensor)
+        src1_mask = mask_gen.create_mouth_mask(src1_idx).unsqueeze(0).to(device)
+        src2_mask = mask_gen.create_mouth_mask(src2_idx).unsqueeze(0).to(device)
+        z_lips1 = lips_encoder(src1_bs, src1_tensor, src1_mask)
+        z_lips2 = lips_encoder(src2_bs, src2_tensor, src2_mask)
         
         # Also try zero z_lips (should produce different output)
         z_lips_zero = torch.zeros_like(z_lips1)
@@ -415,7 +417,7 @@ def check_reference_masking(character_name: str, checkpoint_path: str):
     with torch.no_grad():
         # Extract z_lips from source
         src_bs = torch.from_numpy(blendshapes_data[src_idx]).float().unsqueeze(0).to(device) if blendshapes_data is not None else torch.zeros(1, 52, device=device)
-        z_lips = lips_encoder(src_bs, src_tensor)
+        z_lips = lips_encoder(src_bs, src_tensor, src_mask)
         
         # Test 1: WITH mouth_mask (correct)
         ref_masked = ref_tensor * (1 - ref_mask)

@@ -297,7 +297,7 @@ Go to **RunPod → Settings → SSH Public Keys** and paste the contents of
     --config rtx_4060_ti `
     run.character=my_char `
     training.epochs=50 `
-    training.strategy=alternate
+    training.strategy=alternating
 ```
 
 Available `--config` profiles: `rtx_4060_ti`, `rtx_4090`, `rtx_5090`, `h100_sxm`, `a6000`, `t4`.
@@ -351,12 +351,12 @@ All commands below are run from `flash_lips/` in PowerShell.
 **5. Start training**
 
 ```powershell
-# a6000 hardware config, 50 epochs, alternate strategy
+# a6000 hardware config, 50 epochs, alternating strategy
 .venv\Scripts\python.exe -m scripts.deployment.remote_train train `
     --character my_char `
     --config a6000 `
     --train-override training.epochs=50 `
-    --train-override training.strategy=alternate
+    --train-override training.strategy=alternating
 
 # Keep the pod running after training (default: pod terminates to stop GPU billing)
 .venv\Scripts\python.exe -m scripts.deployment.remote_train train `

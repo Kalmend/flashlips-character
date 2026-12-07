@@ -13,6 +13,21 @@ from typing import Optional
 from .config import AUDIO_PREDICTOR_CONFIG
 
 
+class TimeStepLayerNorm(nn.Module):
+    """LayerNorm over the channels of each time step of a (B, C, T) tensor.
+
+    Unlike GroupNorm over (C, T), it never mixes time steps, so an output frame does
+    not depend on the audio elsewhere in the chunk or on the chunk's length.
+    """
+
+    def __init__(self, channels: int):
+        super().__init__()
+        self.norm = nn.LayerNorm(channels)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.norm(x.transpose(1, 2)).transpose(1, 2)
+
+
 class MelSpectrogramEncoder(nn.Module):
     """
     Extract mel spectrogram from audio waveform.
@@ -111,6 +126,9 @@ class AudioCNNEncoder(nn.Module):
     
     Input: (B, T, n_mels) mel spectrogram at 100 Hz
     Output: (B, T//4, out_dim) compressed features at 25 Hz (video rate)
+
+    The normalisation is per time step; the symmetric convolutions see a few
+    mel frames ahead (AUDIO_PREDICTOR_CONFIG.LOOKAHEAD_FRAMES).
     """
     
     def __init__(
@@ -141,22 +159,22 @@ class AudioCNNEncoder(nn.Module):
         self.conv_layers = nn.Sequential(
             # (B, n_mels, T) → (B, 128, T)
             nn.Conv1d(n_mels, 128, kernel_size=3, padding=1),
-            nn.GroupNorm(16, 128),
+            TimeStepLayerNorm(128),
             nn.GELU(),
             
             # Downsample by 2: (B, 128, T) → (B, 128, T/2)
             nn.Conv1d(128, 128, kernel_size=4, stride=2, padding=1),
-            nn.GroupNorm(16, 128),
+            TimeStepLayerNorm(128),
             nn.GELU(),
             
             # (B, 128, T/2) → (B, hidden_dim, T/2)
             nn.Conv1d(128, hidden_dim, kernel_size=3, padding=1),
-            nn.GroupNorm(32, hidden_dim),
+            TimeStepLayerNorm(hidden_dim),
             nn.GELU(),
             
             # Downsample by 2: (B, hidden_dim, T/2) → (B, out_dim, T/4)
             nn.Conv1d(hidden_dim, out_dim, kernel_size=4, stride=2, padding=1),
-            nn.GroupNorm(32, out_dim),
+            TimeStepLayerNorm(out_dim),
             nn.GELU(),
         )
         

@@ -350,12 +350,12 @@ class Stage1ManualTestRunner:
                 img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB) / 255.0
                 img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
                 
-                # Extract z_lips
-                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, img_tensor)
-                
                 # Create mask using same method as training
                 mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
+
+                # Extract z_lips (mouth crop from the training mask)
+                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
+                z_lips = self.lips_encoder(bs_tensor, img_tensor, mask)
 
                 # L_theta (lipschange) was trained on full unmasked frames;
                 # R_phi (stage1) was trained on mouth-masked frames.
@@ -488,7 +488,8 @@ class Stage1ManualTestRunner:
                 # Extract z_lips from source
                 src_frame_idx = int(src_frame_path.stem)
                 bs_tensor = torch.from_numpy(self._blendshapes[src_frame_idx]).float().unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, src_tensor)
+                src_mask = self.mask_generator.create_mouth_mask(src_frame_idx).unsqueeze(0).to(self.device)
+                z_lips = self.lips_encoder(bs_tensor, src_tensor, src_mask)
                 all_z_lips.append(z_lips.clone())
                 
                 # DEBUG: Print z_lips stats
@@ -789,8 +790,8 @@ class Stage1ManualTestRunner:
                 
                 # Extract z_lips and reconstruct
                 bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, img_tensor)
                 mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
+                z_lips = self.lips_encoder(bs_tensor, img_tensor, mask)
                 img_masked = img_tensor * (1 - mask)
                 output = self.visual_editor(img_masked, img_tensor, z_lips)
 

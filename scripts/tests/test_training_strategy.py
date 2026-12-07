@@ -8,11 +8,12 @@ Covers:
 - corrupt_reference_mouth: sigma=0 is identity, sigma>0 changes mouth region only
 - CrossReconStrategy calls compute_cross_recon_losses with correct arguments
 - CrossReconStrategy always encodes ref_frame and ref_frame_masked
-- CrossReconStrategy re-uses stored B-masked reference latents where they are exact
-- encode_where_inexact: encodes only the inexact rows and splices them into a copy
+- CrossReconStrategy uses the stored B-masked reference latents instead of encoding
 - AlternatingStrategy routes to self-recon during warmup
 - AlternatingStrategy alternates 1:1 self/cross post-warmup via (batch_idx+epoch) % 2
-- create_strategy() factory accepts "self_recon" / "alternating", rejects unknown names
+- AlternatingStrategy validates both halves on every batch
+- create_strategy() factory accepts "self_recon" / "alternating", rejects unknown names,
+  and gives the reference-blur settings (from a config) to alternating's self-recon half
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
 
@@ -26,7 +27,6 @@ from flash_lips.scripts.training.training_strategy import (
     AlternatingStrategy,
     corrupt_reference_mouth,
     create_strategy,
-    encode_where_inexact,
 )
 from flash_lips.scripts.training.losses import VisualEditorLoss
 
@@ -251,6 +251,32 @@ class TestCreateStrategy:
         s = create_strategy("alternating", warmup_epochs=3)
         assert s.warmup_epochs == 3
 
+    def test_alternating_gets_the_corruption_settings(self):
+        s = create_strategy("alternating", sigma_max=7.0, corrupt_probability=0.25)
+        assert (s.self_strategy.sigma_max, s.self_strategy.corrupt_probability) == (7.0, 0.25)
+
+    def test_config_without_blur_gives_alternating_no_blur(self, monkeypatch):
+        """exp_c sets ref_corrupt_sigma_max: 0; its alternating self-recon half never blurs."""
+        from flash_lips.scripts.training import training_strategy
+        from flash_lips.scripts.training.train_config import load_config
+
+        cfg = load_config("exp_c", overrides=["run.character=x"])
+        assert cfg.training.strategy == "alternating" and cfg.training.ref_corrupt_sigma_max == 0
+        s = create_strategy(
+            cfg.training.strategy,
+            sigma_max=cfg.training.ref_corrupt_sigma_max,
+            corrupt_probability=cfg.training.ref_corrupt_probability,
+        )
+        blurs = []
+        monkeypatch.setattr(training_strategy, "corrupt_reference_mouth",
+                            lambda *args: blurs.append(args) or args[0])
+        device = torch.device("cpu")
+        kwargs, _ = TestAlternatingStrategy()._make_common_kwargs(device)
+        for batch_idx in range(8):
+            s.compute_losses(batch_idx=batch_idx, epoch=0, **kwargs)
+        assert blurs == []
+        assert s.self_strategy.sigma_max == 0
+
 
 # ---------------------------------------------------------------------------
 # CrossReconStrategy
@@ -340,93 +366,31 @@ class TestCrossReconStrategy:
     def test_description(self, device):
         assert "Cross" in CrossReconStrategy().get_description()
 
-    def _run_with_stored(self, device, exact):
+    def _run_with_stored(self, device):
         """CrossRecon with pre-computed z_gt, z_ref and B-masked reference latents."""
-        B = len(exact)
+        B = 2
         ve = _mock_visual_editor(device)
-        ve.encode.side_effect = lambda images, deterministic: _FakeVae.encode(images, deterministic)
         criterion = MagicMock()
         criterion.compute_cross_recon_losses.return_value = _cross_recon_losses()
-        ref_frame = _rand(device, B, 3, 256, 256)
-        ref_mask = _rand(device, B, 1, 256, 256).gt(0.5).float()
         stored = _rand(device, B, 4, 32, 32)
         CrossReconStrategy().compute_losses(
             batch_idx=0, epoch=0,
             lips_encoder=_mock_encoder(device), visual_editor=ve, criterion=criterion,
             gt_frame=_rand(device, B, 3, 256, 256),
             gt_frame_masked=_rand(device, B, 3, 256, 256),
-            ref_frame=ref_frame, gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=ref_mask, device=device, blendshapes=_rand(device, B, 52),
+            ref_frame=_rand(device, B, 3, 256, 256),
+            gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            device=device, blendshapes=_rand(device, B, 52),
             z_gt=_rand(device, B, 4, 32, 32), z_ref=_rand(device, B, 4, 32, 32),
-            z_cross_input=stored, z_cross_input_exact=torch.tensor(exact),
+            z_cross_input=stored,
         )
-        return ve, stored, ref_frame * (1.0 - ref_mask)
+        return ve, stored
 
-    def test_exact_stored_latents_skip_the_encode(self, device):
-        ve, stored, _ = self._run_with_stored(device, [True, True])
+    def test_stored_latents_skip_the_encode(self, device):
+        ve, stored = self._run_with_stored(device)
         ve.encode.assert_not_called()
         assert ve.call_args.kwargs["z_masked"] is stored
-
-    def test_inexact_rows_are_encoded(self, device):
-        ve, stored, ref_masked = self._run_with_stored(device, [True, False])
-        assert ve.encode.call_count == 1
-        assert torch.equal(ve.encode.call_args.args[0], ref_masked[1:])
-        z_masked = ve.call_args.kwargs["z_masked"]
-        assert torch.equal(z_masked[0], stored[0])
-        assert torch.equal(z_masked[1], _FakeVae.encode(ref_masked[1:], True)[0])
-
-    def test_stored_latents_without_flags_raise(self, device):
-        with pytest.raises(ValueError, match="exact"):
-            encode_where_inexact(_FakeVae, _rand(device, 2, 3, 256, 256), _rand(device, 2, 4, 32, 32), None)
-
-
-# ---------------------------------------------------------------------------
-# encode_where_inexact
-# ---------------------------------------------------------------------------
-
-class _FakeVae:
-    """encode() is a fixed function of the images, so the expected latents are known."""
-
-    @staticmethod
-    def encode(images, deterministic):
-        assert deterministic
-        return images[:, :, ::8, ::8].sum(dim=1, keepdim=True).repeat(1, 4, 1, 1)
-
-
-class TestEncodeWhereInexact:
-
-    def _inputs(self, B=3):
-        return torch.rand(B, 3, 256, 256), torch.rand(B, 4, 32, 32)
-
-    def test_no_stored_latents_encodes_every_row(self):
-        images, _ = self._inputs()
-        assert torch.equal(encode_where_inexact(_FakeVae, images, None, None), _FakeVae.encode(images, True))
-
-    def test_all_exact_returns_the_stored_latents(self):
-        images, stored = self._inputs()
-        vae = MagicMock()
-        out = encode_where_inexact(vae, images, stored, torch.tensor([True, True, True]))
-        assert out is stored
-        vae.encode.assert_not_called()
-
-    def test_all_inexact_encodes_the_whole_batch_once(self):
-        images, stored = self._inputs()
-        vae = MagicMock()
-        vae.encode.side_effect = _FakeVae.encode
-        out = encode_where_inexact(vae, images, stored, torch.tensor([False, False, False]))
-        assert vae.encode.call_count == 1
-        assert torch.equal(out, _FakeVae.encode(images, True))
-
-    def test_mixed_rows_are_spliced(self):
-        images, stored = self._inputs()
-        original = stored.clone()
-        vae = MagicMock()
-        vae.encode.side_effect = _FakeVae.encode
-        out = encode_where_inexact(vae, images, stored, torch.tensor([True, False, True]))
-        assert torch.equal(vae.encode.call_args.args[0], images[1:2])
-        assert torch.equal(out[0], stored[0]) and torch.equal(out[2], stored[2])
-        assert torch.equal(out[1], _FakeVae.encode(images[1:2], True)[0])
-        assert torch.equal(stored, original), "the stored latents must not be modified in place"
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +473,7 @@ class TestAlternatingStrategy:
         criterion.compute_cross_recon_losses.assert_called_once()
 
     def test_cross_batches_use_the_stored_masked_latents(self, device):
-        """The stored B-masked reference latents reach CrossRecon: no encode when all are exact."""
+        """The stored B-masked reference latents reach CrossRecon: no encode."""
         strategy = AlternatingStrategy(warmup_epochs=0)
         kwargs, criterion = self._make_common_kwargs(device)
         B = kwargs["gt_frame"].shape[0]
@@ -518,11 +482,27 @@ class TestAlternatingStrategy:
             batch_idx=1, epoch=0, **kwargs,
             z_gt=_rand(device, B, 4, 32, 32), z_gt_masked=_rand(device, B, 4, 32, 32),
             z_ref=_rand(device, B, 4, 32, 32),
-            z_cross_input=stored, z_cross_input_exact=torch.ones(B, dtype=torch.bool),
+            z_cross_input=stored,
         )
         criterion.compute_cross_recon_losses.assert_called_once()
         kwargs["visual_editor"].encode.assert_not_called()
         assert kwargs["visual_editor"].call_args.kwargs["z_masked"] is stored
+
+    def test_validation_measures_both_halves(self, device):
+        """Every validation batch is measured both ways; the losses are reported apart and
+        averaged, the same in every epoch, warmup included."""
+        strategy = AlternatingStrategy(warmup_epochs=5, sigma_max=0.0, corrupt_probability=0.0)
+        kwargs, criterion = self._make_common_kwargs(device)
+        criterion.return_value = {"total": torch.tensor(1.0)}
+        criterion.compute_cross_recon_losses.return_value = {"total": torch.tensor(3.0)}
+        for epoch in (0, 7):
+            criterion.reset_mock()
+            losses = strategy.compute_validation_losses(batch_idx=0, epoch=epoch, **kwargs)
+            criterion.assert_called_once()
+            criterion.compute_cross_recon_losses.assert_called_once()
+            assert {k: v.item() for k, v in losses.items()} == {
+                "total": 2.0, "self_total": 1.0, "cross_total": 3.0,
+            }
 
     def test_description(self, device):
         s = AlternatingStrategy(warmup_epochs=3)
