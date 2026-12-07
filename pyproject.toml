@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=42"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +7,21 @@ name = "flash_lips"
 version = "0.1.0"
 requires-python = ">=3.10"
 
-[tool.setuptools.packages.find]
-where = [".."]
-include = ["flash_lips*"]
+# The repo root is the `flash_lips` package, whatever the checkout folder is called.
+[tool.setuptools]
+package-dir = { "flash_lips" = "." }
+packages = [
+    "flash_lips",
+    "flash_lips.scripts",
+    "flash_lips.scripts.data",
+    "flash_lips.scripts.deployment",
+    "flash_lips.scripts.models",
+    "flash_lips.scripts.preprocessing",
+    "flash_lips.scripts.tests",
+    "flash_lips.scripts.tools",
+    "flash_lips.scripts.training",
+    "flash_lips.scripts.utils",
+]
 
 [tool.pytest.ini_options]
 markers = [
