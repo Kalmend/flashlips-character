@@ -86,7 +86,17 @@ Before they started, both trainers re-did the audio of the benchmark characters 
 
 ### Stage 2's data
 
-On the protocol split, Stage 2 gets 42 training sequences and about 86 chunks of 2 s from `obama_bench_train` (about 3 minutes of speech), and `obama_bench_test` 5. A Stage 2 trained on that little may look muted for want of data, not because of its design. DA-01 left it to this ticket whether to add the weekly addresses (DATASET.md §1, the use-case run); to decide before Stage 2 trains.
+On the protocol split, Stage 2 gets 42 training sequences and about 86 chunks of 2 s from `obama_bench_train` (about 3 minutes of speech), and `obama_bench_test` 5. A Stage 2 trained on that little may look muted for want of data, not because of its design. DA-01 left it to this ticket whether to add the weekly addresses (DATASET.md §1, the use-case run).
+
+**Decided (Oliver, 2026-12-08): add them.** DA-01's split (`manifest.json`, seed 0) holds out 77 whole addresses and leaves 310 for training, about 15 h at 25 fps, roughly 1.4M frames. Stage 2 needs frames, landmarks, blendshapes and the offset-corrected audio, not latents.
+
+First a pilot on three training addresses (the first, middle and last of the sorted split), to time each step (DA-02's offset, face extraction, audio, blendshapes) and the disk per frame before preparing all 310 on one or both trainers. The pilot waits until the Stage 1 runs above finish (Oliver, 2026-12-08: the baselines keep their GPUs; each run holds its GPU's lock). Its job, from the repository root:
+
+```
+python -m scripts.deployment.ec2 job <host> --name addr-pilot --gpu auto -- bash -c '<script>'
+```
+
+where the script picks the three videos from `{data}/obama/manifest.json` and `{data}/obama/25fps/`, then runs `prepare_character --videos ... --name obama_addr_pilot --output-dir {data}/characters --clean` and `extract_blendshapes --name obama_addr_pilot --data-root {data}/characters`, printing each step's seconds, the frame count and `du` of the result.
 
 ### Before Stage 2
 
