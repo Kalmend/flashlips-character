@@ -941,11 +941,12 @@ class TestRclone:
         cmd = calls[0]
         assert cmd[:4] == ["rclone", "copy", ":sftp:/r/runs/r1", str(tmp_path / "out")]
         filters = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--filter"]
-        assert filters == ["- /code/**", "- /pkg/**", "+ *_best.pt", "- *.pt"]
+        assert filters == ["- /code/**", "- /pkg/**", "+ *_best.pt", "+ *_best_sync.pt", "- *.pt"]
         assert target.run.call_args_list[-1].args[0] == "echo 1700000000 > /r/runs/r1/fetched_at"
 
     @pytest.mark.parametrize("selection,kept", [
-        ("none", []), ("ema-best", ["+ *_ema_best.pt"]), ("best-final", ["+ *_best.pt", "+ *_final.pt"]),
+        ("none", []), ("ema-best", ["+ *_ema_best.pt", "+ *_ema_best_sync.pt"]),
+        ("best-final", ["+ *_best.pt", "+ *_best_sync.pt", "+ *_final.pt"]),
         ("all", ["+ *.pt"]),
     ])
     def test_checkpoint_selections(self, selection, kept):

@@ -52,9 +52,9 @@ _FETCH_EXCLUDE = ("/code/**", "/pkg/**")
 # Logs, metrics and run metadata always come back.
 CHECKPOINT_SELECTIONS: dict[str, tuple[str, ...]] = {
     "none": (),
-    "ema-best": ("*_ema_best.pt",),
-    "best": ("*_best.pt",),
-    "best-final": ("*_best.pt", "*_final.pt"),
+    "ema-best": ("*_ema_best.pt", "*_ema_best_sync.pt"),
+    "best": ("*_best.pt", "*_best_sync.pt"),
+    "best-final": ("*_best.pt", "*_best_sync.pt", "*_final.pt"),
     "all": ("*.pt",),
 }
 DEFAULT_CHECKPOINTS = "best"

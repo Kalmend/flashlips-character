@@ -39,6 +39,15 @@ training:
   # checkpoints are chosen among the validated epochs only.
   val_every_n_epochs: 1
 
+  # Lip sync (Sync-C) and mouth opening on a held-out clip, on the validation epochs
+  # (evaluation/validation.py): a character directory prepared by prepare_character and
+  # extract_blendshapes, relative to flash_lips/, at 25 fps; its first sync_val_frames
+  # frames are scored. The models of the best Sync-C are kept as *_best_sync.pt.
+  # null = off. The evaluation weights (SyncNet, S3FD, FAN) download into the torch hub
+  # cache on first use.
+  sync_val_clip: null
+  sync_val_frames: 250
+
 # ---- Performance / hardware tuning ----
 performance:
   compile: false                 # torch.compile (inductor/cudagraphs)

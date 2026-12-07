@@ -1,0 +1,240 @@
+"""
+Metric functions of the evaluation harness. Frames are (T, H, W, 3) RGB uint8 arrays;
+every function returns per-frame values, which the scorer averages.
+
+Definitions and their sources:
+- PSNR: -10 log10(MSE) of images in [0, 1], per frame (RAD-NeRF's PSNRMeter); identical
+  frames give inf.
+- SSIM: Wang et al. 2004, Gaussian window sigma 1.5, mean over RGB (scikit-image).
+- LPIPS: Zhang et al. 2018, AlexNet features (RAD-NeRF's and TalkingGaussian's LPIPSMeter).
+- LMD: mean distance between the 20 FAN mouth landmarks of output and reference, each set
+  centred on its mean (RAD-NeRF's LMDMeter, region 'mouth'), in crop pixels.
+- Mouth opening: the FAN inner-lip gap over the outer-eye-corner distance.
+- Seam colour: CIE 1976 ΔE between the mean L*a*b* colours of output and source in a band
+  of skin, on each side of the mouth mask's edge.
+"""
+
+from dataclasses import dataclass
+from typing import Dict, Optional, Tuple
+
+import cv2
+import numpy as np
+import torch
+
+from ..models.config import FLASHLIPS_ENCODER_CONFIG
+from ..models.flashlips_encoder import mouth_crop_box
+from .config import IMAGE_CONFIG, MOUTH_CONFIG, SEAM_CONFIG
+
+
+def _unit(frames: np.ndarray) -> np.ndarray:
+    return frames.astype(np.float64) / 255.0
+
+
+# --------------------------------------------------------------------------- image quality
+
+def psnr(output: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Per-frame PSNR in dB; inf where a frame equals its target."""
+    mse = ((_unit(output) - _unit(target)) ** 2).reshape(len(output), -1).mean(1)
+    with np.errstate(divide="ignore"):
+        return -10.0 * np.log10(mse)
+
+
+def ssim(output: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Per-frame SSIM (Gaussian window, sigma 1.5), averaged over the RGB channels."""
+    from skimage.metrics import structural_similarity
+
+    return np.array([
+        structural_similarity(
+            o, t, channel_axis=-1, data_range=1.0, gaussian_weights=True,
+            sigma=IMAGE_CONFIG.SSIM_SIGMA, use_sample_covariance=False,
+        )
+        for o, t in zip(_unit(output), _unit(target))
+    ])
+
+
+class Lpips:
+    """Per-frame LPIPS (AlexNet); the weights download on first use."""
+
+    def __init__(self, device: Optional[torch.device] = None):
+        import lpips
+
+        self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.net = lpips.LPIPS(net=IMAGE_CONFIG.LPIPS_NET, verbose=False).to(self.device).eval()
+
+    @torch.no_grad()
+    def __call__(self, output: np.ndarray, target: np.ndarray) -> np.ndarray:
+        values = []
+        for i in range(0, len(output), IMAGE_CONFIG.LPIPS_BATCH):
+            a = torch.from_numpy(output[i:i + IMAGE_CONFIG.LPIPS_BATCH]).to(self.device)
+            b = torch.from_numpy(target[i:i + IMAGE_CONFIG.LPIPS_BATCH]).to(self.device)
+            a = a.permute(0, 3, 1, 2).float() / 255.0
+            b = b.permute(0, 3, 1, 2).float() / 255.0
+            values.append(self.net(a, b, normalize=True).flatten().cpu().numpy())
+        return np.concatenate(values)
+
+
+def mouth_boxes(lips_masks: np.ndarray) -> np.ndarray:
+    """(T, 4) boxes (y0, y1, x0, x1), inclusive, around each frame's lips: the lips
+    encoder's mouth_crop_box of the tight lips mask."""
+    return np.array([mouth_crop_box(torch.from_numpy(m)) for m in lips_masks])
+
+
+def crop_boxes(frames: np.ndarray, boxes: np.ndarray, size: Optional[int] = None) -> list:
+    """The box of each frame; resized to size × size (bilinear) when size is given."""
+    crops = [f[y0:y1 + 1, x0:x1 + 1] for f, (y0, y1, x0, x1) in zip(frames, boxes)]
+    if size is None:
+        return crops
+    return np.stack([cv2.resize(c, (size, size), interpolation=cv2.INTER_LINEAR) for c in crops])
+
+
+def image_quality(output: np.ndarray, target: np.ndarray, lips_masks: np.ndarray, lpips_fn: Lpips) -> Dict[str, float]:
+    """PSNR, SSIM and LPIPS over the whole crop and in a box around the target's lips
+    (LPIPS on the box resized to the lips encoder's mouth-crop size)."""
+    boxes = mouth_boxes(lips_masks)
+    out_mouth, tgt_mouth = crop_boxes(output, boxes), crop_boxes(target, boxes)
+    size = FLASHLIPS_ENCODER_CONFIG.MOUTH_CROP_SIZE
+    return {
+        "psnr": float(psnr(output, target).mean()),
+        "ssim": float(ssim(output, target).mean()),
+        "lpips": float(lpips_fn(output, target).mean()),
+        "psnr_mouth": float(np.mean([psnr(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)])),
+        "ssim_mouth": float(np.mean([ssim(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)])),
+        "lpips_mouth": float(lpips_fn(crop_boxes(output, boxes, size), crop_boxes(target, boxes, size)).mean()),
+    }
+
+
+# --------------------------------------------------------------------------- mouth
+
+def lmd(landmarks: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Per-frame mouth landmark distance of (T, 68, 2) FAN landmarks, in pixels."""
+    a = landmarks[:, MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END]
+    b = reference[:, MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END]
+    a = a - a.mean(1, keepdims=True)
+    b = b - b.mean(1, keepdims=True)
+    return np.sqrt(((a - b) ** 2).sum(-1)).mean(1)
+
+
+def mouth_opening(landmarks: np.ndarray) -> np.ndarray:
+    """Per-frame inner-lip gap of (T, 68, 2) FAN landmarks over the outer-eye-corner
+    distance: 0 for closed lips, about 0.2-0.4 for a wide-open mouth."""
+    upper = landmarks[:, list(MOUTH_CONFIG.INNER_UPPER)]
+    lower = landmarks[:, list(MOUTH_CONFIG.INNER_LOWER)]
+    gap = np.linalg.norm(upper - lower, axis=-1).mean(1)
+    eyes = np.linalg.norm(
+        landmarks[:, MOUTH_CONFIG.EYE_OUTER_LEFT] - landmarks[:, MOUTH_CONFIG.EYE_OUTER_RIGHT], axis=-1
+    )
+    return gap / eyes
+
+
+def opening_summary(opening: np.ndarray, reference: np.ndarray, paired: bool) -> Dict[str, float]:
+    """Mouth opening of the output against a reference.
+
+    opening_ratio: mean opening over the reference's mean; below 1 is a muted mouth.
+    opening_std_ratio: the same for the spread over frames (how much the mouth moves).
+    opening_corr: per-frame Pearson correlation, when the frames are paired (self-driven,
+        or driven by the reference's own mouth); left out otherwise.
+    """
+    out = {
+        "opening_ratio": float(opening.mean() / reference.mean()),
+        "opening_std_ratio": float(opening.std() / reference.std()),
+        "opening_mean": float(opening.mean()),
+        "opening_mean_reference": float(reference.mean()),
+    }
+    if paired:
+        if len(opening) != len(reference):
+            raise ValueError(f"Paired openings differ in length: {len(opening)} and {len(reference)}")
+        out["opening_corr"] = float(np.corrcoef(opening, reference)[0, 1])
+    return out
+
+
+# --------------------------------------------------------------------------- seam colour
+
+def _disc(radius: int) -> np.ndarray:
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+
+
+def face_region(landmarks_106: np.ndarray, shape: Tuple[int, int]) -> np.ndarray:
+    """Boolean mask of the convex hull of a frame's 106 InsightFace landmarks."""
+    mask = np.zeros(shape, dtype=np.uint8)
+    cv2.fillConvexPoly(mask, cv2.convexHull(landmarks_106.astype(np.int32)), 1)
+    return mask.astype(bool)
+
+
+def seam_bands(mouth_mask: np.ndarray, lips_mask: np.ndarray, face: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(inside, outside): BAND_PX-wide bands on each side of the mouth mask's edge, inside
+    the face, with the lips (grown by LIPS_MARGIN_PX) left out."""
+    mask = mouth_mask > 0.5
+    kernel = _disc(SEAM_CONFIG.BAND_PX)
+    grown = cv2.dilate(mask.astype(np.uint8), kernel).astype(bool)
+    shrunk = cv2.erode(mask.astype(np.uint8), kernel).astype(bool)
+    lips = cv2.dilate((lips_mask > 0.5).astype(np.uint8), _disc(SEAM_CONFIG.LIPS_MARGIN_PX)).astype(bool)
+    keep = face & ~lips
+    return mask & ~shrunk & keep, grown & ~mask & keep
+
+
+def rgb_to_lab(frame: np.ndarray) -> np.ndarray:
+    """CIE L*a*b* (D65) of an RGB uint8 image."""
+    from skimage.color import rgb2lab
+
+    return rgb2lab(_unit(frame))
+
+
+@dataclass(frozen=True)
+class BandColour:
+    """ΔE76 between the mean L*a*b* colours of output and source over a band, the signed
+    shift (output − source) of each channel, and the band's skin pixel count."""
+    delta_e: float
+    shift: Tuple[float, float, float]
+    pixels: int
+
+
+def band_colour(output_lab: np.ndarray, source_lab: np.ndarray, band: np.ndarray) -> BandColour:
+    """The colour difference over the skin pixels of *band* (L* of the source within the
+    skin range).
+
+    Raises:
+        ValueError: the band holds no skin pixel.
+    """
+    l_src = source_lab[..., 0]
+    skin = band & (l_src >= SEAM_CONFIG.L_MIN) & (l_src <= SEAM_CONFIG.L_MAX)
+    n = int(skin.sum())
+    if n == 0:
+        raise ValueError("The seam band holds no skin pixel: check the mouth mask and landmarks")
+    shift = output_lab[skin].mean(0) - source_lab[skin].mean(0)
+    return BandColour(float(np.linalg.norm(shift)), tuple(float(s) for s in shift), n)
+
+
+def seam_colour(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
+                lips_masks: np.ndarray, landmarks_106: np.ndarray) -> Dict[str, object]:
+    """Seam ΔE of every frame, averaged: inside the mask edge (the generated skin next to
+    the seam) and outside it (the context around the seam).
+
+    Args:
+        output, source: (T, H, W, 3) RGB uint8.
+        mouth_masks, lips_masks: (T, H, W) masks of the source frames (MaskGenerator).
+        landmarks_106: (T, 106, 2) InsightFace landmarks of the source frames.
+    """
+    shape = output.shape[1:3]
+    per_side = {"inside": [], "outside": []}
+    for o, s, m, lm, lips in zip(output, source, mouth_masks, landmarks_106, lips_masks):
+        inside, outside = seam_bands(m, lips, face_region(lm, shape))
+        o_lab, s_lab = rgb_to_lab(o), rgb_to_lab(s)
+        per_side["inside"].append(band_colour(o_lab, s_lab, inside))
+        per_side["outside"].append(band_colour(o_lab, s_lab, outside))
+    out: Dict[str, object] = {}
+    for side, colours in per_side.items():
+        out[f"de_{side}"] = float(np.mean([c.delta_e for c in colours]))
+        out[f"shift_lab_{side}"] = [float(v) for v in np.mean([c.shift for c in colours], axis=0)]
+        out[f"pixels_{side}"] = float(np.mean([c.pixels for c in colours]))
+    return out
+
+
+def masks_of(landmarks_106: np.ndarray, shape: Tuple[int, int]) -> Tuple[np.ndarray, np.ndarray]:
+    """(mouth_masks, lips_masks), (T, H, W) float32: the editor's masks, from the training
+    MaskGenerator, for frames with these InsightFace landmarks."""
+    from ..training.mask_generator import MaskGenerator
+
+    generator = MaskGenerator(image_size=shape, landmarks=landmarks_106)
+    mouth = np.stack([generator.create_mouth_mask(t)[0].numpy() for t in range(len(landmarks_106))])
+    lips = np.stack([generator.create_lips_mask(t)[0].numpy() for t in range(len(landmarks_106))])
+    return mouth, lips

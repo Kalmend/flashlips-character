@@ -16,7 +16,7 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import torch
 import torch.distributed as dist
@@ -112,6 +112,12 @@ class Stage1Trainer:
         val_every_n_epochs: Validate every N epochs; the last epoch is always validated.
             The best and EMA-best checkpoints are chosen among the validated epochs only
             (default: 1, every epoch)
+        sync_validation: Lip sync and mouth opening on a held-out clip, called as
+            sync_validation(lips_encoder, visual_editor) -> {'sync_c': ..., ...}
+            (evaluation.validation.Stage1SyncValidation). Rank 0 runs it on the
+            validation epochs, for the live and the EMA models, logs it under 'sync/' and
+            'sync_ema/', and saves the models of the highest Sync-C as *_best_sync.pt and
+            *_ema_best_sync.pt. None: off (default)
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -146,6 +152,7 @@ class Stage1Trainer:
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
         log_interval: int = 1,
         val_every_n_epochs: int = 1,
+        sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -171,6 +178,7 @@ class Stage1Trainer:
         if val_every_n_epochs < 1:
             raise ValueError(f"val_every_n_epochs must be >= 1, got {val_every_n_epochs}")
         self.val_every_n_epochs = val_every_n_epochs
+        self.sync_validation = sync_validation if self.is_main else None
 
         # Training strategy
         if training_strategy is None:
@@ -259,10 +267,13 @@ class Stage1Trainer:
             optimizer, T_max=cosine_epochs, eta_min=lr_min
         )
         
-        # Training state; the live and the EMA models each keep their best validation loss.
+        # Training state; the live and the EMA models each keep their best validation loss
+        # and their best Sync-C.
         self.current_epoch = 0
         self.best_val_loss = float('inf')
         self.best_ema_val_loss = float('inf')
+        self.best_sync_c = float('-inf')
+        self.best_ema_sync_c = float('-inf')
         
         # Base learning rates of the warmup and the cosine (restore_schedule replaces
         # them on resume: the optimizer's rates are decayed by then)
@@ -651,6 +662,25 @@ class Stage1Trainer:
     def validate_ema(self, dataloader: DataLoader) -> Dict[str, float]:
         """Validate the EMA models (rank 0 only); logged under 'val_ema/'."""
         return self._evaluate(dataloader, self.ema_lips_encoder, self.ema_visual_editor, 'val_ema')
+
+    def _evaluate_sync(self, lips_encoder: nn.Module, visual_editor: nn.Module, tag: str) -> Dict[str, float]:
+        """sync_validation of the given models, logged to TensorBoard under `tag`, with
+        the ground truth's Sync-C as `tag`/gt_sync_c for comparison."""
+        metrics = self.sync_validation(lips_encoder, visual_editor)
+        for key, value in metrics.items():
+            self.writer.add_scalar(f'{tag}/{key}', value, self.current_epoch)
+        ground_truth = getattr(self.sync_validation, 'ground_truth', None)
+        if ground_truth is not None:
+            self.writer.add_scalar(f'{tag}/gt_sync_c', ground_truth['sync_c'], self.current_epoch)
+        return metrics
+
+    def validate_sync(self) -> Dict[str, float]:
+        """Lip sync and mouth opening of the live models (rank 0 only); logged under 'sync/'."""
+        return self._evaluate_sync(self.lips_encoder, self.visual_editor, 'sync')
+
+    def validate_sync_ema(self) -> Dict[str, float]:
+        """Lip sync and mouth opening of the EMA models (rank 0 only); logged under 'sync_ema/'."""
+        return self._evaluate_sync(self.ema_lips_encoder, self.ema_visual_editor, 'sync_ema')
     
     def save_checkpoint(
         self,
@@ -659,6 +689,10 @@ class Stage1Trainer:
         is_best: bool = False,
         ema_val_losses: Optional[Dict[str, float]] = None,
         is_ema_best: bool = False,
+        sync_metrics: Optional[Dict[str, float]] = None,
+        is_best_sync: bool = False,
+        ema_sync_metrics: Optional[Dict[str, float]] = None,
+        is_ema_best_sync: bool = False,
     ):
         """
         Save model checkpoints (latest and best only to save disk space).
@@ -668,6 +702,8 @@ class Stage1Trainer:
         - "best" checkpoint (best validation loss of the live models)
         - EMA versions of both when EMA is on; "ema_best" when the EMA models' own
           validation loss is the best so far
+        - "best_sync" / "ema_best_sync" when the live / EMA models' Sync-C on the sync
+          validation clip is the best so far
 
         Old "latest" checkpoints are automatically deleted.
 
@@ -679,18 +715,25 @@ class Stage1Trainer:
             ema_val_losses: Validation losses of the EMA models for this epoch; None
                 when the epoch was not validated or EMA is off
             is_ema_best: Whether the EMA models are the best so far
+            sync_metrics, ema_sync_metrics: The sync validation of the live / EMA models
+                for this epoch; None when not run
+            is_best_sync, is_ema_best_sync: Whether the live / EMA models have the best
+                Sync-C so far
         """
         extra_state = {
             'val_losses': val_losses,
+            'sync_metrics': sync_metrics,
             'best_val_loss': self.best_val_loss,
             'best_ema_val_loss': self.best_ema_val_loss,
+            'best_sync_c': self.best_sync_c,
+            'best_ema_sync_c': self.best_ema_sync_c,
             'use_ema': self.use_ema,
             'gradient_accumulation_steps': self.gradient_accumulation_steps,
             # The learning-rate schedule, for resume (restore_schedule)
             'scheduler_state': self.scheduler.state_dict(),
             'base_lrs': list(self.base_lrs),
         }
-        ema_extra_state = {**extra_state, 'val_losses': ema_val_losses}
+        ema_extra_state = {**extra_state, 'val_losses': ema_val_losses, 'sync_metrics': ema_sync_metrics}
         
         # Delete old "latest" checkpoints before saving new ones
         for pattern in [
@@ -784,6 +827,28 @@ class Stage1Trainer:
                 filename="visual_editor_ema_best.pt",
                 extra_state=ema_extra_state,
             )
+
+        # The models of the best lip sync, by Sync-C on the sync validation clip
+        if is_best_sync:
+            logger.info(f"New best Sync-C: {self.best_sync_c:.3f}")
+            save_flashlips_encoder(
+                self.lips_encoder, self.optimizer, epoch, self.output_dir,
+                filename="lips_encoder_best_sync.pt", extra_state=extra_state,
+            )
+            save_visual_editor(
+                self.visual_editor, self.optimizer, epoch, self.output_dir,
+                filename="visual_editor_best_sync.pt", extra_state=extra_state,
+            )
+        if is_ema_best_sync:
+            logger.info(f"New best EMA Sync-C: {self.best_ema_sync_c:.3f}")
+            save_flashlips_encoder(
+                self.ema_lips_encoder, None, epoch, self.output_dir,
+                filename="lips_encoder_ema_best_sync.pt", extra_state=ema_extra_state,
+            )
+            save_visual_editor(
+                self.ema_visual_editor, None, epoch, self.output_dir,
+                filename="visual_editor_ema_best_sync.pt", extra_state=ema_extra_state,
+            )
     
     def _is_validation_epoch(self, epoch: int, epochs: int) -> bool:
         """Whether the 0-based epoch of a run of `epochs` epochs is validated: every
@@ -837,12 +902,15 @@ class Stage1Trainer:
                 self.scheduler.step()
 
             # Validation and checkpoints on rank 0; the other ranks wait for it.
-            # Validation runs every val_every_n_epochs epochs and on the last epoch;
-            # the best checkpoints are chosen among the validated epochs.
+            # Validation (and the sync validation) runs every val_every_n_epochs epochs
+            # and on the last epoch; the best checkpoints are chosen among the validated
+            # epochs.
             if self.is_main:
                 validate_now = self._is_validation_epoch(epoch, epochs)
                 val_losses, is_best = None, False
                 ema_val_losses, is_ema_best = None, False
+                sync_metrics, is_best_sync = None, False
+                ema_sync_metrics, is_ema_best_sync = None, False
 
                 if validate_now:
                     val_losses = self.validate(val_loader)
@@ -861,11 +929,33 @@ class Stage1Trainer:
                         if is_ema_best:
                             self.best_ema_val_loss = ema_val_losses['total']
 
+                    if self.sync_validation is not None:
+                        sync_metrics = self.validate_sync()
+                        logger.info(
+                            f"Sync: Sync-C={sync_metrics['sync_c']:.3f}, "
+                            f"opening ratio={sync_metrics['opening_ratio']:.3f}"
+                        )
+                        is_best_sync = sync_metrics['sync_c'] > self.best_sync_c
+                        if is_best_sync:
+                            self.best_sync_c = sync_metrics['sync_c']
+                        if self.use_ema:
+                            ema_sync_metrics = self.validate_sync_ema()
+                            logger.info(
+                                f"EMA sync: Sync-C={ema_sync_metrics['sync_c']:.3f}, "
+                                f"opening ratio={ema_sync_metrics['opening_ratio']:.3f}"
+                            )
+                            is_ema_best_sync = ema_sync_metrics['sync_c'] > self.best_ema_sync_c
+                            if is_ema_best_sync:
+                                self.best_ema_sync_c = ema_sync_metrics['sync_c']
+
                 # Save checkpoint every 10% of epochs or when best
-                if (epoch + 1) % save_interval == 0 or is_best or is_ema_best:
+                if ((epoch + 1) % save_interval == 0 or is_best or is_ema_best
+                        or is_best_sync or is_ema_best_sync):
                     self.save_checkpoint(
                         epoch, val_losses, is_best=is_best,
                         ema_val_losses=ema_val_losses, is_ema_best=is_ema_best,
+                        sync_metrics=sync_metrics, is_best_sync=is_best_sync,
+                        ema_sync_metrics=ema_sync_metrics, is_ema_best_sync=is_ema_best_sync,
                     )
             self._barrier()
         
@@ -913,6 +1003,7 @@ class Stage1Trainer:
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
         log_interval: int = 1,
         val_every_n_epochs: int = 1,
+        sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training)."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
@@ -954,6 +1045,7 @@ class Stage1Trainer:
             corrupt_probability=corrupt_probability,
             log_interval=log_interval,
             val_every_n_epochs=val_every_n_epochs,
+            sync_validation=sync_validation,
         )
         
         # Restore training state
@@ -961,6 +1053,8 @@ class Stage1Trainer:
         extra_state = visual_editor_ckpt.metadata.get('extra_state', {})
         trainer.best_val_loss = extra_state.get('best_val_loss', float('inf'))
         trainer.best_ema_val_loss = extra_state.get('best_ema_val_loss', float('inf'))
+        trainer.best_sync_c = extra_state.get('best_sync_c', float('-inf'))
+        trainer.best_ema_sync_c = extra_state.get('best_ema_sync_c', float('-inf'))
         trainer.restore_schedule(extra_state)
 
         logger.info(

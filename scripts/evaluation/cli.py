@@ -1,0 +1,284 @@
+"""
+Command line of the evaluation harness.
+
+    # The editor alone (Stage 1), driven by the held-out frames: self- and cross-driven,
+    # every metric, the ground truth's own numbers and the speed
+    python -m flash_lips.scripts.evaluation stage1 \\
+        --checkpoint-dir checkpoints/obama_bench_train \\
+        --clip data/characters/obama_bench_test --references data/characters/obama_bench_train \\
+        --out output/evaluation/stage1.json
+
+    # The whole pipeline from audio (inference/audio_to_video), self-driven, or
+    # cross-driven with --driving-audio
+    python -m flash_lips.scripts.evaluation audio \\
+        --checkpoint-dir checkpoints/obama_bench_train --clip data/characters/obama_bench_test
+
+    # A finished video of aligned 256-px crops, one per clip frame (another editor's output)
+    python -m flash_lips.scripts.evaluation video --video out.mkv \\
+        --clip data/characters/obama_bench_test --mode self
+
+    # Sync-C / Sync-D of any talking-face video (the published ground-truth check)
+    python -m flash_lips.scripts.evaluation sync --video Obama_test.mp4
+
+    # The clip's crops and audio as a lossless video, the input for other editors
+    python -m flash_lips.scripts.evaluation export --clip data/characters/obama_bench_test \\
+        --out output/evaluation/obama_bench_test.mkv
+"""
+
+import argparse
+import json
+import logging
+import math
+import sys
+from pathlib import Path
+from typing import Dict, Optional
+
+import torch
+
+from .clip import load_clip
+from .media import read_audio, read_video, write_video
+from .score import Scorers, clip_reference, ground_truth_report, score_output, score_video_file
+
+logger = logging.getLogger(__name__)
+
+
+def _device(name: Optional[str]) -> torch.device:
+    return torch.device(name) if name else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _json_default(value):
+    raise TypeError(f"Not JSON serialisable: {type(value)}")
+
+
+def _finish(report: Dict[str, object], out: Optional[Path]) -> None:
+    text = json.dumps(report, indent=2, default=_json_default)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        logger.info(f"Report written to {out}")
+    print(text)
+    print(summary(report))
+
+
+def _fmt(value) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return "inf" if math.isinf(value) else f"{value:.3f}"
+    return str(value)
+
+
+def summary(report: Dict[str, object]) -> str:
+    """A table of the headline numbers of each scored output in a report."""
+    rows = []
+    for name, part in report.items():
+        if not isinstance(part, dict) or "sync" not in part:
+            continue
+        sync, mouth = part.get("sync", {}), part.get("mouth", {})
+        seam, image = part.get("seam", {}), part.get("image", {})
+        rows.append([
+            name, sync.get("lse_c"), sync.get("lse_d"), sync.get("offset"),
+            mouth.get("opening_ratio"), mouth.get("opening_corr"), mouth.get("lmd"),
+            seam.get("de_inside"), seam.get("de_outside"),
+            image.get("psnr"), image.get("ssim"), image.get("lpips"),
+        ])
+    header = ["", "Sync-C", "Sync-D", "offset", "open ratio", "open r", "LMD",
+              "dE in", "dE out", "PSNR", "SSIM", "LPIPS"]
+    table = [header] + [[_fmt(v) for v in row] for row in rows]
+    widths = [max(len(r[i]) for r in table) for i in range(len(header))]
+    return "\n".join("  ".join(c.rjust(w) for c, w in zip(r, widths)) for r in table)
+
+
+def cmd_stage1(args) -> Dict[str, object]:
+    from ..models.character_loader import load_character_models
+    from ..models.flashlips_encoder import load_flashlips_encoder
+    from ..models.visual_editor import load_checkpoint
+    from .stage1 import (measure_speed, other_clip_driver, reference_pool, run_editor,
+                         self_driver, shifted_driver)
+
+    device = _device(args.device)
+    if (args.editor is None) != (args.encoder is None):
+        raise SystemExit("Give both --editor and --encoder, or neither (the best of --checkpoint-dir)")
+    if args.editor is not None:
+        editor = load_checkpoint(args.editor, device=device, load_optimizer=False).model
+        encoder = load_flashlips_encoder(args.encoder, device=device, load_optimizer=False).model
+        checkpoint = {"editor": str(args.editor), "encoder": str(args.encoder)}
+    else:
+        models = load_character_models(args.checkpoint_dir, device=device)
+        editor, encoder = models.visual_editor, models.lips_encoder
+        checkpoint = {"editor": str(models.editor_path), "encoder": str(models.encoder_path)}
+
+    clip = load_clip(args.clip, args.audio, args.max_frames, with_blendshapes=True)
+    references = reference_pool(args.references)
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
+    reference = clip_reference(clip, scorers)
+    report: Dict[str, object] = {
+        "checkpoint": checkpoint,
+        "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps()),
+                 "references": str(args.references)},
+        "ground_truth": ground_truth_report(clip, reference),
+    }
+
+    save_dir = args.save_dir
+    driver = self_driver(clip)
+    frames = run_editor(encoder, editor, clip, driver, references, args.batch_size, args.amp)
+    report["self"] = score_output(frames, driver.audio, clip, reference, scorers, self_driven=True)
+    if save_dir is not None:
+        write_video(save_dir / "stage1_self.mkv", frames, 25.0, driver.audio)
+
+    if not args.no_cross:
+        if args.driver is not None:
+            driver = other_clip_driver(clip, load_clip(args.driver, args.driver_audio, with_blendshapes=True))
+        else:
+            driver = shifted_driver(clip, len(clip) // 2)
+        frames = run_editor(encoder, editor, clip, driver, references, args.batch_size, args.amp)
+        cross = score_output(frames, driver.audio, clip, reference, scorers, self_driven=False,
+                             driver_fan=scorers.fan(driver.frames))
+        cross["driver"] = driver.description
+        report["cross"] = cross
+        if save_dir is not None:
+            write_video(save_dir / "stage1_cross.mkv", frames, 25.0, driver.audio)
+
+    if not args.no_speed:
+        report["speed"] = measure_speed(encoder, editor, clip, references, amp=args.amp)
+    return report
+
+
+def cmd_audio(args) -> Dict[str, object]:
+    from .audio_driven import evaluate_audio_driven
+
+    device = _device(args.device)
+    clip = load_clip(args.clip, args.audio, args.max_frames)
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
+    driving = None
+    if args.driving_audio is not None:
+        driving = read_audio(args.driving_audio)
+        clip = clip.head(min(len(clip), len(driving) // (len(clip.audio) // len(clip))))
+    reference = clip_reference(clip, scorers)
+    report: Dict[str, object] = {
+        "checkpoint_dir": str(args.checkpoint_dir),
+        "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
+        "ground_truth": ground_truth_report(clip, reference),
+    }
+    key = "self" if driving is None else "cross"
+    report[key] = evaluate_audio_driven(args.checkpoint_dir, clip, reference, scorers, driving, device)
+    if driving is not None:
+        report[key]["driver"] = str(args.driving_audio)
+    return report
+
+
+def cmd_video(args) -> Dict[str, object]:
+    device = _device(args.device)
+    clip = load_clip(args.clip, args.audio, args.max_frames)
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
+    reference = clip_reference(clip, scorers)
+    driver_fan = None
+    if args.driver is not None:
+        if args.mode != "cross":
+            raise SystemExit("--driver is for --mode cross")
+        driver = load_clip(args.driver, args.driver_audio, len(clip))
+        driver_fan = scorers.fan(driver.frames)
+    report: Dict[str, object] = {
+        "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
+        "ground_truth": ground_truth_report(clip, reference),
+    }
+    report[args.mode] = score_video_file(
+        args.video, clip, reference, scorers, self_driven=args.mode == "self",
+        driving_audio=args.driving_audio, driver_fan=driver_fan,
+    )
+    return report
+
+
+def cmd_sync(args) -> Dict[str, object]:
+    from .syncnet import SyncNetScorer
+
+    frames, fps = read_video(args.video, args.max_frames)
+    if abs(fps - 25.0) > 1e-3:
+        raise SystemExit(f"{args.video} runs at {fps} fps; SyncNet needs 25 fps (re-encode it first)")
+    audio = read_audio(args.audio if args.audio is not None else args.video)
+    scorer = SyncNetScorer(_device(args.device), codec_round_trip=not args.no_sync_codecs)
+    return {"video": str(args.video), "frames": len(frames), "sync": scorer.score(frames, audio).as_dict()}
+
+
+def cmd_export(args) -> Dict[str, object]:
+    clip = load_clip(args.clip, args.audio, args.max_frames)
+    write_video(args.out, clip.frames, 25.0, clip.audio)
+    return {"clip": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps()), "video": str(args.out)}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p, with_clip=True):
+        if with_clip:
+            p.add_argument("--clip", type=Path, required=True, help="Prepared held-out clip (a character directory)")
+            p.add_argument("--audio", type=Path, help="The clip's source video or audio (default: from its metadata.json)")
+            p.add_argument("--max-frames", type=int, help="Use the clip's first N frames")
+        p.add_argument("--device", help="cuda or cpu (default: cuda when available)")
+        p.add_argument("--no-sync-codecs", action="store_true",
+                       help="Score SyncNet on the crops as they are, without the reference's XVID and JPEG steps")
+        p.add_argument("--out", type=Path, help="Write the JSON report here")
+
+    p = sub.add_parser("stage1", help="The editor driven by the held-out frames (no audio model)")
+    common(p)
+    p.add_argument("--checkpoint-dir", type=Path, help="Stage 1 checkpoints; the best are picked (character_loader)")
+    p.add_argument("--editor", type=Path, help="A visual editor checkpoint file (with --encoder)")
+    p.add_argument("--encoder", type=Path, help="A lips encoder checkpoint file (with --editor)")
+    p.add_argument("--references", type=Path, required=True,
+                   help="Character directory whose reference pool supplies the references (the trained character)")
+    p.add_argument("--driver", type=Path, help="Prepared clip that drives the cross-driven run (default: the clip half its length later)")
+    p.add_argument("--driver-audio", type=Path, help="The driver's source video or audio")
+    p.add_argument("--no-cross", action="store_true", help="Self-driven only")
+    p.add_argument("--no-speed", action="store_true", help="Skip the speed measurement")
+    p.add_argument("--batch-size", type=int, default=8)
+    p.add_argument("--amp", action="store_true", help="fp16 autocast as in training (the VAE stays fp32)")
+    p.add_argument("--save-dir", type=Path, help="Write the outputs as lossless .mkv here")
+    p.set_defaults(run=cmd_stage1)
+
+    p = sub.add_parser("audio", help="The whole pipeline from audio (inference/audio_to_video)")
+    common(p)
+    p.add_argument("--checkpoint-dir", type=Path, required=True, help="Stage 1 and Stage 2 checkpoints")
+    p.add_argument("--driving-audio", type=Path, help="Cross-driven: another speaker's audio (default: self-driven)")
+    p.set_defaults(run=cmd_audio)
+
+    p = sub.add_parser("video", help="Score a finished video of aligned 256-px crops against a clip")
+    common(p)
+    p.add_argument("--video", type=Path, required=True, help="One edited crop per clip frame, 25 fps")
+    p.add_argument("--mode", choices=["self", "cross"], required=True)
+    p.add_argument("--driving-audio", type=Path, help="The driving audio, if not the video's own audio track")
+    p.add_argument("--driver", type=Path, help="Cross-driven by another clip's mouth: that prepared clip")
+    p.add_argument("--driver-audio", type=Path, help="The driver's source video or audio")
+    p.set_defaults(run=cmd_video)
+
+    p = sub.add_parser("sync", help="Sync-C and Sync-D of any 25 fps talking-face video")
+    common(p, with_clip=False)
+    p.add_argument("--video", type=Path, required=True)
+    p.add_argument("--audio", type=Path, help="Audio to score against (default: the video's own)")
+    p.add_argument("--max-frames", type=int)
+    p.set_defaults(run=cmd_sync)
+
+    p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")
+    p.add_argument("--clip", type=Path, required=True)
+    p.add_argument("--audio", type=Path)
+    p.add_argument("--max-frames", type=int)
+    p.add_argument("--out", type=Path, required=True, help=".mkv path")
+    p.set_defaults(run=cmd_export)
+    return parser
+
+
+def main(argv=None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-7s  %(message)s", datefmt="%H:%M:%S")
+    args = build_parser().parse_args(argv)
+    if args.command == "stage1" and args.checkpoint_dir is None and args.editor is None:
+        raise SystemExit("stage1 needs --checkpoint-dir, or --editor and --encoder")
+    report = args.run(args)
+    if args.command == "export":
+        print(json.dumps(report, indent=2))
+        return
+    _finish(report, args.out)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

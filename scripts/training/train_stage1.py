@@ -151,16 +151,34 @@ def make_val_loader(cfg: DictConfig, dataset: VisualEditorDataset) -> DataLoader
     )
 
 
+def make_sync_validation(cfg: DictConfig, device: torch.device):
+    """The lip-sync and mouth-opening validation on cfg.training.sync_val_clip (with the
+    trained character's reference pool), or None when no clip is set."""
+    if cfg.training.sync_val_clip is None:
+        return None
+    from flash_lips.scripts.evaluation.validation import Stage1SyncValidation
+
+    return Stage1SyncValidation(
+        clip_dir=_resolve_path(cfg.training.sync_val_clip),
+        reference_dir=_resolve_path(cfg.run.data_root) / cfg.run.character,
+        max_frames=cfg.training.sync_val_frames,
+        device=device,
+        amp=cfg.performance.amp,
+    )
+
+
 def build_trainer(
     cfg: DictConfig,
     device: torch.device,
     output_dir: Path,
     log_dir: Path,
+    sync_validation=None,
 ) -> tuple[Stage1Trainer, int]:
     """Build the Stage 1 trainer and return (trainer, start_epoch).
 
     Resumes from cfg.run.resume when set, else from the latest checkpoint in
-    output_dir when there is one, else builds fresh models.
+    output_dir when there is one, else builds fresh models. sync_validation: see
+    Stage1Trainer (rank 0 only).
     """
     resume_from: Optional[Path] = None
     if cfg.run.resume is not None:
@@ -212,6 +230,7 @@ def build_trainer(
             corrupt_probability=corrupt_probability,
             log_interval=cfg.logging.interval,
             val_every_n_epochs=cfg.training.val_every_n_epochs,
+            sync_validation=sync_validation,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -250,6 +269,7 @@ def build_trainer(
                 corrupt_probability=corrupt_probability,
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
+                sync_validation=sync_validation,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -300,6 +320,7 @@ def build_trainer(
                 corrupt_probability=corrupt_probability,
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
+                sync_validation=sync_validation,
             )
             start_epoch = 0
 
@@ -349,7 +370,8 @@ def train_stage1(cfg: DictConfig):
             batch_size, grad_accum, world_size, batch_size * grad_accum * world_size,
         )
 
-        trainer, start_epoch = build_trainer(cfg, device, output_dir, log_dir)
+        sync_validation = make_sync_validation(cfg, device) if rank == 0 else None
+        trainer, start_epoch = build_trainer(cfg, device, output_dir, log_dir, sync_validation)
         trainer.train(train_loader, val_loader, epochs=cfg.training.epochs, start_epoch=start_epoch)
     finally:
         if world_size > 1:

@@ -1,0 +1,622 @@
+"""
+Tests of the evaluation harness (scripts/evaluation).
+
+The unit tests use synthetic inputs with known answers and need no model download. The
+slow test at the end runs the command line on the first seconds of the benchmark clip
+(output/ec2/trainer-1/obama-samples/output/clip/Obama_test.mp4, not in the repository)
+and downloads SyncNet, S3FD, FAN and LPIPS weights on first use:
+
+    .venv\\Scripts\\python.exe -m pytest scripts/tests/test_evaluation.py -q --slow
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+import torch
+from PIL import Image
+
+from flash_lips.scripts.data.config import FILES
+from flash_lips.scripts.evaluation import metrics as M
+from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, load_clip
+from flash_lips.scripts.evaluation.config import MOUTH_CONFIG, SEAM_CONFIG, SYNC_CONFIG
+from flash_lips.scripts.evaluation.media import read_audio, read_video, write_video
+from flash_lips.scripts.evaluation.syncnet.scorer import (
+    confidence_from_features, crop_track, mfcc, track_faces,
+)
+
+ROOT = Path(__file__).parents[2]
+_PUBLIC_FACES = Path(__file__).parent / "data" / "insightface_106_landmarks.json"
+BENCHMARK_TEST_CLIP = ROOT / "output/ec2/trainer-1/obama-samples/output/clip/Obama_test.mp4"
+
+
+def _face_landmarks() -> np.ndarray:
+    """106 InsightFace landmarks of a real face in a 256-px crop."""
+    return np.array(json.loads(_PUBLIC_FACES.read_text())["landmarks"]["astronaut"], dtype=np.float32)
+
+
+def _lab_to_rgb8(lab) -> np.ndarray:
+    from skimage.color import lab2rgb
+
+    return np.clip(np.round(lab2rgb(np.asarray(lab, dtype=np.float64)[None, None]) * 255), 0, 255).astype(np.uint8)[0, 0]
+
+
+# --------------------------------------------------------------------------- image quality
+
+class TestImageQuality:
+    def test_identical_frames(self):
+        frames = np.random.RandomState(0).randint(0, 256, (3, 32, 32, 3)).astype(np.uint8)
+        assert np.all(np.isinf(M.psnr(frames, frames)))
+        np.testing.assert_allclose(M.ssim(frames, frames), 1.0)
+
+    def test_psnr_of_a_known_error(self):
+        target = np.zeros((2, 16, 16, 3), dtype=np.uint8)
+        output = np.full_like(target, 51)  # 0.2 everywhere: MSE 0.04, PSNR 13.98 dB
+        np.testing.assert_allclose(M.psnr(output, target), -10 * np.log10(0.04), rtol=1e-9)
+
+    def test_ssim_drops_with_noise(self):
+        rng = np.random.RandomState(1)
+        frames = rng.randint(64, 192, (2, 48, 48, 3)).astype(np.uint8)
+        noisy = np.clip(frames + rng.randint(-40, 40, frames.shape), 0, 255).astype(np.uint8)
+        assert np.all(M.ssim(noisy, frames) < 0.9)
+
+    def test_mouth_boxes_follow_the_lips(self):
+        lips = np.zeros((1, 64, 64), dtype=np.float32)
+        lips[0, 40:50, 20:40] = 1
+        (y0, y1, x0, x1), = M.mouth_boxes(lips)
+        assert y0 <= 40 and y1 >= 49 and x0 <= 20 and x1 >= 39
+        assert y1 - y0 < 16 and x1 - x0 < 26
+
+
+# --------------------------------------------------------------------------- mouth
+
+def _fan_face(gap: float, mouth_scale: float = 1.0, shift=(0.0, 0.0)) -> np.ndarray:
+    """68 FAN-ordered landmarks: eyes 60 px apart, inner lips `gap` px apart."""
+    lm = np.zeros((68, 2), dtype=np.float32)
+    lm[MOUTH_CONFIG.EYE_OUTER_LEFT] = (100, 100)
+    lm[MOUTH_CONFIG.EYE_OUTER_RIGHT] = (160, 100)
+    mouth = np.stack([np.linspace(110, 150, 20), np.full(20, 180.0)], 1)
+    mouth = (mouth - mouth.mean(0)) * mouth_scale + mouth.mean(0)
+    lm[MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END] = mouth
+    for k, (up, low) in enumerate(zip(MOUTH_CONFIG.INNER_UPPER, MOUTH_CONFIG.INNER_LOWER)):
+        lm[up] = (120 + 10 * k, 180 - gap / 2)
+        lm[low] = (120 + 10 * k, 180 + gap / 2)
+    lm[MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END] += np.asarray(shift, dtype=np.float32)
+    return lm
+
+
+class TestMouth:
+    def test_opening_is_the_gap_over_the_eye_distance(self):
+        np.testing.assert_allclose(M.mouth_opening(_fan_face(12.0)[None]), [12.0 / 60.0], rtol=1e-6)
+
+    def test_identical_mouths(self):
+        gaps = np.array([2.0, 8.0, 15.0, 5.0, 11.0])
+        lm = np.stack([_fan_face(g) for g in gaps])
+        stats = M.opening_summary(M.mouth_opening(lm), M.mouth_opening(lm), paired=True)
+        assert stats["opening_ratio"] == pytest.approx(1.0)
+        assert stats["opening_corr"] == pytest.approx(1.0)
+        np.testing.assert_allclose(M.lmd(lm, lm), 0.0, atol=1e-6)
+
+    def test_a_mouth_scaled_shut_is_muted(self):
+        gaps = np.array([2.0, 8.0, 15.0, 5.0, 11.0])
+        truth = np.stack([_fan_face(g) for g in gaps])
+        muted = np.stack([_fan_face(0.5 * g) for g in gaps])
+        stats = M.opening_summary(M.mouth_opening(muted), M.mouth_opening(truth), paired=True)
+        assert stats["opening_ratio"] == pytest.approx(0.5)
+        assert stats["opening_std_ratio"] == pytest.approx(0.5)
+        assert stats["opening_corr"] == pytest.approx(1.0)  # in step, but half as wide
+
+    def test_unpaired_summary_has_no_correlation(self):
+        a, b = np.array([0.1, 0.2]), np.array([0.2, 0.4, 0.3])
+        stats = M.opening_summary(a, b, paired=False)
+        assert "opening_corr" not in stats
+        assert stats["opening_ratio"] == pytest.approx(0.15 / 0.3)
+
+    def test_lmd_ignores_where_the_mouth_is_but_not_its_shape(self):
+        truth = _fan_face(10.0)[None]
+        moved = _fan_face(10.0, shift=(7.0, -3.0))[None]
+        np.testing.assert_allclose(M.lmd(moved, truth), 0.0, atol=1e-4)  # float32
+        wider = _fan_face(10.0, mouth_scale=1.5)[None]
+        assert M.lmd(wider, truth)[0] > 1.0
+
+
+# --------------------------------------------------------------------------- seam colour
+
+SKIN_LAB = (60.0, 15.0, 20.0)
+
+
+class TestSeam:
+    @pytest.fixture
+    def face(self):
+        lm = _face_landmarks()
+        mouth, lips = M.masks_of(lm[None], (256, 256))
+        source = np.tile(_lab_to_rgb8(SKIN_LAB), (1, 256, 256, 1))
+        return lm[None], mouth, lips, source
+
+    def test_identical_frames_give_zero(self, face):
+        lm, mouth, lips, source = face
+        out = M.seam_colour(source, source, mouth, lips, lm)
+        assert out["de_inside"] == 0.0 and out["de_outside"] == 0.0
+        assert out["pixels_inside"] > 100 and out["pixels_outside"] > 100
+
+    def test_a_colour_shift_outside_the_mouth(self, face):
+        lm, mouth, lips, source = face
+        shifted_lab = np.add(SKIN_LAB, (0.0, 3.0, 4.0))  # ΔE76 = 5
+        output = source.copy()
+        output[0][mouth[0] <= 0.5] = _lab_to_rgb8(shifted_lab)
+        out = M.seam_colour(output, source, mouth, lips, lm)
+        expected = np.linalg.norm(M.rgb_to_lab(_lab_to_rgb8(shifted_lab)[None, None]) -
+                                  M.rgb_to_lab(_lab_to_rgb8(SKIN_LAB)[None, None]))
+        assert expected == pytest.approx(5.0, abs=0.5)  # uint8 rounding
+        assert out["de_outside"] == pytest.approx(expected, abs=1e-6)
+        assert out["de_inside"] == 0.0
+
+    def test_a_shifted_generated_region(self, face):
+        lm, mouth, lips, source = face
+        output = source.copy()
+        output[0][mouth[0] > 0.5] = _lab_to_rgb8(np.add(SKIN_LAB, (-4.0, 0.0, 0.0)))
+        out = M.seam_colour(output, source, mouth, lips, lm)
+        assert out["de_inside"] == pytest.approx(4.0, abs=0.5)
+        assert out["shift_lab_inside"][0] == pytest.approx(-4.0, abs=0.5)
+        assert out["de_outside"] == 0.0
+
+    def test_the_mouth_itself_is_never_measured(self, face):
+        lm, mouth, lips, source = face
+        output = source.copy()
+        output[0][lips[0] > 0.5] = (20, 0, 0)  # dark open mouth
+        out = M.seam_colour(output, source, mouth, lips, lm)
+        assert out["de_inside"] == 0.0 and out["de_outside"] == 0.0
+
+    def test_bands_lie_in_the_face_on_each_side_of_the_mask(self, face):
+        lm, mouth, lips, _ = face
+        region = M.face_region(lm[0], (256, 256))
+        inside, outside = M.seam_bands(mouth[0], lips[0], region)
+        assert inside.any() and outside.any()
+        assert np.all(mouth[0][inside] > 0.5) and np.all(mouth[0][outside] < 0.5)
+        assert np.all(region[inside]) and np.all(region[outside])
+        assert not np.any(inside & (lips[0] > 0.5))
+
+    def test_non_skin_is_left_out(self):
+        band = np.ones((4, 4), dtype=bool)
+        dark = M.rgb_to_lab(np.zeros((4, 4, 3), dtype=np.uint8))  # L* = 0 < L_MIN
+        assert dark[..., 0].max() < SEAM_CONFIG.L_MIN
+        with pytest.raises(ValueError, match="no skin"):
+            M.band_colour(dark, dark, band)
+
+
+# --------------------------------------------------------------------------- sync
+
+def _unit(x: torch.Tensor) -> torch.Tensor:
+    return x / x.norm(dim=1, keepdim=True)
+
+
+class TestSync:
+    def test_matching_audio_is_confident_at_offset_zero(self):
+        feat = _unit(torch.randn(80, 64, generator=torch.Generator().manual_seed(0)))
+        score = confidence_from_features(feat, feat.clone(), SYNC_CONFIG.VSHIFT)
+        assert score.offset == 0
+        assert score.lse_d == pytest.approx(0.0, abs=1e-3)
+        assert score.lse_c > 1.0
+
+    @pytest.mark.parametrize("shift", [3, -5])
+    def test_a_shift_within_the_search_is_found(self, shift):
+        g = torch.Generator().manual_seed(1)
+        feat = _unit(torch.randn(100, 64, generator=g))
+        audio = torch.roll(feat, shifts=shift, dims=0)
+        score = confidence_from_features(feat, audio, SYNC_CONFIG.VSHIFT)
+        assert score.offset == -shift
+        assert score.lse_c > 1.0
+
+    def test_shifting_the_audio_beyond_the_search_lowers_the_confidence(self):
+        g = torch.Generator().manual_seed(2)
+        feat = _unit(torch.randn(100, 64, generator=g))
+        aligned = confidence_from_features(feat, feat.clone(), SYNC_CONFIG.VSHIFT)
+        far = confidence_from_features(feat, torch.roll(feat, 40, dims=0), SYNC_CONFIG.VSHIFT)
+        assert far.lse_c < 0.2 * aligned.lse_c
+        assert far.lse_d > aligned.lse_d
+
+    def test_mfcc_rate(self):
+        audio = (np.random.RandomState(0).randn(50 * 640) * 1000).astype(np.int16)
+        cc = mfcc(audio)
+        assert cc.shape == (13, 4 * 50 - 1)
+        with pytest.raises(ValueError):
+            mfcc(audio.astype(np.float32))
+
+    def test_one_track_bridges_missed_frames(self):
+        box = np.array([[50.0, 40.0, 210.0, 230.0, 0.99]])
+        detections = [box if t not in (3, 4, 5) else np.empty((0, 5)) for t in range(20)]
+        tracks = track_faces(detections)
+        assert len(tracks) == 1
+        np.testing.assert_array_equal(tracks[0]["frame"], np.arange(20))
+        np.testing.assert_allclose(tracks[0]["bbox"][4], box[0, :4])
+
+    def test_small_faces_make_no_track(self):
+        box = np.array([[50.0, 40.0, 90.0, 80.0, 0.99]])  # 40 px
+        assert track_faces([box] * 10) == []
+
+    def test_crop_is_224_px_bgr_and_pads_grey(self):
+        frames = np.zeros((15, 256, 256, 3), dtype=np.uint8)
+        frames[..., 0] = 255  # red in RGB
+        boxes = np.tile([28.0, 20.0, 228.0, 236.0], (15, 1))
+        crops = crop_track(frames, boxes)
+        assert crops.shape == (15, SYNC_CONFIG.CROP_SIZE, SYNC_CONFIG.CROP_SIZE, 3)
+        assert tuple(crops[0, 112, 112]) == (0, 0, 255)  # red in BGR
+        assert tuple(crops[0, -1, 0]) == (SYNC_CONFIG.CROP_PAD_VALUE,) * 3  # below the frame: grey
+
+
+# --------------------------------------------------------------------------- media and clips
+
+def test_lossless_video_round_trip(tmp_path):
+    rng = np.random.RandomState(0)
+    frames = rng.randint(0, 256, (12, 32, 48, 3)).astype(np.uint8)
+    audio = (rng.randn(12 * SAMPLES_PER_FRAME) * 2000).astype(np.int16)
+    path = write_video(tmp_path / "v.mkv", frames, 25.0, audio)
+    decoded, fps = read_video(path)
+    assert fps == 25.0
+    np.testing.assert_array_equal(decoded, frames)
+    np.testing.assert_array_equal(read_audio(path), audio)
+    with pytest.raises(ValueError, match="mkv"):
+        write_video(tmp_path / "v.mp4", frames, 25.0, audio)
+
+
+def _grey(stem: int) -> int:
+    """The grey level of frame `stem` of a fake clip."""
+    return 50 + 10 * stem
+
+
+def _fake_clip(directory: Path, source_indices, n_source: int) -> Path:
+    """A prepared clip of flat grey frames (_grey(stem)) whose source audio holds ten times
+    each source frame's number."""
+    (directory / FILES.FRAMES_DIR).mkdir(parents=True)
+    (directory / FILES.LANDMARKS_DIR).mkdir()
+    for stem in range(len(source_indices)):
+        Image.fromarray(np.full((256, 256, 3), _grey(stem), dtype=np.uint8)).save(
+            directory / FILES.FRAMES_DIR / FILES.FRAME_PATTERN.format(stem))
+    lm = np.tile(_face_landmarks(), (len(source_indices), 1, 1))
+    np.save(directory / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE, lm)
+    np.save(directory / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE, np.asarray(source_indices))
+    np.save(directory / FILES.LANDMARKS_DIR / "blendshapes.npy",
+            np.arange(len(source_indices) * 52, dtype=np.float32).reshape(-1, 52))
+    audio = np.repeat(np.arange(n_source, dtype=np.int16) * 10, SAMPLES_PER_FRAME)
+    sf.write(directory / "source.wav", audio, SYNC_CONFIG.SAMPLE_RATE, subtype="PCM_16")
+    (directory / FILES.METADATA_FILE).write_text(json.dumps({
+        "video_sources": [str(directory / "source.wav")],
+        "processing_stats": {"source": {"effective_fps": 25.0, "original_fps": 25.0}},
+    }))
+    return directory
+
+
+class TestClip:
+    def test_audio_follows_the_kept_frames(self, tmp_path):
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6, 7], 8), with_blendshapes=True)
+        assert len(clip) == 6
+        assert clip.gaps() == [3]
+        per_frame = clip.audio.reshape(6, SAMPLES_PER_FRAME)
+        np.testing.assert_array_equal(per_frame[:, 0], np.array([0, 1, 2, 5, 6, 7]) * 10)
+        assert np.all(per_frame == per_frame[:, :1])
+        assert clip.frames[4, 0, 0, 0] == _grey(4)
+        assert clip.blendshapes.shape == (6, 52)
+
+    def test_head_keeps_frames_and_audio_together(self, tmp_path):
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6, 7], 8)).head(4)
+        assert len(clip) == 4 and len(clip.audio) == 4 * SAMPLES_PER_FRAME
+        assert clip.audio[-1] == 50
+
+    def test_other_frame_rates_are_refused(self, tmp_path):
+        directory = _fake_clip(tmp_path / "c", [0, 1], 2)
+        meta = json.loads((directory / FILES.METADATA_FILE).read_text())
+        meta["processing_stats"]["source"]["effective_fps"] = 29.97
+        (directory / FILES.METADATA_FILE).write_text(json.dumps(meta))
+        with pytest.raises(ValueError, match="25 fps"):
+            load_clip(directory)
+
+    def test_blendshapes_are_required_when_asked_for(self, tmp_path):
+        directory = _fake_clip(tmp_path / "c", [0, 1], 2)
+        (directory / FILES.LANDMARKS_DIR / "blendshapes.npy").unlink()
+        with pytest.raises(FileNotFoundError, match="extract_blendshapes"):
+            load_clip(directory, with_blendshapes=True)
+
+
+# --------------------------------------------------------------------------- Stage 1 inputs
+
+class _RecordingEncoder(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+        self.calls = []
+
+    def forward(self, blendshapes, frames, mask):
+        self.calls.append((blendshapes.clone(), frames.clone(), mask.clone()))
+        return blendshapes[:, :4]
+
+
+class _MaskedPassThrough(torch.nn.Module):
+    """An 'editor' that returns its masked input, and records the references it gets."""
+    z_lips_dim = 4
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+        self.references = []
+
+    def forward(self, target_masked, reference, z_lips):
+        self.references.append(reference.clone())
+        return target_masked
+
+
+class TestStage1Inputs:
+    def test_the_editor_gets_the_training_inputs(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import reference_choice, run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3, 4], 5), with_blendshapes=True)
+        mouth, _ = M.masks_of(clip.landmarks, (256, 256))
+        pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
+        encoder, editor = _RecordingEncoder(), _MaskedPassThrough()
+        out = run_editor(encoder, editor, clip, self_driver(clip), pool, batch_size=2)
+
+        # The masked frame: the clip frame times (1 - mouth mask)
+        expected = np.round(clip.frames * (1.0 - mouth[..., None]))
+        np.testing.assert_allclose(out, expected, atol=1)
+        assert np.all(out[mouth > 0.99] == 0) and np.all(out[mouth < 0.01] == clip.frames[mouth < 0.01])
+        # z_lips from the driving frame's blendshapes, its unmasked frame and its mouth mask
+        blend = torch.cat([c[0] for c in encoder.calls]).numpy()
+        np.testing.assert_array_equal(blend, clip.blendshapes)
+        frames = torch.cat([c[1] for c in encoder.calls])
+        assert torch.allclose(frames[3, :, 0, 0], torch.full((3,), _grey(3) / 255.0))
+        masks = torch.cat([c[2] for c in encoder.calls])[:, 0].numpy()
+        np.testing.assert_array_equal(masks, mouth)
+        # One reference per frame from the pool, drawn with the dataset's seed
+        refs = torch.cat(editor.references)[:, 0, 0, 0].numpy()
+        np.testing.assert_allclose(refs * 255, 200 + reference_choice(5, 3), atol=1e-3)
+
+    def test_a_shifted_driver_moves_mouth_and_audio_together(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import shifted_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3, 4, 5], 6), with_blendshapes=True)
+        driver = shifted_driver(clip, 2)
+        assert driver.frames[0, 0, 0, 0] == _grey(2)
+        np.testing.assert_array_equal(driver.blendshapes[0], clip.blendshapes[2])
+        assert driver.audio[0] == clip.audio[2 * SAMPLES_PER_FRAME]
+        assert driver.frames[-1, 0, 0, 0] == _grey(1)  # wraps round
+
+
+# --------------------------------------------------------------------------- audio-driven adapter
+
+def test_the_audio_adapter_renders_the_clip_frames_in_order(tmp_path, monkeypatch):
+    a2v = pytest.importorskip("flash_lips.scripts.inference.audio_to_video")
+    from flash_lips.scripts.evaluation.audio_driven import render_clip
+
+    clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6], 7))
+    seen = {}
+
+    def fake_render(models, character_dir, waveform, frame_indices=None, **kwargs):
+        seen.update(directory=character_dir, waveform=waveform, indices=frame_indices)
+        return clip.frames[::-1]
+
+    monkeypatch.setattr(a2v, "render", fake_render)
+    frames = render_clip(None, clip, clip.audio)
+    assert seen["directory"] == clip.directory
+    assert seen["indices"] == [0, 1, 2, 3, 4]
+    np.testing.assert_allclose(seen["waveform"], clip.audio / 32768.0)
+    np.testing.assert_array_equal(frames, clip.frames[::-1])
+    with pytest.raises(ValueError, match="samples"):
+        render_clip(None, clip, clip.audio[:-1])
+
+
+# --------------------------------------------------------------------------- the trainer's hook
+
+class _TinyEncoder(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.mlp = torch.nn.Linear(4, 4)
+
+    def forward(self, blendshapes, frames, mask):
+        return self.mlp(blendshapes)
+
+
+class _TinyEditor(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lips = torch.nn.Linear(4, 3)
+
+    def forward(self, reference, z_lips):
+        return reference + self.lips(z_lips)[:, :, None, None]
+
+
+class _TinyStrategy:
+    def compute_losses(self, **unused):
+        raise AssertionError("train_epoch is stubbed")
+
+    def get_description(self):
+        return "tiny"
+
+
+class _Scalars:
+    def __init__(self):
+        self.scalars = {}
+
+    def add_scalar(self, tag, value, step):
+        self.scalars.setdefault(tag, {})[step] = value
+
+    def close(self):
+        pass
+
+
+class TestTrainerSyncHook:
+    """Stage1Trainer.train() with stubbed epochs, loss validations and saves, and a scripted
+    sync validation: when it runs, what is logged, and which checkpoints are *_best_sync."""
+
+    def _run(self, tmp_path, monkeypatch, n, epochs, live_sync, ema_sync, use_ema=True):
+        from flash_lips.scripts.training import stage1_trainer
+        from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
+
+        live_sync, ema_sync = iter(live_sync), iter(ema_sync)
+        calls = []
+
+        class ScriptedSync:
+            ground_truth = {"sync_c": 8.0}
+
+            def __call__(self, lips_encoder, visual_editor):
+                ema = visual_editor is not trainer.visual_editor
+                calls.append((trainer.current_epoch, "ema" if ema else "live"))
+                return {"sync_c": next(ema_sync if ema else live_sync), "opening_ratio": 0.5}
+
+        encoder, editor = _TinyEncoder(), _TinyEditor()
+        trainer = Stage1Trainer(
+            encoder, editor, criterion=torch.nn.Identity(),
+            optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters())),
+            device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
+            use_amp=False, use_ema=use_ema, total_epochs=epochs, val_every_n_epochs=n,
+            sync_validation=ScriptedSync(),
+        )
+        trainer.writer.close()
+        trainer.writer = _Scalars()
+        trainer.train_epoch = lambda loader: {"total": 0.0, "l1_pixel_masked": 0.0}
+        trainer.validate = lambda loader: {"total": 1.0, "l1_pixel_masked": 0.0}
+        trainer.validate_ema = lambda loader: {"total": 1.0}
+        saves = []
+
+        def record(model, optimizer, epoch, output_dir, filename, extra_state=None):
+            saves.append((epoch, filename, extra_state))
+
+        monkeypatch.setattr(stage1_trainer, "save_flashlips_encoder", record)
+        monkeypatch.setattr(stage1_trainer, "save_visual_editor", record)
+        trainer.train(None, None, epochs=epochs)
+        return trainer, calls, saves
+
+    def test_it_runs_on_the_validation_epochs_for_both_models(self, tmp_path, monkeypatch):
+        _, calls, _ = self._run(tmp_path, monkeypatch, n=3, epochs=7, live_sync=[1.0] * 3, ema_sync=[1.0] * 3)
+        assert calls == [(2, "live"), (2, "ema"), (5, "live"), (5, "ema"), (6, "live"), (6, "ema")]
+
+    def test_the_best_sync_checkpoints_follow_the_highest_sync_c(self, tmp_path, monkeypatch):
+        # Validated epochs 1, 3, 5: live best at 1 then 3, EMA best at 1 then 5
+        trainer, _, saves = self._run(
+            tmp_path, monkeypatch, n=2, epochs=6, live_sync=[2.0, 5.0, 4.0], ema_sync=[3.0, 1.0, 6.0],
+        )
+        best = [(epoch, name) for epoch, name, _ in saves if name.endswith("_best_sync.pt")]
+        assert best == [
+            (1, "lips_encoder_best_sync.pt"), (1, "visual_editor_best_sync.pt"),
+            (1, "lips_encoder_ema_best_sync.pt"), (1, "visual_editor_ema_best_sync.pt"),
+            (3, "lips_encoder_best_sync.pt"), (3, "visual_editor_best_sync.pt"),
+            (5, "lips_encoder_ema_best_sync.pt"), (5, "visual_editor_ema_best_sync.pt"),
+        ]
+        assert (trainer.best_sync_c, trainer.best_ema_sync_c) == (5.0, 6.0)
+        state = {(e, name): st for e, name, st in saves}
+        assert state[(3, "visual_editor_best_sync.pt")]["sync_metrics"]["sync_c"] == 5.0
+        assert state[(5, "visual_editor_ema_best_sync.pt")]["sync_metrics"]["sync_c"] == 6.0
+        assert state[(5, "visual_editor_ema_best_sync.pt")]["best_ema_sync_c"] == 6.0
+        # Loss-based bests are unchanged by the hook
+        assert [(e, n) for e, n, _ in saves if n.endswith("_best.pt")][:2] == [
+            (1, "lips_encoder_best.pt"), (1, "visual_editor_best.pt")]
+
+    def test_the_numbers_reach_tensorboard(self, tmp_path, monkeypatch):
+        trainer, _, _ = self._run(tmp_path, monkeypatch, n=1, epochs=2, live_sync=[2.0, 3.0], ema_sync=[1.0, 4.0])
+        scalars = trainer.writer.scalars
+        assert scalars["sync/sync_c"] == {0: 2.0, 1: 3.0}
+        assert scalars["sync_ema/sync_c"] == {0: 1.0, 1: 4.0}
+        assert scalars["sync/opening_ratio"] == {0: 0.5, 1: 0.5}
+        assert scalars["sync/gt_sync_c"] == {0: 8.0, 1: 8.0}
+
+    def test_without_ema_only_the_live_models_are_scored(self, tmp_path, monkeypatch):
+        _, calls, saves = self._run(
+            tmp_path, monkeypatch, n=1, epochs=2, live_sync=[2.0, 1.0], ema_sync=[], use_ema=False,
+        )
+        assert calls == [(0, "live"), (1, "live")]
+        assert {name for _, name, _ in saves if "sync" in name} == {
+            "lips_encoder_best_sync.pt", "visual_editor_best_sync.pt"}
+
+    def test_the_base_config_leaves_it_off(self):
+        from flash_lips.scripts.training.train_config import load_config
+        from flash_lips.scripts.training.train_stage1 import make_sync_validation
+
+        cfg = load_config()
+        assert cfg.training.sync_val_clip is None and cfg.training.sync_val_frames > 0
+        assert make_sync_validation(cfg, torch.device("cpu")) is None
+
+
+# --------------------------------------------------------------------------- the real clip
+
+@pytest.mark.slow
+@pytest.mark.downloads
+@pytest.mark.skipif(not BENCHMARK_TEST_CLIP.exists(), reason="benchmark clip not downloaded")
+def test_cli_scores_the_ground_truth_against_itself(tmp_path):
+    """Prepare four seconds of the benchmark clip, export its crops and score them against
+    the clip: a perfect self-driven output. Then shift the audio."""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    n = 100
+    subprocess.run(
+        [sys.executable, "-m", "flash_lips.scripts.preprocessing.prepare_character",
+         "--video", str(BENCHMARK_TEST_CLIP), "--name", "bench", "--output-dir", str(tmp_path),
+         "--max-frames", str(n), "--skip-references", "--skip-splits"],
+        check=True, env=env, cwd=ROOT,
+    )
+    clip_dir = tmp_path / "bench"
+    video = tmp_path / "bench.mkv"
+    subprocess.run([sys.executable, "-m", "flash_lips.scripts.evaluation", "export",
+                    "--clip", str(clip_dir), "--out", str(video)], check=True, env=env, cwd=ROOT)
+    report_path = tmp_path / "report.json"
+    subprocess.run([sys.executable, "-m", "flash_lips.scripts.evaluation", "video", "--video", str(video),
+                    "--clip", str(clip_dir), "--mode", "self", "--out", str(report_path)],
+                   check=True, env=env, cwd=ROOT)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    truth, scored = report["ground_truth"], report["self"]
+    assert scored["frames"] == truth["frames"] > 90
+    assert scored["image"]["psnr"] == float("inf")
+    assert scored["image"]["ssim"] == pytest.approx(1.0)
+    assert scored["image"]["lpips"] == pytest.approx(0.0, abs=1e-6)
+    assert scored["seam"]["de_inside"] == 0.0 and scored["seam"]["de_outside"] == 0.0
+    assert scored["mouth"]["opening_ratio"] == pytest.approx(1.0)
+    assert scored["mouth"]["opening_corr"] == pytest.approx(1.0)
+    assert scored["mouth"]["lmd"] == pytest.approx(0.0, abs=1e-6)
+    assert scored["sync"] == truth["sync"]
+    # Real speech in sync: SyncNet is confident (the full clip's ground truth scores 8.5)
+    assert truth["sync"]["lse_c"] > 5.0
+
+    # The same frames with the audio two seconds late: no offset within ±15 frames fits
+    from flash_lips.scripts.evaluation.syncnet import SyncNetScorer
+
+    clip = load_clip(clip_dir)
+    scorer = SyncNetScorer()
+    late = scorer.score(clip.frames, np.roll(clip.audio, 50 * SAMPLES_PER_FRAME))
+    assert late.lse_c < truth["sync"]["lse_c"] - 3.0
+    # Four frames late: still found, at an offset four frames away
+    nudged = scorer.score(clip.frames, np.roll(clip.audio, 4 * SAMPLES_PER_FRAME))
+    assert abs(nudged.offset - truth["sync"]["offset"]) == 4
+
+
+LOCAL_PREPARED_CLIP = ROOT / "output/evaluation/characters/obama_bench_test"
+
+
+@pytest.mark.slow
+@pytest.mark.downloads
+@pytest.mark.skipif(not (LOCAL_PREPARED_CLIP / "landmarks" / "blendshapes.npy").exists(),
+                    reason="no prepared benchmark clip with blendshapes in output/evaluation/characters")
+def test_the_training_validation_scores_the_ground_truth_as_its_own_bar():
+    """The trainer's sync validation, on the ground truth itself: the ground truth's Sync-C,
+    and a mouth opening equal to the ground truth's, frame by frame."""
+    from flash_lips.scripts.evaluation.validation import Stage1SyncValidation
+
+    validation = Stage1SyncValidation(LOCAL_PREPARED_CLIP, LOCAL_PREPARED_CLIP, max_frames=100)
+    scores = validation.score(validation.clip.frames)
+    assert scores["sync_c"] == pytest.approx(validation.ground_truth["sync_c"])
+    assert scores["sync_c"] > 5.0
+    assert scores["opening_ratio"] == pytest.approx(1.0)
+    assert scores["opening_corr"] == pytest.approx(1.0)
+    # A still mouth: every frame gets the first frame's mouth region (a box around all the
+    # frames' lips in the aligned crops)
+    frames = validation.clip.frames
+    _, lips_masks = M.masks_of(validation.clip.landmarks, frames.shape[1:3])
+    boxes = M.mouth_boxes(lips_masks)
+    y0, x0 = boxes[:, [0, 2]].min(0)
+    y1, x1 = boxes[:, [1, 3]].max(0)
+    still = frames.copy()
+    still[:, y0:y1 + 1, x0:x1 + 1] = frames[0, y0:y1 + 1, x0:x1 + 1]
+    held = validation.score(still)
+    assert held["sync_c"] < scores["sync_c"] - 2.0
+    assert held["opening_corr"] < 0.5
