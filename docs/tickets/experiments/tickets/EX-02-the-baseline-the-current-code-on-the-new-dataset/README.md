@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | Proposed (2026-12-07) |
+| **Status** | In progress (2026-12-07): step 2's learning-rate check is running |
 
 ## Motivation
 
@@ -32,3 +32,26 @@ The footage and the checkpoints from the first attempt are gone, so the two symp
 - [ ] Each stage's checkpoints are stored with their config and the versions they ran on.
 - [ ] EX-01's numbers for the baseline are recorded in this ticket, self-driven and cross-driven, next to RS-04's published bar.
 - [ ] We know whether the two symptoms appear on the new data, and at which stage: the editor alone, or only when Stage 2 drives it.
+
+## Progress
+
+### The data
+
+`obama_bench_train` and `obama_bench_test` ([DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md)) are on both trainers and in the local `data/characters/` (gitignored). Stage 1 split by segment: 5,688 train and 750 validation frames; the test character has 706 frames. The four latent files were made by run `bench-resplit-03df780` from the clean commit `03df780`, which has bug groups 1 and 2; no later commit changes what they hold. Both characters are at 25 fps, so bug group 3's Stage 2 timing changes leave their waveform segments as they were (checked: 640 samples per frame, as many segments as source indices).
+
+### Step 2: learning rate, 1e-4 against 2e-4
+
+Two 10-epoch Stage 1 runs from commit `fd67b80`, identical except for the learning rate:
+
+| Run | Host | Command after `--` |
+|---|---|---|
+| `ex02-lr1e-4` | Trainer-1 (L40S) | `--config l40s run.character=obama_bench_train training.epochs=10 training.lr=1.0e-4 training.sync_val_clip={data}/characters/obama_bench_test` |
+| `ex02-lr2e-4` | Trainer-2 (L40S) | the same with `training.lr=2.0e-4` |
+
+Both validate every epoch, and score the first 250 frames of `obama_bench_test` with EX-01's sync validation (live and EMA). The full run takes the rate with the lower validation loss; Sync-C and the opening ratio are reported beside it. The cosine schedule runs over the 10 epochs, so both rates are compared under the same decay.
+
+An epoch takes about 6 minutes of training and 1 minute of validation (loss, then sync for the live and the EMA models).
+
+### Before Stage 2
+
+EX-01 found that SyncNet places the AD-NeRF clip's audio 6 frames (240 ms) behind its video, in the part the benchmark trains on as well as in the test part. Stage 1 does not use audio, but Stage 2 learns z_lips from it: trained on audio 240 ms late, it learns that lag. To be settled before Stage 2 trains: confirm the offset another way, then shift the clip's audio or record why not.
