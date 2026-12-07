@@ -53,8 +53,13 @@ class CharacterModels:
     encoder_path: Path
 
 
-def _pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
-    """Return (path, editor_type) for the best available visual editor checkpoint."""
+def pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
+    """Return (path, editor_type) for the best available visual editor checkpoint, in
+    the priority order of the module docstring.
+
+    Raises:
+        FileNotFoundError: no visual editor checkpoint in checkpoint_dir.
+    """
     candidates = [
         ("lipschange_ema_best.pt",         "lipschange"),
         ("lipschange_best.pt",             "lipschange"),
@@ -128,7 +133,7 @@ def load_character_models(
 
     checkpoint_dir = Path(checkpoint_dir)
 
-    ve_path, editor_type = _pick_visual_editor(checkpoint_dir)
+    ve_path, editor_type = pick_visual_editor(checkpoint_dir)
     le_path = _pick_lips_encoder(checkpoint_dir)
 
     logger.info(f"Visual editor  ({editor_type}): {ve_path.name}")

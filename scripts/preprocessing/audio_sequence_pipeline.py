@@ -52,20 +52,18 @@ class AudioSequencePipeline:
     6. Save Stage 2 outputs
     """
     
-    def __init__(self, character_dir: Path, config: PipelineConfig, effective_fps: float, original_fps: float):
+    def __init__(self, character_dir: Path, config: PipelineConfig, effective_fps: float):
         """
         Initialize Stage 2 pipeline.
         
         Args:
             character_dir: Path to character data directory (e.g., data/characters/test_character)
             config: Pipeline configuration with audio detection settings
-            effective_fps: Actual FPS of the output data (after frame skipping)
-            original_fps: Original video FPS (for timestamp calculation)
+            effective_fps: Frame rate of the character's frames (character_frame_rate)
         """
         self.character_dir = Path(character_dir)
         self.config = config
         self._effective_fps = effective_fps  # Actual data FPS
-        self._original_fps = original_fps    # For timestamp calculation
         
         # Stage 1 paths
         self.audio_dir = self.character_dir / "audio"
@@ -113,7 +111,7 @@ class AudioSequencePipeline:
         self._source_indices = np.load(source_indices_path)
         
         logger.info(f"Loaded audio: {self._waveform.shape}, frames: {self._source_indices.shape}, "
-                   f"effective_fps: {self._effective_fps:.2f}, original_fps: {self._original_fps:.2f}")
+                   f"effective_fps: {self._effective_fps:.2f}")
         
         return self._waveform, self._source_indices
     
@@ -509,18 +507,17 @@ class AudioSequencePipeline:
         logger.info(f"Saved debug data to {debug_path}")
 
 
-def prepare_stage2_data(character_dir: Path, config: PipelineConfig, effective_fps: float, original_fps: float) -> Dict[str, Any]:
+def prepare_stage2_data(character_dir: Path, config: PipelineConfig, effective_fps: float) -> Dict[str, Any]:
     """
     Convenience function to run Stage 2 pipeline.
     
     Args:
         character_dir: Path to character data directory
         config: Pipeline configuration
-        effective_fps: Actual FPS of the output data (after frame skipping)
-        original_fps: Original video FPS (for timestamp calculation)
+        effective_fps: Frame rate of the character's frames (character_frame_rate)
     
     Returns:
         Stage 2 pipeline results dictionary
     """
-    pipeline = AudioSequencePipeline(character_dir, config, effective_fps, original_fps)
+    pipeline = AudioSequencePipeline(character_dir, config, effective_fps)
     return pipeline.run_full_pipeline()

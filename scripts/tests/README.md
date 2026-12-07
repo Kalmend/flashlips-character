@@ -111,14 +111,6 @@ Interactive Stage 1 quality checker. Loads a trained `VisualEditor` checkpoint f
 
 ---
 
-### `manual_test_runner_stage2.py`
-Interactive Stage 2 quality checker. Loads a trained `AudioToLipsPredictor` checkpoint and evaluates: audio-to-z_lips prediction quality, temporal smoothness of predicted lip sequences, cross-identity transfer, and audio sync alignment.
-
-**Run:** `python -m flash_lips.scripts.tests.manual_test_runner_stage2 --name <character_name>`  
-**Output:** `flash_lips/output/tests/manual_test_runner_stage2/<character_name>/`
-
----
-
 ### `manual_test_runner_data_pipeline.py`
 Interactive data pipeline inspector. Walks through the prepared character data directory and lets you visually verify: frame quality, landmark accuracy, audio alignment, and split sizes. Shows pass/fail for each check with prompts for manual visual verification.
 
@@ -140,13 +132,3 @@ Visual mask inspector. Opens a CV2 window showing random training frames with mo
 
 **Run:** `python -m flash_lips.scripts.tests.manual_test_masks --name <character_name>`  
 **Output:** `flash_lips/output/tests/manual_test_masks/<character_name>/` (on `s` keypress)
-
----
-
-## Debug Scripts
-
-### `debug_zlips_usage.py`
-Diagnostic script written to investigate a specific training issue where the model appeared to be ignoring the `z_lips` conditioning signal. Runs five checks: train/val/test data split overlap, mouth mask coverage (is the mouth actually hidden?), gradient flow to the z_lips pathway, reference backbone exposure to mouth region, and training progress logs. Useful if z_lips influence seems weak.
-
-**Run:** `python -m flash_lips.scripts.tests.debug_zlips_usage --name <character_name>`  
-**Output:** `flash_lips/output/tests/debug_zlips_usage/` (subdirs: `debug_masks/`, `debug_zlips_sensitivity/`, `debug_reference/`, `debug_training_inputs/`)

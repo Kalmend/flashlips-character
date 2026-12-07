@@ -3,12 +3,17 @@ Writes a small synthetic character in the Stage 1 data layout, for smoke-testing
 (e.g. a new host or GPU) without a real dataset.
 
 Each frame is a drawn face whose mouth opens and closes over time; landmarks follow the
-mouth, and the blendshapes carry the mouth opening. The model cannot learn anything
-useful from it; it only exercises the full data and training path.
+mouth, the blendshapes carry the mouth opening, and the audio is a tone whose loudness
+follows it. The model cannot learn anything useful from it; it only exercises the full
+data and training path.
 
-Layout written (as VisualEditorDataset reads it):
+Layout written (as VisualEditorDataset and AudioPredictorDataset read it), one video of
+consecutive frames at the default target rate:
+    <out>/<name>/metadata.json                  target_fps and the video's rates
     <out>/<name>/frames/000000.png ...         256x256 RGB
+    <out>/<name>/audio/waveform_16khz.npy       (N, samples per frame) float32
     <out>/<name>/landmarks/landmarks.npy        (N, 106, 2) float32
+    <out>/<name>/landmarks/source_indices.npy   (N,) int32, 0..N-1
     <out>/<name>/landmarks/blendshapes.npy      (N, 52) float32
     <out>/<name>/landmarks/blendshapes_names.json  column names (MediaPipe's order)
     <out>/<name>/stage1/splits/{train,val,test}.txt
@@ -26,12 +31,14 @@ import cv2
 import numpy as np
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
-from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+from flash_lips.scripts.models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 
 _SIZE = PIPELINE_CONFIG.DEFAULT_FACE_SIZE
 _VAL_FRACTION = 0.1
 _REFERENCE_COUNT = 8
 _MOUTH_CENTER = (128, 182)
+_FPS = PIPELINE_CONFIG.DEFAULT_TARGET_FPS
+_TONE_HZ = 220.0
 
 # MediaPipe FaceLandmarker's blendshape names, in its order (extract_blendshapes.py
 # writes the same list, read from the model, next to blendshapes.npy)
@@ -88,10 +95,11 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Pat
     if char_dir.exists():
         raise FileExistsError(f"{char_dir} exists; remove it or pick another name")
     frames_dir = char_dir / FILES.FRAMES_DIR
+    audio_dir = char_dir / FILES.AUDIO_DIR
     landmarks_dir = char_dir / FILES.LANDMARKS_DIR
     splits_dir = char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR
     ref_dir = char_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR
-    for d in (frames_dir, landmarks_dir, splits_dir, ref_dir):
+    for d in (frames_dir, audio_dir, landmarks_dir, splits_dir, ref_dir):
         d.mkdir(parents=True)
 
     rng = np.random.RandomState(seed)
@@ -103,8 +111,25 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Pat
         img = _frame(float(o), rng)
         cv2.imwrite(str(frames_dir / FILES.FRAME_PATTERN.format(i)), img[:, :, ::-1])
     np.save(landmarks_dir / FILES.LANDMARKS_FILE, landmarks)
+    np.save(landmarks_dir / FILES.SOURCE_INDICES_FILE, np.arange(frames, dtype=np.int32))
     np.save(landmarks_dir / "blendshapes.npy", blendshapes)
     (landmarks_dir / FILES.BLENDSHAPE_NAMES_FILE).write_text(json.dumps(MEDIAPIPE_BLENDSHAPE_NAMES, indent=2))
+
+    # The audio of each frame: a tone as loud as the mouth is open
+    sample_rate = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
+    samples_per_frame = int(sample_rate / _FPS)
+    t = np.arange(frames * samples_per_frame) / sample_rate
+    tone = 0.5 * np.sin(2 * np.pi * _TONE_HZ * t).reshape(frames, samples_per_frame)
+    np.save(audio_dir / FILES.WAVEFORM_FILE, (tone * openings[:, None]).astype(np.float32))
+    metadata = {
+        "character_name": name,
+        "n_frames": frames,
+        "target_fps": _FPS,
+        "processing_stats": {
+            "synthetic": {"processed_frames": frames, "original_fps": _FPS, "effective_fps": _FPS, "frame_skip": 1},
+        },
+    }
+    (char_dir / FILES.METADATA_FILE).write_text(json.dumps(metadata, indent=2))
 
     indices = np.arange(frames)
     n_val = max(2, int(frames * _VAL_FRACTION))

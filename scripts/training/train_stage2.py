@@ -326,7 +326,7 @@ def train_stage2(
     logger.info("Training complete! Saving final checkpoint...")
     final_checkpoint_path = output_dir / "audio_pipeline_final.pt"
     torch.save({
-        'epoch': num_epochs - 1,
+        'epoch': epochs - 1,
         'audio_pipeline_state_dict': audio_pipeline.state_dict(),
         'optimizer_state_dict': optimizer.state_dict(),
         'best_val_loss': best_val_loss,

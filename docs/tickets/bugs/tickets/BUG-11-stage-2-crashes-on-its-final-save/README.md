@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-13](../BUG-13-there-is-no-working-audio-to-video-path/README.md) |
 | **Estimate** | 1 hour |
-| **Status** | Open |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -26,4 +26,13 @@
 
 ## Done when
 
-- [ ] The test passes.
+- [x] The test passes.
+
+## What was done
+
+- `scripts/training/train_stage2.py`: the final checkpoint records `'epoch': epochs - 1`.
+- `scripts/tools/make_synthetic_character.py` also writes what Stage 2 reads: `audio/waveform_16khz.npy` (a tone as loud as the mouth is open), `landmarks/source_indices.npy` and `metadata.json` with the frame rates ([BUG-17](../BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md)).
+- Test: `scripts/tests/test_train_stage2.py::test_a_one_epoch_run_writes_its_final_checkpoint`.
+  - One epoch on a synthetic character with two 60-frame Stage 2 sequences (train, val) and a freshly initialised lips encoder.
+  - The run writes its latest, best and final checkpoints; the final one records epoch 0.
+  - The DataLoaders run in the test's process: on Windows, spawning the workers takes longer than the run (17 s).

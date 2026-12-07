@@ -483,7 +483,6 @@ class TestStage2TargetsMatchTraining:
     def test_stage2_target_equals_the_stage1_training_z_lips(self, tmp_path):
         """For the same frames and encoder (eval mode), the Stage 2 targets equal the
         z_lips of the Stage 1 training step: both crop the mouth from the dataset's mask."""
-        import numpy as np
         from torch.utils.data import default_collate
 
         from flash_lips.scripts.data.audio_predictor_dataset import AudioPredictorDataset
@@ -494,13 +493,9 @@ class TestStage2TargetsMatchTraining:
         from flash_lips.scripts.tools.make_synthetic_character import make_character
         from flash_lips.scripts.training.train_stage2 import z_lips_targets
 
-        fps, sample_rate = AUDIO_PREDICTOR_CONFIG.VIDEO_FPS, AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
-        chunk_frames = int(PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC * fps)
+        chunk_frames = int(PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC * AUDIO_PREDICTOR_CONFIG.VIDEO_FPS)
         frames = 2 * chunk_frames  # the synthetic training split (the last 80 %) holds a chunk
-        char_dir = make_character(tmp_path, "synth", frames=frames)
-        (char_dir / "audio").mkdir()
-        np.save(char_dir / "audio" / "waveform_16khz.npy",
-                np.zeros((frames, sample_rate // fps), dtype=np.float32))
+        make_character(tmp_path, "synth", frames=frames)
 
         encoder = FlashLipsEncoder().eval()
         chunk_dataset = AudioPredictorDataset("synth", tmp_path, split="train")

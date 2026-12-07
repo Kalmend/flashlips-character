@@ -57,8 +57,10 @@ class PipelineConfig:
     DEFAULT_FMAX: float = 8000.0
     DEFAULT_MIN_DB: float = -80.0
     
-    # Video processing
+    # Video processing. Frames are kept at the target rate by dropping whole frames, so a
+    # source must run at a whole multiple of it, within FPS_TOLERANCE (relative)
     DEFAULT_TARGET_FPS: float = 25.0
+    FPS_TOLERANCE: float = 0.001
     
     # Reference selection
     DEFAULT_N_REFERENCES: int = 200
@@ -135,6 +137,7 @@ class FileNames:
     CONFIDENCES_FILE: str = "confidences.npy"
     SOURCE_INDICES_FILE: str = "source_indices.npy"  # Maps output frame → source video frame
     MEL_SPECTROGRAMS_FILE: str = "mel_spectrograms.npy"
+    WAVEFORM_FILE: str = "waveform_16khz.npy"  # (N_frames, samples per frame) Stage 2 audio
     METADATA_FILE: str = "metadata.json"
     REFERENCE_INDICES_FILE: str = "reference_indices.txt"
     

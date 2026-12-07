@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
+from ..data.character_metadata import character_frame_rate
 from ..data.config import CONFIG, FILES
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from .face_extraction import FaceExtractor
@@ -106,6 +107,7 @@ class ProcessingStats:
     video_duration_seconds: float = 0.0
     original_fps: float = 0.0
     effective_fps: float = 0.0
+    frame_skip: int = 0
 
 
 @dataclass
@@ -160,8 +162,14 @@ class CharacterDataPipeline:
             └── test.txt
     
     The source_indices.npy file enables correct audio alignment when face detection
-    fails for some frames. Each entry maps an output frame index to its source
-    video frame index at target FPS.
+    fails for some frames. Each entry maps an output frame to the index of its frame
+    among the frames kept from the source video (at the target rate), so a gap in the
+    indices is a gap in time.
+
+    Every frame is at the target rate: a source must run at a whole multiple of it
+    (25 or 50 fps for 25), and its frames are kept one in frame_skip. Each video's
+    original_fps, effective_fps and frame_skip are recorded in metadata.json as soon as
+    the video is processed.
     """
     
     def __init__(
@@ -323,7 +331,7 @@ class CharacterDataPipeline:
         
         # Extract audio features (using source indices for correct alignment)
         if not skip_audio and processed_count > 0:
-            self._extract_and_save_audio(video_path, video_info['effective_fps'], video_info['original_fps'], source_indices)
+            self._extract_and_save_audio(video_path, video_info['effective_fps'], source_indices)
         
         # Update internal state
         self._frame_count += processed_count
@@ -341,9 +349,12 @@ class CharacterDataPipeline:
             video_duration_seconds=video_info['duration'],
             original_fps=video_info['original_fps'],
             effective_fps=video_info['effective_fps'],
+            frame_skip=video_info['frame_skip'],
         )
         
         self._processing_stats[str(video_path)] = asdict(stats)
+        # The video's rates are on disk with its frames: Stage 2 reads them from metadata.json
+        self.save_metadata()
         
         logger.info(f"Processed {processed_count} frames in {processing_time:.1f}s "
                     f"({stats.success_rate:.1%} success rate)")
@@ -351,7 +362,13 @@ class CharacterDataPipeline:
         return stats
     
     def _open_video(self, video_path: Path) -> Tuple[cv2.VideoCapture, dict]:
-        """Open video and extract properties."""
+        """Open video and extract properties.
+
+        Raises:
+            RuntimeError: the video cannot be opened.
+            ValueError: the video's frame rate is not a whole multiple of target_fps, so
+                dropping frames cannot bring it to target_fps.
+        """
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise RuntimeError(f"Could not open video: {video_path}")
@@ -362,8 +379,17 @@ class CharacterDataPipeline:
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         duration = total_frames / original_fps if original_fps > 0 else 0
         
-        # Calculate frame skip for target FPS
-        frame_skip = max(1, int(round(original_fps / self.target_fps)))
+        # Keep one frame in frame_skip: the result must be at the target rate
+        frame_skip = int(round(original_fps / self.target_fps))
+        if frame_skip < 1 or abs(original_fps / frame_skip - self.target_fps) > CONFIG.FPS_TOLERANCE * self.target_fps:
+            cap.release()
+            raise ValueError(
+                f"{video_path} runs at {original_fps:.3f} fps, which is not a whole multiple of the "
+                f"target {self.target_fps:g} fps: dropping frames cannot bring it to {self.target_fps:g} fps. "
+                f"Re-encode it to a constant {self.target_fps:g} fps first, e.g.: ffmpeg -i {video_path} "
+                f"-vf fps={self.target_fps:g} -c:v libx264 -crf 18 -c:a copy "
+                f"{video_path.with_name(video_path.stem + f'_{self.target_fps:g}fps.mp4')}"
+            )
         effective_fps = original_fps / frame_skip
         
         logger.info(f"Video properties: {width}x{height}, {original_fps:.2f} FPS, "
@@ -420,7 +446,8 @@ class CharacterDataPipeline:
                     frame_idx += 1
                     continue
                 
-                # The "logical" frame index at target FPS (used for audio alignment)
+                # The index among the kept frames (at the target rate): the frame's time
+                # is logical_frame_idx / effective_fps
                 logical_frame_idx = frame_idx // frame_skip
                 
                 # Extract face
@@ -501,7 +528,6 @@ class CharacterDataPipeline:
         self,
         video_path: Path,
         effective_fps: float,
-        original_fps: float,
         source_indices: List[int],
     ) -> None:
         """Extract audio features and save to disk.
@@ -513,8 +539,7 @@ class CharacterDataPipeline:
         1. Mel spectrograms (precomputed, for inspection/Stage 1 if needed)
         2. Raw audio waveform (for Stage 2 differentiable training)
         
-        Note: Mel extraction uses effective_fps for backward compatibility,
-        but raw audio uses target_fps for Stage 2 consistency.
+        Both place a frame with source index i at i / effective_fps seconds.
 
         Raises:
             RuntimeError: the video's audio cannot be read.
@@ -532,7 +557,7 @@ class CharacterDataPipeline:
         full_mel_features = audio_result.mel_features
         
         # Select only mel features for frames where face extraction succeeded
-        # source_indices maps: output_idx -> source_video_frame_idx (at target FPS)
+        # source_indices maps: output_idx -> index among the kept frames (at effective_fps)
         mel_features = []
         for source_idx in source_indices:
             if source_idx < len(full_mel_features):
@@ -557,13 +582,12 @@ class CharacterDataPipeline:
         logger.info(f"Saved mel spectrograms: {mel_features.shape} (indexed by source frames)")
         
         # Also save raw audio waveform for Stage 2 differentiable training
-        self._extract_and_save_raw_audio(video_path, effective_fps, original_fps, source_indices)
+        self._extract_and_save_raw_audio(video_path, effective_fps, source_indices)
     
     def _extract_and_save_raw_audio(
         self,
         video_path: Path,
         effective_fps: float,
-        original_fps: float,
         source_indices: List[int],
     ) -> None:
         """
@@ -572,21 +596,20 @@ class CharacterDataPipeline:
         This enables Stage 2 (Audio-to-Lips) to load raw audio for differentiable
         mel extraction during training, without needing access to source videos.
         
-        CRITICAL FPS USAGE:
-        - effective_fps: Used for samples_per_frame (audio segment duration)
-        - original_fps: Used for timestamp lookup (source_indices are in original timebase)
-        
-        Example: 30fps video, kept every 2nd frame → effective_fps=15, original_fps=30
-        - samples_per_frame = 16000/15 = 1067 (covers 2 original frames @ 67ms)
-        - timestamp for source_idx=4: 4/30 = 0.133s (original video timebase)
+        source_indices count the kept frames, so a frame with source index i starts at
+        i / effective_fps seconds. Example: a 50 fps video keeps every 2nd frame
+        (effective_fps = 25); its frame at 20.0 s is source frame 1000 and has source
+        index 500, so its audio starts at 500 / 25 = 20.0 s.
+
+        Each segment is sample_rate / target_fps samples long (640 at 16 kHz and 25 fps),
+        the same for every video of the character.
         
         Saves: audio/waveform_16khz.npy - (N_frames, samples_per_frame) float32
 
         Args:
             video_path: Path to source video
-            effective_fps: Output FPS after frame skipping (for audio segment duration)
-            original_fps: Original video FPS (for timestamp calculation)
-            source_indices: Frame indices in original video (at original_fps timing)
+            effective_fps: Rate of the kept frames (original fps / frame_skip)
+            source_indices: Index of each output frame among the kept frames
 
         Raises:
             RuntimeError: the video's audio cannot be read.
@@ -600,25 +623,13 @@ class CharacterDataPipeline:
         except (OSError, ValueError, RuntimeError) as e:
             raise _audio_failure(video_path, e) from e
         
-        # CRITICAL FPS USAGE:
-        # - original_fps: Used for timestamp calculation (source_indices are in original timebase)
-        # - effective_fps: Used for audio duration (samples_per_frame)
-        #
-        # Example: 30fps video, kept frames [0,2,4,6] → effective_fps=15, original_fps=30
-        # - Frame at source_idx=4 is at timestamp 4/30 = 0.133s
-        # - But frames are spaced 2 original frames apart (67ms)
-        # - So we extract 16000/15 = 1067 samples (67ms) to avoid gaps
-        samples_per_frame = int(sr / effective_fps)
+        samples_per_frame = int(sr / self.target_fps)
         
         # Extract audio segments aligned to each frame
-        # source_indices are frame numbers at original video FPS
         audio_segments = []
         for source_idx in source_indices:
-            # Convert source frame index to timestamp
-            timestamp = source_idx / original_fps
-            
-            # Calculate audio sample range at this timestamp
-            start_sample = int(timestamp * sr)
+            # source_idx counts the kept frames, which are effective_fps apart
+            start_sample = int(round(source_idx * sr / effective_fps))
             end_sample = start_sample + samples_per_frame
             
             if end_sample <= len(waveform):
@@ -636,7 +647,7 @@ class CharacterDataPipeline:
         audio_segments = np.array(audio_segments, dtype=np.float32)  # Shape: (N_frames, samples_per_frame)
         
         # Save raw audio segments
-        waveform_path = self.audio_dir / "waveform_16khz.npy"
+        waveform_path = self.audio_dir / FILES.WAVEFORM_FILE
         if waveform_path.exists():
             existing_waveform = np.load(waveform_path)
             audio_segments = np.concatenate([existing_waveform, audio_segments], axis=0)
@@ -837,7 +848,7 @@ class CharacterDataPipeline:
         
         # Check that Stage 1 data exists
         source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
-        waveform_path = self.audio_dir / "waveform_16khz.npy"
+        waveform_path = self.audio_dir / FILES.WAVEFORM_FILE
         
         if not source_indices_path.exists():
             raise FileNotFoundError(
@@ -851,18 +862,12 @@ class CharacterDataPipeline:
         
         logger.info("Running Stage 2 audio-aware data pipeline...")
         
-        # Get both original_fps and effective_fps from first processed video
-        original_fps = 25.0  # default
-        effective_fps = 25.0  # default
-        if self._processing_stats:
-            first_video_stats = list(self._processing_stats.values())[0]
-            original_fps = first_video_stats.get('original_fps', 25.0)
-            effective_fps = first_video_stats.get('effective_fps', 25.0)
-        
-        logger.info(f"Using FPS values: original={original_fps:.2f}, effective={effective_fps:.2f}")
+        # The frame rate of every video, as metadata.json records it
+        fps = character_frame_rate(self.output_dir)
+        logger.info(f"Frame rate: {fps:g} fps")
         
         # Create Stage 2 pipeline and run
-        stage2_pipeline = AudioSequencePipeline(self.output_dir, CONFIG, effective_fps, original_fps)
+        stage2_pipeline = AudioSequencePipeline(self.output_dir, CONFIG, fps)
         results = stage2_pipeline.run_full_pipeline(
             val_ratio=val_ratio,
             test_ratio=test_ratio,
@@ -891,10 +896,10 @@ class CharacterDataPipeline:
         # Estimate training chunks
         # Note: train_indices is a list of sequences (list of lists), need to flatten and sort
         from ..utils.chunking import create_continuous_chunks
-        chunk_frames = 50  # 2 seconds at 25fps
+        chunk_frames = int(CONFIG.DEFAULT_CHUNK_DURATION_SEC * fps)
         flat_train_indices = sorted([idx for seq in train_indices for idx in seq])
         train_chunks, _ = create_continuous_chunks(flat_train_indices, chunk_size=chunk_frames)
-        logger.info(f"Estimated {len(train_chunks)} training chunks for Stage 2 (50 frames per chunk)")
+        logger.info(f"Estimated {len(train_chunks)} training chunks for Stage 2 ({chunk_frames} frames per chunk)")
         
         if len(train_chunks) < 20:
             logger.warning(
@@ -1101,9 +1106,9 @@ class CharacterDataPipeline:
                     train_indices = [int(line.strip()) for line in f]
                 filtered_train = sorted([idx for idx in train_indices if idx in source_indices])
                 
-                # Calculate chunks with 2-second duration at 25fps (50 frames per chunk)
-                # Use the same logic as Stage 2 training (continuous chunks only)
-                chunk_frames = 50
+                # Chunks of Stage 2's duration at the target rate, continuous only, as
+                # Stage 2 training builds them
+                chunk_frames = int(CONFIG.DEFAULT_CHUNK_DURATION_SEC * self.target_fps)
                 chunks, sequences = create_continuous_chunks(filtered_train, chunk_size=chunk_frames)
                 
                 results["stats"]["stage2_train_chunks"] = len(chunks)

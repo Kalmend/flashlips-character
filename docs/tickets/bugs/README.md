@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | In progress (2026-12-07): groups 1 and 2 done; Oliver's decisions on them recorded in each ticket |
+| **Status** | In progress (2026-12-07): groups 1 to 3 done; Oliver's decisions on groups 1 and 2 recorded in each ticket |
 | **Source** | [AUDIT.md](../research/AUDIT.md) (RS-03) §1, §3 to §5, [DATASET.md](../research/DATASET.md) (RS-04) §2, [COHESION.md](../research/COHESION.md) (RS-05) §7 and DP-01's smoke runs, with the main session re-reading every claim filed here in the code |
 | **Owner** | Oliver |
 
@@ -49,11 +49,11 @@ then EX-01 and EX-02
 
 | Ticket | What | Estimate | Status |
 |---|---|---|---|
-| [BUG-11](tickets/BUG-11-stage-2-crashes-on-its-final-save/README.md) | Stage 2 training crashes on its final save | 1 hour | Open |
-| [BUG-12](tickets/BUG-12-stage-2-never-finds-source-indices/README.md) | Stage 2 never finds `source_indices.npy`, so chunks can span cuts | 1 hour | Open |
-| [BUG-13](tickets/BUG-13-there-is-no-working-audio-to-video-path/README.md) | There is no working audio-to-video path | 1 day | Open |
-| [BUG-16](tickets/BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md) | Stage 2's audio comes from the wrong time when frames are skipped (50 and 60 fps sources) | Half a day | Open |
-| [BUG-17](tickets/BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md) | The frame rate is neither normalised nor tracked per video (29.97 fps stays ~30; mixed rates lose audio) | 1 day | Open |
+| [BUG-11](tickets/BUG-11-stage-2-crashes-on-its-final-save/README.md) | Stage 2 training crashes on its final save | 1 hour | Done |
+| [BUG-12](tickets/BUG-12-stage-2-never-finds-source-indices/README.md) | Stage 2 never finds `source_indices.npy`, so chunks can span cuts | 1 hour | Done; a related bug between videos found |
+| [BUG-13](tickets/BUG-13-there-is-no-working-audio-to-video-path/README.md) | There is no working audio-to-video path | 1 day | Done; the run with trained checkpoints waits for Stage 2's retraining |
+| [BUG-16](tickets/BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md) | Stage 2's audio comes from the wrong time when frames are skipped (50 and 60 fps sources) | Half a day | Done |
+| [BUG-17](tickets/BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md) | The frame rate is neither normalised nor tracked per video (29.97 fps stays ~30; mixed rates lose audio) | 1 day | Done |
 
 ### Group 4: hygiene
 

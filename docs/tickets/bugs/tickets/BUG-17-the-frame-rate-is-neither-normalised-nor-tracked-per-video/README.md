@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-16](../BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md), [BUG-14](../BUG-14-silent-fallbacks-against-agents-md/README.md) |
 | **Estimate** | 1 day |
-| **Status** | Open |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -35,4 +35,34 @@ Three things then go wrong without an error:
 
 ## Done when
 
-- [ ] The three tests pass.
+- [x] The three tests pass.
+
+## What was done
+
+**Every frame at the target rate** (item 1). `CharacterDataPipeline._open_video` keeps one frame in `round(original_fps / target_fps)`. If the kept rate is off the target by more than `CONFIG.FPS_TOLERANCE` (0.1 %), it raises `ValueError` before anything is written, with the command to re-encode the video. The command (`ffmpeg -i <video> -vf fps=25 -c:v libx264 -crf 18 -c:a copy <video>_25fps.mp4`) is how DA-01 made its 25 fps copies. The other option, resampling inside `prepare_character`, was not taken: the error is the smaller change.
+
+**The rates in `metadata.json`** (item 2):
+- `ProcessingStats` has `frame_skip`.
+- `process_video` saves `metadata.json` after each video, so the rates are on disk with the frames. Before, it was written only at the end of `prepare_character`, after the Stage 2 step.
+- `scripts/data/character_metadata.py::character_frame_rate(character_dir)` returns the character's `target_fps`, after checking that every video's `effective_fps` is that rate. It raises on a missing file, on a video without `effective_fps`, and on a video kept at another rate.
+- `create_stage2_splits` reads the rate this way; there is no 25.0 default and no "first video" any more. `AudioSequencePipeline` and `prepare_stage2_data` lose their `original_fps` argument, which was only logged (`scripts/preprocessing/audio_sequence_pipeline.py`).
+- The Stage 2 chunk estimates in `create_stage2_splits` and `validate_output` count `CONFIG.DEFAULT_CHUNK_DURATION_SEC` at the frame rate, instead of a fixed 50.
+
+**No default rate in Stage 2** (item 3). `AudioPredictorDataset` reads the rate from `metadata.json`; its `video_fps` argument, and its guess of the rate from the waveform's shape, are gone. It raises if:
+- the rate is not `AUDIO_PREDICTOR_CONFIG.VIDEO_FPS`, the rate the Stage 2 model predicts at;
+- the waveform's segments are not `sample_rate / fps` long;
+- the frames and the segments differ in number. The zero padding for frames past the waveform's end is gone.
+
+**The waveform.** Every segment is `sample_rate / target_fps` samples long (640), so the files of videos at 25 and 50 fps concatenate. Its timing is [BUG-16](../BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md).
+
+**Constants:** `CONFIG.FPS_TOLERANCE` and `FILES.WAVEFORM_FILE`.
+
+**Tests:** `scripts/tests/test_stage2_data.py::TestFrameRate` (4), on videos written with PyAV and a stand-in face extractor:
+- A 29.97 fps clip raises with the re-encode command and writes no frame; the clip at 25 fps passes.
+- Videos at 25 and 50 fps: `metadata.json` holds (25, 25, 1) and (50, 25, 2) as original fps, effective fps and frame skip. The Stage 2 step of a fresh pipeline object reads 25 from it.
+- Three videos at 25, 50 and 25 fps, with three frames without a face: the frames, landmarks, confidences, source indices, mel features and waveform segments all number 147.
+- `character_frame_rate` raises on a missing file, a video without `effective_fps`, a 29.97 fps video, and no video.
+
+**Existing characters.** DA-01's `obama_bench_*` metadata records `effective_fps` 25, so Stage 2 reads it without preparing them again.
+
+**Not changed:** `process_all_videos` still logs a failed video and goes on. Nothing in the repo calls it: `prepare_character` loops over `process_video` and stops on an error. It belongs with [BUG-14](../BUG-14-silent-fallbacks-against-agents-md/README.md).

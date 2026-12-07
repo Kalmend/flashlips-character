@@ -11,12 +11,17 @@ Each sample is a fixed-length temporal chunk:
     mouth_masks (T, 1, H, W)       mouth mask per frame, as the Stage 1 dataset builds it
                                    (the lips encoder crops the mouth from it)
 
-Chunks are built from CONTINUOUS sequences only (no temporal gaps).
+Chunks are built from CONTINUOUS sequences only (no temporal gaps): consecutive
+frames whose source indices (landmarks/source_indices.npy) are consecutive too, so a
+chunk never spans a stretch where face detection failed.
 Stage 2 temporal splits (stage2/splits/) are preferred over Stage 1 random
 splits because they respect audio-continuity boundaries.
 
+The character's frame rate comes from its metadata.json (character_frame_rate) and
+must be the Stage 2 model's AUDIO_PREDICTOR_CONFIG.VIDEO_FPS.
+
 Run data preparation before using this dataset:
-    python -m flash_lips.scripts.data.prepare_character --video ... --name <name>
+    python -m flash_lips.scripts.preprocessing.prepare_character --video ... --name <name>
     python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <name>
 """
 
@@ -29,6 +34,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from .character_metadata import character_frame_rate
 from .config import FileNames as FILES, PIPELINE_CONFIG
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from ..utils.chunking import create_continuous_chunks
@@ -51,12 +57,17 @@ class AudioPredictorDataset(Dataset):
         data_root:              Root directory containing character subdirectories.
         split:                  "train", "val", or "test".
         sample_rate:            Audio sample rate; must be 16000.
-        video_fps:              Frame rate — auto-detected from audio shape if None.
         chunk_duration:         Chunk length in seconds.
         chunk_overlap:          Overlap fraction in [0.0, 1.0).
                                 0.0 = non-overlapping, 0.5 = 50 % overlap, etc.
         cache_frames_in_memory: Load all frames into RAM on first worker access
                                 (faster iteration, higher memory use).
+
+    Raises:
+        FileNotFoundError: the waveform, metadata.json, source_indices.npy, the blendshapes
+            or the landmarks are missing, or there is no split file.
+        ValueError: the character's frame rate is not VIDEO_FPS, its waveform was cut at
+            another rate, or it has a different number of frames and waveform segments.
     """
 
     def __init__(
@@ -65,7 +76,6 @@ class AudioPredictorDataset(Dataset):
         data_root: Path = _ROOT / "data/characters",
         split: str = "train",
         sample_rate: int = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE,
-        video_fps: Optional[float] = None,
         chunk_duration: float = PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC,
         chunk_overlap: float = PIPELINE_CONFIG.DEFAULT_CHUNK_OVERLAP,
         cache_frames_in_memory: bool = False,
@@ -78,26 +88,32 @@ class AudioPredictorDataset(Dataset):
         self.sample_rate = sample_rate
         self.chunk_duration = chunk_duration
 
-        # --- Audio waveform (per-frame segments, shape: N_frames × samples_per_frame) ---
-        waveform_path = self.character_path / "audio" / "waveform_16khz.npy"
-        if not waveform_path.exists():
-            raise FileNotFoundError(
-                f"Pre-computed audio not found: {waveform_path}. "
-                "Run the data pipeline to generate waveform_16khz.npy first."
+        prepare = (
+            "Run: python -m flash_lips.scripts.preprocessing.prepare_character "
+            f"--name {character_name} --clean --video <video>"
+        )
+
+        # --- Frame rate: the character's, which the Stage 2 model must share ---
+        self.video_fps = character_frame_rate(self.character_path)
+        if abs(self.video_fps - AUDIO_PREDICTOR_CONFIG.VIDEO_FPS) > PIPELINE_CONFIG.FPS_TOLERANCE * self.video_fps:
+            raise ValueError(
+                f"{character_name} is at {self.video_fps:g} fps; the Stage 2 model predicts "
+                f"{AUDIO_PREDICTOR_CONFIG.VIDEO_FPS} frames per second of audio. Prepare the "
+                f"character with --target-fps {AUDIO_PREDICTOR_CONFIG.VIDEO_FPS}."
             )
+
+        # --- Audio waveform (per-frame segments, shape: N_frames × samples_per_frame) ---
+        waveform_path = self.character_path / FILES.AUDIO_DIR / FILES.WAVEFORM_FILE
+        if not waveform_path.exists():
+            raise FileNotFoundError(f"Pre-computed audio not found: {waveform_path}. {prepare}")
         logger.info(f"Loading audio waveform from {waveform_path}")
         self.audio_waveform = np.load(waveform_path)  # (N_frames, samples_per_frame)
-
-        # Auto-detect FPS from audio shape if not provided
-        if video_fps is None:
-            samples_per_frame = self.audio_waveform.shape[1]
-            self.video_fps = sample_rate / samples_per_frame
-            logger.info(
-                f"Auto-detected FPS from audio: {self.video_fps:.2f} fps "
-                f"({samples_per_frame} samples/frame @ {sample_rate} Hz)"
+        samples_per_frame = int(sample_rate / self.video_fps)
+        if self.audio_waveform.shape[1] != samples_per_frame:
+            raise ValueError(
+                f"{waveform_path} has {self.audio_waveform.shape[1]} samples per frame, not the "
+                f"{samples_per_frame} of {self.video_fps:g} fps at {sample_rate} Hz. {prepare}"
             )
-        else:
-            self.video_fps = video_fps
 
         self.chunk_frames = int(chunk_duration * self.video_fps)
         self.chunk_samples = int(chunk_duration * sample_rate)
@@ -134,16 +150,19 @@ class AudioPredictorDataset(Dataset):
             f"{len(sequences)} sequences ({split_file.name})"
         )
 
-        # --- Source indices for temporal gap detection ---
-        source_path = self.character_path / "frames" / "source_indices.npy"
-        if source_path.exists():
-            self.source_indices = np.load(source_path)
-        else:
-            logger.warning(
-                "source_indices.npy not found — chunking checks saved-image "
-                "continuity only, not original-video temporal gaps."
+        # --- Source indices: a chunk never spans a gap in time (fail fast) ---
+        source_path = self.character_path / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE
+        if not source_path.exists():
+            raise FileNotFoundError(
+                f"Source indices not found: {source_path}. Without them a chunk can span a "
+                f"stretch where face detection failed. {prepare}"
             )
-            self.source_indices = None
+        self.source_indices = np.load(source_path)
+        if len(self.source_indices) != len(self.audio_waveform):
+            raise ValueError(
+                f"{character_name} has {len(self.source_indices)} frames but "
+                f"{len(self.audio_waveform)} waveform segments. {prepare}"
+            )
 
         # --- Blendshapes (fail fast) ---
         blendshapes_path = self.character_path / "landmarks" / "blendshapes.npy"
@@ -230,15 +249,7 @@ class AudioPredictorDataset(Dataset):
 
     def _load_audio(self, chunk_frame_indices: list) -> np.ndarray:
         """Return (chunk_samples,) waveform for this chunk."""
-        segments = []
-        samples_per_frame = int(self.sample_rate / self.video_fps)
-        for fi in chunk_frame_indices:
-            if fi < len(self.audio_waveform):
-                segments.append(self.audio_waveform[fi])
-            else:
-                logger.warning(f"Frame {fi} out of audio bounds; padding with zeros.")
-                segments.append(np.zeros(samples_per_frame, dtype=np.float32))
-        audio = np.concatenate(segments)
+        audio = np.concatenate([self.audio_waveform[fi] for fi in chunk_frame_indices])
         # Ensure exact length
         if len(audio) < self.chunk_samples:
             audio = np.pad(audio, (0, self.chunk_samples - len(audio)))

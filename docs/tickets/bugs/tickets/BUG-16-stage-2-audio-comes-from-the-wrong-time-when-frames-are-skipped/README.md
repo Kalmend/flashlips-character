@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-17](../BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md), [BUG-12](../BUG-12-stage-2-never-finds-source-indices/README.md) |
 | **Estimate** | Half a day |
-| **Status** | Open |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -27,4 +27,16 @@ Frame extraction keeps every `frame_skip`-th frame and records for each kept fra
 
 ## Done when
 
-- [ ] The test passes at 25 fps and at 50 fps.
+- [x] The test passes at 25 fps and at 50 fps.
+
+## What was done
+
+- `scripts/preprocessing/character_data_pipeline.py`:
+  - `_extract_and_save_raw_audio` starts frame i's segment at sample `round(i × 16000 / effective_fps)`.
+  - Neither audio step takes the original frame rate any more. It was used only for that time.
+  - The docstrings and comments say what the indices are: the index among the kept frames, `effective_fps` apart.
+  - With [BUG-17](../BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md), every segment is `sample_rate / target_fps` samples long (640), the same for every video.
+- Test: `scripts/tests/test_stage2_data.py::test_each_click_is_in_the_waveform_segment_of_its_frame[25]` and `[50]`.
+  - A 6 s clip with one-sample clicks at 1.01, 2.53 and 4.07 s.
+  - Exactly the segments of the frames at those times (25, 63 and 101) hold a click. At 50 fps the code before the fix put each click in the frames at twice its time.
+- DA-01's `obama_bench_*` characters are at 25 fps (`frame_skip` 1) and are not affected.

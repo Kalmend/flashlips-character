@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-14](../BUG-14-silent-fallbacks-against-agents-md/README.md) |
 | **Estimate** | 1 hour |
-| **Status** | Open |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -28,4 +28,13 @@ Preprocessing writes `source_indices.npy` to the character's `landmarks/` folder
 
 ## Done when
 
-- [ ] Both tests pass.
+- [x] Both tests pass.
+
+## What was done
+
+- `scripts/data/audio_predictor_dataset.py` reads `landmarks/` + `FILES.SOURCE_INDICES_FILE`, where preprocessing writes it. A missing file raises `FileNotFoundError` naming `prepare_character`.
+- With [BUG-17](../BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md), the dataset also raises when the source indices and the waveform segments differ in number.
+- Tests in `scripts/tests/test_stage2_data.py::TestStage2DatasetSourceIndices` (2). A 6 s clip at 25 fps is preprocessed with no face in kept frames 60 to 62:
+  - the dataset reads the pipeline's file; its chunks are frames 0-49 and 60-109, and the source indices within each chunk are consecutive (before, they were 0-49 and 50-99, the second across the gap);
+  - without the file, the dataset raises.
+- **Found, not fixed (for Oliver):** between videos, `_save_landmarks` offsets the next video's source indices by the previous maximum + 1. The first frame of a video therefore looks consecutive to the last frame of the one before, and a chunk, or a Stage 2 sequence, can span two videos. An offset of maximum + 2 would leave a gap. This is the same kind of bug, but outside this ticket's "What changes".
