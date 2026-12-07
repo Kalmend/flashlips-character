@@ -11,6 +11,9 @@
   number can be traced to the code that produced it.
 - Subagents leave their changes uncommitted. The session that started them reviews the
   changes, runs the tests and commits.
+- Several agents may share one working tree. Never run `git stash`, `git checkout -- <file>`,
+  `git reset` or `git clean` there: they change other agents' files under them. To compare
+  with an earlier revision, use `git show <rev>:<path>` or a separate `git worktree`.
 - The repository is public. Never commit instance IDs, IP addresses, key file names,
   account numbers or other projects' names. Those settings live in the gitignored
   `.env` (see `.env.example`).
