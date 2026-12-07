@@ -123,3 +123,5 @@ A scarce type has a cost the table does not show: when the idle watchdog stops t
 - [x] A table of samples/s, $/h and cost per 50-epoch run for the T4 host, g6e and g7e is recorded here. (The T4 host and the L40S are; g7e is not measured: no capacity.)
 - [x] Trainer-2's type is chosen and recorded, along with the quota it uses. g6e.2xlarge for both trainers (Oliver, 2026-12-07): 8 vCPUs each, 16 of the 96-vCPU G/VT quota. Trainer-1 changes after its current job.
 - [x] A training config for that type is committed: `l40s.yaml` (batch 16, accumulation 1), adopted by Oliver.
+
+If the 8 vCPUs limit CPU-heavy work (decoding and face extraction for the 387 addresses), a host can move to a larger g6e size with the same single L40S and more CPUs (g6e.4xlarge: 16 vCPUs; g6e.8xlarge: 32) for that job, with `ec2 set-type` (Oliver, 2026-12-07).
