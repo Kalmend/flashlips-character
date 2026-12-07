@@ -18,7 +18,7 @@ Each ticket opens with a **Motivation** showing the bug, and each fix adds the r
 ```
 Group 1 (bear on the symptoms): BUG-01, BUG-02, BUG-03, BUG-04, BUG-06
 Group 2 (training and measurement are correct): BUG-07, BUG-08, BUG-09, BUG-10, BUG-19
-Group 3 (the Stage 2 paths run): BUG-11, BUG-12, BUG-13, BUG-16, BUG-17
+Group 3 (the Stage 2 paths run): BUG-11, BUG-12, BUG-13, BUG-16, BUG-17, BUG-20
 Group 4 (hygiene): BUG-14, BUG-15, BUG-18
 then EX-01 and EX-02
 ```
@@ -50,10 +50,11 @@ then EX-01 and EX-02
 | Ticket | What | Estimate | Status |
 |---|---|---|---|
 | [BUG-11](tickets/BUG-11-stage-2-crashes-on-its-final-save/README.md) | Stage 2 training crashes on its final save | 1 hour | Done |
-| [BUG-12](tickets/BUG-12-stage-2-never-finds-source-indices/README.md) | Stage 2 never finds `source_indices.npy`, so chunks can span cuts | 1 hour | Done; a related bug between videos found |
+| [BUG-12](tickets/BUG-12-stage-2-never-finds-source-indices/README.md) | Stage 2 never finds `source_indices.npy`, so chunks can span cuts | 1 hour | Done; the related bug between videos is BUG-20 |
 | [BUG-13](tickets/BUG-13-there-is-no-working-audio-to-video-path/README.md) | There is no working audio-to-video path | 1 day | Done; the run with trained checkpoints waits for Stage 2's retraining |
 | [BUG-16](tickets/BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md) | Stage 2's audio comes from the wrong time when frames are skipped (50 and 60 fps sources) | Half a day | Done |
 | [BUG-17](tickets/BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md) | The frame rate is neither normalised nor tracked per video (29.97 fps stays ~30; mixed rates lose audio) | 1 day | Done |
+| [BUG-20](tickets/BUG-20-the-videos-of-a-character-run-into-each-other/README.md) | The videos of a character run into each other: chunks, Stage 2 sequences and Stage 1 segments can span two videos, and nothing records which frames are whose | Half a day | Done (Oliver: fix it now, 2026-12-07) |
 
 ### Group 4: hygiene
 

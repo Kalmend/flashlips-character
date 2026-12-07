@@ -16,3 +16,4 @@ The footage the experiments train and measure on. The earlier footage is lost. R
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [DA-01](tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) | The Obama addresses and the benchmark clip on the trainers, at 25 fps, split, prepared | DP-01, [SU-02](../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) | 1 day | Done (2026-12-07): data, split and the clip's source; both parts of the clip prepared and validated on Trainer-1 |
+| [DA-02](tickets/DA-02-each-videos-audio-video-offset/README.md) | Each video's audio-video offset, measured with SyncNet in preprocessing and applied to every frame's audio, the Stage 2 data and the harness | EX-01, [BUG-20](../bugs/tickets/BUG-20-the-videos-of-a-character-run-into-each-other/README.md) | 1 day | Done in code (2026-12-07); the audio redo of both parts of the clip on the host is open |

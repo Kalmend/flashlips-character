@@ -101,7 +101,7 @@ All into the torch hub cache (`torch.hub.get_dir()/checkpoints`), never the repo
 
 Found on the way:
 
-- **The clip's audio is 6 frames (240 ms) behind its video**, in the train part too: SyncNet's offset is −6, and the tests check the sign (audio delayed by k frames gives offset −k). Sync-C searches ±15 frames and does not mind, but an audio-driven model trained on this footage learns mouths 240 ms early, which lowers its per-frame mouth correlation and LMD. For DA-01 and EX-02: move the Obama audio 6 frames earlier when preparing the data, or confirm the offset another way first.
+- **The clip's audio is 6 frames (240 ms) behind its video**, in the train part too: SyncNet's offset is −6, and the tests check the sign (audio delayed by k frames gives offset −k). Sync-C searches ±15 frames and does not mind, but an audio-driven model trained on this footage learns mouths 240 ms early, which lowers its per-frame mouth correlation and LMD. For DA-01 and EX-02: move the Obama audio 6 frames earlier when preparing the data, or confirm the offset another way first. Done in [DA-02](../../../data/tickets/DA-02-each-videos-audio-video-offset/README.md): preprocessing measures and applies each video's offset, and the harness reads it from `metadata.json`.
 - **The bar for our crops is lower than the published one.** The prepared clip keeps 706 of 728 frames (8 cuts where InsightFace lost the face), and the 256-px aligned crop is tighter than S3FD's box, so SyncNet sees grey padding. Its ground truth scores 8.116. Models must be compared with that row, not with 8.448: the cuts cost about 0.25 and the padding about 0.19.
 
 ### A model through the whole Stage 1 path

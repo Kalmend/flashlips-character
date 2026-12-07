@@ -66,15 +66,41 @@ class SyncScore:
         return asdict(self)
 
 
+def shifted_distances(video_feat: torch.Tensor, audio_context: torch.Tensor, vshift: int) -> torch.Tensor:
+    """(windows, 2 * vshift + 1) distances of each video window i to the audio windows
+    i - vshift..i + vshift. audio_context holds the audio windows from vshift before the
+    first video window to vshift after the last: len(video_feat) + 2 * vshift rows."""
+    if len(audio_context) != len(video_feat) + 2 * vshift:
+        raise ValueError(
+            f"{len(video_feat)} video windows need {len(video_feat) + 2 * vshift} audio windows "
+            f"(±{vshift} around them), got {len(audio_context)}"
+        )
+    win_size = vshift * 2 + 1
+    return torch.stack([
+        F.pairwise_distance(video_feat[[i], :].repeat(win_size, 1), audio_context[i:i + win_size, :])
+        for i in range(len(video_feat))
+    ])
+
+
 def offset_distances(video_feat: torch.Tensor, audio_feat: torch.Tensor, vshift: int) -> torch.Tensor:
     """(windows, 2 * vshift + 1) distances of each video window to the audio windows
     shifted by -vshift..+vshift; audio beyond either end is zero-padded (calc_pdist)."""
-    win_size = vshift * 2 + 1
-    audio_padded = F.pad(audio_feat, (0, 0, vshift, vshift))
-    return torch.stack([
-        F.pairwise_distance(video_feat[[i], :].repeat(win_size, 1), audio_padded[i:i + win_size, :])
-        for i in range(len(video_feat))
-    ])
+    return shifted_distances(video_feat, F.pad(audio_feat, (0, 0, vshift, vshift)), vshift)
+
+
+def confidence_from_distances(distances: torch.Tensor, vshift: int) -> SyncScore:
+    """The scores from (windows, 2 * vshift + 1) shifted distances (shifted_distances), as
+    SyncNetInstance.evaluate computes them. Column j compares video window i with audio
+    window i + j - vshift, and the offset is vshift - j at the smallest mean distance: -k
+    when the audio is k frames late (behind the video)."""
+    mdist = distances.mean(0)
+    minval, minidx = torch.min(mdist, 0)
+    return SyncScore(
+        lse_c=float(torch.median(mdist) - minval),
+        lse_d=float(minval),
+        offset=int(vshift - minidx),
+        windows=len(distances),
+    )
 
 
 def confidence_from_features(video_feat: torch.Tensor, audio_feat: torch.Tensor, vshift: int) -> SyncScore:
@@ -83,14 +109,7 @@ def confidence_from_features(video_feat: torch.Tensor, audio_feat: torch.Tensor,
         raise ValueError(
             f"Need as many video as audio windows, at least one: {len(video_feat)} and {len(audio_feat)}"
         )
-    mdist = offset_distances(video_feat, audio_feat, vshift).mean(0)
-    minval, minidx = torch.min(mdist, 0)
-    return SyncScore(
-        lse_c=float(torch.median(mdist) - minval),
-        lse_d=float(minval),
-        offset=int(vshift - minidx),
-        windows=len(video_feat),
-    )
+    return confidence_from_distances(offset_distances(video_feat, audio_feat, vshift), vshift)
 
 
 def mfcc(audio: np.ndarray) -> np.ndarray:
@@ -249,20 +268,29 @@ class SyncNetScorer:
             )
         return self._detector
 
+    def _detections(self, frames_rgb: np.ndarray) -> List[np.ndarray]:
+        return [
+            self.detector.detect_faces(
+                frame, SYNC_CONFIG.FACEDET_CONFIDENCE, SYNC_CONFIG.FACEDET_SCALE, SYNC_CONFIG.FACEDET_NMS_IOU
+            )
+            for frame in frames_rgb
+        ]
+
+    def face_tracks(self, frames_rgb: np.ndarray) -> List[Dict[str, np.ndarray]]:
+        """Every S3FD face track of the frames (track_faces): {'frame': consecutive frame
+        numbers, 'bbox': their boxes}. A track ends where the face jumps (a cut: the boxes of
+        neighbouring frames overlap by IoU 0.5 or less) or is missing for over 25 frames."""
+        return track_faces(self._detections(frames_rgb))
+
     def face_track(self, frames_rgb: np.ndarray) -> np.ndarray:
         """(T, 4) boxes [x1, y1, x2, y2] of the one S3FD face track spanning every frame
         (the largest when there are several).
 
         Raises:
             ValueError: no face track spans the whole clip (a frame run longer than 25
-                frames without a face, or a face smaller than 100 px).
+                frames without a face, a cut, or a face smaller than 100 px).
         """
-        detections = [
-            self.detector.detect_faces(
-                frame, SYNC_CONFIG.FACEDET_CONFIDENCE, SYNC_CONFIG.FACEDET_SCALE, SYNC_CONFIG.FACEDET_NMS_IOU
-            )
-            for frame in frames_rgb
-        ]
+        detections = self._detections(frames_rgb)
         last = len(frames_rgb) - 1
         full = [t for t in track_faces(detections) if t["frame"][0] == 0 and t["frame"][-1] == last]
         if not full:
@@ -289,9 +317,32 @@ class SyncNetScorer:
         return self.track_crops(frames_rgb, self.face_track(frames_rgb))
 
     @torch.no_grad()
+    def _lip_features(self, crops_bgr: np.ndarray, n_windows: int) -> torch.Tensor:
+        """(n_windows, 1024) embeddings of the 5-frame windows starting at crops 0..n_windows-1."""
+        feats = []
+        for i in range(0, n_windows, SYNC_CONFIG.BATCH_SIZE):
+            starts = range(i, min(n_windows, i + SYNC_CONFIG.BATCH_SIZE))
+            # (B, 5, H, W, 3) → (B, 3, 5, H, W), BGR values 0-255 as float
+            im = np.stack([crops_bgr[v:v + SYNC_CONFIG.WINDOW_FRAMES] for v in starts])
+            im_in = torch.from_numpy(im).to(self.device).permute(0, 4, 1, 2, 3).float()
+            feats.append(self.net.forward_lip(im_in).cpu())
+        return torch.cat(feats, 0)
+
+    @torch.no_grad()
+    def _audio_features(self, audio: np.ndarray, n_windows: int) -> torch.Tensor:
+        """(n_windows, 1024) embeddings of the audio of the 5-frame windows starting at
+        frames 0..n_windows-1 of 16 kHz mono int16 audio."""
+        cc = torch.from_numpy(mfcc(audio).astype(float)).float()[None, None]
+        n_mfcc = MFCC_PER_FRAME * SYNC_CONFIG.WINDOW_FRAMES
+        feats = []
+        for i in range(0, n_windows, SYNC_CONFIG.BATCH_SIZE):
+            starts = range(i, min(n_windows, i + SYNC_CONFIG.BATCH_SIZE))
+            cc_in = torch.cat([cc[:, :, :, v * MFCC_PER_FRAME:v * MFCC_PER_FRAME + n_mfcc] for v in starts], 0)
+            feats.append(self.net.forward_aud(cc_in.to(self.device)).cpu())
+        return torch.cat(feats, 0)
+
     def score_crops(self, crops_bgr: np.ndarray, audio: np.ndarray) -> SyncScore:
         """Scores of (T, 224, 224, 3) BGR crops and their 16 kHz mono int16 audio."""
-        cc = torch.from_numpy(mfcc(audio).astype(float)).float()[None, None]
         min_length = min(len(crops_bgr), math.floor(len(audio) / SAMPLES_PER_FRAME))
         lastframe = min_length - SYNC_CONFIG.WINDOW_FRAMES
         if lastframe <= 0:
@@ -304,17 +355,35 @@ class SyncNetScorer:
                 f"Audio ({len(audio) / SYNC_CONFIG.SAMPLE_RATE:.4f} s) and video "
                 f"({len(crops_bgr) / SYNC_CONFIG.FPS:.4f} s) lengths differ"
             )
-        n_mfcc = MFCC_PER_FRAME * SYNC_CONFIG.WINDOW_FRAMES
-        im_feat, cc_feat = [], []
-        for i in range(0, lastframe, SYNC_CONFIG.BATCH_SIZE):
-            starts = range(i, min(lastframe, i + SYNC_CONFIG.BATCH_SIZE))
-            # (B, 5, H, W, 3) → (B, 3, 5, H, W), BGR values 0-255 as float
-            im = np.stack([crops_bgr[v:v + SYNC_CONFIG.WINDOW_FRAMES] for v in starts])
-            im_in = torch.from_numpy(im).to(self.device).permute(0, 4, 1, 2, 3).float()
-            im_feat.append(self.net.forward_lip(im_in).cpu())
-            cc_in = torch.cat([cc[:, :, :, v * MFCC_PER_FRAME:v * MFCC_PER_FRAME + n_mfcc] for v in starts], 0)
-            cc_feat.append(self.net.forward_aud(cc_in.to(self.device)).cpu())
-        return confidence_from_features(torch.cat(im_feat, 0), torch.cat(cc_feat, 0), SYNC_CONFIG.VSHIFT)
+        return confidence_from_features(
+            self._lip_features(crops_bgr, lastframe), self._audio_features(audio, lastframe), SYNC_CONFIG.VSHIFT,
+        )
+
+    def score_crops_in_context(self, crops_bgr: np.ndarray, audio: np.ndarray) -> SyncScore:
+        """Scores of (T, 224, 224, 3) BGR crops against 16 kHz mono int16 audio that starts
+        VSHIFT frames before the first crop and ends VSHIFT frames after the last.
+
+        score_crops compares the windows near a clip's ends with zero-padded audio at the
+        larger offsets; here every offset of the ±VSHIFT search compares real audio, which
+        matters for windows of a few seconds cut from a longer video. The offset has
+        score_crops' sign: -k when the audio is k frames late.
+
+        Raises:
+            ValueError: the audio is not (T + 2 VSHIFT) frames long, or T has no window.
+        """
+        vshift = SYNC_CONFIG.VSHIFT
+        n_windows = len(crops_bgr) - SYNC_CONFIG.WINDOW_FRAMES
+        if n_windows <= 0:
+            raise ValueError(f"{len(crops_bgr)} frames have no {SYNC_CONFIG.WINDOW_FRAMES}-frame window to score")
+        if len(audio) != (len(crops_bgr) + 2 * vshift) * SAMPLES_PER_FRAME:
+            raise ValueError(
+                f"{len(crops_bgr)} frames need the audio of {len(crops_bgr) + 2 * vshift} frames "
+                f"(±{vshift} around them), got {len(audio)} samples"
+            )
+        distances = shifted_distances(
+            self._lip_features(crops_bgr, n_windows), self._audio_features(audio, n_windows + 2 * vshift), vshift,
+        )
+        return confidence_from_distances(distances, vshift)
 
     def score(self, frames_rgb: np.ndarray, audio: np.ndarray) -> SyncScore:
         """Scores of (T, H, W, 3) RGB uint8 frames at 25 fps and their 16 kHz mono int16 audio."""

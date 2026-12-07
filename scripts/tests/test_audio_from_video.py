@@ -152,15 +152,19 @@ class TestPipelineAudioFromMp4:
         pipeline = cdp.CharacterDataPipeline(character_name="tone", output_dir=str(tmp_path / "chars"))
         n_frames = int(SECONDS * FPS)
         source_indices = list(range(n_frames))
-        pipeline._extract_and_save_audio(mp4_with_tone, FPS, source_indices)
+        without = pipeline._extract_and_save_audio(mp4_with_tone, FPS, source_indices, 0)
 
         mel = np.load(pipeline.audio_dir / FILES.MEL_SPECTROGRAMS_FILE)
         assert mel.shape == (n_frames, CONFIG.DEFAULT_N_MELS)
         waveform = np.load(pipeline.audio_dir / WAVEFORM_FILE)
         assert waveform.shape == (n_frames, int(STAGE2_RATE / FPS))
         assert waveform.dtype == np.float32
-        # The tone is present in every frame but the last, which AAC's trimmed tail may shorten
+        # The tone is in every frame but the last, whose window AAC's trimmed tail may cut:
+        # then that frame has no audio, and silence
+        has_audio = np.load(pipeline.audio_dir / FILES.HAS_AUDIO_FILE)
+        assert has_audio[:-1].all() and without == int((~has_audio).sum()) <= 1
         assert np.abs(waveform[:-1]).max(axis=1).min() > 0.2
+        assert np.abs(waveform[~has_audio]).max(initial=0.0) == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -183,13 +187,13 @@ class TestAudioFailureStopsPreparation:
     def test_extract_and_save_audio_raises(self, mp4_without_audio, tmp_path):
         pipeline = cdp.CharacterDataPipeline(character_name="silent", output_dir=str(tmp_path / "chars"))
         with pytest.raises(RuntimeError, match="Audio extraction failed.*no audio stream"):
-            pipeline._extract_and_save_audio(mp4_without_audio, FPS, [0, 1, 2])
+            pipeline._extract_and_save_audio(mp4_without_audio, FPS, [0, 1, 2], 0)
         assert not (pipeline.audio_dir / FILES.MEL_SPECTROGRAMS_FILE).exists()
 
-    def test_raw_waveform_step_raises(self, mp4_without_audio, tmp_path):
+    def test_waveform_step_raises(self, mp4_without_audio, tmp_path):
         pipeline = cdp.CharacterDataPipeline(character_name="silent", output_dir=str(tmp_path / "chars"))
         with pytest.raises(RuntimeError, match="Audio extraction failed") as info:
-            pipeline._extract_and_save_raw_audio(mp4_without_audio, FPS, [0, 1, 2])
+            pipeline._video_audio(mp4_without_audio, FPS, [0, 1, 2], 0)
         assert isinstance(info.value.__cause__, ValueError)
         assert not (pipeline.audio_dir / WAVEFORM_FILE).exists()
 

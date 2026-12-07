@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pytest
@@ -21,7 +22,7 @@ import soundfile as sf
 import torch
 from PIL import Image
 
-from flash_lips.scripts.data.config import FILES
+from flash_lips.scripts.data.config import CONFIG, FILES
 from flash_lips.scripts.evaluation import metrics as M
 from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, load_clip
 from flash_lips.scripts.evaluation.config import MOUTH_CONFIG, SEAM_CONFIG, SYNC_CONFIG
@@ -212,6 +213,25 @@ class TestSync:
         assert score.offset == -shift
         assert score.lse_c > 1.0
 
+    @pytest.mark.parametrize("late", [6, -4])
+    def test_in_context_the_offset_has_the_sign_of_the_whole_clip_score(self, late):
+        """Audio windows from VSHIFT before the video to VSHIFT after it, the sound of video
+        window i in audio window i + late (late frames late): the offset is -late."""
+        from flash_lips.scripts.evaluation.syncnet.scorer import confidence_from_distances, shifted_distances
+
+        vshift = SYNC_CONFIG.VSHIFT
+        g = torch.Generator().manual_seed(3)
+        context = _unit(torch.randn(40 + 2 * vshift, 64, generator=g))  # row c: audio window c - vshift
+        video = context[vshift + late:vshift + late + 40].clone()
+        distances = shifted_distances(video, context, vshift)
+        assert distances.shape == (40, 2 * vshift + 1)
+        assert torch.all(distances[:, vshift + late] < 1e-3)
+        score = confidence_from_distances(distances, vshift)
+        assert score.offset == -late
+        assert score.lse_d == pytest.approx(0.0, abs=1e-3)
+        with pytest.raises(ValueError, match="need"):
+            shifted_distances(video, context[:-1], vshift)
+
     def test_shifting_the_audio_beyond_the_search_lowers_the_confidence(self):
         g = torch.Generator().manual_seed(2)
         feat = _unit(torch.randn(100, 64, generator=g))
@@ -269,9 +289,10 @@ def _grey(stem: int) -> int:
     return 50 + 10 * stem
 
 
-def _fake_clip(directory: Path, source_indices, n_source: int) -> Path:
+def _fake_clip(directory: Path, source_indices, n_source: int, av_offset: Optional[int] = 0) -> Path:
     """A prepared clip of flat grey frames (_grey(stem)) whose source audio holds ten times
-    each source frame's number."""
+    each source frame's number, with av_offset recorded as its audio-video offset (None:
+    not recorded)."""
     (directory / FILES.FRAMES_DIR).mkdir(parents=True)
     (directory / FILES.LANDMARKS_DIR).mkdir()
     for stem in range(len(source_indices)):
@@ -284,9 +305,14 @@ def _fake_clip(directory: Path, source_indices, n_source: int) -> Path:
             np.arange(len(source_indices) * 52, dtype=np.float32).reshape(-1, 52))
     audio = np.repeat(np.arange(n_source, dtype=np.int16) * 10, SAMPLES_PER_FRAME)
     sf.write(directory / "source.wav", audio, SYNC_CONFIG.SAMPLE_RATE, subtype="PCM_16")
+    source = str(directory / "source.wav")
     (directory / FILES.METADATA_FILE).write_text(json.dumps({
-        "video_sources": [str(directory / "source.wav")],
-        "processing_stats": {"source": {"effective_fps": 25.0, "original_fps": 25.0}},
+        "video_sources": [source],
+        "processing_stats": {source: {
+            "effective_fps": 25.0, "original_fps": 25.0, "processed_frames": len(source_indices),
+            "first_frame": 0, "source_index_offset": 0,
+            "av_offset_frames": av_offset, "av_offset_method": "manual",
+        }},
     }))
     return directory
 
@@ -310,7 +336,8 @@ class TestClip:
     def test_other_frame_rates_are_refused(self, tmp_path):
         directory = _fake_clip(tmp_path / "c", [0, 1], 2)
         meta = json.loads((directory / FILES.METADATA_FILE).read_text())
-        meta["processing_stats"]["source"]["effective_fps"] = 29.97
+        for stats in meta["processing_stats"].values():
+            stats["effective_fps"] = 29.97
         (directory / FILES.METADATA_FILE).write_text(json.dumps(meta))
         with pytest.raises(ValueError, match="25 fps"):
             load_clip(directory)
@@ -320,6 +347,33 @@ class TestClip:
         (directory / FILES.LANDMARKS_DIR / "blendshapes.npy").unlink()
         with pytest.raises(FileNotFoundError, match="extract_blendshapes"):
             load_clip(directory, with_blendshapes=True)
+
+    def test_the_recorded_offset_moves_each_frames_audio(self, tmp_path):
+        """Audio 2 frames late (offset -2): frame k gets the audio of source frame k + 2, and
+        the last two frames, whose audio would lie past the track's end, are left out."""
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6, 7], 8, av_offset=-2), with_blendshapes=True)
+        np.testing.assert_array_equal(clip.stems, [0, 1, 2, 3])
+        per_frame = clip.audio.reshape(len(clip), SAMPLES_PER_FRAME)
+        np.testing.assert_array_equal(per_frame[:, 0], (np.array([0, 1, 2, 5]) + 2) * 10)
+        assert np.all(per_frame == per_frame[:, :1])
+        assert clip.frames[3, 0, 0, 0] == _grey(3) and clip.blendshapes.shape == (4, 52)
+
+    def test_audio_early_leaves_out_the_first_frames(self, tmp_path):
+        """Audio 1 frame early (offset +1): frame k gets source frame k - 1's audio, and the
+        first frame has none."""
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3], 4, av_offset=1), max_frames=2)
+        np.testing.assert_array_equal(clip.stems, [1, 2])
+        np.testing.assert_array_equal(clip.audio.reshape(2, SAMPLES_PER_FRAME)[:, 0], [0, 10])
+
+    def test_an_unrecorded_offset_raises_with_the_audio_command(self, tmp_path):
+        with pytest.raises(ValueError, match="--audio-only"):
+            load_clip(_fake_clip(tmp_path / "c", [0, 1], 2, av_offset=None))
+
+    def test_audio_much_shorter_than_the_frames_raises(self, tmp_path):
+        """More frames without audio than the offset and an AAC tail explain."""
+        directory = _fake_clip(tmp_path / "c", list(range(10)), 10 - 1 - CONFIG.MAX_AUDIO_SHORTFALL_FRAMES)
+        with pytest.raises(ValueError, match="have no audio"):
+            load_clip(directory)
 
 
 # --------------------------------------------------------------------------- Stage 1 inputs
@@ -575,8 +629,13 @@ def test_cli_scores_the_ground_truth_against_itself(tmp_path):
     assert scored["mouth"]["opening_corr"] == pytest.approx(1.0)
     assert scored["mouth"]["lmd"] == pytest.approx(0.0, abs=1e-6)
     assert scored["sync"] == truth["sync"]
-    # Real speech in sync: SyncNet is confident (the full clip's ground truth scores 8.5)
+    # Real speech in sync: SyncNet is confident (the full clip's ground truth scores 8.5).
+    # The clip's audio is 6 frames late; preprocessing measured that, and the clip's frames
+    # get their audio with it applied
+    stats = next(iter(json.loads((clip_dir / FILES.METADATA_FILE).read_text())["processing_stats"].values()))
+    assert (stats["av_offset_frames"], stats["av_offset_method"]) == (-6, "syncnet")
     assert truth["sync"]["lse_c"] > 5.0
+    assert abs(truth["sync"]["offset"]) <= CONFIG.AV_SYNC_AGREEMENT_FRAMES
 
     # The same frames with the audio two seconds late: no offset within ±15 frames fits
     from flash_lips.scripts.evaluation.syncnet import SyncNetScorer

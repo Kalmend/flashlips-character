@@ -13,7 +13,11 @@ Each sample is a fixed-length temporal chunk:
 
 Chunks are built from CONTINUOUS sequences only (no temporal gaps): consecutive
 frames whose source indices (landmarks/source_indices.npy) are consecutive too, so a
-chunk never spans a stretch where face detection failed.
+chunk never spans a stretch where face detection failed, nor two videos (preprocessing
+leaves a gap in the source indices between videos). Frames without audio
+(audio/has_audio.npy: their window falls outside their video's track once the video's
+audio-video offset is applied) are in no chunk, and every video's offset must be
+recorded in metadata.json: a frame's audio is then the sound of that frame.
 Stage 2 temporal splits (stage2/splits/) are preferred over Stage 1 random
 splits because they respect audio-continuity boundaries.
 
@@ -34,7 +38,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from .character_metadata import character_frame_rate
+from .character_metadata import audio_step_command, character_frame_rate, require_av_offsets, source_videos
 from .config import FileNames as FILES, PIPELINE_CONFIG
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from ..utils.chunking import create_continuous_chunks
@@ -64,10 +68,11 @@ class AudioPredictorDataset(Dataset):
                                 (faster iteration, higher memory use).
 
     Raises:
-        FileNotFoundError: the waveform, metadata.json, source_indices.npy, the blendshapes
-            or the landmarks are missing, or there is no split file.
+        FileNotFoundError: the waveform, the audio flags, metadata.json, source_indices.npy,
+            the blendshapes or the landmarks are missing, or there is no split file.
         ValueError: the character's frame rate is not VIDEO_FPS, its waveform was cut at
-            another rate, or it has a different number of frames and waveform segments.
+            another rate or without a recorded audio-video offset, or it has a different
+            number of frames, waveform segments and audio flags.
     """
 
     def __init__(
@@ -143,7 +148,8 @@ class AudioPredictorDataset(Dataset):
                 line = line.strip()
                 if line:
                     sequences.append([int(i) for i in line.split()])
-        self.frame_indices = [i for seq in sequences for i in seq]
+        # The split file lists its sequences in shuffled order; chunks follow time
+        self.frame_indices = sorted(i for seq in sequences for i in seq)
 
         logger.info(
             f"Loaded {len(self.frame_indices)} frames from "
@@ -163,6 +169,24 @@ class AudioPredictorDataset(Dataset):
                 f"{character_name} has {len(self.source_indices)} frames but "
                 f"{len(self.audio_waveform)} waveform segments. {prepare}"
             )
+
+        # --- Each frame's audio is its own: offsets recorded, frames without audio left out ---
+        require_av_offsets(self.character_path, source_videos(self.character_path))
+        has_audio_path = self.character_path / FILES.AUDIO_DIR / FILES.HAS_AUDIO_FILE
+        if not has_audio_path.exists():
+            raise FileNotFoundError(
+                f"Audio flags not found: {has_audio_path}. Re-do the audio: {audio_step_command(self.character_path)}"
+            )
+        has_audio = np.load(has_audio_path)
+        if len(has_audio) != len(self.source_indices):
+            raise ValueError(
+                f"{character_name} has {len(self.source_indices)} frames but {len(has_audio)} audio "
+                f"flags. Re-do the audio: {audio_step_command(self.character_path)}"
+            )
+        n_listed = len(self.frame_indices)
+        self.frame_indices = [i for i in self.frame_indices if has_audio[i]]
+        if len(self.frame_indices) < n_listed:
+            logger.info(f"Left out {n_listed - len(self.frame_indices)} frames without audio")
 
         # --- Blendshapes (fail fast) ---
         blendshapes_path = self.character_path / "landmarks" / "blendshapes.npy"

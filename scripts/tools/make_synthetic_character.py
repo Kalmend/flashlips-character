@@ -7,13 +7,17 @@ mouth, the blendshapes carry the mouth opening, and the audio is a tone whose lo
 follows it. The model cannot learn anything useful from it; it only exercises the full
 data and training path.
 
-Layout written (as VisualEditorDataset and AudioPredictorDataset read it), one video of
-consecutive frames at the default target rate:
-    <out>/<name>/metadata.json                  target_fps and the video's rates
+Layout written (as VisualEditorDataset and AudioPredictorDataset read it), one or more
+videos of consecutive frames at the default target rate, laid out as preprocessing lays
+them out (data/character_metadata.py):
+    <out>/<name>/metadata.json                  target_fps, each video's rates, frames and
+                                                audio-video offset (0, stated)
     <out>/<name>/frames/000000.png ...         256x256 RGB
     <out>/<name>/audio/waveform_16khz.npy       (N, samples per frame) float32
+    <out>/<name>/audio/has_audio.npy            (N,) bool, all True
     <out>/<name>/landmarks/landmarks.npy        (N, 106, 2) float32
-    <out>/<name>/landmarks/source_indices.npy   (N,) int32, 0..N-1
+    <out>/<name>/landmarks/source_indices.npy   (N,) int32: 0..n-1 for the first video, each
+                                                next video VIDEO_SOURCE_INDEX_GAP indices on
     <out>/<name>/landmarks/blendshapes.npy      (N, 52) float32
     <out>/<name>/landmarks/blendshapes_names.json  column names (MediaPipe's order)
     <out>/<name>/stage1/splits/{train,val,test}.txt
@@ -21,6 +25,7 @@ consecutive frames at the default target rate:
 
 Usage:
     python -m flash_lips.scripts.tools.make_synthetic_character --name synth_smoke --frames 200 --out temp/synthetic
+    python -m flash_lips.scripts.tools.make_synthetic_character --name synth_two --frames 200 --videos 2 --out temp/synthetic
 """
 
 import argparse
@@ -88,9 +93,18 @@ def _frame(opening: float, rng: np.random.RandomState) -> np.ndarray:
     return np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
 
 
-def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Path:
+def make_character(out_root: Path, name: str, frames: int, seed: int = 0, videos: int = 1) -> Path:
+    """Write the character; `videos` cuts its frames into that many videos of near-equal
+    length (the first ones a frame longer when they do not divide evenly).
+
+    Raises:
+        ValueError: fewer than 20 frames, or a video of fewer than 2 frames.
+        FileExistsError: the character exists.
+    """
     if frames < 20:
         raise ValueError("Use at least 20 frames (train, val and reference splits need some each)")
+    if videos < 1 or frames < 2 * videos:
+        raise ValueError(f"Cannot cut {frames} frames into {videos} videos of at least 2 frames")
     char_dir = out_root / name
     if char_dir.exists():
         raise FileExistsError(f"{char_dir} exists; remove it or pick another name")
@@ -111,7 +125,12 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Pat
         img = _frame(float(o), rng)
         cv2.imwrite(str(frames_dir / FILES.FRAME_PATTERN.format(i)), img[:, :, ::-1])
     np.save(landmarks_dir / FILES.LANDMARKS_FILE, landmarks)
-    np.save(landmarks_dir / FILES.SOURCE_INDICES_FILE, np.arange(frames, dtype=np.int32))
+    video_frames = [len(part) for part in np.array_split(np.arange(frames), videos)]
+    first_frames = np.concatenate([[0], np.cumsum(video_frames)[:-1]]).astype(int)
+    # Each video's source indices start VIDEO_SOURCE_INDEX_GAP after the previous video's last
+    offsets = first_frames + np.arange(videos) * PIPELINE_CONFIG.VIDEO_SOURCE_INDEX_GAP
+    source_indices = np.concatenate([np.arange(n) + o for n, o in zip(video_frames, offsets)])
+    np.save(landmarks_dir / FILES.SOURCE_INDICES_FILE, source_indices.astype(np.int32))
     np.save(landmarks_dir / "blendshapes.npy", blendshapes)
     (landmarks_dir / FILES.BLENDSHAPE_NAMES_FILE).write_text(json.dumps(MEDIAPIPE_BLENDSHAPE_NAMES, indent=2))
 
@@ -121,12 +140,19 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Pat
     t = np.arange(frames * samples_per_frame) / sample_rate
     tone = 0.5 * np.sin(2 * np.pi * _TONE_HZ * t).reshape(frames, samples_per_frame)
     np.save(audio_dir / FILES.WAVEFORM_FILE, (tone * openings[:, None]).astype(np.float32))
+    np.save(audio_dir / FILES.HAS_AUDIO_FILE, np.ones(frames, dtype=bool))
     metadata = {
         "character_name": name,
         "n_frames": frames,
         "target_fps": _FPS,
+        "video_sources": [f"synthetic_{k}" for k in range(videos)],
         "processing_stats": {
-            "synthetic": {"processed_frames": frames, "original_fps": _FPS, "effective_fps": _FPS, "frame_skip": 1},
+            f"synthetic_{k}": {
+                "processed_frames": int(n), "original_fps": _FPS, "effective_fps": _FPS, "frame_skip": 1,
+                "first_frame": int(first), "source_index_offset": int(offset),
+                "av_offset_frames": 0, "av_offset_method": "manual", "av_sync": None, "frames_without_audio": 0,
+            }
+            for k, (n, first, offset) in enumerate(zip(video_frames, first_frames, offsets))
         },
     }
     (char_dir / FILES.METADATA_FILE).write_text(json.dumps(metadata, indent=2))
@@ -147,8 +173,9 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=200)
     parser.add_argument("--out", type=Path, required=True, help="Directory that receives <name>/")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--videos", type=int, default=1, help="Cut the frames into this many videos")
     args = parser.parse_args()
-    path = make_character(args.out, args.name, args.frames, args.seed)
+    path = make_character(args.out, args.name, args.frames, args.seed, args.videos)
     print(f"Synthetic character written to {path}")
 
 

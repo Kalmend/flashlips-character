@@ -8,7 +8,12 @@ visual and audio continuity.
 Stage 1 outputs:
 - frames/ - Extracted video frames
 - audio/waveform_16khz.npy - Frame-aligned audio at 16kHz
-- landmarks/source_indices.npy - Frame mapping to original video
+- audio/has_audio.npy - Whether each frame's audio window lies inside its video's track
+- landmarks/source_indices.npy - Frame mapping to original video (videos kept apart by a gap)
+
+Every per-frame step reads only the frame's own audio segment, which preprocessing cut
+from the frame's own video, and sequences break wherever the source indices do, so no
+step crosses from one video into the next.
 
 Stage 2 outputs:
 - stage2/audio_quality.npy - Per-frame speech detection (bool array)
@@ -23,7 +28,9 @@ import logging
 
 import numpy as np
 
-from ..data.config import PipelineConfig
+from ..data.character_metadata import audio_step_command
+from ..data.config import FILES, PipelineConfig
+from ..models.config import AUDIO_PREDICTOR_CONFIG
 from ..utils.audio_quality import (
     detect_audio_presence_webrtc,
     detect_silence_gaps,
@@ -66,21 +73,22 @@ class AudioSequencePipeline:
         self._effective_fps = effective_fps  # Actual data FPS
         
         # Stage 1 paths
-        self.audio_dir = self.character_dir / "audio"
-        self.landmarks_dir = self.character_dir / "landmarks"
+        self.audio_dir = self.character_dir / FILES.AUDIO_DIR
+        self.landmarks_dir = self.character_dir / FILES.LANDMARKS_DIR
         
         # Stage 2 paths
-        self.stage2_dir = self.character_dir / "stage2"
+        self.stage2_dir = self.character_dir / FILES.STAGE2_DIR
         self.stage2_dir.mkdir(exist_ok=True)
         
         # Cached data
         self._waveform = None
         self._source_indices = None
+        self._has_audio = None
         self._audio_presence = None
     
     def load_stage1_data(self) -> Tuple[np.ndarray, np.ndarray]:
         """
-        Load Stage 1 outputs: audio waveform and source frame indices.
+        Load Stage 1 outputs: audio waveform, source frame indices and audio flags.
         
         Returns:
             Tuple of (waveform, source_indices):
@@ -89,9 +97,10 @@ class AudioSequencePipeline:
         
         Raises:
             FileNotFoundError: If Stage 1 outputs are missing
+            ValueError: the audio flags are not one per frame
         """
-        waveform_path = self.audio_dir / "waveform_16khz.npy"
-        source_indices_path = self.landmarks_dir / "source_indices.npy"
+        waveform_path = self.audio_dir / FILES.WAVEFORM_FILE
+        source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
         
         if not waveform_path.exists():
             raise FileNotFoundError(
@@ -107,8 +116,22 @@ class AudioSequencePipeline:
         
         logger.info(f"Loading Stage 1 data from {self.character_dir}")
         
+        has_audio_path = self.audio_dir / FILES.HAS_AUDIO_FILE
+        if not has_audio_path.exists():
+            raise FileNotFoundError(
+                f"Audio flags not found: {has_audio_path}. The character's audio was cut before "
+                "each video's audio-video offset was applied; re-do it: "
+                f"{audio_step_command(self.character_dir)}"
+            )
+        
         self._waveform = np.load(waveform_path)
         self._source_indices = np.load(source_indices_path)
+        self._has_audio = np.load(has_audio_path)
+        if len(self._has_audio) != len(self._source_indices):
+            raise ValueError(
+                f"{has_audio_path} has {len(self._has_audio)} flags for {len(self._source_indices)} frames. "
+                f"Re-do the audio: {audio_step_command(self.character_dir)}"
+            )
         
         logger.info(f"Loaded audio: {self._waveform.shape}, frames: {self._source_indices.shape}, "
                    f"effective_fps: {self._effective_fps:.2f}")
@@ -133,7 +156,7 @@ class AudioSequencePipeline:
             self._waveform, 
             self._source_indices,
             fps=self._effective_fps,  # Use effective_fps - the actual data FPS
-            sample_rate=16000
+            sample_rate=AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
         )
         
         if not is_valid:
@@ -144,7 +167,7 @@ class AudioSequencePipeline:
         logger.info("Detecting audio presence with WebRTC VAD...")
         self._audio_presence = detect_audio_presence_webrtc(
             self._waveform,
-            sample_rate=16000,
+            sample_rate=AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE,
             aggressiveness=self.config.WEBRTC_AGGRESSIVENESS,
             frame_duration_ms=self.config.WEBRTC_FRAME_DURATION_MS,
             fps=self._effective_fps  # Use effective_fps - the actual data FPS
@@ -227,6 +250,18 @@ class AudioSequencePipeline:
             saved_image_sequences.append(saved_seq)
         
         logger.info(f"Mapped to {len(saved_image_sequences)} saved image sequences")
+        
+        # Frames without audio (their shifted window falls outside their video's track, at
+        # a video's start or end) belong to no sequence: a sequence breaks around them
+        with_audio = []
+        for saved_seq in saved_image_sequences:
+            frames = np.array(saved_seq)
+            keep = self._has_audio[frames]
+            breaks = np.flatnonzero(np.diff(frames[keep]) != 1) + 1
+            with_audio.extend(run.tolist() for run in np.split(frames[keep], breaks) if len(run))
+        n_dropped = sum(len(seq) for seq in saved_image_sequences) - sum(len(seq) for seq in with_audio)
+        saved_image_sequences = with_audio
+        logger.info(f"Left out {n_dropped} frames without audio")
         
         # STEP 3: Apply audio-based splitting within each temporal sequence
         # This further splits based on prolonged silence using WebRTC VAD
@@ -394,7 +429,7 @@ class AudioSequencePipeline:
         
         # Save splits to disk - one sequence per line (space-separated indices)
         # This preserves sequence boundaries and prevents accidental merging
-        splits_dir = self.stage2_dir / "splits"
+        splits_dir = self.stage2_dir / FILES.SPLITS_DIR
         splits_dir.mkdir(exist_ok=True)
         
         for split_name, sequences in splits.items():

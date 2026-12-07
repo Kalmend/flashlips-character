@@ -4,8 +4,11 @@ A held-out clip: a character directory written by the preprocessing pipeline
 
 The pipeline keeps only frames with a face, so a clip may have gaps (the benchmark clip
 keeps 706 of 728 frames). The clip's audio is cut the same way: frame t gets the 40 ms of
-source audio at its own source frame, so frames and audio stay aligned frame by frame and
-the gaps are cut out of both.
+source audio at its own source frame, moved by the video's audio-video offset as
+metadata.json records it (preprocessing/av_offset.py), so frames and audio stay aligned
+frame by frame and the gaps are cut out of both. The few frames at the clip's ends whose
+shifted window falls outside the audio track are left out of the clip, as preprocessing
+leaves them out of Stage 2.
 """
 
 import json
@@ -16,13 +19,13 @@ from typing import List, Optional
 import numpy as np
 from PIL import Image
 
+from ..data.character_metadata import require_av_offsets, source_videos
 from ..data.config import FILES
+from ..preprocessing.av_offset import audio_windows, frames_without_audio_error
 from .config import SYNC_CONFIG
 from .media import read_audio
 
 SAMPLES_PER_FRAME = SYNC_CONFIG.SAMPLE_RATE // SYNC_CONFIG.FPS
-# How far the audio may end before the last frame does
-MAX_AUDIO_SHORTFALL_FRAMES = 2
 _REPO_ROOT = Path(__file__).parents[2]
 
 
@@ -35,7 +38,7 @@ class HeldOutClip:
         stems: (T,) frame numbers (file stems in frames/), the rows of the landmark arrays.
         frames: (T, 256, 256, 3) RGB uint8 aligned face crops.
         landmarks: (T, 106, 2) InsightFace landmarks in crop pixels.
-        source_indices: (T,) frame numbers in the source video.
+        source_indices: (T,) frame numbers in the source video (its kept frames).
         audio: (T * 640,) mono int16 at 16 kHz; frame t's audio is [640 t, 640 (t + 1)).
         blendshapes: (T, 52) MediaPipe blendshapes, or None when not loaded.
         source_video: the video the clip was prepared from.
@@ -76,14 +79,8 @@ class HeldOutClip:
         )
 
 
-def _source_video(directory: Path, metadata: dict) -> Path:
-    sources = metadata.get("video_sources", [])
-    if len(sources) != 1:
-        raise ValueError(
-            f"{directory} was prepared from {len(sources)} videos; a held-out clip has one. "
-            "Pass the clip's audio source explicitly (--audio)."
-        )
-    raw = Path(sources[0])
+def _source_video(directory: Path, recorded: str) -> Path:
+    raw = Path(recorded)
     for candidate in (raw, Path.cwd() / raw, _REPO_ROOT / raw):
         if candidate.is_file():
             return candidate
@@ -104,13 +101,15 @@ def load_clip(
     Args:
         directory: the character directory (frames/, landmarks/, metadata.json).
         audio_source: the video or audio file the clip was prepared from; by default the
-            single video named in metadata.json.
+            video named in metadata.json. Its audio is moved by the offset metadata.json
+            records for the video.
         max_frames: keep the first max_frames frames.
         with_blendshapes: also load landmarks/blendshapes.npy (Stage 1 evaluation).
 
     Raises:
         FileNotFoundError: a required file is missing.
-        ValueError: the clip is not at 25 fps, or its arrays disagree.
+        ValueError: the clip is not one video at 25 fps, its audio-video offset is not
+            recorded, its arrays disagree, or its audio ends too early.
     """
     directory = Path(directory)
     metadata_path = directory / FILES.METADATA_FILE
@@ -128,6 +127,12 @@ def load_clip(
                 f"{SYNC_CONFIG.FPS} fps and prepare it again."
             )
 
+    videos = source_videos(directory)
+    if len(videos) != 1:
+        raise ValueError(f"{directory} was prepared from {len(videos)} videos; a held-out clip has one.")
+    video = videos[0]
+    require_av_offsets(directory, videos)
+
     landmarks_dir = directory / FILES.LANDMARKS_DIR
     for name in (FILES.LANDMARKS_FILE, FILES.SOURCE_INDICES_FILE):
         if not (landmarks_dir / name).is_file():
@@ -144,8 +149,19 @@ def load_clip(
             f"{len(source_indices)} source indices do not match. Run: python -m "
             f"flash_lips.scripts.tools.sync_character_data --name {directory.name}"
         )
+
+    source_video = _source_video(directory, video.path) if audio_source is None else Path(audio_source)
+    full_audio = read_audio(source_video)
+    starts, has_audio = audio_windows(
+        source_indices[stems] - video.source_index_offset, video.av_offset_frames, len(full_audio),
+        SAMPLES_PER_FRAME, SYNC_CONFIG.FPS, SYNC_CONFIG.SAMPLE_RATE,
+    )
+    error = frames_without_audio_error(int((~has_audio).sum()), len(stems), video.av_offset_frames, source_video.name)
+    if error is not None:
+        raise ValueError(f"{error} Is {source_video} the clip's audio source?")
+    stems, starts = stems[has_audio], starts[has_audio]
     if max_frames is not None:
-        stems = stems[:max_frames]
+        stems, starts = stems[:max_frames], starts[:max_frames]
 
     blendshapes = None
     if with_blendshapes:
@@ -162,20 +178,8 @@ def load_clip(
         for s in stems
     ])
 
-    source_video = _source_video(directory, metadata) if audio_source is None else Path(audio_source)
-    full_audio = read_audio(source_video)
-    clip_source = source_indices[stems]
-    needed = (int(clip_source.max()) + 1) * SAMPLES_PER_FRAME
-    if needed - len(full_audio) > MAX_AUDIO_SHORTFALL_FRAMES * SAMPLES_PER_FRAME:
-        raise ValueError(
-            f"The audio of {source_video} ends {(needed - len(full_audio)) / SYNC_CONFIG.SAMPLE_RATE:.3f} s "
-            f"before frame {int(clip_source.max())} of the clip: the wrong audio source?"
-        )
-    if needed > len(full_audio):
-        # An AAC track may end a few ms before the video (the benchmark clip: 43 ms); the
-        # last frame's missing tail is silence
-        full_audio = np.pad(full_audio, (0, needed - len(full_audio)))
-    audio = np.concatenate([full_audio[i * SAMPLES_PER_FRAME:(i + 1) * SAMPLES_PER_FRAME] for i in clip_source])
+    clip_source = source_indices[stems] - video.source_index_offset
+    audio = np.concatenate([full_audio[start:start + SAMPLES_PER_FRAME] for start in starts])
 
     return HeldOutClip(
         directory=directory,

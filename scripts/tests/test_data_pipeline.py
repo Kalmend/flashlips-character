@@ -333,6 +333,20 @@ class TestLandmarkIndices:
 _SPLIT_FRAMES = int(120 * CONFIG.DEFAULT_TARGET_FPS)
 
 
+def _record_one_video(pipeline, n_frames: int) -> None:
+    """Record in the pipeline's metadata.json one video of n_frames frames at the target
+    rate, as process_video records it: the splits read the videos from there."""
+    from dataclasses import asdict
+    from flash_lips.scripts.preprocessing.character_data_pipeline import ProcessingStats
+
+    pipeline._frame_count = n_frames
+    pipeline._video_sources = ["video.mp4"]
+    pipeline._processing_stats = {"video.mp4": asdict(ProcessingStats(
+        processed_frames=n_frames, original_fps=pipeline.target_fps, effective_fps=pipeline.target_fps, frame_skip=1,
+    ))}
+    pipeline.save_metadata()
+
+
 class TestTrainValSplit:
     """Tests for train/val/test split functionality."""
     
@@ -344,7 +358,7 @@ class TestTrainValSplit:
             character_name="test",
             output_dir=temp_dir
         )
-        pipeline._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline, _SPLIT_FRAMES)
         
         train, val, test = pipeline.create_train_val_split(
             val_ratio=0.1, 
@@ -368,7 +382,7 @@ class TestTrainValSplit:
             character_name="test",
             output_dir=temp_dir
         )
-        pipeline._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline, _SPLIT_FRAMES)
         
         train, val, test = pipeline.create_train_val_split(
             val_ratio=0.1,
@@ -387,7 +401,7 @@ class TestTrainValSplit:
         from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
 
         pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
-        pipeline._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline, _SPLIT_FRAMES)
         train, val, test = pipeline.create_train_val_split()
 
         gap = round(CONFIG.SPLIT_GAP_SECONDS * pipeline.target_fps)
@@ -402,7 +416,7 @@ class TestTrainValSplit:
         from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
 
         pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
-        pipeline._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline, _SPLIT_FRAMES)
         _, val, test = pipeline.create_train_val_split()
 
         segment = round(CONFIG.SPLIT_SEGMENT_SECONDS * pipeline.target_fps)
@@ -410,11 +424,35 @@ class TestTrainValSplit:
             starts = sorted({f // segment for f in split})
             assert sorted(split) == [f for s in starts for f in range(s * segment, (s + 1) * segment)]
 
+    def test_with_several_videos_segments_and_gaps_stay_within_a_video(self):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import segment_split
+
+        videos, segment, gap = [25, 17, 40], 10, 3
+        bounds = np.cumsum([0] + videos)
+        segments = [set(range(s, min(s + segment, end)))
+                    for start, end in zip(bounds[:-1], bounds[1:]) for s in range(start, end, segment)]
+        video_of = np.repeat(np.arange(len(videos)), videos)
+        gap_ends_at_a_boundary = False
+        for seed in range(20):
+            train, val, test = segment_split(videos, segment, gap, 0.25, 0.25, seed)
+            for split in (set(val), set(test)):
+                assert all(s <= split or not s & split for s in segments)  # whole segments of one video
+            assert sum(s <= set(val) for s in segments) == sum(s <= set(test) for s in segments) == 2
+            held_out = np.array(sorted(val + test))
+            expected = []
+            for f in range(bounds[-1]):
+                same_video = held_out[video_of[held_out] == video_of[f]]
+                if f not in held_out and (len(same_video) == 0 or np.abs(same_video - f).min() >= gap):
+                    expected.append(f)
+            assert train == expected
+            gap_ends_at_a_boundary |= any(b - 1 in held_out and b in train for b in bounds[1:-1])
+        assert gap_ends_at_a_boundary
+
     def test_too_few_frames_raise(self, temp_dir):
         from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
 
         pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
-        pipeline._frame_count = 2 * round(CONFIG.SPLIT_SEGMENT_SECONDS * pipeline.target_fps)
+        _record_one_video(pipeline, 2 * round(CONFIG.SPLIT_SEGMENT_SECONDS * pipeline.target_fps))
         with pytest.raises(ValueError, match="too few"):
             pipeline.create_train_val_split()
 
@@ -428,7 +466,7 @@ class TestTrainValSplit:
         with pytest.raises(FileNotFoundError, match="create_train_val_split"):
             pipeline.select_reference_pool(n_references=20)
 
-        pipeline._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline, _SPLIT_FRAMES)
         train, _, _ = pipeline.create_train_val_split()
         references = pipeline.select_reference_pool(n_references=20)
         assert len(references) == 20
@@ -445,13 +483,13 @@ class TestTrainValSplit:
             character_name="test1",
             output_dir=temp_dir
         )
-        pipeline1._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline1, _SPLIT_FRAMES)
         
         pipeline2 = CharacterDataPipeline(
             character_name="test2", 
             output_dir=temp_dir
         )
-        pipeline2._frame_count = _SPLIT_FRAMES
+        _record_one_video(pipeline2, _SPLIT_FRAMES)
         
         # Same seed should give same splits
         train1, val1, test1 = pipeline1.create_train_val_split(random_seed=42)

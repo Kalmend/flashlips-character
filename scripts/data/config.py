@@ -61,7 +61,53 @@ class PipelineConfig:
     # source must run at a whole multiple of it, within FPS_TOLERANCE (relative)
     DEFAULT_TARGET_FPS: float = 25.0
     FPS_TOLERANCE: float = 0.001
-    
+    # Source indices left unused between two videos of a character, so that no frame of
+    # one video is consecutive with a frame of another (a chunk never spans two videos)
+    VIDEO_SOURCE_INDEX_GAP: int = 1
+    # An audio track may end this many frames before its video's last frame: AAC encoders
+    # trim the tail (the AD-NeRF Obama clip's audio ends 43 ms early). A frame whose audio
+    # window is not wholly inside the track has no audio
+    MAX_AUDIO_SHORTFALL_FRAMES: int = 2
+
+    # ===== Audio-video offset of each source video (DA-02) =====
+    # The video at the target rate is read in spans; in each, S3FD's face tracks are cut
+    # into windows at every break (a cut, a face missing for over a second), and SyncNet
+    # (EX-01's port) scores each window against its audio with ±15 frames of context. The
+    # median offset of the confident windows is the video's offset, trusted only under the
+    # conditions below. Calibrated on the AD-NeRF Obama clip (DA-02, "Thresholds")
+    # A span is as long as the longest window: long enough for a sharp minimum (120
+    # SyncNet windows), short enough that a pause spoils only its own window
+    AV_SYNC_SPAN_SECONDS: float = 5.0
+    # A five-minute address has about 60 spans; 24 spread evenly over it show agreement
+    # and drift as well (12 per half) in 40% of the time. S3FD on every frame of a span is
+    # most of the cost (about 2 s of 2.6 s per span on a laptop RTX 1000 Ada)
+    AV_SYNC_MAX_SPANS: int = 24
+    # The shortest face-track piece scored as a window. Shorter pieces score speech that
+    # is not theirs (a face on screen that is not the speaker's) as high as their own: on
+    # the Obama clip's train part, 1 s windows against speech from 4 s away reach Sync-C 10
+    AV_SYNC_MIN_TRACK_SECONDS: float = 2.0
+    # A window counts when its Sync-C (median minus minimum distance over the offsets)
+    # reaches this. On the Obama clip's train part (290 s), against their own audio:
+    # 5 s windows 5.9 to 10.4 (57), 2 s windows 93% at 5 or more (134 of 144). Against
+    # speech from 4 s and 11 s away: 5 s windows at most 4.2 (114), 2 s windows 4 of 288 at
+    # 5 or more (3.0 lets 23% of them through); silence scores 0, noise under 1
+    AV_SYNC_MIN_CONFIDENCE: float = 5.0
+    # Fewer confident windows cannot show agreement or drift: with 3, one stray window
+    # already leaves 67%. The 29 s test part has 5 windows
+    AV_SYNC_MIN_WINDOWS: int = 4
+    # This fraction of the confident windows must lie within AV_SYNC_AGREEMENT_FRAMES of
+    # the median. Every window of the Obama clip gives the same offset; 80% leaves room for
+    # a window spoilt by a cut or a pause, while a window that found nothing falls within
+    # ±1 of a given offset only 3 times in 31
+    AV_SYNC_AGREEMENT_FRAMES: int = 1
+    AV_SYNC_MIN_AGREEMENT: float = 0.8
+    # Drift: the medians of the first and the second half of the confident windows (in
+    # time order) may differ by at most this; one offset cannot correct more
+    AV_SYNC_MAX_DRIFT_FRAMES: int = 1
+    # The median must lie this far inside SyncNet's ±15-frame search: an offset at its edge
+    # may be a larger one cut off by the search, and the ±1 agreement band must fit inside
+    AV_SYNC_EDGE_MARGIN_FRAMES: int = 2
+
     # Reference selection
     DEFAULT_N_REFERENCES: int = 200
     DEFAULT_REFERENCE_METHOD: str = "kmeans"
@@ -138,6 +184,8 @@ class FileNames:
     SOURCE_INDICES_FILE: str = "source_indices.npy"  # Maps output frame → source video frame
     MEL_SPECTROGRAMS_FILE: str = "mel_spectrograms.npy"
     WAVEFORM_FILE: str = "waveform_16khz.npy"  # (N_frames, samples per frame) Stage 2 audio
+    # (N_frames,) bool: the frame's audio window lies wholly inside its video's audio track
+    HAS_AUDIO_FILE: str = "has_audio.npy"
     METADATA_FILE: str = "metadata.json"
     REFERENCE_INDICES_FILE: str = "reference_indices.txt"
     

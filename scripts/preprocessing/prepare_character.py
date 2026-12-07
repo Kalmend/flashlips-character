@@ -4,20 +4,34 @@ CLI interface for character data preparation pipeline.
 
 Usage:
     # Process a single video
-    python -m flash_lips.scripts.data.prepare_character --video path/to/video.mp4 --name character_name
+    python -m flash_lips.scripts.preprocessing.prepare_character --video path/to/video.mp4 --name character_name
     
     # Process multiple videos
-    python -m flash_lips.scripts.data.prepare_character --videos video1.mp4 video2.mp4 --name character_name
+    python -m flash_lips.scripts.preprocessing.prepare_character --videos video1.mp4 video2.mp4 --name character_name
     
     # Process all videos in a directory
-    python -m flash_lips.scripts.data.prepare_character --video-dir path/to/videos/ --name character_name
+    python -m flash_lips.scripts.preprocessing.prepare_character --video-dir path/to/videos/ --name character_name
     
     # Skip audio extraction (for testing)
-    python -m flash_lips.scripts.data.prepare_character --video path/to/video.mp4 --name character_name --skip-audio
+    python -m flash_lips.scripts.preprocessing.prepare_character --video path/to/video.mp4 --name character_name --skip-audio
     
     # Customize processing
-    python -m flash_lips.scripts.data.prepare_character --video path/to/video.mp4 --name character_name \
+    python -m flash_lips.scripts.preprocessing.prepare_character --video path/to/video.mp4 --name character_name \
         --face-size 256 --target-fps 25 --n-references 200
+
+    # State a video's audio-video offset instead of measuring it (SyncNet's sign: negative
+    # when the audio is late), or keep its audio as it is, deliberately (0)
+    python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c --av-offset-video clip.mp4=-6
+    python -m flash_lips.scripts.preprocessing.prepare_character --videos a.mp4 b.mp4 --name c --av-offset 0
+
+    # Re-do only the audio of a prepared character from its source videos: offsets, mel,
+    # waveform, Stage 2 sequences and splits, metadata. Frames, landmarks, blendshapes,
+    # Stage 1 splits, references and latents stay as they are
+    python -m flash_lips.scripts.preprocessing.prepare_character --name c --audio-only
+
+Every video's audio-video offset is measured with SyncNet before any face is extracted
+(preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it; a
+measurement that cannot be trusted stops the run and says how to state the offset.
 """
 
 import argparse
@@ -32,7 +46,9 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
+from ..data.character_metadata import source_videos
 from ..data.config import CONFIG, VIDEO_EXTENSIONS
+from .av_offset import AvOffset
 from .character_data_pipeline import CharacterDataPipeline, ProcessingStats
 
 # Set up rich console
@@ -84,6 +100,70 @@ def find_videos(
             console.print(f"[red]Directory not found: {video_dir}[/red]")
     
     return sorted(set(videos))
+
+
+def _parse_video_offsets(items: Optional[List[str]]) -> Dict[str, int]:
+    """--av-offset-video VIDEO=FRAMES items, by VIDEO (a file name or path)."""
+    offsets = {}
+    for item in items or []:
+        video, sep, frames = item.rpartition("=")
+        try:
+            offsets[video] = int(frames)
+        except ValueError:
+            sep = ""
+        if not sep or not video:
+            raise SystemExit(f"--av-offset-video takes VIDEO=FRAMES (a whole number of frames), got {item!r}")
+    return offsets
+
+
+def _match(videos: List[str], key: str) -> List[str]:
+    """The videos (paths) that a name or path given on the command line means."""
+    name = Path(key.replace("\\", "/")).name
+    return [v for v in videos if v == key or Path(v.replace("\\", "/")).name == name]
+
+
+def stated_offsets(videos: List[str], all_videos: Optional[int], per_video: Dict[str, int]) -> Dict[str, AvOffset]:
+    """The offsets stated on the command line, by video path: --av-offset-video for the
+    videos it names, --av-offset for the rest.
+
+    Raises:
+        SystemExit: a --av-offset-video names no video, or more than one.
+    """
+    offsets = {} if all_videos is None else {v: AvOffset.manual(all_videos) for v in videos}
+    for key, frames in per_video.items():
+        matches = _match(videos, key)
+        if len(matches) != 1:
+            raise SystemExit(
+                f"--av-offset-video {key}={frames} names {len(matches)} of the videos "
+                f"({', '.join(Path(v).name for v in videos)}); give one video's file name or path"
+            )
+        offsets[matches[0]] = AvOffset.manual(frames)
+    return offsets
+
+
+def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Path]) -> None:
+    """Re-do the character's audio (CharacterDataPipeline.redo_audio), then its Stage 2
+    sequences and splits."""
+    recorded = [v.path for v in source_videos(pipeline.output_dir)]
+    sources = {}
+    for given in given_videos:
+        matches = _match(recorded, str(given))
+        if len(matches) != 1:
+            raise SystemExit(
+                f"{given} matches {len(matches)} of the character's videos "
+                f"({', '.join(Path(r).name for r in recorded)}) by name"
+            )
+        sources[matches[0]] = given
+    offsets = stated_offsets(recorded, args.av_offset, _parse_video_offsets(args.av_offset_video))
+
+    console.print(f"\n[bold]Re-doing the audio of '{args.name}' ({len(recorded)} videos)...[/bold]")
+    found = pipeline.redo_audio(sources=sources, av_offsets=offsets)
+    for path, offset in found.items():
+        console.print(f"  {Path(path).name}: audio-video offset {offset.describe()}")
+    train, val, test = pipeline.create_stage2_splits(
+        val_ratio=args.val_ratio, test_ratio=args.test_ratio, debug=args.debug,
+    )
+    console.print(f"[green]Stage 2 splits: train={len(train)}, val={len(val)}, test={len(test)}[/green]")
 
 
 def display_results(stats_dict: Dict[str, ProcessingStats]):
@@ -145,13 +225,13 @@ def main():
         epilog="""
 Examples:
   # Process a single video
-  python -m flash_lips.scripts.data.prepare_character --video my_video.mp4 --name my_character
+  python -m flash_lips.scripts.preprocessing.prepare_character --video my_video.mp4 --name my_character
 
   # Process multiple videos  
-  python -m flash_lips.scripts.data.prepare_character --videos vid1.mp4 vid2.mp4 --name my_character
+  python -m flash_lips.scripts.preprocessing.prepare_character --videos vid1.mp4 vid2.mp4 --name my_character
   
   # Process a directory of videos
-  python -m flash_lips.scripts.data.prepare_character --video-dir ./videos/ --name my_character
+  python -m flash_lips.scripts.preprocessing.prepare_character --video-dir ./videos/ --name my_character
         """
     )
     
@@ -271,6 +351,35 @@ Examples:
         help="Only validate existing output, don't process"
     )
     flags_group.add_argument(
+        "--audio-only",
+        action="store_true",
+        help="Re-do only the audio of the existing character --name from its source videos: "
+             "each video's audio-video offset, mel, waveform, Stage 2 sequences and splits, "
+             "metadata. Frames, landmarks, blendshapes, Stage 1 splits, references and latents "
+             "are kept. The videos are read from the paths metadata.json records; "
+             "--video/--videos/--video-dir give them where they moved (matched by file name)"
+    )
+
+    # Audio-video offset
+    sync_group = parser.add_argument_group(
+        "Audio-video offset",
+        "Each video's offset is measured with SyncNet unless stated here. Frames, with "
+        "SyncNet's sign: negative when the audio is late (the AD-NeRF Obama clip is -6). "
+        "A stated offset is recorded as manual; 0 keeps the audio as it is, deliberately."
+    )
+    sync_group.add_argument(
+        "--av-offset",
+        type=int,
+        metavar="FRAMES",
+        help="The offset of every video not named by --av-offset-video"
+    )
+    sync_group.add_argument(
+        "--av-offset-video",
+        action="append",
+        metavar="VIDEO=FRAMES",
+        help="The offset of one video, named by its file name or path (repeatable)"
+    )
+    flags_group.add_argument(
         "--debug",
         action="store_true",
         help="Save debug data (sequences_debug.json) for viewer scripts"
@@ -293,10 +402,12 @@ Examples:
         video_dir=args.video_dir,
     )
     
-    if not videos and not args.validate_only:
+    if not videos and not (args.validate_only or args.audio_only):
         console.print("[red]No videos found! Specify --video, --videos, or --video-dir[/red]")
         parser.print_help()
         sys.exit(1)
+    if args.audio_only and (args.clean or args.validate_only or args.skip_audio):
+        raise SystemExit("--audio-only re-does the audio of a prepared character: not with --clean, --validate-only or --skip-audio")
     
     # Create pipeline
     pipeline = CharacterDataPipeline(
@@ -307,17 +418,35 @@ Examples:
         target_fps=args.target_fps,
     )
     
-    # Clear existing data if --clean flag is set
-    if args.clean and not args.validate_only:
-        console.print("[yellow]Clearing existing data (--clean flag)[/yellow]")
-        pipeline.clear_data()
-    
     # Validate only mode
     if args.validate_only:
         console.print(f"\n[bold]Validating existing data for '{args.name}'...[/bold]\n")
         validation = pipeline.validate_output()
         display_validation(validation)
         sys.exit(0 if validation["valid"] else 1)
+
+    if args.audio_only:
+        run_audio_only(pipeline, args, videos)
+        validation = pipeline.validate_output()
+        display_validation(validation)
+        sys.exit(0 if validation["valid"] else 1)
+
+    # Every video's audio-video offset before anything is cleared or extracted: a
+    # measurement that cannot be trusted stops the run here
+    offsets: Dict[str, AvOffset] = {}
+    if not args.skip_audio:
+        offsets = stated_offsets(
+            [str(v) for v in videos], args.av_offset, _parse_video_offsets(args.av_offset_video),
+        )
+        for video in videos:
+            if str(video) not in offsets:
+                offsets[str(video)] = pipeline.measure_av_offset(str(video))
+            console.print(f"  {video.name}: audio-video offset {offsets[str(video)].describe()}")
+
+    # Clear existing data if --clean flag is set
+    if args.clean:
+        console.print("[yellow]Clearing existing data (--clean flag)[/yellow]")
+        pipeline.clear_data()
     
     # Display configuration
     console.print(f"\n[bold]Character Data Preparation Pipeline[/bold]")
@@ -340,6 +469,7 @@ Examples:
             str(video),
             max_frames=args.max_frames,
             skip_audio=args.skip_audio,
+            av_offset=offsets.get(str(video)),
         )
         stats_dict[str(video)] = stats
     

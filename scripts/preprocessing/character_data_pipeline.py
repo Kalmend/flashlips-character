@@ -21,15 +21,16 @@ from datetime import datetime
 from pathlib import Path
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 from tqdm import tqdm
 
-from ..data.character_metadata import character_frame_rate
+from ..data.character_metadata import SourceVideo, character_frame_rate, source_videos
 from ..data.config import CONFIG, FILES
 from ..models.config import AUDIO_PREDICTOR_CONFIG
+from .av_offset import AvOffset, audio_windows, frames_without_audio_error, measure_av_offset
 from .face_extraction import FaceExtractor
 from .audio_features import MelExtractor, load_audio
 from .reference_selection import select_diverse_references
@@ -48,26 +49,39 @@ def _audio_failure(video_path: Path, error: object) -> RuntimeError:
 
 
 def segment_split(
-    n_frames: int,
+    video_frames: Sequence[int],
     segment_frames: int,
     gap_frames: int,
     val_ratio: float,
     test_ratio: float,
     random_seed: int,
 ) -> Tuple[List[int], List[int], List[int]]:
-    """Split frames 0..n_frames-1 into (train, val, test) by segments of consecutive frames.
+    """Split a character's frames into (train, val, test) by segments of consecutive frames.
 
-    The frames are cut into segments of segment_frames (the last may be shorter). A
-    seeded draw gives round(ratio * n_segments) whole segments, at least one, to val
-    and to test. The rest is training, minus every frame closer than gap_frames to a
-    val or test frame: those frames belong to no split.
+    video_frames holds each video's frame count, in frame order: video k has the frames
+    that follow those of videos 0..k-1. Each video is cut into segments of
+    segment_frames (its last may be shorter), so no segment spans two videos. A seeded
+    draw gives round(ratio * n_segments) whole segments, at least one, to val and to
+    test. The rest is training, minus every frame closer than gap_frames to a val or
+    test frame of the same video: those frames belong to no split.
 
     Raises:
         ValueError: too few frames for at least one training segment besides val and test.
     """
     if segment_frames < 1 or gap_frames < 0:
         raise ValueError(f"segment_frames must be >= 1 and gap_frames >= 0, got {segment_frames}, {gap_frames}")
-    n_segments = -(-n_frames // segment_frames)
+    video_frames = [int(n) for n in video_frames]
+    n_frames = sum(video_frames)
+    video_of_frame = np.repeat(np.arange(len(video_frames)), video_frames)
+    first_of_video = np.concatenate([[0], np.cumsum(video_frames)[:-1]]).astype(int)
+    # Segment number of every frame, counted over the videos one after another
+    segments_per_video = [-(-n // segment_frames) for n in video_frames]
+    first_segment = np.concatenate([[0], np.cumsum(segments_per_video)[:-1]]).astype(int)
+    frames = np.arange(n_frames)
+    segment_of_frame = (
+        first_segment[video_of_frame] + (frames - first_of_video[video_of_frame]) // segment_frames
+    )
+    n_segments = sum(segments_per_video)
     n_val = max(1, round(val_ratio * n_segments)) if val_ratio > 0 else 0
     n_test = max(1, round(test_ratio * n_segments)) if test_ratio > 0 else 0
     if n_val + n_test >= n_segments:
@@ -76,19 +90,19 @@ def segment_split(
             f"{n_val} val and {n_test} test segments and a training segment"
         )
     order = np.random.default_rng(random_seed).permutation(n_segments)
-    segment_of_frame = np.arange(n_frames) // segment_frames
     val = np.isin(segment_of_frame, order[:n_val])
     test = np.isin(segment_of_frame, order[n_val:n_val + n_test])
-    # Distance of every frame to the nearest val or test frame
-    frames = np.arange(n_frames)
-    held_out = np.flatnonzero(val | test)
+    # Distance of every frame to the nearest val or test frame of its own video
     train = np.ones(n_frames, dtype=bool)
-    if len(held_out):
-        pos = np.searchsorted(held_out, frames)
-        before = held_out[np.maximum(pos - 1, 0)]
-        after = held_out[np.minimum(pos, len(held_out) - 1)]
-        distance = np.minimum(np.abs(frames - before), np.abs(after - frames))
-        train = distance >= max(gap_frames, 1)
+    for video in range(len(video_frames)):
+        in_video = frames[video_of_frame == video]
+        held_out = in_video[(val | test)[in_video]]
+        if len(held_out):
+            pos = np.searchsorted(held_out, in_video)
+            before = held_out[np.maximum(pos - 1, 0)]
+            after = held_out[np.minimum(pos, len(held_out) - 1)]
+            distance = np.minimum(np.abs(in_video - before), np.abs(after - in_video))
+            train[in_video] = distance >= max(gap_frames, 1)
     return (
         np.flatnonzero(train).tolist(),
         np.flatnonzero(val).tolist(),
@@ -108,6 +122,17 @@ class ProcessingStats:
     original_fps: float = 0.0
     effective_fps: float = 0.0
     frame_skip: int = 0
+    # The video's frames are frame files first_frame .. first_frame + processed_frames - 1;
+    # a frame's source index is its index among the video's kept frames + source_index_offset
+    first_frame: int = 0
+    source_index_offset: int = 0
+    # The audio-video offset in frames (SyncNet's sign: negative when the audio is late),
+    # how it was found ("syncnet" or "manual"), SyncNet's window statistics, and the
+    # frames whose shifted audio window falls outside the track; None without audio
+    av_offset_frames: Optional[int] = None
+    av_offset_method: Optional[str] = None
+    av_sync: Optional[dict] = None
+    frames_without_audio: Optional[int] = None
 
 
 @dataclass
@@ -140,7 +165,9 @@ class CharacterDataPipeline:
     │   ├── 000000.png
     │   └── ...
     ├── audio/                     # Audio features [shared]
-    │   └── mel_spectrograms.npy   # (N_frames, 80) mel features
+    │   ├── mel_spectrograms.npy   # (N_frames, 80) mel features
+    │   ├── waveform_16khz.npy     # (N_frames, 640) each frame's audio, Stage 2's input
+    │   └── has_audio.npy          # (N_frames,) the frame's audio window lies inside its track
     ├── landmarks/                 # Facial landmarks [shared]
     │   ├── landmarks.npy          # (N_frames, 106, 2) facial landmarks (InsightFace 106-point)
     │   ├── confidences.npy        # (N_frames,) detection confidences
@@ -162,14 +189,21 @@ class CharacterDataPipeline:
             └── test.txt
     
     The source_indices.npy file enables correct audio alignment when face detection
-    fails for some frames. Each entry maps an output frame to the index of its frame
-    among the frames kept from the source video (at the target rate), so a gap in the
-    indices is a gap in time.
+    fails for some frames. Each entry is the index of the output frame's frame among the
+    frames kept from its source video (at the target rate), plus its video's
+    source_index_offset, so a gap in the indices is a gap in time. Each video's indices
+    start VIDEO_SOURCE_INDEX_GAP + 1 after the previous video's last, so frames of two
+    videos are never consecutive.
 
     Every frame is at the target rate: a source must run at a whole multiple of it
     (25 or 50 fps for 25), and its frames are kept one in frame_skip. Each video's
-    original_fps, effective_fps and frame_skip are recorded in metadata.json as soon as
-    the video is processed.
+    original_fps, effective_fps and frame_skip, where its frames are (first_frame,
+    source_index_offset) and its audio-video offset are recorded in metadata.json as soon
+    as the video is processed (data/character_metadata.py).
+
+    A frame's audio is its video's audio at the frame's time, moved by the video's
+    audio-video offset (preprocessing/av_offset.py): measured with SyncNet before the
+    faces are extracted, or stated by the caller.
     """
     
     def __init__(
@@ -205,10 +239,9 @@ class CharacterDataPipeline:
             sample_rate=mel_sample_rate
         )
         
-        # Internal state
-        self._frame_count = 0
+        # Internal state; frames already on disk (an earlier run) are kept and appended to
+        self._frame_count = self._frames_on_disk()
         self._video_sources: List[str] = []
-        self._total_duration = 0.0
         self._processing_stats: Dict = {}
         
         # Create output directories
@@ -217,6 +250,11 @@ class CharacterDataPipeline:
         logger.info(f"CharacterDataPipeline initialized for '{character_name}'")
         logger.info(f"Output directory: {self.output_dir}")
     
+    def _frames_on_disk(self) -> int:
+        """Frames already prepared: the rows of the landmarks file."""
+        path = self.output_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE
+        return len(np.load(path, mmap_mode="r")) if path.exists() else 0
+
     def _setup_directories(self):
         """Create output directory structure."""
         # Shared directories (used by both Stage 1 and Stage 2)
@@ -280,7 +318,6 @@ class CharacterDataPipeline:
         # Reset internal state
         self._frame_count = 0
         self._video_sources = []
-        self._total_duration = 0.0
         self._processing_stats = {}
         
         logger.info(f"Cleared all data for character '{self.character_name}'")
@@ -290,6 +327,7 @@ class CharacterDataPipeline:
         video_path: str,
         max_frames: Optional[int] = None,
         skip_audio: bool = False,
+        av_offset: Optional[AvOffset] = None,
     ) -> ProcessingStats:
         """
         Process a single video into training data.
@@ -298,20 +336,38 @@ class CharacterDataPipeline:
             video_path: Path to video file
             max_frames: Maximum frames to process (None = all)
             skip_audio: Skip audio extraction (useful for debugging)
+            av_offset: The video's audio-video offset; None measures it with SyncNet
+                (measure_av_offset) before the faces are extracted. AvOffset.manual(0)
+                states deliberately that the audio stays as it is.
             
         Returns:
             ProcessingStats with processing information
+
+        Raises:
+            ValueError: the video is already part of the character, its rate is not a
+                whole multiple of target_fps, or its offset cannot be trusted
+                (av_offset.AvOffsetUntrusted).
+            RuntimeError: its audio cannot be read.
         """
         start_time = time.time()
         
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(f"Video not found: {video_path}")
+        if str(video_path) in self._recorded_videos():
+            raise ValueError(
+                f"{video_path} is already part of '{self.character_name}'. To prepare it again, "
+                "start from an empty character (prepare_character --clean)."
+            )
         
         logger.info(f"Processing video: {video_path}")
+        # The offset first: an untrusted measurement stops the run before the faces are extracted
+        if not skip_audio and av_offset is None:
+            av_offset = self.measure_av_offset(video_path)
         
         # Open video and get properties
         cap, video_info = self._open_video(video_path)
+        first_frame = self._frame_count
         
         try:
             # Extract faces from video frames
@@ -319,7 +375,7 @@ class CharacterDataPipeline:
                 self._extract_faces_from_video(cap, video_info, max_frames)
             
             # Save landmarks, confidences, and source frame indices
-            self._save_landmarks(all_landmarks, all_confidences, source_indices)
+            source_index_offset = self._save_landmarks(all_landmarks, all_confidences, source_indices)
             
             # Log failed frames
             if failed_indices:
@@ -329,14 +385,16 @@ class CharacterDataPipeline:
         finally:
             cap.release()
         
-        # Extract audio features (using source indices for correct alignment)
+        # Extract audio features at each frame's own time, moved by the video's offset
+        frames_without_audio = None
         if not skip_audio and processed_count > 0:
-            self._extract_and_save_audio(video_path, video_info['effective_fps'], source_indices)
+            frames_without_audio = self._extract_and_save_audio(
+                video_path, video_info['effective_fps'], source_indices, av_offset.frames,
+            )
         
         # Update internal state
         self._frame_count += processed_count
         self._video_sources.append(str(video_path))
-        self._total_duration += video_info['duration']
         
         processing_time = time.time() - start_time
         
@@ -350,6 +408,10 @@ class CharacterDataPipeline:
             original_fps=video_info['original_fps'],
             effective_fps=video_info['effective_fps'],
             frame_skip=video_info['frame_skip'],
+            first_frame=first_frame,
+            source_index_offset=source_index_offset,
+            frames_without_audio=frames_without_audio,
+            **({} if skip_audio else av_offset.metadata()),
         )
         
         self._processing_stats[str(video_path)] = asdict(stats)
@@ -405,6 +467,55 @@ class CharacterDataPipeline:
             'frame_skip': frame_skip,
         }
     
+    def _recorded_videos(self) -> List[str]:
+        """The videos already part of the character: this run's and metadata.json's."""
+        metadata_path = self.output_dir / FILES.METADATA_FILE
+        recorded = list(self._processing_stats)
+        if metadata_path.exists():
+            recorded += list(json.loads(metadata_path.read_text(encoding="utf-8")).get("processing_stats", {}))
+        return recorded
+
+    def _frames_at_target_rate(self, video_path: Path) -> Iterator[np.ndarray]:
+        """The video's frames that preprocessing keeps (one in frame_skip), as RGB, in order:
+        frame t of the iterator is the frame with source index t."""
+        cap, video_info = self._open_video(video_path)
+        try:
+            frame_idx = 0
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                if frame_idx % video_info['frame_skip'] == 0:
+                    yield cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                frame_idx += 1
+        finally:
+            cap.release()
+
+    def measure_av_offset(self, video_path: str) -> AvOffset:
+        """The video's audio-video offset, measured with SyncNet on its frames at the target
+        rate (av_offset.measure_av_offset).
+
+        Raises:
+            ValueError: the video's rate is not a whole multiple of target_fps, or the
+                target rate is not SyncNet's.
+            av_offset.AvOffsetUntrusted: the measurement cannot be trusted; the message
+                says how to state the offset instead.
+            RuntimeError: the video's audio cannot be read.
+        """
+        from ..evaluation.media import read_audio
+
+        video_path = Path(video_path)
+        cap, video_info = self._open_video(video_path)
+        cap.release()
+        try:
+            audio = read_audio(video_path)
+        except (OSError, ValueError, RuntimeError) as e:
+            raise _audio_failure(video_path, e) from e
+        logger.info(f"Measuring the audio-video offset of {video_path.name} with SyncNet...")
+        return measure_av_offset(
+            self._frames_at_target_rate(video_path), audio, video_info['effective_fps'], video=video_path.name,
+        )
+
     def _extract_faces_from_video(
         self,
         cap: cv2.VideoCapture,
@@ -488,20 +599,32 @@ class CharacterDataPipeline:
         all_landmarks: List[np.ndarray],
         all_confidences: List[float],
         source_indices: List[int],
-    ) -> None:
-        """Save landmarks, confidences, and source frame indices to disk."""
-        if not all_landmarks:
-            return
-        
-        landmarks_array = np.array(all_landmarks)
-        confidences_array = np.array(all_confidences)
-        source_indices_array = np.array(source_indices, dtype=np.int32)
-        
-        # Load existing data and append
+    ) -> int:
+        """Append the video's landmarks, confidences and source frame indices to disk.
+
+        The video's source indices are moved past the previous videos' with a gap of
+        VIDEO_SOURCE_INDEX_GAP, so that no frame of this video is consecutive with a frame
+        of the one before.
+
+        Returns:
+            The video's source_index_offset: what was added to its source indices.
+        """
         landmarks_path = self.landmarks_dir / FILES.LANDMARKS_FILE
         confidences_path = self.landmarks_dir / FILES.CONFIDENCES_FILE
         source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
+
+        existing_source_indices = np.load(source_indices_path) if source_indices_path.exists() else None
+        offset = 0
+        if existing_source_indices is not None and len(existing_source_indices) > 0:
+            offset = int(existing_source_indices.max()) + 1 + CONFIG.VIDEO_SOURCE_INDEX_GAP
+        if not all_landmarks:
+            return offset
         
+        landmarks_array = np.array(all_landmarks)
+        confidences_array = np.array(all_confidences)
+        source_indices_array = np.array(source_indices, dtype=np.int32) + offset
+        
+        # Load existing data and append
         if landmarks_path.exists():
             existing_landmarks = np.load(landmarks_path)
             landmarks_array = np.concatenate([existing_landmarks, landmarks_array], axis=0)
@@ -510,12 +633,7 @@ class CharacterDataPipeline:
             existing_confidences = np.load(confidences_path)
             confidences_array = np.concatenate([existing_confidences, confidences_array], axis=0)
         
-        if source_indices_path.exists():
-            existing_source_indices = np.load(source_indices_path)
-            # Offset new indices by max existing index + 1 for multi-video support
-            if len(existing_source_indices) > 0:
-                offset = existing_source_indices.max() + 1
-                source_indices_array = source_indices_array + offset
+        if existing_source_indices is not None:
             source_indices_array = np.concatenate([existing_source_indices, source_indices_array], axis=0)
         
         np.save(landmarks_path, landmarks_array)
@@ -523,140 +641,217 @@ class CharacterDataPipeline:
         np.save(source_indices_path, source_indices_array)
         logger.info(f"Saved landmarks: {landmarks_array.shape}, confidences: {confidences_array.shape}, "
                     f"source_indices: {source_indices_array.shape}")
+        return offset
     
-    def _extract_and_save_audio(
+    def _video_audio(
         self,
         video_path: Path,
         effective_fps: float,
-        source_indices: List[int],
-    ) -> None:
-        """Extract audio features and save to disk.
-        
-        Uses source_indices to correctly align mel features with extracted frames,
-        handling gaps where face detection failed.
-        
-        Saves both:
-        1. Mel spectrograms (precomputed, for inspection/Stage 1 if needed)
-        2. Raw audio waveform (for Stage 2 differentiable training)
-        
-        Both place a frame with source index i at i / effective_fps seconds.
+        source_indices: Sequence[int],
+        av_offset_frames: int,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The mel features, waveform segments and audio flags of one video's frames.
 
-        Raises:
-            RuntimeError: the video's audio cannot be read.
-        """
-        logger.info("Extracting audio features...")
-        audio_result = self.mel_extractor.extract_from_video(
-            str(video_path),
-            target_fps=effective_fps
-        )
-
-        if not audio_result.success:
-            raise _audio_failure(video_path, audio_result.error_message)
-        
-        # Full mel features for all video frames
-        full_mel_features = audio_result.mel_features
-        
-        # Select only mel features for frames where face extraction succeeded
-        # source_indices maps: output_idx -> index among the kept frames (at effective_fps)
-        mel_features = []
-        for source_idx in source_indices:
-            if source_idx < len(full_mel_features):
-                mel_features.append(full_mel_features[source_idx])
-            else:
-                # Edge case: audio shorter than video, use last available
-                logger.warning(f"Audio frame {source_idx} not available, using last frame")
-                mel_features.append(full_mel_features[-1] if len(full_mel_features) > 0 else np.zeros(self.mel_n_mels))
-        
-        mel_features = np.array(mel_features)
-        
-        if len(mel_features) != len(source_indices):
-            logger.error(f"Mel/frame count mismatch: {len(mel_features)} mel vs {len(source_indices)} frames")
-        
-        # Save mel features (backward compatible)
-        mel_path = self.audio_dir / FILES.MEL_SPECTROGRAMS_FILE
-        if mel_path.exists():
-            existing_mel = np.load(mel_path)
-            mel_features = np.concatenate([existing_mel, mel_features], axis=0)
-        
-        np.save(mel_path, mel_features)
-        logger.info(f"Saved mel spectrograms: {mel_features.shape} (indexed by source frames)")
-        
-        # Also save raw audio waveform for Stage 2 differentiable training
-        self._extract_and_save_raw_audio(video_path, effective_fps, source_indices)
-    
-    def _extract_and_save_raw_audio(
-        self,
-        video_path: Path,
-        effective_fps: float,
-        source_indices: List[int],
-    ) -> None:
-        """
-        Extract and save raw audio waveform aligned to video frames.
-        
-        This enables Stage 2 (Audio-to-Lips) to load raw audio for differentiable
-        mel extraction during training, without needing access to source videos.
-        
-        source_indices count the kept frames, so a frame with source index i starts at
-        i / effective_fps seconds. Example: a 50 fps video keeps every 2nd frame
+        A frame with source index i (counted in the video's kept frames, effective_fps
+        apart) gets the audio from (i - av_offset_frames) / effective_fps seconds on: the
+        sound that belongs to it once the video's offset is applied (av_offset.py). Its
+        waveform segment is sample_rate / target_fps samples long (640 at 16 kHz and
+        25 fps), the same for every video. Example: a 50 fps video keeps every 2nd frame
         (effective_fps = 25); its frame at 20.0 s is source frame 1000 and has source
-        index 500, so its audio starts at 500 / 25 = 20.0 s.
+        index 500, so with an offset of -6 its audio starts at (500 + 6) / 25 = 20.24 s.
 
-        Each segment is sample_rate / target_fps samples long (640 at 16 kHz and 25 fps),
-        the same for every video of the character.
-        
-        Saves: audio/waveform_16khz.npy - (N_frames, samples_per_frame) float32
+        A frame whose window does not lie wholly inside the track has no audio: its
+        segment and mel features are silence (zeros), and its flag is False.
 
         Args:
-            video_path: Path to source video
-            effective_fps: Rate of the kept frames (original fps / frame_skip)
-            source_indices: Index of each output frame among the kept frames
+            video_path: the source video.
+            effective_fps: the rate of the kept frames (original fps / frame_skip).
+            source_indices: each frame's index among the video's kept frames.
+            av_offset_frames: the video's offset (SyncNet's sign).
+
+        Returns:
+            (mel (N, n_mels), waveform segments (N, samples per frame) float32, has_audio (N,) bool)
 
         Raises:
             RuntimeError: the video's audio cannot be read.
+            ValueError: more frames have no audio than the offset and an early end of the
+                track explain (av_offset.frames_without_audio_error).
         """
-        logger.info("Extracting raw audio waveform...")
-
-        # The Stage 2 model's sample rate
-        sr = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
+        sr = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE  # the Stage 2 model's sample rate
         try:
             waveform = load_audio(video_path, sr)
         except (OSError, ValueError, RuntimeError) as e:
             raise _audio_failure(video_path, e) from e
-        
         samples_per_frame = int(sr / self.target_fps)
-        
-        # Extract audio segments aligned to each frame
-        audio_segments = []
-        for source_idx in source_indices:
-            # source_idx counts the kept frames, which are effective_fps apart
-            start_sample = int(round(source_idx * sr / effective_fps))
-            end_sample = start_sample + samples_per_frame
-            
-            if end_sample <= len(waveform):
-                segment = waveform[start_sample:end_sample]
-            elif start_sample < len(waveform):
-                # Partial segment at end, pad with zeros
-                segment = waveform[start_sample:]
-                segment = np.pad(segment, (0, samples_per_frame - len(segment)))
-            else:
-                # Audio ended, use silence
-                segment = np.zeros(samples_per_frame, dtype=np.float32)
-            
-            audio_segments.append(segment)
-        
-        audio_segments = np.array(audio_segments, dtype=np.float32)  # Shape: (N_frames, samples_per_frame)
-        
-        # Save raw audio segments
-        waveform_path = self.audio_dir / FILES.WAVEFORM_FILE
-        if waveform_path.exists():
-            existing_waveform = np.load(waveform_path)
-            audio_segments = np.concatenate([existing_waveform, audio_segments], axis=0)
-        
-        np.save(waveform_path, audio_segments)
-        
-        logger.info(f"Saved raw audio waveform: {audio_segments.shape} "
-                   f"({samples_per_frame} samples/frame @ {sr}Hz, effective_fps={effective_fps:.2f})")
-    
+        starts, has_audio = audio_windows(
+            source_indices, av_offset_frames, len(waveform), samples_per_frame, effective_fps, sr,
+        )
+        error = frames_without_audio_error(
+            int((~has_audio).sum()), len(has_audio), av_offset_frames, video_path.name,
+        )
+        if error is not None:
+            raise error
+        segments = np.zeros((len(starts), samples_per_frame), dtype=np.float32)
+        for k in np.flatnonzero(has_audio):
+            segments[k] = waveform[starts[k]:starts[k] + samples_per_frame]
+
+        # Mel features: one row per kept frame of the whole track, at effective_fps
+        audio_result = self.mel_extractor.extract_from_video(str(video_path), target_fps=effective_fps)
+        if not audio_result.success:
+            raise _audio_failure(video_path, audio_result.error_message)
+        full_mel = audio_result.mel_features
+        mel_rows = np.asarray(source_indices, dtype=np.int64) - av_offset_frames
+        if np.any(mel_rows[has_audio] >= len(full_mel)):
+            raise RuntimeError(
+                f"{video_path}: the mel features cover {len(full_mel)} frames of audio, fewer than "
+                "the waveform: the mel and waveform sample rates disagree"
+            )
+        mel = np.zeros((len(starts), full_mel.shape[1]), dtype=np.float32)
+        mel[has_audio] = full_mel[mel_rows[has_audio]]
+        return mel, segments, has_audio
+
+    def _extract_and_save_audio(
+        self,
+        video_path: Path,
+        effective_fps: float,
+        source_indices: Sequence[int],
+        av_offset_frames: int,
+    ) -> int:
+        """Append one video's mel features, waveform segments and audio flags (_video_audio)
+        to the character's audio files.
+
+        The mel spectrograms are kept for inspection; the raw waveform is Stage 2's input
+        (differentiable mel extraction during training, without the source videos).
+
+        Returns:
+            The number of the video's frames without audio.
+
+        Raises:
+            RuntimeError: the video's audio cannot be read.
+            ValueError: too many frames have no audio (_video_audio).
+        """
+        logger.info("Extracting audio features...")
+        mel, segments, has_audio = self._video_audio(
+            Path(video_path), effective_fps, source_indices, av_offset_frames,
+        )
+        for name, rows in (
+            (FILES.MEL_SPECTROGRAMS_FILE, mel),
+            (FILES.WAVEFORM_FILE, segments),
+            (FILES.HAS_AUDIO_FILE, has_audio),
+        ):
+            path = self.audio_dir / name
+            if path.exists():
+                rows = np.concatenate([np.load(path), rows], axis=0)
+            np.save(path, rows)
+        logger.info(
+            f"Saved audio of {len(has_audio)} frames ({int((~has_audio).sum())} without audio, "
+            f"offset {av_offset_frames:+d} frames): mel {mel.shape}, waveform {segments.shape} "
+            f"at {AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE} Hz, effective_fps={effective_fps:.2f}"
+        )
+        return int((~has_audio).sum())
+
+    def redo_audio(
+        self,
+        sources: Optional[Dict[str, Path]] = None,
+        av_offsets: Optional[Dict[str, AvOffset]] = None,
+    ) -> Dict[str, AvOffset]:
+        """Cut the audio of a prepared character again from its source videos, each moved by
+        its audio-video offset, and leave everything else as it is.
+
+        Every offset is known before anything is written: the ones not given are measured
+        (measure_av_offset). Then the mel features, waveform segments and audio flags are
+        written anew for all the frames, metadata.json records each video's offset and
+        layout, and the Stage 2 outputs (stage2/), which derive from the audio, are
+        removed: run create_stage2_splits next. Frames, landmarks, source indices,
+        blendshapes, Stage 1 splits, the reference pool and latents are not touched.
+
+        Args:
+            sources: the file to read for a video, by the path metadata.json records for it,
+                when the video is no longer there. Other videos are read from that path.
+            av_offsets: stated offsets, by recorded path; the others are measured.
+
+        Returns:
+            Each video's offset, by recorded path.
+
+        Raises:
+            FileNotFoundError: a source video or the source indices are missing.
+            ValueError: the character was prepared at another rate than target_fps, its
+                videos are not recorded apart (source_videos), a video is not kept at its
+                recorded rate, an offset cannot be trusted, or too many frames have no audio.
+            RuntimeError: a video's audio cannot be read.
+        """
+        sources, av_offsets = sources or {}, av_offsets or {}
+        fps = character_frame_rate(self.output_dir)
+        if abs(fps - self.target_fps) > CONFIG.FPS_TOLERANCE * fps:
+            raise ValueError(
+                f"'{self.character_name}' was prepared at {fps:g} fps; this pipeline cuts audio for "
+                f"{self.target_fps:g} fps (--target-fps {fps:g})"
+            )
+        videos = source_videos(self.output_dir)
+        source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
+        if not source_indices_path.exists():
+            raise FileNotFoundError(f"{source_indices_path} not found: prepare the character first")
+        source_indices = np.load(source_indices_path)
+        if len(source_indices) != sum(v.n_frames for v in videos):
+            raise ValueError(
+                f"{source_indices_path} has {len(source_indices)} frames; metadata.json records "
+                f"{sum(v.n_frames for v in videos)}. Prepare the character again with --clean."
+            )
+
+        # Every video is found and checked before the first (slow) measurement
+        found: List[Tuple[SourceVideo, Path, float, np.ndarray]] = []
+        for video in videos:
+            path = Path(sources.get(video.path, video.path))
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"The source video {video.path} of '{self.character_name}' is not at {path}. "
+                    "Give its file (prepare_character --audio-only --video <file>, matched by name)."
+                )
+            cap, video_info = self._open_video(path)
+            cap.release()
+            if abs(video_info['effective_fps'] - video.effective_fps) > CONFIG.FPS_TOLERANCE * video.effective_fps:
+                raise ValueError(
+                    f"{path} is kept at {video_info['effective_fps']:g} fps; {video.path} was kept at "
+                    f"{video.effective_fps:g} fps. Is it the same video?"
+                )
+            local = source_indices[video.first_frame:video.first_frame + video.n_frames] - video.source_index_offset
+            if len(local) and local.min() < 0:
+                raise ValueError(f"{video.path}: its source indices start below its source_index_offset")
+            found.append((video, path, video_info['effective_fps'], local))
+        plans = [
+            (video, path, rate, local, av_offsets[video.path] if video.path in av_offsets else self.measure_av_offset(path))
+            for video, path, rate, local in found
+        ]
+
+        mels, segments, flags, updates = [], [], [], {}
+        for video, path, effective_fps, local, offset in plans:
+            mel, wave, has_audio = self._video_audio(path, effective_fps, local, offset.frames)
+            mels.append(mel)
+            segments.append(wave)
+            flags.append(has_audio)
+            updates[video.path] = {
+                "first_frame": video.first_frame,
+                "source_index_offset": video.source_index_offset,
+                "frames_without_audio": int((~has_audio).sum()),
+                **offset.metadata(),
+            }
+            logger.info(f"{video.name}: offset {offset.describe()}, {int((~has_audio).sum())} frames without audio")
+        np.save(self.audio_dir / FILES.MEL_SPECTROGRAMS_FILE, np.concatenate(mels, axis=0))
+        np.save(self.audio_dir / FILES.WAVEFORM_FILE, np.concatenate(segments, axis=0))
+        np.save(self.audio_dir / FILES.HAS_AUDIO_FILE, np.concatenate(flags, axis=0))
+
+        metadata_path = self.output_dir / FILES.METADATA_FILE
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        for path, fields in updates.items():
+            metadata["processing_stats"][path].update(fields)
+        metadata["updated_at"] = datetime.now().isoformat()
+        metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+        stage2_dir = self.output_dir / FILES.STAGE2_DIR
+        if stage2_dir.exists():
+            shutil.rmtree(stage2_dir)
+        return {video.path: offset for video, _, _, _, offset in plans}
+
     def process_all_videos(
         self,
         video_paths: List[str],
@@ -759,11 +954,12 @@ class CharacterDataPipeline:
         """
         Create train/val/test splits for Stage 1 by segments (segment_split).
         
-        Val and test are whole segments of segment_seconds of consecutive frames, and
-        the training frames closer than gap_seconds to them are left out, so a
-        validation frame has no near-identical neighbour in the training set. The
-        gap is counted in output frames at target_fps; frames without a face are
-        skipped in the output, so the gap in the source is at least as long.
+        Val and test are whole segments of segment_seconds of consecutive frames of one
+        video, and the training frames of that video closer than gap_seconds to them
+        are left out, so a validation frame has no near-identical neighbour in the
+        training set. The gap is counted in output frames at target_fps; frames without
+        a face are skipped in the output, so the gap in the source is at least as long.
+        The videos and their frame counts come from metadata.json (source_videos).
         
         For Stage 2 Audio-to-Lips training, use create_stage2_splits() instead,
         which preserves temporal continuity.
@@ -778,17 +974,13 @@ class CharacterDataPipeline:
         Returns:
             Tuple of (train_indices, val_indices, test_indices)
         """
-        # Get total frame count
-        n_frames = self._frame_count
-        if n_frames == 0:
-            # Try to count from files
-            n_frames = len(list(self.frames_dir.glob("*.png")))
-        
+        video_frames = [video.n_frames for video in source_videos(self.output_dir)]
+        n_frames = sum(video_frames)
         if n_frames == 0:
             raise ValueError("No frames found. Process videos first.")
         
         train_indices, val_indices, test_indices = segment_split(
-            n_frames,
+            video_frames,
             segment_frames=max(1, round(segment_seconds * self.target_fps)),
             gap_frames=round(gap_seconds * self.target_fps),
             val_ratio=val_ratio,
@@ -893,12 +1085,13 @@ class CharacterDataPipeline:
             f"({stats['speech_ratio']:.1%})"
         )
         
-        # Estimate training chunks
-        # Note: train_indices is a list of sequences (list of lists), need to flatten and sort
+        # Estimate training chunks as the Stage 2 dataset builds them: continuous in time only
         from ..utils.chunking import create_continuous_chunks
         chunk_frames = int(CONFIG.DEFAULT_CHUNK_DURATION_SEC * fps)
         flat_train_indices = sorted([idx for seq in train_indices for idx in seq])
-        train_chunks, _ = create_continuous_chunks(flat_train_indices, chunk_size=chunk_frames)
+        train_chunks, _ = create_continuous_chunks(
+            flat_train_indices, chunk_size=chunk_frames, source_indices=np.load(source_indices_path),
+        )
         logger.info(f"Estimated {len(train_chunks)} training chunks for Stage 2 ({chunk_frames} frames per chunk)")
         
         if len(train_chunks) < 20:
@@ -970,7 +1163,7 @@ class CharacterDataPipeline:
             n_frames=n_frames,
             n_reference_frames=n_refs,
             video_sources=all_video_sources,
-            total_duration_seconds=self._total_duration,
+            total_duration_seconds=sum(s.get("video_duration_seconds", 0.0) for s in merged_stats.values()),
             face_size=self.face_size,
             mel_n_mels=self.mel_n_mels,
             target_fps=self.target_fps,
@@ -1020,6 +1213,28 @@ class CharacterDataPipeline:
         else:
             results["valid"] = False
             results["issues"].append("Mel spectrograms not found")
+
+        # Check the audio flags and every video's audio-video offset
+        has_audio_path = self.audio_dir / FILES.HAS_AUDIO_FILE
+        if has_audio_path.exists():
+            has_audio = np.load(has_audio_path)
+            results["stats"]["frames_without_audio"] = int((~has_audio).sum())
+            if has_audio.shape[0] != n_frames:
+                results["valid"] = False
+                results["issues"].append(
+                    f"Audio flags count ({has_audio.shape[0]}) doesn't match video frames ({n_frames})"
+                )
+        else:
+            results["valid"] = False
+            results["issues"].append("Audio flags (has_audio.npy) not found")
+        metadata_path = self.output_dir / FILES.METADATA_FILE
+        if metadata_path.exists():
+            videos = source_videos(self.output_dir)
+            results["stats"]["av_offsets"] = {v.name: v.av_offset_frames for v in videos}
+            missing = [v.name for v in videos if v.av_offset_frames is None]
+            if missing:
+                results["valid"] = False
+                results["issues"].append(f"No audio-video offset recorded for {', '.join(missing)}")
         
         # Check landmarks
         landmarks_path = self.landmarks_dir / FILES.LANDMARKS_FILE
@@ -1099,26 +1314,26 @@ class CharacterDataPipeline:
             from ..utils.chunking import create_continuous_chunks
             
             source_indices = np.load(source_indices_path)
-            # Filter train indices by source_indices
             train_split_path = self.splits_dir / FILES.TRAIN_SPLIT
             if train_split_path.exists():
                 with open(train_split_path) as f:
-                    train_indices = [int(line.strip()) for line in f]
-                filtered_train = sorted([idx for idx in train_indices if idx in source_indices])
+                    train_indices = sorted(int(line.strip()) for line in f)
                 
-                # Chunks of Stage 2's duration at the target rate, continuous only, as
-                # Stage 2 training builds them
+                # Chunks of Stage 2's duration at the target rate, continuous in time only,
+                # as Stage 2 training builds them
                 chunk_frames = int(CONFIG.DEFAULT_CHUNK_DURATION_SEC * self.target_fps)
-                chunks, sequences = create_continuous_chunks(filtered_train, chunk_size=chunk_frames)
+                chunks, sequences = create_continuous_chunks(
+                    train_indices, chunk_size=chunk_frames, source_indices=source_indices,
+                )
                 
                 results["stats"]["stage2_train_chunks"] = len(chunks)
                 results["stats"]["stage2_continuous_sequences"] = len(sequences)
-                results["stats"]["stage2_filtered_train_frames"] = len(filtered_train)
+                results["stats"]["stage2_filtered_train_frames"] = len(train_indices)
                 
                 if len(chunks) < 20:
                     results["issues"].append(
                         f"WARNING: Only {len(chunks)} training chunks for Stage 2 (need 50+ for good results). "
-                        f"Found {len(sequences)} continuous sequences from {len(filtered_train)} frames."
+                        f"Found {len(sequences)} continuous sequences from {len(train_indices)} frames."
                     )
         
         return results
