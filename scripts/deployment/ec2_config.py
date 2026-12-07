@@ -51,6 +51,12 @@ SSH_POLL_INTERVAL = 10
 # Seconds to wait for an instance to reach "running" or "stopped".
 INSTANCE_STATE_TIMEOUT = 600
 
+# Service Quotas code of "Running On-Demand G and VT instances" (vCPUs, per region): the
+# quota every G and VT instance in the account counts against.
+GPU_VCPU_QUOTA_CODE = "L-DB2E81BA"
+# Instance families that count against GPU_VCPU_QUOTA_CODE.
+GPU_QUOTA_FAMILY_PREFIXES = ("g", "vt")
+
 # The training entry point whose OmegaConf `run.*` paths the CLI fills in.
 STAGE1_MODULE = "flash_lips.scripts.training.train_stage1"
 

@@ -42,7 +42,7 @@ Both use `ssh_client.py` for SSH. Local training uses `train_stage1.py` directly
 2. The VPN: the hosts have private IPs only.
 3. rclone (data and results go over SFTP with it): `winget install Rclone.Rclone`. Nothing is
    written to the global rclone config.
-4. AWS credentials, for start, stop and status only: `aws-azure-login` (sessions last one hour).
+4. AWS credentials, for start, stop, status and set-type only: `aws-azure-login` (sessions last one hour).
    Everything else (setup, train, monitor, logs, fetch, push-data) is SSH only.
 
 ### For agents running experiments
@@ -158,6 +158,24 @@ python -m scripts.deployment.ec2 push-data trainer-1 temp\synthetic\synth_smoke 
 python -m scripts.deployment.ec2 train trainer-1 --run smoke-1 -- --config t4 run.character=synth_smoke training.epochs=4
 ```
 
+### Changing a host's instance type
+
+`set-type <host> <instance-type>` changes a stopped host's instance type
+(`modify_instance_attribute`). The disk, private IP, data, venv and runs stay. It refuses unless
+the host is stopped, checks that the type is offered in the host's availability zone, and shows
+the change in vCPUs against the account's G and VT on-demand vCPU quota (read from Service
+Quotas) with the other G and VT instances running now. Needs AWS credentials.
+
+```powershell
+python -m scripts.deployment.ec2 stop trainer-2            # or `sudo shutdown -h now` over SSH
+python -m scripts.deployment.ec2 set-type trainer-2 g6e.xlarge
+python -m scripts.deployment.ec2 start trainer-2
+python -m scripts.deployment.ec2 setup trainer-2           # driver, and torch kernels for the new GPU
+```
+
+`status` shows each host's instance type. A one-GPU host works like a four-GPU one: `--gpu auto`
+takes GPU 0, and `--gpus N` above the host's count fails with `NO_FREE_GPU`.
+
 ### What is on a host
 
 Under `EC2_REMOTE_ROOT` (`/home/ubuntu/flash_lips`):
@@ -190,7 +208,10 @@ state in `/var/lib/flash-lips-watchdog/`) and, when the driver needs it, NVIDIA 
    The GUI OpenCV wheels (`opencv-python`, `opencv-contrib-python`) are replaced by their
    `-headless` twins at the same version: the GUI wheels need `libGL.so.1`, which a server
    need not have (Trainer-2 has none), and the headless ones provide the same `cv2`.
-4. Checks that the venv's torch sees as many GPUs as `nvidia-smi` (4).
+4. Checks that the venv's torch sees as many GPUs as `nvidia-smi`, and that its build has kernels
+   for them (`torch.cuda.get_arch_list()` against the GPU's compute capability: the cu126 wheels
+   stop at sm_90, so they run on a T4 or an L40S but not on a Blackwell GPU). Prints the venv's
+   TF32 defaults (cuDNN convolutions on, matmul off, for torch 2.9.1).
 5. Prints disk use: the filesystem, our directories, and the rest of the home directory.
 
 ### The idle watchdog
@@ -450,7 +471,7 @@ flash_lips/
     env_file.py                 # .env loader (also reads the main checkout's .env from a worktree)
     ec2.py                      # EC2 CLI
     ec2_config.py               # EC2 settings and host layout
-    ec2_manager.py              # boto3: start, stop, describe
+    ec2_manager.py              # boto3: start, stop, describe, set-type
     ec2_host.py                 # SSH host operations: watchdog, setup, launch, kill, report
     ec2_transfer.py             # push_code (git snapshot), push_data / fetch_results (rclone SFTP)
     host_files/                 # Files run on the hosts: idle watchdog, run launcher, host report

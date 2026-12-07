@@ -1,8 +1,8 @@
 """
-Start, stop and describe the EC2 training hosts through boto3.
+Start, stop, describe and change the instance type of the EC2 training hosts through boto3.
 
 Credentials come from the AWS profile in ``AWS_PROFILE`` (written by ``aws-azure-login``).
-Only start, stop and describe are used: instances are never launched or terminated here.
+Instances are never launched or terminated here.
 """
 
 import json
@@ -14,7 +14,13 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
-from .ec2_config import INSTANCE_STATE_TIMEOUT, EC2Settings, host_cache_file
+from .ec2_config import (
+    GPU_QUOTA_FAMILY_PREFIXES,
+    GPU_VCPU_QUOTA_CODE,
+    INSTANCE_STATE_TIMEOUT,
+    EC2Settings,
+    host_cache_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +47,8 @@ class HostState:
     private_ip: str | None
     launch_time: datetime | None
     instance_type: str
+    availability_zone: str | None = None
+    vcpus: int | None = None  # cores x threads per core, as the vCPU quota counts them
 
     @property
     def uptime_minutes(self) -> int | None:
@@ -88,19 +96,77 @@ def load_host_ips(cache_file: Path | None = None) -> dict[str, str]:
     return json.loads(cache_file.read_text(encoding="utf-8"))
 
 
+@dataclass(frozen=True)
+class InstanceTypeInfo:
+    name: str
+    vcpus: int
+    memory_mib: int
+    gpu_count: int
+    gpu_name: str  # e.g. "NVIDIA L40S"; "" without GPUs
+    gpu_memory_mib: int  # per GPU
+
+    def describe(self) -> str:
+        gpus = (f", {self.gpu_count}x {self.gpu_name} {self.gpu_memory_mib / 1024:.0f} GiB"
+                if self.gpu_count else ", no GPU")
+        return f"{self.name} ({self.vcpus} vCPU, {self.memory_mib / 1024:.0f} GiB{gpus})"
+
+
+@dataclass(frozen=True)
+class QuotaUser:
+    """An instance that counts against the G and VT vCPU quota."""
+    instance_id: str
+    instance_type: str
+    state: str
+    name: str
+    vcpus: int
+
+
+@dataclass(frozen=True)
+class TypeChange:
+    """What `set-type` would change, checked against the zone and the vCPU quota."""
+    host: str
+    zone: str
+    old: InstanceTypeInfo
+    new: InstanceTypeInfo
+    others: list[QuotaUser]  # other G/VT instances using the quota now
+    quota: float | None  # vCPUs; None when Service Quotas could not be read
+    quota_error: str
+
+    @property
+    def others_vcpus(self) -> int:
+        return sum(u.vcpus for u in self.others)
+
+
+def _instance_vcpus(inst: dict) -> int | None:
+    cpu = inst.get("CpuOptions") or {}
+    if "CoreCount" in cpu and "ThreadsPerCore" in cpu:
+        return cpu["CoreCount"] * cpu["ThreadsPerCore"]
+    return None
+
+
+def _counts_against_gpu_quota(instance_type: str) -> bool:
+    return instance_type.startswith(GPU_QUOTA_FAMILY_PREFIXES)
+
+
 class Ec2Hosts:
     """boto3 operations on the hosts named in EC2_TRAINERS."""
 
-    def __init__(self, settings: EC2Settings, client=None):
+    def __init__(self, settings: EC2Settings, client=None, quotas_client=None):
         self.settings = settings
+        self._session = None
         if client is None:
-            session = boto3.Session(profile_name=settings.profile, region_name=settings.region)
-            client = session.client("ec2")
+            client = self._boto_session().client("ec2")
         self.client = client
+        self._quotas_client = quotas_client
 
-    def _call(self, method: str, **kwargs):
+    def _boto_session(self):
+        if self._session is None:
+            self._session = boto3.Session(profile_name=self.settings.profile, region_name=self.settings.region)
+        return self._session
+
+    def _call(self, method: str, client=None, **kwargs):
         try:
-            return getattr(self.client, method)(**kwargs)
+            return getattr(client or self.client, method)(**kwargs)
         except (ClientError, BotoCoreError) as exc:
             raise _translate(exc, self.settings) from exc
 
@@ -118,6 +184,8 @@ class Ec2Hosts:
                     private_ip=inst.get("PrivateIpAddress"),
                     launch_time=inst.get("LaunchTime"),
                     instance_type=inst.get("InstanceType", "?"),
+                    availability_zone=(inst.get("Placement") or {}).get("AvailabilityZone"),
+                    vcpus=_instance_vcpus(inst),
                 ))
         states.sort(key=lambda s: names.index(s.name))
         save_host_ips(states)
@@ -126,19 +194,112 @@ class Ec2Hosts:
     def describe_one(self, host: str) -> HostState:
         return self.describe([host])[0]
 
-    def _running_gpu_instances(self) -> list[str]:
+    def gpu_quota_users(self) -> list[QuotaUser]:
+        """The account's G and VT instances that are pending, running or stopping in the region."""
         response = self._call(
             "describe_instances",
             Filters=[{"Name": "instance-state-name", "Values": ["pending", "running", "stopping"]}],
         )
-        lines = []
+        users = []
         for reservation in response["Reservations"]:
             for inst in reservation["Instances"]:
                 itype = inst.get("InstanceType", "")
-                if itype[:1] in ("g", "v"):
-                    name = next((t["Value"] for t in inst.get("Tags", []) if t["Key"] == "Name"), "")
-                    lines.append(f"{inst['InstanceId']} {itype} {inst['State']['Name']} {name}".rstrip())
-        return lines
+                if _counts_against_gpu_quota(itype):
+                    users.append(QuotaUser(
+                        instance_id=inst["InstanceId"],
+                        instance_type=itype,
+                        state=inst["State"]["Name"],
+                        name=next((t["Value"] for t in inst.get("Tags", []) if t["Key"] == "Name"), ""),
+                        vcpus=_instance_vcpus(inst) or 0,
+                    ))
+        return users
+
+    def _running_gpu_instances(self) -> list[str]:
+        return [f"{u.instance_id} {u.instance_type} {u.state} {u.name}".rstrip() for u in self.gpu_quota_users()]
+
+    def gpu_vcpu_quota(self) -> tuple[float | None, str]:
+        """(the G and VT on-demand vCPU quota, ""), or (None, why it could not be read)."""
+        try:
+            if self._quotas_client is None:
+                self._quotas_client = self._boto_session().client("service-quotas")
+            response = self._call("get_service_quota", client=self._quotas_client,
+                                  ServiceCode="ec2", QuotaCode=GPU_VCPU_QUOTA_CODE)
+        except AwsCredentialsError:
+            raise
+        except (ClientError, BotoCoreError) as exc:
+            return None, str(exc)
+        return float(response["Quota"]["Value"]), ""
+
+    def instance_types(self, names: list[str]) -> dict[str, InstanceTypeInfo]:
+        response = self._call("describe_instance_types", InstanceTypes=sorted(set(names)))
+        infos = {}
+        for t in response["InstanceTypes"]:
+            gpus = (t.get("GpuInfo") or {}).get("Gpus") or []
+            first = gpus[0] if gpus else {}
+            infos[t["InstanceType"]] = InstanceTypeInfo(
+                name=t["InstanceType"],
+                vcpus=t["VCpuInfo"]["DefaultVCpus"],
+                memory_mib=t["MemoryInfo"]["SizeInMiB"],
+                gpu_count=sum(g.get("Count", 0) for g in gpus),
+                gpu_name=" ".join(p for p in (first.get("Manufacturer", ""), first.get("Name", "")) if p),
+                gpu_memory_mib=(first.get("MemoryInfo") or {}).get("SizeInMiB", 0),
+            )
+        return infos
+
+    def type_offered(self, instance_type: str, zone: str) -> bool:
+        response = self._call(
+            "describe_instance_type_offerings",
+            LocationType="availability-zone",
+            Filters=[{"Name": "location", "Values": [zone]},
+                     {"Name": "instance-type", "Values": [instance_type]}],
+        )
+        return any(o["InstanceType"] == instance_type for o in response.get("InstanceTypeOfferings", []))
+
+    def plan_type_change(self, host: str, instance_type: str) -> TypeChange:
+        """Check that *host* is stopped and *instance_type* is offered in its zone.
+
+        Raises RuntimeError otherwise. Reads the vCPU quota and its other users, so the
+        caller can show what the host will use when it runs.
+        """
+        state = self.describe_one(host)
+        if state.state != "stopped":
+            raise RuntimeError(
+                f"{host} is {state.state}: its instance type can only be changed while it is stopped. "
+                f"Stop it first (python -m scripts.deployment.ec2 stop {host})."
+            )
+        zone = state.availability_zone
+        if not zone:
+            raise RuntimeError(f"{host}: EC2 reported no availability zone")
+        if not self.type_offered(instance_type, zone):
+            raise RuntimeError(
+                f"{instance_type} is not offered in {zone}, {host}'s availability zone "
+                f"(or is not an instance type). {host} stays {state.instance_type}."
+            )
+        infos = self.instance_types([state.instance_type, instance_type])
+        quota, quota_error = self.gpu_vcpu_quota()
+        others = [u for u in self.gpu_quota_users() if u.instance_id != state.instance_id]
+        return TypeChange(host=host, zone=zone, old=infos[state.instance_type], new=infos[instance_type],
+                          others=others, quota=quota, quota_error=quota_error)
+
+    def set_type(self, host: str, instance_type: str) -> HostState:
+        """Change a stopped host's instance type (disk, IP and data stay); return its new state."""
+        instance_id = self.settings.instance_id(host)
+        try:
+            self.client.modify_instance_attribute(InstanceId=instance_id, InstanceType={"Value": instance_type})
+        except ClientError as exc:
+            translated = _translate(exc, self.settings)
+            if translated is not exc:
+                raise translated from exc
+            error = exc.response.get("Error", {})
+            raise RuntimeError(
+                f"AWS refused to change {host} to {instance_type}: {error.get('Code')}: {error.get('Message')}"
+            ) from exc
+        except BotoCoreError as exc:
+            raise _translate(exc, self.settings) from exc
+        state = self.describe_one(host)
+        if state.instance_type != instance_type:
+            raise RuntimeError(f"{host} still reports {state.instance_type} after the change to {instance_type}")
+        return state
 
     def start(self, host: str) -> HostState:
         """Start the instance and wait until EC2 reports it running."""
@@ -156,7 +317,13 @@ class Ec2Hosts:
                     "Stop one of them (only if it is ours), or ask the owner to raise the quota "
                     "'Running On-Demand G and VT instances' in Service Quotas."
                 ) from exc
-            raise _translate(exc, self.settings) from exc
+            translated = _translate(exc, self.settings)
+            if translated is not exc:
+                raise translated from exc
+            message = exc.response.get("Error", {}).get("Message", "")
+            hint = (" AWS has no free capacity for this instance type in the host's zone right now: "
+                    "retry later, or change the type with set-type." if code == "InsufficientInstanceCapacity" else "")
+            raise RuntimeError(f"Cannot start {host}: {code}: {message}.{hint}") from exc
         except BotoCoreError as exc:
             raise _translate(exc, self.settings) from exc
         self._wait("instance_running", instance_id)

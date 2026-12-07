@@ -12,9 +12,10 @@ Run from the repo root, or from any git worktree of it (the main checkout's .env
     python -m scripts.deployment.ec2 logs trainer-1 ex06-a --follow
     python -m scripts.deployment.ec2 fetch trainer-1 ex06-a      # -> output/ec2/trainer-1/ex06-a/ (best checkpoints)
     python -m scripts.deployment.ec2 stop trainer-1              # refuses while runs are active or unfetched
+    python -m scripts.deployment.ec2 set-type trainer-2 g6e.xlarge   # a stopped host's instance type
 
-Start, stop and status use AWS (credentials from aws-azure-login); everything else is SSH
-only. A host stops itself after EC2_IDLE_STOP_MINUTES with no run and no SSH session.
+Start, stop, status and set-type use AWS (credentials from aws-azure-login); everything else
+is SSH only. A host stops itself after EC2_IDLE_STOP_MINUTES with no run and no SSH session.
 See scripts/deployment/README.md.
 """
 
@@ -50,7 +51,7 @@ from .ec2_host import (
     venv_requirements_hash,
     wait_for_ssh,
 )
-from .ec2_manager import AwsCredentialsError, Ec2Hosts, HostState, load_host_ips
+from .ec2_manager import AwsCredentialsError, Ec2Hosts, HostState, TypeChange, load_host_ips
 from .ec2_transfer import CHECKPOINT_SELECTIONS, DATA_TRANSFERS, DEFAULT_CHECKPOINTS, HostTransfer
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ def format_run(run: dict, lines: int) -> list[str]:
 def format_host(state: HostState | None, host: str, report: dict | None, lines: int,
                 note: str = "") -> list[str]:
     if state is not None:
-        head = (f"{host}  {state.instance_id}  {state.state}"
+        head = (f"{host}  {state.instance_id}  {state.instance_type}  {state.state}"
                 f"{'  up ' + _duration(state.uptime_minutes) if state.uptime_minutes is not None else ''}"
                 f"  {state.private_ip or ''}")
     else:
@@ -323,6 +324,43 @@ def cmd_stop(args: argparse.Namespace) -> None:
     print(f"{args.host}: {final.state}")
 
 
+def format_type_change(change: TypeChange) -> list[str]:
+    """What set-type changes, and what the host will use of the G and VT vCPU quota when it runs."""
+    old, new = change.old, change.new
+    after = change.others_vcpus + new.vcpus
+    before = change.others_vcpus + old.vcpus
+    quota_text = (f"quota not readable: {change.quota_error}" if change.quota is None
+                  else f"quota {change.quota:.0f}")
+    out = [
+        f"{change.host} ({change.zone}): {old.describe()} -> {new.describe()}",
+        f"G and VT on-demand vCPUs ({quota_text}): {new.vcpus - old.vcpus:+d} when {change.host} runs; "
+        f"with the other G and VT instances running now, {after} in use (as {old.name}: {before}).",
+        f"  other G and VT instances: {change.others_vcpus} vCPU" + ("" if change.others else " (none)"),
+    ]
+    for u in change.others:
+        name = f" {u.name}" if u.name else ""
+        out.append(f"    {u.instance_id} {u.instance_type} {u.state}{name}: {u.vcpus} vCPU")
+    if change.quota is not None and after > change.quota:
+        out.append(f"WARNING: {after} vCPU exceed the quota of {change.quota:.0f}: {change.host} will not start "
+                   "while the others run (VcpuLimitExceeded).")
+    return out
+
+
+def cmd_set_type(args: argparse.Namespace) -> None:
+    settings = load_ec2_settings()
+    ec2 = Ec2Hosts(settings)
+    state = ec2.describe_one(args.host)
+    if state.instance_type == args.instance_type:
+        print(f"{args.host} is already {args.instance_type} ({state.state}); nothing to change.")
+        return
+    change = ec2.plan_type_change(args.host, args.instance_type)
+    print("\n".join(format_type_change(change)))
+    final = ec2.set_type(args.host, args.instance_type)
+    print(f"{args.host} is now {final.instance_type} ({final.state}). Its disk, private IP, data and venv stay.\n"
+          f"Next: python -m scripts.deployment.ec2 start {args.host}, then setup {args.host} "
+          "(it checks the driver and that the venv's torch has kernels for the new GPU).")
+
+
 def cmd_setup(args: argparse.Namespace) -> None:
     settings = load_ec2_settings()
     target = _target(settings, args.host)
@@ -335,7 +373,10 @@ def cmd_setup(args: argparse.Namespace) -> None:
     print(f"\n{args.host} is set up.")
     print(f"  kernel {after.kernel}; NVIDIA driver {before.version} -> {after.version}; {after.gpu_count} GPUs")
     print(f"  torch {torch_info['torch']} (CUDA {torch_info['cuda']}) sees {torch_info['gpus']} GPUs: "
-          f"{', '.join(sorted(set(torch_info['names'])))}, compute capability {torch_info['capability']}")
+          f"{', '.join(sorted(set(torch_info['names'])))}, compute capability {torch_info['capability']}; "
+          f"built for {' '.join(torch_info['arch_list'])}")
+    print(f"  TF32 (this venv's defaults): cuDNN convolutions {'on' if torch_info['cudnn_tf32'] else 'off'}, "
+          f"matmul {'on' if torch_info['matmul_tf32'] else 'off'} (used on compute capability 8.0 and newer)")
     print(f"  venv packages {'installed' if installed else 'unchanged'}: {layout.venv}")
     print(f"  idle watchdog: {settings.idle_stop_minutes} min")
     print(disk_report(target, layout))
@@ -541,6 +582,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="Stop even with active or unfetched runs")
     p.add_argument("--no-wait", action="store_true", help="Do not wait for the stopped state")
     p.set_defaults(fn=cmd_stop)
+
+    p = sub.add_parser(
+        "set-type", help="Change a stopped host's instance type (checks the zone's offerings, shows the vCPU quota)",
+        description="The host must be stopped. Its disk, private IP and data stay; run start and setup afterwards.",
+    )
+    p.add_argument("host")
+    p.add_argument("instance_type", help="e.g. g6e.xlarge")
+    p.set_defaults(fn=cmd_set_type)
 
     p = sub.add_parser("setup", help="Idempotent host setup: watchdog, NVIDIA driver, uv, Python, venv")
     p.add_argument("host")

@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 import shlex
 import subprocess
 import time
@@ -356,20 +357,61 @@ def venv_requirements_hash(target: SshTarget, layout: RemoteLayout) -> str | Non
     return out or None
 
 
+_ARCH_PATTERN = re.compile(r"(sm|compute)_(\d+)(\d)([a-z]?)")
+
+
+def torch_covers_capability(arch_list: list[str], capability: tuple[int, int]) -> bool:
+    """True when a torch build for *arch_list* has kernels that run on a GPU of *capability*.
+
+    Kernel binaries (sm_XY) run on GPUs of the same major version and an equal or higher
+    minor version: sm_86 code runs on an sm_89 L40S, but nothing below sm_120 runs on an
+    sm_120 Blackwell. PTX (compute_XY) is compiled at load time for any GPU of capability
+    XY or higher. Arch-specific targets (sm_90a) run only on their own capability.
+    """
+    major, minor = capability
+    for arch in arch_list:
+        m = _ARCH_PATTERN.fullmatch(arch)
+        if m is None:
+            continue
+        kind, a_major, a_minor, suffix = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+        if suffix == "a":
+            if (a_major, a_minor) == (major, minor):
+                return True
+        elif kind == "sm" and a_major == major and a_minor <= minor:
+            return True
+        elif kind == "compute" and (a_major, a_minor) <= (major, minor):
+            return True
+    return False
+
+
 def check_torch(target: SshTarget, layout: RemoteLayout, expected_gpus: int) -> dict:
-    """Ask the venv's torch what it sees; raise unless it sees *expected_gpus* CUDA GPUs."""
+    """Ask the venv's torch what it sees, its arch list and its TF32 defaults.
+
+    Raises unless it sees *expected_gpus* CUDA GPUs and has kernels for them.
+    """
     code = (
         "import json, torch; "
         "print(json.dumps({'torch': torch.__version__, 'cuda': torch.version.cuda, "
         "'gpus': torch.cuda.device_count(), "
         "'names': [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())], "
-        "'capability': list(torch.cuda.get_device_capability(0)) if torch.cuda.is_available() else None}))"
+        "'capability': list(torch.cuda.get_device_capability(0)) if torch.cuda.is_available() else None, "
+        "'arch_list': torch.cuda.get_arch_list(), "
+        "'cudnn_tf32': torch.backends.cudnn.allow_tf32, "
+        "'matmul_tf32': torch.backends.cuda.matmul.allow_tf32}))"
     )
     out = target.run(f"{layout.python} -c {shlex.quote(code)}").stdout.strip().splitlines()[-1]
     info = json.loads(out)
     if info["gpus"] != expected_gpus:
         raise RuntimeError(
             f"{target.name}: torch {info['torch']} sees {info['gpus']} GPUs, nvidia-smi sees {expected_gpus}"
+        )
+    if info["capability"] and not torch_covers_capability(info["arch_list"], tuple(info["capability"])):
+        major, minor = info["capability"]
+        raise RuntimeError(
+            f"{target.name}: torch {info['torch']} has no kernels for the {info['names'][0]} "
+            f"(compute capability {major}.{minor}, sm_{major}{minor}); it is built for "
+            f"{' '.join(info['arch_list'])}. Training would fail at the first CUDA kernel. "
+            "This GPU needs a torch build for a newer CUDA (the index URL in requirements.cuda.txt)."
         )
     return info
 

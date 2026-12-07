@@ -6,6 +6,7 @@ boto3, SSH, git push and rclone are mocked; snapshot tests use a throwaway git r
 """
 
 import importlib.util
+import json
 import os
 import subprocess
 import time
@@ -202,6 +203,19 @@ class TestEc2Hosts:
         with pytest.raises(RuntimeError, match="(?s)quota.*i-other g4dn.xlarge running Mini"):
             Ec2Hosts(_settings(tmp_path), client=client).start("trainer-1")
 
+    def test_start_explains_missing_capacity(self, tmp_path):
+        client = MagicMock()
+        client.start_instances.side_effect = _client_error("InsufficientInstanceCapacity", "no g7e.2xlarge")
+        with pytest.raises(RuntimeError, match="(?s)InsufficientInstanceCapacity: no g7e.2xlarge.*retry later"):
+            Ec2Hosts(_settings(tmp_path), client=client).start("trainer-1")
+        client.get_waiter.assert_not_called()
+
+    def test_start_with_expired_credentials(self, tmp_path):
+        client = MagicMock()
+        client.start_instances.side_effect = _client_error("ExpiredToken")
+        with pytest.raises(AwsCredentialsError):
+            Ec2Hosts(_settings(tmp_path), client=client).start("trainer-1")
+
     def test_stop(self, tmp_path):
         client = MagicMock()
         client.describe_instances.return_value = _describe_response(state="stopped")
@@ -209,6 +223,179 @@ class TestEc2Hosts:
         client.stop_instances.assert_called_once_with(InstanceIds=["i-0000000000000000a"])
         client.get_waiter.assert_called_once_with("instance_stopped")
         assert state.state == "stopped"
+
+    def test_describe_reads_zone_and_vcpus(self, tmp_path):
+        client = MagicMock()
+        response = _describe_response()
+        inst = response["Reservations"][0]["Instances"][0]
+        inst["Placement"] = {"AvailabilityZone": "us-east-1b"}
+        inst["CpuOptions"] = {"CoreCount": 24, "ThreadsPerCore": 2}
+        client.describe_instances.return_value = response
+        state = Ec2Hosts(_settings(tmp_path), client=client).describe_one("trainer-1")
+        assert state.availability_zone == "us-east-1b" and state.vcpus == 48
+
+
+# ===========================================================================
+# boto3: set-type (instance type of a stopped host)
+# ===========================================================================
+
+_T2 = "i-0000000000000000b"
+_TYPES = {
+    "g4dn.12xlarge": {"InstanceType": "g4dn.12xlarge", "VCpuInfo": {"DefaultVCpus": 48},
+                      "MemoryInfo": {"SizeInMiB": 196608},
+                      "GpuInfo": {"Gpus": [{"Name": "T4", "Manufacturer": "NVIDIA", "Count": 4,
+                                            "MemoryInfo": {"SizeInMiB": 16384}}]}},
+    "g6e.xlarge": {"InstanceType": "g6e.xlarge", "VCpuInfo": {"DefaultVCpus": 4},
+                   "MemoryInfo": {"SizeInMiB": 32768},
+                   "GpuInfo": {"Gpus": [{"Name": "L40S", "Manufacturer": "NVIDIA", "Count": 1,
+                                         "MemoryInfo": {"SizeInMiB": 46068}}]}},
+}
+
+
+def _fake_ec2(state="stopped", itype="g4dn.12xlarge", offered=("g6e.xlarge",), others=None):
+    """A boto3 EC2 client for trainer-2 in us-east-1b; *others* are running G/VT instances."""
+    current = {"type": itype}
+    others = [("i-0000000000000000a", "g4dn.12xlarge", 24, "Trainer-1")] if others is None else others
+
+    def describe_instances(**kw):
+        if "InstanceIds" in kw:
+            return {"Reservations": [{"Instances": [{
+                "InstanceId": _T2, "State": {"Name": state}, "PrivateIpAddress": "10.0.0.2",
+                "InstanceType": current["type"], "Placement": {"AvailabilityZone": "us-east-1b"},
+                "CpuOptions": {"CoreCount": 24, "ThreadsPerCore": 2}}]}]}
+        # The quota users: every running G/VT instance of the account, trainer-2 included.
+        instances = [{"InstanceId": iid, "InstanceType": t, "State": {"Name": "running"},
+                      "CpuOptions": {"CoreCount": cores, "ThreadsPerCore": 2},
+                      "Tags": [{"Key": "Name", "Value": name}]} for iid, t, cores, name in others]
+        if state == "running":
+            instances.append({"InstanceId": _T2, "InstanceType": current["type"], "State": {"Name": "running"},
+                              "CpuOptions": {"CoreCount": 24, "ThreadsPerCore": 2}})
+        instances.append({"InstanceId": "i-cpu", "InstanceType": "m5.large", "State": {"Name": "running"},
+                          "CpuOptions": {"CoreCount": 1, "ThreadsPerCore": 2}})
+        return {"Reservations": [{"Instances": instances}]}
+
+    def offerings(**kw):
+        filters = {f["Name"]: f["Values"] for f in kw["Filters"]}
+        assert kw["LocationType"] == "availability-zone" and filters["location"] == ["us-east-1b"]
+        return {"InstanceTypeOfferings": [{"InstanceType": t, "LocationType": "availability-zone",
+                                           "Location": "us-east-1b"}
+                                          for t in filters["instance-type"] if t in offered]}
+
+    def modify(**kw):
+        current["type"] = kw["InstanceType"]["Value"]
+
+    client = MagicMock()
+    client.describe_instances.side_effect = describe_instances
+    client.describe_instance_type_offerings.side_effect = offerings
+    client.describe_instance_types.side_effect = lambda **kw: {
+        "InstanceTypes": [_TYPES[t] for t in kw["InstanceTypes"]]}
+    client.modify_instance_attribute.side_effect = modify
+    return client
+
+
+def _fake_quotas(value=96.0, error=None):
+    quotas = MagicMock()
+    if error:
+        quotas.get_service_quota.side_effect = _client_error(error, "not authorized")
+    else:
+        quotas.get_service_quota.return_value = {"Quota": {"QuotaCode": ec2_config.GPU_VCPU_QUOTA_CODE,
+                                                           "Value": value}}
+    return quotas
+
+
+class TestSetType:
+
+    @pytest.fixture(autouse=True)
+    def _cache(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ec2_manager, "host_cache_file", lambda: tmp_path / "hosts.json")
+
+    def _hosts(self, tmp_path, client, quotas=None):
+        return Ec2Hosts(_settings(tmp_path), client=client, quotas_client=quotas or _fake_quotas())
+
+    @pytest.mark.parametrize("state", ["running", "pending", "stopping"])
+    def test_refuses_unless_stopped(self, tmp_path, state):
+        client = _fake_ec2(state=state)
+        with pytest.raises(RuntimeError, match=f"is {state}: .*only be changed while it is stopped"):
+            self._hosts(tmp_path, client).plan_type_change("trainer-2", "g6e.xlarge")
+        client.describe_instance_type_offerings.assert_not_called()
+        client.modify_instance_attribute.assert_not_called()
+
+    def test_refuses_type_not_offered_in_zone(self, tmp_path):
+        client = _fake_ec2(offered=())
+        with pytest.raises(RuntimeError, match="g7e.2xlarge is not offered in us-east-1b.*stays g4dn.12xlarge"):
+            self._hosts(tmp_path, client).plan_type_change("trainer-2", "g7e.2xlarge")
+        client.modify_instance_attribute.assert_not_called()
+
+    def test_plan_reads_types_and_quota(self, tmp_path):
+        quotas = _fake_quotas()
+        change = self._hosts(tmp_path, _fake_ec2(), quotas).plan_type_change("trainer-2", "g6e.xlarge")
+        quotas.get_service_quota.assert_called_once_with(ServiceCode="ec2", QuotaCode=ec2_config.GPU_VCPU_QUOTA_CODE)
+        assert change.zone == "us-east-1b" and change.quota == 96
+        assert (change.old.vcpus, change.new.vcpus) == (48, 4)
+        assert change.new.gpu_count == 1 and change.new.gpu_name == "NVIDIA L40S"
+        assert [u.instance_id for u in change.others] == ["i-0000000000000000a"]  # not itself, not m5
+        assert change.others_vcpus == 48
+        text = "\n".join(cli.format_type_change(change))
+        assert "g4dn.12xlarge (48 vCPU, 192 GiB, 4x NVIDIA T4 16 GiB) -> g6e.xlarge (4 vCPU, 32 GiB, 1x NVIDIA L40S 45 GiB)" in text
+        assert "(quota 96): -44 when trainer-2 runs" in text
+        assert "52 in use (as g4dn.12xlarge: 96)" in text
+        assert "i-0000000000000000a g4dn.12xlarge running Trainer-1: 48 vCPU" in text
+        assert "WARNING" not in text
+
+    def test_warns_when_the_quota_would_be_exceeded(self, tmp_path):
+        others = [("i-0000000000000000a", "g4dn.12xlarge", 24, "Trainer-1"), ("i-x", "g5.12xlarge", 24, "")]
+        change = self._hosts(tmp_path, _fake_ec2(others=others)).plan_type_change("trainer-2", "g6e.xlarge")
+        text = "\n".join(cli.format_type_change(change))
+        assert "100 in use" in text and "WARNING: 100 vCPU exceed the quota of 96" in text
+        assert "i-x g5.12xlarge running: 48 vCPU" in text
+
+    def test_unreadable_quota_is_reported_not_fatal(self, tmp_path):
+        quotas = _fake_quotas(error="AccessDeniedException")
+        change = self._hosts(tmp_path, _fake_ec2(), quotas).plan_type_change("trainer-2", "g6e.xlarge")
+        assert change.quota is None and "AccessDeniedException" in change.quota_error
+        assert "quota not readable: " in "\n".join(cli.format_type_change(change))
+
+    def test_expired_credentials_on_quota_are_not_swallowed(self, tmp_path):
+        with pytest.raises(AwsCredentialsError):
+            self._hosts(tmp_path, _fake_ec2(), _fake_quotas(error="ExpiredToken")).plan_type_change(
+                "trainer-2", "g6e.xlarge")
+
+    def test_set_type_modifies_and_confirms(self, tmp_path):
+        client = _fake_ec2()
+        state = self._hosts(tmp_path, client).set_type("trainer-2", "g6e.xlarge")
+        client.modify_instance_attribute.assert_called_once_with(InstanceId=_T2, InstanceType={"Value": "g6e.xlarge"})
+        assert state.instance_type == "g6e.xlarge" and state.state == "stopped"
+
+    def test_aws_refusal_becomes_runtime_error(self, tmp_path):
+        client = _fake_ec2()
+        client.modify_instance_attribute.side_effect = _client_error("IncorrectInstanceState", "not stopped")
+        with pytest.raises(RuntimeError, match="AWS refused to change trainer-2 to g6e.xlarge: IncorrectInstanceState"):
+            self._hosts(tmp_path, client).set_type("trainer-2", "g6e.xlarge")
+
+    def test_cli_changes_type(self, tmp_path, monkeypatch, capsys):
+        client = _fake_ec2()
+        monkeypatch.setattr(cli, "load_ec2_settings", lambda: _settings(tmp_path))
+        monkeypatch.setattr(cli, "Ec2Hosts", lambda s: Ec2Hosts(s, client=client, quotas_client=_fake_quotas()))
+        cli.main(["set-type", "trainer-2", "g6e.xlarge"])
+        client.modify_instance_attribute.assert_called_once()
+        assert "trainer-2 is now g6e.xlarge (stopped)" in capsys.readouterr().out
+
+    def test_cli_same_type_changes_nothing(self, tmp_path, monkeypatch, capsys):
+        client = _fake_ec2(state="running")
+        monkeypatch.setattr(cli, "load_ec2_settings", lambda: _settings(tmp_path))
+        monkeypatch.setattr(cli, "Ec2Hosts", lambda s: Ec2Hosts(s, client=client, quotas_client=_fake_quotas()))
+        cli.main(["set-type", "trainer-2", "g4dn.12xlarge"])
+        client.modify_instance_attribute.assert_not_called()
+        assert "already g4dn.12xlarge" in capsys.readouterr().out
+
+    def test_cli_refusal_exits_1(self, tmp_path, monkeypatch):
+        client = _fake_ec2(state="running")
+        monkeypatch.setattr(cli, "load_ec2_settings", lambda: _settings(tmp_path))
+        monkeypatch.setattr(cli, "Ec2Hosts", lambda s: Ec2Hosts(s, client=client, quotas_client=_fake_quotas()))
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["set-type", "trainer-2", "g6e.xlarge"])
+        assert exc.value.code == 1
+        client.modify_instance_attribute.assert_not_called()
 
 
 # ===========================================================================
@@ -375,6 +562,15 @@ class TestFormatting:
         assert "gpu1 Tesla T4: 0% util, 0/15360 MiB  [run ddp]" in text
         assert "gpus 0,1" in text
 
+    def test_host_with_one_gpu(self):
+        state = HostState("trainer-2", "i-b", "running", "10.0.0.2", datetime.now(timezone.utc), "g6e.xlarge")
+        gpu = {"index": 0, "name": "NVIDIA L40S", "util_percent": 98, "memory_used_mib": 30000,
+               "memory_total_mib": 46068, "process_pids": [7]}
+        text = "\n".join(cli.format_host(state, "trainer-2", _report([_run("p", "running")], gpus=[gpu]), 0))
+        assert text.splitlines()[0].startswith("trainer-2  i-b  g6e.xlarge  running")
+        assert "gpu0 NVIDIA L40S: 98% util, 30000/46068 MiB  [run p]" in text
+        assert "gpu1" not in text
+
     def test_unfinished_business(self):
         active, unfetched = cli.unfinished_business(_report([
             _run("a", "running"), _run("b", "finished", True), _run("c", "failed")]))
@@ -466,6 +662,51 @@ class TestHostOps:
             ec2_host.launch_run(_target(), RemoteLayout("/r"), "x", "auto", ["/r/venv/bin/python", "-m", "m"])
         assert "/r/runs/x/code/scripts/deployment/host_files/flash-lips-launch.sh" in calls[0]
         assert " /r x auto -- /r/venv/bin/python -m m" in calls[0]
+
+    @pytest.mark.parametrize("capability,covered", [
+        ((7, 5), True),    # T4
+        ((8, 9), True),    # L40S runs the sm_86 kernels
+        ((9, 0), True),
+        ((10, 0), False),
+        ((12, 0), False),  # RTX PRO 6000 Blackwell
+    ])
+    def test_cu126_arch_list(self, capability, covered):
+        cu126 = ["sm_50", "sm_60", "sm_61", "sm_70", "sm_75", "sm_80", "sm_86", "sm_90"]
+        assert ec2_host.torch_covers_capability(cu126, capability) is covered
+
+    @pytest.mark.parametrize("arch_list,capability,covered", [
+        (["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"], (12, 0), True),
+        (["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"], (7, 5), True),
+        (["sm_80", "sm_86"], (7, 5), False),
+        (["sm_86", "compute_90"], (12, 0), True),   # PTX is compiled for newer GPUs
+        (["sm_90a"], (9, 0), True),
+        (["sm_90a"], (9, 1), False),                # arch-specific code runs on its own GPU only
+        (["sm_100"], (12, 0), False),
+    ])
+    def test_arch_coverage(self, arch_list, capability, covered):
+        assert ec2_host.torch_covers_capability(arch_list, capability) is covered
+
+    def _torch_target(self, **info):
+        reply = {"torch": "2.9.1+cu126", "cuda": "12.6", "gpus": 1, "names": ["NVIDIA L40S"],
+                 "capability": [8, 9], "arch_list": ["sm_75", "sm_80", "sm_86", "sm_90"],
+                 "cudnn_tf32": True, "matmul_tf32": False}
+        reply.update(info)
+        target = MagicMock()
+        target.run.return_value = subprocess.CompletedProcess("", 0, stdout="warning line\n" + json.dumps(reply))
+        return target
+
+    def test_check_torch_on_one_gpu(self):
+        info = ec2_host.check_torch(self._torch_target(), RemoteLayout("/r"), expected_gpus=1)
+        assert info["names"] == ["NVIDIA L40S"] and info["cudnn_tf32"] is True
+
+    def test_check_torch_without_kernels_for_the_gpu(self):
+        target = self._torch_target(names=["NVIDIA RTX PRO 6000 Blackwell Server Edition"], capability=[12, 0])
+        with pytest.raises(RuntimeError, match="has no kernels for the NVIDIA RTX PRO 6000.*sm_120"):
+            ec2_host.check_torch(target, RemoteLayout("/r"), expected_gpus=1)
+
+    def test_check_torch_gpu_count_mismatch(self):
+        with pytest.raises(RuntimeError, match="sees 1 GPUs, nvidia-smi sees 4"):
+            ec2_host.check_torch(self._torch_target(), RemoteLayout("/r"), expected_gpus=4)
 
     def test_requirements_hash_ignores_line_endings(self, tmp_path):
         for name in ec2_config.REQUIREMENTS_FILES:
