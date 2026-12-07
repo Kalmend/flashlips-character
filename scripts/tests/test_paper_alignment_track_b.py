@@ -526,6 +526,10 @@ class TestD5LipsChange:
                 batch["blendshapes"], batch["target"], batch["mouth_mask"]
             )
 
+        # One random permutation in 24 is the identity: seed it to one that is not
+        torch.manual_seed(0)
+        assert not torch.equal(torch.randperm(B), torch.arange(B))
+        torch.manual_seed(0)
         trainer._train_step(batch)
 
         z_sampled = actual_calls.get("z_lips_sampled")

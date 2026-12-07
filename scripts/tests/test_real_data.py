@@ -183,18 +183,21 @@ def test_full_pipeline_real(
         logger.info(f"  Processing time: {processing_time:.1f}s")
         logger.info(f"  Speed: {stats.processed_frames / processing_time:.1f} frames/sec")
         
-        # Select references (if we have enough frames)
+        # Create splits: ten segments over this short clip, no gap
         if stats.processed_frames >= 10:
-            n_refs = min(10, stats.processed_frames)
+            logger.info("  Creating train/val/test splits...")
+            train, val, test = pipeline.create_train_val_split(
+                segment_seconds=stats.processed_frames / (10 * pipeline.target_fps),
+                gap_seconds=0.0,
+            )
+            logger.info(f"  Splits: train={len(train)}, val={len(val)}, test={len(test)}")
+        
+        # Select references from the training split
+        if stats.processed_frames >= 10:
+            n_refs = min(10, len(train))
             logger.info(f"  Selecting {n_refs} reference frames...")
             refs = pipeline.select_reference_pool(n_references=n_refs)
             logger.info(f"  Selected {len(refs)} references")
-        
-        # Create splits
-        if stats.processed_frames >= 3:
-            logger.info("  Creating train/val/test splits...")
-            train, val, test = pipeline.create_train_val_split()
-            logger.info(f"  Splits: train={len(train)}, val={len(val)}, test={len(test)}")
         
         # Save metadata
         logger.info("  Saving metadata...")

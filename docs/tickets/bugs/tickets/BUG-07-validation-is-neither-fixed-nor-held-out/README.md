@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md), [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) (its held-out split) |
 | **Estimate** | 1 day |
-| **Status** | Open |
+| **Status** | Blocked (2026-12-07): the `prepare_character.py` reorder is a patch for the main session to apply |
 
 ## Motivation
 
@@ -33,3 +33,50 @@ Two defects make the validation loss a poor guide:
 ## Done when
 
 - [ ] Both tests pass; preprocessing writes the segment split.
+
+## What was done
+
+**Validation is not augmented** (item 1).
+- `scripts/data/visual_editor_dataset.py`: only the `train` split is augmented.
+  - The `val` and `test` splits are never flipped.
+  - Each of their frames keeps one reference, drawn once from `rng_seed`. `make_datasets` gives the validation dataset the same seed on every rank, so the samples do not depend on the number of workers or on the rank.
+- `scripts/training/training_strategy.py`: `compute_losses` takes `augment`, and `compute_validation_losses` passes `augment=False`. Validation therefore runs without ColorJitter on the z_lips source and without the reference-mouth blur. For the alternating strategy, both halves run this way.
+
+**Split by segments with a gap** (item 2).
+- `scripts/preprocessing/character_data_pipeline.py`:
+  - `segment_split` cuts the frames into segments of `CONFIG.SPLIT_SEGMENT_SECONDS` (5 s, 125 frames). A seeded draw gives `round(ratio × segments)` whole segments to val and to test.
+  - Every training frame closer than `CONFIG.SPLIT_GAP_SECONDS` (1 s, 25 frames) to a val or test frame is left out of every split.
+  - The gap is counted in output frames. Frames without a face are skipped in the output, so the gap in the source is at least as long.
+  - A clip too short for val, test and a training segment raises `ValueError`.
+- `create_train_val_split` uses `segment_split`.
+- `select_reference_pool` selects from the training split only. It raises `FileNotFoundError` when the split does not exist yet, and it removes an earlier pool's PNGs.
+- Not done in code: `prepare_character.py` selects the references before it creates the split. The patch that swaps the two steps is at `C:\Users\OKalmend\AppData\Local\Temp\claude\s\934193229602\scratchpad\bug07\prepare_character.patch` (`git apply --check` passes). `scripts/tests/test_real_data.py` and the pipeline's `__main__` already run the steps in the new order.
+- Sizes on DA-01's `obama_bench_train` (7,104 frames, with the default 10%/5% ratios):
+
+  | | train | val | test | in the gaps |
+  |---|---|---|---|---|
+  | Random split | 6,039 | 710 | 355 | 0 |
+  | Segment split | 5,688 | 750 (6 segments) | 354 | 312 |
+
+**Held-out clips** (item 3). DA-01's held-out clip is a separate character, `obama_bench_test`, and no training or validation step reads a character's `test` split. No code change was needed.
+
+**Tests:**
+- `test_stage1_trainer.py::TestFixedValidation` (3):
+  - the val split is not flipped, keeps its references, and gives the same samples in a worker whatever the worker's seed;
+  - the val split is the same on every rank;
+  - two validation passes of the alternating strategy give identical losses, with the blur and ColorJitter on and different torch seeds, while two training computations of the same batch differ.
+- `test_data_pipeline.py` (5 new, 2 changed):
+  - no training frame lies within the gap of a val or test frame;
+  - val and test are whole segments;
+  - the only frames in no split are the ones in the gaps;
+  - too few frames raise;
+  - the reference pool comes from the training split, and raises before a split exists.
+
+**To redo on a prepared character** (the split and the reference pool; the latents do not depend on the split):
+
+```
+python -c "from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline as P; p = P('<name>', output_dir='<data>/characters'); p.create_train_val_split(); p.select_reference_pool()"
+python -m flash_lips.scripts.preprocessing.prepare_character --name <name> --output-dir <data>/characters --validate-only
+```
+
+**Validation cost.** Each epoch validates 750 frames. With EMA, that is two passes, and with the alternating strategy each pass runs both halves: up to four forward passes per frame. Validating every few epochs would cut this, but that is Oliver's decision and nothing here changes it.

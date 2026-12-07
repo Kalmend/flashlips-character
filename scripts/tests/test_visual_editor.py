@@ -419,6 +419,69 @@ def test_loss_weights_applied():
     assert losses['l1_pixel_lips'] > losses['l1_latent']
 
 
+def _unit_error_inside(mask, size=64):
+    """(pred, target): pred is target plus 1 inside the (B, 1, H, W) mask, in every channel."""
+    target = torch.rand(mask.shape[0], 3, size, size) * 0.5
+    return target + mask, target
+
+
+def _square(batch, size, side):
+    """(B, 1, size, size) masks: a side x side square in the centre."""
+    mask = torch.zeros(batch, 1, size, size)
+    start = (size - side) // 2
+    mask[:, :, start:start + side, start:start + side] = 1.0
+    return mask
+
+
+def test_each_pixel_term_equals_its_weight_for_a_unit_error():
+    """With an error of 1 inside the masks, each masked pixel term is a per-element mean of 1
+    times its weight, in self- and cross-reconstruction."""
+    from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG as CFG
+
+    size = 64
+    side = int(CFG.LIPS_MASK_THRESHOLD ** 0.5) + 2  # a lips area above τ_lips
+    mouth_mask = _square(2, size, side + 10)
+    lips_mask = _square(2, size, side)
+    pred, target = _unit_error_inside(mouth_mask, size)
+    z = torch.zeros(2, 4, size // 8, size // 8)
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+
+    for losses in (
+        criterion(pred, target, z, z, mouth_mask, lips_mask),
+        criterion.compute_cross_recon_losses(
+            pred=pred, z_pred=z, mouth_source=target, z_mouth_source=z,
+            identity_source=target, z_identity_source=z, mouth_mask=mouth_mask, lips_mask=lips_mask,
+        ),
+    ):
+        assert losses['l1_pixel_masked'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_PIXEL_MASKED)
+        assert losses['l1_pixel_lips'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_PIXEL_LIPS)
+
+
+def test_the_lips_term_applies_per_sample():
+    """A batch with one lips area above τ_lips and one below: the term is the first
+    sample's alone, whatever the second sample's error."""
+    from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG as CFG
+
+    size = 64
+    above = _square(1, size, int(CFG.LIPS_MASK_THRESHOLD ** 0.5) + 2)
+    below = _square(1, size, int(CFG.LIPS_MASK_THRESHOLD ** 0.5) - 2)
+    assert above.sum() >= CFG.LIPS_MASK_THRESHOLD > below.sum()
+    lips_mask = torch.cat([above, below])
+    target = torch.zeros(2, 3, size, size)
+    pred = target.clone()
+    pred[0] += 0.25 * above[0]   # error 0.25 on the first sample's lips
+    pred[1] += 0.75 * below[0]   # error 0.75 on the second's, below τ_lips
+    z = torch.zeros(2, 4, size // 8, size // 8)
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+
+    losses = criterion(pred, target, z, z, lips_mask, lips_mask)
+    assert losses['l1_pixel_lips'].item() == pytest.approx(0.25 * CFG.LOSS_WEIGHT_L1_PIXEL_LIPS)
+
+    # No sample above τ_lips: no lips term
+    losses = criterion(pred[1:], target[1:], z[1:], z[1:], lips_mask[1:], lips_mask[1:])
+    assert losses['l1_pixel_lips'].item() == 0.0
+
+
 # ============================================================================
 # Integration Tests
 # ============================================================================

@@ -9,6 +9,11 @@ Covers:
   models at decay 0, are validated themselves and saved as *_ema_best by their own loss
 - VisualEditorDataset returns the stored latents of the images of each sample (the flipped
   files for a flipped sample) and swaps the left/right blendshapes on a flip
+- validation is fixed: the val split is not flipped and keeps one reference per frame, the
+  strategies validate without their random augmentations, and two validation passes give
+  the same losses whatever the number of workers or the rank
+- every DataLoader worker (and rank) draws its own references and flips, reproducibly
+- a run stopped and resumed follows the learning-rate schedule of an uninterrupted run
 - two gloo ranks with batch b train to the parameters (and EMA, and logged losses) of one
   process with batch 2b at the same gradient accumulation; every rank reads the global loss
 - only rank 0 keeps EMA weights, a TensorBoard writer, validates and saves; the saved
@@ -18,7 +23,9 @@ The models are tiny stand-ins for the lips encoder and the visual editor (same c
 signatures), so the trainer's loop runs in a fraction of a second on the CPU.
 """
 
+import copy
 from datetime import timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -26,6 +33,8 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 import torch.nn as nn
+import torch.nn.functional as F
+from omegaconf import OmegaConf
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader, Dataset, default_collate
 from torch.utils.data.distributed import DistributedSampler
@@ -33,7 +42,7 @@ from torch.utils.data.distributed import DistributedSampler
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG, VISUAL_EDITOR_CONFIG
 from flash_lips.scripts.training import stage1_trainer
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
-from flash_lips.scripts.training.training_strategy import TrainingStrategy
+from flash_lips.scripts.training.training_strategy import AlternatingStrategy, TrainingStrategy
 
 M = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
 BS = FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM
@@ -439,6 +448,283 @@ class TestDatasetLatentsAndFlip:
         dataset = VisualEditorDataset("synth", tmp_path, split="train")
         batch = default_collate([dataset[0], dataset[1]])
         assert tuple(batch["z_reference_masked"].shape)[0] == 2
+
+
+# ---------------------------------------------------------------------------
+# Fixed validation, and per-worker draws
+# ---------------------------------------------------------------------------
+
+def _synthetic(tmp_path, frames=40):
+    from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+    make_character(tmp_path, "synth", frames=frames)
+    return tmp_path
+
+
+def _draws(dataset, items):
+    """(reference frame, flipped) of each item."""
+    references = {r: dataset._load_frame(r) for r in dataset.ref_indices}
+    out = []
+    for item in items:
+        flipped = _is_flipped(dataset, item)
+        reference = item["reference"].flip(-1) if flipped else item["reference"]
+        (ref_idx,) = [r for r, frame in references.items() if torch.equal(frame, reference)]
+        out.append((ref_idx, flipped))
+    return out
+
+
+def _unbatch(batches):
+    """The items of batches of size 1."""
+    return [{k: v[0] for k, v in batch.items()} for batch in batches]
+
+
+class _ColourLipsEncoder(nn.Module):
+    """z_lips depends on the frame's colour, so ColorJitter changes it."""
+
+    def __init__(self):
+        super().__init__()
+        self.mlp = nn.Linear(BS, M)
+        self.colour = nn.Linear(3, M)
+
+    def forward(self, blendshapes, frames, mask):
+        return self.mlp(blendshapes) + self.colour(frames.mean((2, 3)))
+
+
+class _EditorStandIn(nn.Module):
+    """The visual editor's call signature; the output depends on the reference it sees."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv = nn.Conv2d(3, 3, 3, padding=1)
+        self.lips = nn.Linear(M, 3)
+
+    def encode(self, images, deterministic=True):
+        return F.avg_pool2d(images, 8)
+
+    def forward(self, masked, reference, z_lips, ref_mouth_mask=None, z_masked=None, z_ref=None,
+                return_latent=False):
+        image = masked + self.conv(reference) + self.lips(z_lips)[:, :, None, None]
+        return SimpleNamespace(image=image, z_out=z_masked + z_ref)
+
+
+class _L1(nn.Module):
+    """VisualEditorLoss's two entry points, as plain L1 terms."""
+
+    def forward(self, pred, target, z_pred, z_target, mask, lips_mask):
+        total = (pred - target).abs().mean() + (z_pred - z_target).abs().mean()
+        return {"total": total}
+
+    def compute_cross_recon_losses(self, pred, z_pred, mouth_source, z_mouth_source,
+                                   identity_source, z_identity_source, mouth_mask, lips_mask):
+        mouth = ((pred - mouth_source).abs() * mouth_mask).mean()
+        rest = ((pred - identity_source).abs() * (1 - mouth_mask)).mean()
+        return {"total": mouth + rest + (z_pred - z_identity_source).abs().mean()}
+
+
+class TestFixedValidation:
+
+    def test_the_val_split_is_not_augmented_and_keeps_its_references(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.data import visual_editor_dataset as module
+
+        val = module.VisualEditorDataset("synth", _synthetic(tmp_path), split="val")
+        passes = [_draws(val, [val[i] for i in range(len(val))]) for _ in range(2)]
+        assert passes[0] == passes[1]
+        assert not any(flipped for _, flipped in passes[0])
+        # The same samples in a DataLoader worker, whatever its seed
+        for worker_seed in (7, 8):
+            monkeypatch.setattr(module, "get_worker_info", lambda: SimpleNamespace(seed=worker_seed, id=0))
+            worker_copy = copy.deepcopy(val)
+            assert _draws(val, [worker_copy[i] for i in range(len(val))]) == passes[0]
+
+    def test_the_val_split_is_the_same_on_every_rank(self, tmp_path):
+        from flash_lips.scripts.training.train_stage1 import make_datasets
+
+        cfg = OmegaConf.create({"run": {"character": "synth", "data_root": str(_synthetic(tmp_path))}})
+        (train0, val0), (train1, val1) = make_datasets(cfg, rank=0), make_datasets(cfg, rank=1)
+        assert _draws(val0, [val0[i] for i in range(len(val0))]) == \
+            _draws(val1, [val1[i] for i in range(len(val1))])
+        first = lambda d: _draws(d, [d[i] for i in range(len(d))])
+        assert first(train0) != first(train1)
+
+    def test_two_validation_passes_give_the_same_losses(self, tmp_path):
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        root = _synthetic(tmp_path)
+        loader = DataLoader(VisualEditorDataset("synth", root, split="val"), batch_size=2)
+        torch.manual_seed(0)
+        lips_encoder, editor = _ColourLipsEncoder(), _EditorStandIn()
+        # The alternating strategy: both halves, the reference blur and ColorJitter
+        strategy = AlternatingStrategy(sigma_max=15.0, corrupt_probability=1.0)
+        trainer = Stage1Trainer(
+            lips_encoder, editor, criterion=_L1(),
+            optimizer=torch.optim.AdamW(list(lips_encoder.parameters()) + list(editor.parameters())),
+            device=torch.device("cpu"), output_dir=tmp_path / "out", training_strategy=strategy,
+            use_amp=False, use_ema=False, total_epochs=1,
+        )
+        trainer.writer = _Recorder()
+        results = []
+        for seed in (1, 2):
+            torch.manual_seed(seed)
+            results.append(trainer.validate(loader))
+        assert results[0] == results[1]
+
+        # The training losses of the same batch are augmented: they differ from draw to draw
+        batch = trainer._batch_to_device(next(iter(loader)))
+        with torch.no_grad():
+            train_losses = [
+                strategy.self_strategy.compute_losses(
+                    batch_idx=0, epoch=0, lips_encoder=lips_encoder, visual_editor=editor,
+                    criterion=trainer.criterion, device=trainer.device, **batch,
+                )["total"]
+                for _ in range(2)
+            ]
+        assert train_losses[0] != train_losses[1]
+
+
+class TestWorkerDraws:
+    """A DataLoader worker holds its own copy of the dataset and a torch seed: the loader's
+    base seed plus the worker id, the base seed drawn from torch's generator for every
+    pass of a non-persistent loader. The workers are simulated here with those copies and
+    seeds; the slow test runs a real loader."""
+
+    N = 12  # draws per worker
+
+    def _workers(self, dataset, monkeypatch, base_seed, workers=2):
+        """The (reference, flip) draws of the first N samples of each worker."""
+        from flash_lips.scripts.data import visual_editor_dataset as module
+
+        result = []
+        for worker_id in range(workers):
+            info = SimpleNamespace(seed=base_seed + worker_id, id=worker_id)
+            monkeypatch.setattr(module, "get_worker_info", lambda: info)
+            worker_copy = copy.deepcopy(dataset)
+            result.append(_draws(dataset, [worker_copy[i] for i in range(self.N)]))
+        return result
+
+    def test_workers_draw_their_own_sequences_reproducibly(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        dataset = VisualEditorDataset("synth", _synthetic(tmp_path), split="train")
+        run = self._workers(dataset, monkeypatch, base_seed=1000)
+        assert run[0] != run[1]
+        assert self._workers(dataset, monkeypatch, base_seed=1000) == run
+        # Another pass of a non-persistent loader (another base seed) draws anew
+        assert self._workers(dataset, monkeypatch, base_seed=2000) != run
+
+    @pytest.mark.slow  # spawns DataLoader workers (about 40 s on Windows)
+    def test_a_real_loader_gives_each_worker_its_own_draws(self, tmp_path):
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        dataset = VisualEditorDataset("synth", _synthetic(tmp_path), split="train")
+        torch.manual_seed(0)
+        draws = _draws(dataset, _unbatch(DataLoader(dataset, batch_size=1, num_workers=2)))
+        # Batch k comes from worker k % 2
+        assert draws[0::2] != draws[1::2]
+
+    def test_the_worker_seed_mixes_in_the_dataset_seed(self, tmp_path, monkeypatch):
+        """Two ranks (rng_seed DEFAULT_RNG_SEED + rank) draw differently even from the same
+        worker seed."""
+        from flash_lips.scripts.data import visual_editor_dataset as module
+
+        root = _synthetic(tmp_path)
+        monkeypatch.setattr(module, "get_worker_info", lambda: SimpleNamespace(seed=123, id=0))
+        draws = []
+        for rank in (0, 1):
+            dataset = module.VisualEditorDataset(
+                "synth", root, split="train", rng_seed=module.DEFAULT_RNG_SEED + rank,
+            )
+            draws.append(_draws(dataset, [dataset[i] for i in range(len(dataset))]))
+        assert draws[0] != draws[1]
+
+
+# ---------------------------------------------------------------------------
+# Resume: the learning-rate schedule
+# ---------------------------------------------------------------------------
+
+class TestResumeSchedule:
+    """A run stopped after epoch k and resumed as from_checkpoints resumes it (the optimizer
+    state loaded into a new optimizer built with the config's rate, a new trainer, the
+    checkpoint's schedule restored) has every later epoch's learning rate of an
+    uninterrupted run, in the warmup and in the cosine."""
+
+    EPOCHS = 12
+    LR = 1e-2
+    SCHEDULE_PCT = 0.2  # a 2-epoch warmup
+
+    def _trainer(self, tmp_path, optimizer_state=None):
+        torch.manual_seed(0)
+        lips_encoder, visual_editor = _TinyLipsEncoder(), _TinyEditor()
+        optimizer = torch.optim.AdamW(
+            list(lips_encoder.parameters()) + list(visual_editor.parameters()), lr=self.LR,
+        )
+        if optimizer_state is not None:
+            optimizer.load_state_dict(optimizer_state)
+        trainer = Stage1Trainer(
+            lips_encoder, visual_editor, criterion=nn.Identity(), optimizer=optimizer,
+            device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
+            use_amp=False, use_ema=False, total_epochs=self.EPOCHS,
+            lr_schedule_pct=self.SCHEDULE_PCT, lr_min=1e-4,
+        )
+        trainer.writer = _Recorder()
+        return trainer
+
+    def _run(self, trainer, start_epoch=0, stop_after=None):
+        """Learning rate of each epoch run; the checkpoint state saved after stop_after."""
+        rates, saved = {}, {}
+
+        def train_epoch(loader):
+            trainer._apply_warmup_lr(trainer.current_epoch)
+            rates[trainer.current_epoch] = trainer.optimizer.param_groups[0]['lr']
+            return {'total': 0.0, 'l1_pixel_masked': 0.0}
+
+        def save_checkpoint(epoch, val_losses, **kwargs):
+            if epoch == stop_after:
+                saved['optimizer'] = copy.deepcopy(trainer.optimizer.state_dict())
+                saved['extra_state'] = copy.deepcopy({
+                    'scheduler_state': trainer.scheduler.state_dict(),
+                    'base_lrs': list(trainer.base_lrs),
+                })
+
+        trainer.train_epoch = train_epoch
+        trainer.validate = lambda loader: {'total': 1.0, 'l1_pixel_masked': 1.0}
+        trainer.save_checkpoint = save_checkpoint
+        epochs = self.EPOCHS if stop_after is None else stop_after + 1
+        trainer.train(None, None, epochs=epochs, start_epoch=start_epoch)
+        return rates, saved
+
+    @pytest.mark.parametrize("stop_after", [0, 5, 10])
+    def test_a_resumed_run_has_the_learning_rates_of_an_uninterrupted_one(
+        self, tmp_path, monkeypatch, stop_after,
+    ):
+        # The final save of train() writes the tiny modules: skipped
+        monkeypatch.setattr(stage1_trainer, "save_flashlips_encoder", lambda *a, **k: None)
+        monkeypatch.setattr(stage1_trainer, "save_visual_editor", lambda *a, **k: None)
+        uninterrupted, _ = self._run(self._trainer(tmp_path / "a"))
+        assert uninterrupted[0] < uninterrupted[1] == pytest.approx(self.LR)  # warmup
+        assert uninterrupted[self.EPOCHS - 1] < uninterrupted[2]               # cosine
+
+        first, saved = self._run(self._trainer(tmp_path / "b"), stop_after=stop_after)
+        resumed_trainer = self._trainer(tmp_path / "b", optimizer_state=saved['optimizer'])
+        resumed_trainer.restore_schedule(saved['extra_state'])
+        resumed, _ = self._run(resumed_trainer, start_epoch=stop_after + 1)
+
+        assert {**first, **resumed} == pytest.approx(uninterrupted)
+
+    def test_save_checkpoint_stores_the_schedule(self, tmp_path, monkeypatch):
+        trainer = self._trainer(tmp_path)
+        stored = []
+        record = lambda *args, extra_state=None, **kwargs: stored.append(extra_state)
+        monkeypatch.setattr(stage1_trainer, "save_flashlips_encoder", record)
+        monkeypatch.setattr(stage1_trainer, "save_visual_editor", record)
+        trainer.save_checkpoint(0, {'total': 1.0}, is_best=False)
+        assert stored and all(
+            s['scheduler_state'] == trainer.scheduler.state_dict() and s['base_lrs'] == [self.LR]
+            for s in stored
+        )
+
+    def test_a_checkpoint_without_the_schedule_raises(self, tmp_path):
+        with pytest.raises(KeyError, match="learning-rate schedule"):
+            self._trainer(tmp_path).restore_schedule({'best_val_loss': 1.0})
 
 
 # ---------------------------------------------------------------------------

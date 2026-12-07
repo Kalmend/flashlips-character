@@ -346,18 +346,6 @@ Examples:
     if stats_dict:
         display_results(stats_dict)
     
-    # Select reference pool
-    if not args.skip_references:
-        console.print(f"\n[bold]Selecting reference pool ({args.n_references} frames)...[/bold]")
-        try:
-            refs = pipeline.select_reference_pool(
-                n_references=args.n_references,
-                method=args.reference_method,
-            )
-            console.print(f"[green]Selected {len(refs)} reference frames[/green]")
-        except Exception as e:
-            console.print(f"[red]Error selecting references: {e}[/red]")
-    
     # Create splits
     if not args.skip_splits:
         console.print(f"\n[bold]Creating train/val/test splits...[/bold]")
@@ -381,6 +369,18 @@ Examples:
             if args.verbose:
                 console.print_exception()
     
+    # Select reference pool (from the Stage 1 training split)
+    if not args.skip_references:
+        console.print(f"\n[bold]Selecting reference pool ({args.n_references} frames)...[/bold]")
+        try:
+            refs = pipeline.select_reference_pool(
+                n_references=args.n_references,
+                method=args.reference_method,
+            )
+            console.print(f"[green]Selected {len(refs)} reference frames[/green]")
+        except Exception as e:
+            console.print(f"[red]Error selecting references: {e}[/red]")
+
     # Save metadata
     console.print(f"\n[bold]Saving metadata...[/bold]")
     try:

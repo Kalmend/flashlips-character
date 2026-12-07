@@ -13,6 +13,7 @@ import numpy as np
 import torch
 
 from ..data.config import CONFIG as PIPELINE_CONFIG
+from ..models.config import VISUAL_EDITOR_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +164,7 @@ class MaskGenerator:
         # Check minimum area threshold (τ_lips from FlashLips)
         # Return zeros if below threshold - loss function handles this
         mask_area = mask.sum()
-        if mask_area < PIPELINE_CONFIG.MIN_LIPS_MASK_AREA:
+        if mask_area < VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
             return torch.zeros((1, self.height, self.width), dtype=torch.float32)
         
         return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)

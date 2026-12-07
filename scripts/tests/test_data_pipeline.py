@@ -282,8 +282,56 @@ class TestReferenceSelection:
 
 
 # =============================================================================
+# Unit Tests: Landmark indices (InsightFace 106-point)
+# =============================================================================
+
+_PUBLIC_FACES = Path(__file__).parent / "data" / "insightface_106_landmarks.json"
+
+
+def _public_face_landmarks():
+    """{name: (106, 2)} landmarks of public faces in 256x256 crops (see the file's 'source')."""
+    faces = json.loads(_PUBLIC_FACES.read_text())["landmarks"]
+    return {name: np.array(points) for name, points in faces.items()}
+
+
+class TestLandmarkIndices:
+    """The config's eye, nose and lip indices name those points on real faces."""
+
+    @pytest.mark.parametrize("name", sorted(_public_face_landmarks()))
+    def test_eye_corners_lie_above_the_nose_tip_above_the_mouth(self, name):
+        lm = _public_face_landmarks()[name]
+        left_eye, right_eye = lm[CONFIG.LEFT_EYE_OUTER_IDX], lm[CONFIG.RIGHT_EYE_OUTER_IDX]
+        nose, mouth = lm[CONFIG.NOSE_TIP_IDX], lm[CONFIG.MOUTH_ALL_START:CONFIG.MOUTH_ALL_END]
+        # y grows downwards
+        assert max(left_eye[1], right_eye[1]) < nose[1] < mouth[:, 1].min()
+        assert left_eye[0] < nose[0] < right_eye[0]
+        for idx in (CONFIG.LEFT_EYE_OUTER_IDX, CONFIG.RIGHT_EYE_OUTER_IDX, CONFIG.NOSE_TIP_IDX):
+            assert not CONFIG.MOUTH_ALL_START <= idx < CONFIG.MOUTH_ALL_END
+
+    @pytest.mark.parametrize("name", sorted(_public_face_landmarks()))
+    def test_the_lip_centres_are_mouth_points_upper_above_lower(self, name):
+        lm = _public_face_landmarks()[name]
+        for idx in (CONFIG.UPPER_LIP_CENTER_IDX, CONFIG.LOWER_LIP_CENTER_IDX):
+            assert CONFIG.MOUTH_ALL_START <= idx < CONFIG.MOUTH_ALL_END
+        assert lm[CONFIG.UPPER_LIP_CENTER_IDX][1] < lm[CONFIG.LOWER_LIP_CENTER_IDX][1]
+
+    def test_analyze_reference_diversity_runs(self):
+        from flash_lips.scripts.preprocessing.reference_selection import analyze_reference_diversity
+
+        landmarks = np.stack(list(_public_face_landmarks().values()))
+        analysis = analyze_reference_diversity(landmarks, list(range(len(landmarks))))
+        assert analysis["n_selected"] == len(landmarks)
+        assert all(np.isfinite(v) for k, v in analysis.items() if k != "n_selected")
+        assert analysis["mouth_openness_range"] > 0
+
+
+# =============================================================================
 # Unit Tests: Train/Val/Test Splits
 # =============================================================================
+
+# Two minutes at the target frame rate: enough segments for val, test and training
+_SPLIT_FRAMES = int(120 * CONFIG.DEFAULT_TARGET_FPS)
+
 
 class TestTrainValSplit:
     """Tests for train/val/test split functionality."""
@@ -296,7 +344,7 @@ class TestTrainValSplit:
             character_name="test",
             output_dir=temp_dir
         )
-        pipeline._frame_count = 100
+        pipeline._frame_count = _SPLIT_FRAMES
         
         train, val, test = pipeline.create_train_val_split(
             val_ratio=0.1, 
@@ -313,24 +361,80 @@ class TestTrainValSplit:
         assert len(val_set & test_set) == 0
     
     def test_split_coverage(self, temp_dir):
-        """Test that all frames are in exactly one split."""
+        """Every frame is in one split, except the frames in the gaps around val and test."""
         from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
         
         pipeline = CharacterDataPipeline(
             character_name="test",
             output_dir=temp_dir
         )
-        pipeline._frame_count = 100
+        pipeline._frame_count = _SPLIT_FRAMES
         
         train, val, test = pipeline.create_train_val_split(
             val_ratio=0.1,
             test_ratio=0.05
         )
         
-        all_indices = set(train) | set(val) | set(test)
-        expected_indices = set(range(100))
-        
-        assert all_indices == expected_indices
+        gap = round(CONFIG.SPLIT_GAP_SECONDS * pipeline.target_fps)
+        held_out = np.array(sorted(set(val) | set(test)))
+        in_no_split = set(range(_SPLIT_FRAMES)) - set(train) - set(val) - set(test)
+        near = {f for f in range(_SPLIT_FRAMES) if np.abs(held_out - f).min() < gap} - set(held_out)
+        assert in_no_split == near
+        assert len(val) == pytest.approx(0.1 * _SPLIT_FRAMES, rel=0.5)
+        assert len(test) == pytest.approx(0.05 * _SPLIT_FRAMES, rel=0.5)
+
+    def test_no_training_frame_within_the_gap_of_a_val_or_test_frame(self, temp_dir):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
+
+        pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
+        pipeline._frame_count = _SPLIT_FRAMES
+        train, val, test = pipeline.create_train_val_split()
+
+        gap = round(CONFIG.SPLIT_GAP_SECONDS * pipeline.target_fps)
+        train = np.array(train)
+        for frame in val + test:
+            assert np.abs(train - frame).min() >= gap
+        # The split files hold the same frames
+        written = (pipeline.splits_dir / "train.txt").read_text().split()
+        assert [int(f) for f in written] == train.tolist()
+
+    def test_val_and_test_are_whole_segments(self, temp_dir):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
+
+        pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
+        pipeline._frame_count = _SPLIT_FRAMES
+        _, val, test = pipeline.create_train_val_split()
+
+        segment = round(CONFIG.SPLIT_SEGMENT_SECONDS * pipeline.target_fps)
+        for split in (val, test):
+            starts = sorted({f // segment for f in split})
+            assert sorted(split) == [f for s in starts for f in range(s * segment, (s + 1) * segment)]
+
+    def test_too_few_frames_raise(self, temp_dir):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
+
+        pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
+        pipeline._frame_count = 2 * round(CONFIG.SPLIT_SEGMENT_SECONDS * pipeline.target_fps)
+        with pytest.raises(ValueError, match="too few"):
+            pipeline.create_train_val_split()
+
+    def test_reference_pool_comes_from_the_training_split(self, temp_dir, sample_landmarks):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import CharacterDataPipeline
+
+        pipeline = CharacterDataPipeline(character_name="test", output_dir=temp_dir)
+        rng = np.random.default_rng(0)
+        landmarks = np.tile(sample_landmarks, (_SPLIT_FRAMES, 1, 1))
+        np.save(pipeline.landmarks_dir / "landmarks.npy", landmarks + rng.standard_normal(landmarks.shape))
+        with pytest.raises(FileNotFoundError, match="create_train_val_split"):
+            pipeline.select_reference_pool(n_references=20)
+
+        pipeline._frame_count = _SPLIT_FRAMES
+        train, _, _ = pipeline.create_train_val_split()
+        references = pipeline.select_reference_pool(n_references=20)
+        assert len(references) == 20
+        assert set(references) <= set(train)
+        written = (pipeline.reference_dir / "reference_indices.txt").read_text().split()
+        assert [int(r) for r in written] == references
     
     def test_split_deterministic_with_seed(self, temp_dir):
         """Test that splits are deterministic with same seed."""
@@ -341,13 +445,13 @@ class TestTrainValSplit:
             character_name="test1",
             output_dir=temp_dir
         )
-        pipeline1._frame_count = 100
+        pipeline1._frame_count = _SPLIT_FRAMES
         
         pipeline2 = CharacterDataPipeline(
             character_name="test2", 
             output_dir=temp_dir
         )
-        pipeline2._frame_count = 100
+        pipeline2._frame_count = _SPLIT_FRAMES
         
         # Same seed should give same splits
         train1, val1, test1 = pipeline1.create_train_val_split(random_seed=42)

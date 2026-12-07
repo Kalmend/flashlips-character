@@ -25,6 +25,7 @@ _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 # Import directly to avoid heavy diffusers dependency chain
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG
 
 
 def create_mask_generator(image_size, landmarks):
@@ -156,7 +157,7 @@ def create_comparison_view(
     cv2.putText(view_mouth, f"Area: {mouth_area:.0f}px", (5, h - 10), font, font_scale, (0, 0, 255), thickness)
     
     cv2.putText(view_lips, "Lips Mask", (5, 20), font, font_scale, (0, 255, 0), thickness)
-    lips_valid = "valid" if lips_area >= PIPELINE_CONFIG.MIN_LIPS_MASK_AREA else "INVALID (too small)"
+    lips_valid = "valid" if lips_area >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD else "INVALID (too small)"
     cv2.putText(view_lips, f"Area: {lips_area:.0f}px ({lips_valid})", (5, h - 10), font, font_scale, (255, 100, 0), thickness)
     
     cv2.putText(view_both, "Both Masks", (5, 20), font, font_scale, (0, 255, 0), thickness)
@@ -197,7 +198,7 @@ class MaskViewer:
         print(f"\nConfig:")
         print(f"  Mouth dilation: kernel={PIPELINE_CONFIG.MASK_DILATION_KERNEL_SIZE}, iterations={PIPELINE_CONFIG.MASK_DILATION_ITERATIONS}")
         print(f"  Lips dilation: kernel={PIPELINE_CONFIG.LIPS_MASK_DILATION_KERNEL_SIZE}, iterations={PIPELINE_CONFIG.LIPS_MASK_DILATION_ITERATIONS}")
-        print(f"  Min lips area (τ_lips): {PIPELINE_CONFIG.MIN_LIPS_MASK_AREA}px")
+        print(f"  Min lips area (τ_lips): {VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD}px")
         print(f"\nControls:")
         print("  n/SPACE - Next random sample")
         print("  p/BACKSPACE - Previous sample")

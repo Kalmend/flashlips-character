@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | |
 | **Estimate** | Half a day |
-| **Status** | Open |
+| **Status** | Done (2026-12-07); one related term open for Oliver |
 
 ## Motivation
 
@@ -33,4 +33,23 @@ The README says the Stage 1 loss implements Eq. 9 with its weights exactly. Thre
 
 ## Done when
 
-- [ ] Both tests pass; one τ remains.
+- [x] Both tests pass; one τ remains.
+
+## What was done
+
+- `scripts/training/losses.py`. In `forward` and `compute_cross_recon_losses`:
+  - **Masked pixel terms:** `l1_pixel_masked` and `l1_pixel_lips` divide by the mask's support times the channel count (3). They are now a per-element mean at their stated weight, as the paper's MAE_w defines it (§3: Ω_w is the support after masking). Before, they were 3× their weight.
+  - **Lips term per sample:** each sample's lips MAE_w counts when that sample's lips area is at least τ_lips. The term is the mean over the samples where it applies, and 0 when none does. It is computed without a Python branch on a GPU value, which also removes the device synchronisation DP-02 measured at `losses.py:388`.
+- **One τ:** `VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD = 200`, and `PIPELINE_CONFIG.MIN_LIPS_MASK_AREA` is removed. `MaskGenerator.create_lips_mask` and `manual_test_masks.py` read the one value.
+  - 200 is the value `MaskGenerator` already applied to each sample: it returned an empty lips mask below it.
+  - So training's effective threshold is unchanged, and this ticket's item 2 overstated the effect. Samples with barely visible lips already contributed nothing.
+  - What changes is the weighting: a mean per sample instead of one mean over all the batch's lips pixels.
+- Tests in `test_visual_editor.py`:
+  - with an error of 1 inside the masks, each pixel term equals its weight, in self- and cross-reconstruction;
+  - in a batch with one lips area above τ and one below, the term is the first sample's alone, and it is 0 with none above.
+- Effect on training: the two pixel terms weigh a third of what they did against the perceptual terms.
+- **Open for Oliver** (not in this ticket):
+  - The latent masked terms have the same pattern: `l1_latent_masked` in both methods, and cross-reconstruction's `l1_latent` over the inverted mask.
+  - They sum over the 4 latent channels and divide by the mask's pixel count, so they are 4× their stated weight of 0.1. By the paper's MAE_w they are wrong too.
+  - Options: (a) the same fix, which cuts their effective weight by 4; (b) keep them, and say so in the README.
+  - Until then, the README's "all weights implemented exactly" is still not true for them.

@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [EX-10](../../../experiments/tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) (the reference pool) |
 | **Estimate** | Half a day |
-| **Status** | Open |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -28,4 +28,20 @@
 
 ## Done when
 
-- [ ] Both tests pass; the indices are drawn on a face and checked by eye once.
+- [x] Both tests pass; the indices are drawn on a face and checked by eye once.
+
+## What was done
+
+- `scripts/data/config.py`: the indices, read from InsightFace's 106-point layout drawn on public faces:
+  - `LEFT_EYE_OUTER_IDX = 35` and `RIGHT_EYE_OUTER_IDX = 93`, the outer corners of the eyes on the image's left and right;
+  - `NOSE_TIP_IDX = 86`;
+  - `UPPER_LIP_CENTER_IDX = 62` and `LOWER_LIP_CENTER_IDX = 60`, the centres of the lips' inner edges.
+  - The old indices, 60, 72 and 54, were two mouth points and the top of the nose bridge.
+- `UPPER_LIP_CENTER_IDX` was defined rather than removed: `analyze_reference_diversity` uses it for mouth openness. Its only caller is the module's demo.
+- Checked by eye on E01's faces: skimage's astronaut, and the faces of insightface's `t1.jpg`. The drawings are in `output/bug09/` (gitignored): `idx_astronaut.png` and `idx_t1_1.png`.
+- The landmarks of those six public faces are in `scripts/tests/data/insightface_106_landmarks.json`, with their source.
+- Tests in `test_data_pipeline.py::TestLandmarkIndices`:
+  - on each face, the eye corners lie above the nose tip, which lies above every mouth point, and the nose lies between the eyes;
+  - the lip centres are mouth points, upper above lower;
+  - `analyze_reference_diversity` runs.
+- Effect: reference selection now normalises the landmarks by the distance between the outer eye corners. Every character's reference pool has to be selected again; the commands are under BUG-07.

@@ -256,7 +256,8 @@ class Stage1Trainer:
         self.best_val_loss = float('inf')
         self.best_ema_val_loss = float('inf')
         
-        # Store base learning rates for warmup
+        # Base learning rates of the warmup and the cosine (restore_schedule replaces
+        # them on resume: the optimizer's rates are decayed by then)
         self.base_lrs = [param_group['lr'] for param_group in optimizer.param_groups]
         
         logger.info(
@@ -333,6 +334,26 @@ class Stage1Trainer:
             update(self.ema_lips_encoder, self.lips_encoder)
             update(self.ema_visual_editor, self.visual_editor)
     
+    def restore_schedule(self, extra_state: Dict) -> None:
+        """Continue the learning-rate schedule of the run a checkpoint comes from: its
+        warmup base rates and its cosine scheduler's state (save_checkpoint stores both).
+
+        Args:
+            extra_state: The checkpoint's extra_state.
+
+        Raises:
+            KeyError: the checkpoint holds no schedule state, so the run could not
+                continue on the schedule its config asks for.
+        """
+        missing = [key for key in ('scheduler_state', 'base_lrs') if key not in extra_state]
+        if missing:
+            raise KeyError(
+                f"The checkpoint has no {missing}: a resumed run could not follow its "
+                "learning-rate schedule. Start a new run instead of resuming this one."
+            )
+        self.scheduler.load_state_dict(extra_state['scheduler_state'])
+        self.base_lrs = list(extra_state['base_lrs'])
+
     def _apply_warmup_lr(self, epoch: int):
         """
         Apply learning rate warmup.
@@ -654,6 +675,9 @@ class Stage1Trainer:
             'best_ema_val_loss': self.best_ema_val_loss,
             'use_ema': self.use_ema,
             'gradient_accumulation_steps': self.gradient_accumulation_steps,
+            # The learning-rate schedule, for resume (restore_schedule)
+            'scheduler_state': self.scheduler.state_dict(),
+            'base_lrs': list(self.base_lrs),
         }
         ema_extra_state = {**extra_state, 'val_losses': ema_val_losses}
         
@@ -914,6 +938,7 @@ class Stage1Trainer:
         extra_state = visual_editor_ckpt.metadata.get('extra_state', {})
         trainer.best_val_loss = extra_state.get('best_val_loss', float('inf'))
         trainer.best_ema_val_loss = extra_state.get('best_ema_val_loss', float('inf'))
+        trainer.restore_schedule(extra_state)
 
         logger.info(
             f"Resumed from epoch {trainer.current_epoch}, "

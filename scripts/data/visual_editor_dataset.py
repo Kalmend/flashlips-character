@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 import torch
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, get_worker_info
 
 from .config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
 
@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 # Seed of the reference and flip draws
 DEFAULT_RNG_SEED = 42
+
+# The split that is augmented: random reference and flip per sample
+_TRAIN_SPLIT = Path(FILES.TRAIN_SPLIT).stem
 
 
 def blendshape_flip_order(names: Sequence[str]) -> np.ndarray:
@@ -67,23 +70,32 @@ class VisualEditorDataset(Dataset):
     trained per-frame). Each item contains:
         target          full face crop (3, 256, 256) in [0, 1]
         target_masked   same crop with mouth region zeroed
-        reference       a random reference frame from the same character
+        reference       a reference frame from the character's reference pool
         mouth_mask      lower-face binary mask (1, 256, 256)
         reference_mask  mouth mask for the reference frame
         lips_mask       tight lips mask for L_lips loss; zeros if unavailable
         blendshapes     52-D MediaPipe ARKit coefficients for this frame
         frame_idx       integer index of this frame in the character data
 
-    Random horizontal flip (p=0.5) is applied consistently to all spatial
-    tensors per FlashLips Appendix A.1. A flipped sample's blendshapes swap their
-    left/right pairs, and its pre-computed latents are the stored latents of the
-    flipped images.
+    On the training split, each sample draws its reference from the pool and a
+    horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
+    tensors. A flipped sample's blendshapes swap their left/right pairs, and its
+    pre-computed latents are the stored latents of the flipped images.
+
+    The other splits are not augmented: no flip, and each frame's reference is
+    drawn once from rng_seed, so every pass returns the same samples whatever the
+    number of DataLoader workers.
+
+    Each DataLoader worker draws from its own RNG, seeded from the worker's torch
+    seed and rng_seed: workers and ranks draw different sequences, and a run is
+    reproducible from its torch seed and rng_seed. Outside a worker the draws come
+    from a RandomState seeded with rng_seed.
 
     Args:
         character_name: Directory name under data_root.
         data_root:       Root directory containing character subdirectories.
         split:           "train", "val", or "test".
-        rng_seed:        Seed for deterministic reference selection per worker.
+        rng_seed:        Seed of the reference and flip draws.
     """
 
     def __init__(
@@ -98,10 +110,10 @@ class VisualEditorDataset(Dataset):
         self.data_dir = Path(data_root) / character_name
         self.split = split
 
-        # Deterministic reference selection (per-worker RNG created in __init__,
-        # not reset across workers — each worker gets the same seed but advances
-        # independently after the first call, which is fine for training diversity).
+        self.augment = split == _TRAIN_SPLIT
+        self.rng_seed = rng_seed
         self.rng = np.random.RandomState(rng_seed)
+        self._rng_worker_seed = None  # torch seed of the worker self.rng was seeded for
 
         # --- Split indices ---
         split_file = self.data_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / f"{split}.txt"
@@ -197,6 +209,11 @@ class VisualEditorDataset(Dataset):
             )
         with open(ref_file) as f:
             self.ref_indices = [int(line.strip()) for line in f]
+        # Unaugmented splits: one reference per frame, drawn once
+        self._fixed_ref_indices = [
+            self.ref_indices[i] for i in
+            np.random.RandomState(rng_seed).randint(0, len(self.ref_indices), len(self.frame_indices))
+        ]
 
         logger.info(
             f"VisualEditorDataset: {len(self.frame_indices)} {split} frames, "
@@ -241,6 +258,15 @@ class VisualEditorDataset(Dataset):
                 True: (load(self._latents_full_flipped_file), load(self._latents_masked_flipped_file)),
             }
 
+    def _draws(self) -> np.random.RandomState:
+        """The RNG of the reference and flip draws; reseeded once in each DataLoader worker."""
+        info = get_worker_info()
+        if info is not None and self._rng_worker_seed != info.seed:
+            seed = np.random.SeedSequence([info.seed, self.rng_seed]).generate_state(4)
+            self.rng = np.random.RandomState(seed)
+            self._rng_worker_seed = info.seed
+        return self.rng
+
     def _load_frame(self, idx: int) -> torch.Tensor:
         """Load PNG frame and return (3, H, W) tensor in [0, 1]."""
         frame_path = self.data_dir / "frames" / f"{idx:06d}.png"
@@ -261,7 +287,10 @@ class VisualEditorDataset(Dataset):
         mouth_mask = self.mask_generator.create_mouth_mask(frame_idx)
         target_masked = target * (1.0 - mouth_mask)
 
-        ref_idx = self.ref_indices[self.rng.randint(0, len(self.ref_indices))]
+        if self.augment:
+            ref_idx = self.ref_indices[self._draws().randint(0, len(self.ref_indices))]
+        else:
+            ref_idx = self._fixed_ref_indices[idx]
         reference = self._load_frame(ref_idx)
         reference_mask = self.mask_generator.create_mouth_mask(ref_idx)
 
@@ -270,7 +299,7 @@ class VisualEditorDataset(Dataset):
         # Horizontal flip — FlashLips Appendix A.1: p=0.5.
         # All spatial tensors must flip together; the blendshapes swap left and right.
         blendshapes = self._blendshapes[frame_idx]
-        flipped = self.rng.rand() < 0.5
+        flipped = self.augment and self._draws().rand() < 0.5
         if flipped:
             target = torch.flip(target, dims=[-1])
             target_masked = torch.flip(target_masked, dims=[-1])

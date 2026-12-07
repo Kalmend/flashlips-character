@@ -285,6 +285,11 @@ class VisualEditorLoss(nn.Module):
             + 50  * L_VGG
             + 5   * L_VGGFace
     
+    The masked pixel terms are per-element means over the mask's support (pixels times
+    colour channels), so each enters at its stated weight. The lips term is applied per
+    sample (Eq. 6): to the samples whose lips area is at least τ_lips
+    (VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD), averaged over those samples.
+    
     Args:
         use_vgg: Whether to include VGG perceptual loss (default: True)
         use_vggface: Whether to include VGGFace identity loss (default: True)
@@ -320,6 +325,28 @@ class VisualEditorLoss(nn.Module):
         logger.info(
             f"VisualEditorLoss initialized: VGG={use_vgg}, VGGFace={use_vggface}"
         )
+
+    @staticmethod
+    def _l1_pixel_masked(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """MAE_w over the batch: |pred - target| inside the (B, 1, H, W) mask, divided by
+        the number of masked elements (pixels times channels)."""
+        support = (mask.sum() * pred.shape[1]).clamp(min=1)
+        return ((pred - target).abs() * mask).sum() / support
+
+    @staticmethod
+    def _l1_pixel_lips(
+        pred: torch.Tensor, target: torch.Tensor, lips_mask: Optional[torch.Tensor],
+    ) -> torch.Tensor:
+        """Eq. 6 per sample: the MAE_w of each sample whose lips area is at least
+        τ_lips, averaged over those samples; 0 when there is no lips mask or no sample
+        qualifies."""
+        if lips_mask is None:
+            return torch.tensor(0.0, device=pred.device)
+        area = lips_mask.flatten(1).sum(1)                                     # (B,)
+        applies = (area >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD).float()  # (B,)
+        error = ((pred - target).abs() * lips_mask).flatten(1).sum(1)
+        per_sample = error / (area * pred.shape[1]).clamp(min=1)
+        return (per_sample * applies).sum() / applies.sum().clamp(min=1)
     
     def forward(
         self,
@@ -373,27 +400,16 @@ class VisualEditorLoss(nn.Module):
         )
         
         # L1 on masked pixel region
-        # MAE_w formula: divide by mask support, not total elements  
-        mask_support_pixel = mouth_mask.sum().clamp(min=1)
         losses['l1_pixel_masked'] = (
-            ((pred - target).abs() * mouth_mask).sum() / mask_support_pixel
+            self._l1_pixel_masked(pred, target, mouth_mask)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
         )
         
-        # L1 on lips region (FlashLips Equation 6)
-        # Only apply when lips_mask is provided and area ≥ τ_lips (threshold)
-        if lips_mask is not None:
-            lips_support = lips_mask.sum()
-            # Indicator function: 1{|Ω_lips| ≥ τ_lips}
-            if lips_support >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
-                losses['l1_pixel_lips'] = (
-                    ((pred - target).abs() * lips_mask).sum() / lips_support.clamp(min=1)
-                    * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
-                )
-            else:
-                losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
-        else:
-            losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+        # L1 on lips region (FlashLips Equation 6), per sample
+        losses['l1_pixel_lips'] = (
+            self._l1_pixel_lips(pred, target, lips_mask)
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
+        )
         
         # VGG perceptual loss
         if self.use_vgg:
@@ -470,26 +486,16 @@ class VisualEditorLoss(nn.Module):
         )
 
         # Pixel L1 — mouth region → mouth_source
-        mask_support_pixel = mouth_mask.sum().clamp(min=1)
         losses['l1_pixel_masked'] = (
-            ((pred - mouth_source).abs() * mouth_mask).sum()
-            / mask_support_pixel
+            self._l1_pixel_masked(pred, mouth_source, mouth_mask)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
         )
 
-        # Pixel L1 — tight lips region → mouth_source
-        if lips_mask is not None:
-            lips_support = lips_mask.sum()
-            if lips_support >= VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
-                losses['l1_pixel_lips'] = (
-                    ((pred - mouth_source).abs() * lips_mask).sum()
-                    / lips_support.clamp(min=1)
-                    * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
-                )
-            else:
-                losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
-        else:
-            losses['l1_pixel_lips'] = torch.tensor(0.0, device=pred.device)
+        # Pixel L1 — tight lips region → mouth_source, per sample
+        losses['l1_pixel_lips'] = (
+            self._l1_pixel_lips(pred, mouth_source, lips_mask)
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_LIPS
+        )
 
         # Perceptual losses — full image vs identity_source.
         if self.use_vgg:

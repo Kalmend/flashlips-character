@@ -23,13 +23,13 @@ class PipelineConfig:
     N_LANDMARKS: int = 106       # Active landmark format
     N_LANDMARKS_5: int = 5       # Used for face alignment
     
-    # Eye indices for 106-point landmarks (used for normalization)
-    # InsightFace 106-point format
-    LEFT_EYE_OUTER_IDX: int = 60   # Left eye outer corner
-    RIGHT_EYE_OUTER_IDX: int = 72  # Right eye outer corner
-    
-    # Nose tip for 106-point landmarks
-    NOSE_TIP_IDX: int = 54
+    # Eye, nose and lip points of InsightFace's 106-point format, drawn on public faces
+    # and checked by eye (scripts/tests/data/insightface_106_landmarks.json)
+    LEFT_EYE_OUTER_IDX: int = 35   # outer corner of the eye on the image's left
+    RIGHT_EYE_OUTER_IDX: int = 93  # outer corner of the eye on the image's right
+    NOSE_TIP_IDX: int = 86
+    UPPER_LIP_CENTER_IDX: int = 62  # centre of the upper lip's inner edge
+    LOWER_LIP_CENTER_IDX: int = 60  # centre of the lower lip's inner edge
     
     # Mouth region landmarks for 106-point format (InsightFace)
     # Visually verified from test_character data: indices 52-71 cover the full mouth
@@ -75,15 +75,19 @@ class PipelineConfig:
     MASK_VERTICAL_OFFSET: int = 0 # Pixels to shift mask vertically (0 = no shift)
     
     # Lips mask (tighter than mouth mask, for L_lips loss per FlashLips paper)
-    # Uses same landmarks but with minimal dilation for precise lip coverage
+    # Uses same landmarks but with minimal dilation for precise lip coverage; its
+    # minimum area τ_lips is VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD
     LIPS_MASK_DILATION_KERNEL_SIZE: int = 5   # Smaller kernel for tight lips mask
     LIPS_MASK_DILATION_ITERATIONS: int = 3     # Minimal dilation
-    MIN_LIPS_MASK_AREA: int = 200  # τ_lips threshold - minimum valid lips mask area (pixels)
     
-    # Train/val/test splits
+    # Train/val/test splits (Stage 1): whole segments of consecutive frames go to val
+    # and test, and no training frame lies within SPLIT_GAP_SECONDS of a val or test
+    # frame, so validation is not a near-copy of a neighbouring training frame
     DEFAULT_VAL_RATIO: float = 0.1
     DEFAULT_TEST_RATIO: float = 0.05
     DEFAULT_RANDOM_SEED: int = 42
+    SPLIT_SEGMENT_SECONDS: float = 5.0
+    SPLIT_GAP_SECONDS: float = 1.0
     
     # ===== Audio Quality Detection (Stage 2) =====
     # WebRTC VAD settings (production-grade voice activity detection)

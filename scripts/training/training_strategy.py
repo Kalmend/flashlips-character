@@ -12,6 +12,9 @@ Self-reconstruction with optional reference mouth corruption (paper §3.1.1 + Ap
     This makes the reference mouth an unreliable signal, forcing the model to use
     z_lips as the authoritative source of mouth shape. sigma_max=0 or probability=0
     disables corruption entirely, giving pure self-reconstruction (paper default).
+
+Both augmentations are random, so validation (compute_validation_losses) runs without
+them: the same model gives the same validation loss on every pass.
 """
 
 import logging
@@ -152,6 +155,7 @@ class TrainingStrategy(ABC):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
+        augment: bool = True,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
@@ -175,6 +179,8 @@ class TrainingStrategy(ABC):
             z_ref:           Pre-computed VAE latent of ref_frame.
             z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_mask), the
                              editor input of cross-reconstruction.
+            augment:         Apply the strategy's random augmentations (ColorJitter on the
+                             z_lips source, reference-mouth blur). Off for validation.
 
         Returns:
             Dictionary of losses including 'total'.
@@ -182,13 +188,13 @@ class TrainingStrategy(ABC):
         pass
 
     def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
-        """Losses of one validation batch (same arguments as compute_losses).
+        """Losses of one validation batch (same arguments as compute_losses, without augment).
 
         A validation pass must measure the same thing in every epoch, so that the
         best checkpoint is chosen by comparing like with like. For a single strategy
-        that is its training loss.
+        that is its training loss without the random augmentations.
         """
-        return self.compute_losses(**kwargs)
+        return self.compute_losses(**kwargs, augment=False)
 
     @abstractmethod
     def get_description(self) -> str:
@@ -262,11 +268,13 @@ class SelfReconStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
+        augment: bool = True,
     ) -> Dict[str, torch.Tensor]:
         # ColorJitter applied to GT before extracting z_lips (FlashLips Appendix A.1):
         # breaks any z_lips→colour association. Loss compares against ORIGINAL gt_frame.
         gt_for_lips = apply_color_jitter(
-            gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
+            gt_frame, self.color_jitter if augment else None,
+            VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY,
         )
 
         if blendshapes is None:
@@ -287,7 +295,7 @@ class SelfReconStrategy(TrainingStrategy):
             # Optionally corrupt reference mouth before ref_proj sees it.
             # Pre-computed z_ref is for the clean reference — cannot be used
             # when corruption is applied, so we re-encode the corrupted version.
-            if self.sigma_max > 0 and torch.rand(1).item() < self.corrupt_probability:
+            if augment and self.sigma_max > 0 and torch.rand(1).item() < self.corrupt_probability:
                 sigma = torch.empty(1).uniform_(0, self.sigma_max).item()
                 ref_for_proj = corrupt_reference_mouth(ref_frame, ref_mask, sigma)
                 z_ref_for_proj = visual_editor.encode(ref_for_proj, deterministic=True)
@@ -354,9 +362,11 @@ class CrossReconStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
+        augment: bool = True,
     ) -> Dict[str, torch.Tensor]:
         gt_for_lips = apply_color_jitter(
-            gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
+            gt_frame, self.color_jitter if augment else None,
+            VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY,
         )
 
         if blendshapes is None:
@@ -456,6 +466,7 @@ class AlternatingStrategy(TrainingStrategy):
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
+        augment: bool = True,
     ) -> Dict[str, torch.Tensor]:
         kwargs = dict(
             batch_idx=batch_idx,
@@ -475,6 +486,7 @@ class AlternatingStrategy(TrainingStrategy):
             z_gt_masked=z_gt_masked,
             z_ref=z_ref,
             z_cross_input=z_cross_input,
+            augment=augment,
         )
 
         if epoch < self.warmup_epochs:
@@ -486,9 +498,10 @@ class AlternatingStrategy(TrainingStrategy):
         return self.cross_strategy.compute_losses(**kwargs)
 
     def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
-        """Both halves on every batch: 'self_*' and 'cross_*', and their mean unprefixed."""
-        self_losses = self.self_strategy.compute_losses(**kwargs)
-        cross_losses = self.cross_strategy.compute_losses(**kwargs)
+        """Both halves on every batch, without augmentation: 'self_*' and 'cross_*', and
+        their mean unprefixed."""
+        self_losses = self.self_strategy.compute_validation_losses(**kwargs)
+        cross_losses = self.cross_strategy.compute_validation_losses(**kwargs)
         losses = {key: (self_losses[key] + cross_losses[key]) / 2 for key in self_losses}
         losses.update({f"self_{key}": value for key, value in self_losses.items()})
         losses.update({f"cross_{key}": value for key, value in cross_losses.items()})

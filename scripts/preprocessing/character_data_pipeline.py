@@ -9,6 +9,7 @@ Usage:
     pipeline = CharacterDataPipeline(character_name="my_character")
     pipeline.process_video("path/to/video.mp4")
     pipeline.create_train_val_split()
+    pipeline.select_reference_pool()  # from the training split
 """
 
 import json
@@ -42,6 +43,55 @@ def _audio_failure(video_path: Path, error: object) -> RuntimeError:
         "mel spectrograms and no Stage 2 waveform. Check that the file has an audio track "
         "(ffprobe, or av.open(path).streams.audio in Python) and that PyAV is installed "
         "(pip install -r requirements.txt), then run prepare_character again with --clean."
+    )
+
+
+def segment_split(
+    n_frames: int,
+    segment_frames: int,
+    gap_frames: int,
+    val_ratio: float,
+    test_ratio: float,
+    random_seed: int,
+) -> Tuple[List[int], List[int], List[int]]:
+    """Split frames 0..n_frames-1 into (train, val, test) by segments of consecutive frames.
+
+    The frames are cut into segments of segment_frames (the last may be shorter). A
+    seeded draw gives round(ratio * n_segments) whole segments, at least one, to val
+    and to test. The rest is training, minus every frame closer than gap_frames to a
+    val or test frame: those frames belong to no split.
+
+    Raises:
+        ValueError: too few frames for at least one training segment besides val and test.
+    """
+    if segment_frames < 1 or gap_frames < 0:
+        raise ValueError(f"segment_frames must be >= 1 and gap_frames >= 0, got {segment_frames}, {gap_frames}")
+    n_segments = -(-n_frames // segment_frames)
+    n_val = max(1, round(val_ratio * n_segments)) if val_ratio > 0 else 0
+    n_test = max(1, round(test_ratio * n_segments)) if test_ratio > 0 else 0
+    if n_val + n_test >= n_segments:
+        raise ValueError(
+            f"{n_frames} frames make {n_segments} segments of {segment_frames}: too few for "
+            f"{n_val} val and {n_test} test segments and a training segment"
+        )
+    order = np.random.default_rng(random_seed).permutation(n_segments)
+    segment_of_frame = np.arange(n_frames) // segment_frames
+    val = np.isin(segment_of_frame, order[:n_val])
+    test = np.isin(segment_of_frame, order[n_val:n_val + n_test])
+    # Distance of every frame to the nearest val or test frame
+    frames = np.arange(n_frames)
+    held_out = np.flatnonzero(val | test)
+    train = np.ones(n_frames, dtype=bool)
+    if len(held_out):
+        pos = np.searchsorted(held_out, frames)
+        before = held_out[np.maximum(pos - 1, 0)]
+        after = held_out[np.minimum(pos, len(held_out) - 1)]
+        distance = np.minimum(np.abs(frames - before), np.abs(after - frames))
+        train = distance >= max(gap_frames, 1)
+    return (
+        np.flatnonzero(train).tolist(),
+        np.flatnonzero(val).tolist(),
+        np.flatnonzero(test).tolist(),
     )
 
 
@@ -632,7 +682,9 @@ class CharacterDataPipeline:
         method: str = CONFIG.DEFAULT_REFERENCE_METHOD,
     ) -> List[int]:
         """
-        Select diverse reference frames for Stage 1 conditioning.
+        Select diverse reference frames for Stage 1 conditioning, from the training
+        split only (create_train_val_split first), so that no validation or test frame
+        is ever a reference.
         
         Args:
             n_references: Number of reference frames to select
@@ -645,20 +697,32 @@ class CharacterDataPipeline:
         landmarks_path = self.landmarks_dir / FILES.LANDMARKS_FILE
         if not landmarks_path.exists():
             raise FileNotFoundError("No landmarks found. Process videos first.")
+        train_path = self.splits_dir / FILES.TRAIN_SPLIT
+        if not train_path.exists():
+            raise FileNotFoundError(
+                f"Training split not found: {train_path}. The reference pool comes from the "
+                "training split: run create_train_val_split() before select_reference_pool()."
+            )
+        train_indices = np.array([int(line) for line in train_path.read_text().split()])
         
         landmarks = np.load(landmarks_path)
-        logger.info(f"Loaded {len(landmarks)} landmarks for reference selection")
+        logger.info(
+            f"Selecting references among {len(train_indices)} training frames "
+            f"(of {len(landmarks)})"
+        )
         
         # Select diverse references
-        reference_indices = select_diverse_references(
-            landmarks,
-            n_references=min(n_references, len(landmarks)),
+        reference_indices = train_indices[select_diverse_references(
+            landmarks[train_indices],
+            n_references=min(n_references, len(train_indices)),
             method=method,
-        )
+        )].tolist()
         
         logger.info(f"Selected {len(reference_indices)} reference frames")
         
-        # Copy reference frames to reference_pool directory
+        # Copy reference frames to reference_pool directory, replacing an earlier pool
+        for old in self.reference_dir.glob("ref_*.png"):
+            old.unlink()
         for i, frame_idx in enumerate(reference_indices):
             src_path = self.frames_dir / FILES.FRAME_PATTERN.format(frame_idx)
             if src_path.exists():
@@ -678,28 +742,31 @@ class CharacterDataPipeline:
         val_ratio: float = CONFIG.DEFAULT_VAL_RATIO,
         test_ratio: float = CONFIG.DEFAULT_TEST_RATIO,
         random_seed: int = CONFIG.DEFAULT_RANDOM_SEED,
+        segment_seconds: float = CONFIG.SPLIT_SEGMENT_SECONDS,
+        gap_seconds: float = CONFIG.SPLIT_GAP_SECONDS,
     ) -> Tuple[List[int], List[int], List[int]]:
         """
-        Create train/val/test splits for Stage 1 (random shuffling).
+        Create train/val/test splits for Stage 1 by segments (segment_split).
         
-        This creates random splits suitable for Stage 1 Visual Editor training,
-        which doesn't require temporal continuity since each frame is reconstructed
-        independently.
+        Val and test are whole segments of segment_seconds of consecutive frames, and
+        the training frames closer than gap_seconds to them are left out, so a
+        validation frame has no near-identical neighbour in the training set. The
+        gap is counted in output frames at target_fps; frames without a face are
+        skipped in the output, so the gap in the source is at least as long.
         
         For Stage 2 Audio-to-Lips training, use create_stage2_splits() instead,
         which preserves temporal continuity.
         
         Args:
-            val_ratio: Fraction of data for validation
-            test_ratio: Fraction of data for testing
+            val_ratio: Fraction of segments for validation
+            test_ratio: Fraction of segments for testing
             random_seed: Random seed for reproducibility
+            segment_seconds: Length of a segment
+            gap_seconds: Minimum distance between a training frame and a val or test frame
             
         Returns:
             Tuple of (train_indices, val_indices, test_indices)
         """
-        # Use local RNG to avoid affecting global state
-        rng = np.random.default_rng(random_seed)
-        
         # Get total frame count
         n_frames = self._frame_count
         if n_frames == 0:
@@ -709,18 +776,14 @@ class CharacterDataPipeline:
         if n_frames == 0:
             raise ValueError("No frames found. Process videos first.")
         
-        # Create indices and shuffle with local RNG
-        all_indices = np.arange(n_frames)
-        rng.shuffle(all_indices)
-        
-        # Calculate split sizes
-        n_test = int(n_frames * test_ratio)
-        n_val = int(n_frames * val_ratio)
-        
-        # Split
-        test_indices = sorted(all_indices[:n_test].tolist())
-        val_indices = sorted(all_indices[n_test:n_test + n_val].tolist())
-        train_indices = sorted(all_indices[n_test + n_val:].tolist())
+        train_indices, val_indices, test_indices = segment_split(
+            n_frames,
+            segment_frames=max(1, round(segment_seconds * self.target_fps)),
+            gap_frames=round(gap_seconds * self.target_fps),
+            val_ratio=val_ratio,
+            test_ratio=test_ratio,
+            random_seed=random_seed,
+        )
         
         # Save splits
         split_files = [
@@ -735,7 +798,7 @@ class CharacterDataPipeline:
                     f.write(f"{idx}\n")
         
         logger.info(f"Split: train={len(train_indices)}, val={len(val_indices)}, "
-                    f"test={len(test_indices)}")
+                    f"test={len(test_indices)}, in the gaps={n_frames - len(train_indices) - len(val_indices) - len(test_indices)}")
         
         return train_indices, val_indices, test_indices
     
@@ -1145,13 +1208,13 @@ if __name__ == "__main__":
     print(f"  Failed: {stats.failed_frames}")
     print(f"  Success rate: {stats.success_rate:.1%}")
     
-    # Select references
-    refs = pipeline.select_reference_pool(n_references=50)
-    print(f"\nSelected {len(refs)} reference frames")
-    
     # Create splits
     train, val, test = pipeline.create_train_val_split()
     print(f"\nSplits: train={len(train)}, val={len(val)}, test={len(test)}")
+    
+    # Select references (from the training split)
+    refs = pipeline.select_reference_pool(n_references=50)
+    print(f"\nSelected {len(refs)} reference frames")
     
     # Save metadata
     pipeline.save_metadata()

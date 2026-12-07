@@ -102,12 +102,12 @@ class VisualEditorConfig:
     COLOR_JITTER_SATURATION: float = 3.2   # High saturation jitter per FlashLips
     COLOR_JITTER_HUE: float = 0.4
     
-    # Lips mask threshold (FlashLips Equation 6)
+    # Lips mask threshold τ_lips (FlashLips Equation 6)
     # ═══════════════════════════════════════════════════════════════════
-    # Lips loss only applied when valid lips mask found and area ≥ τ_lips
-    # Prevents gradient issues with tiny/invalid lip masks
+    # The lips loss applies to a sample only when its lips mask covers at least
+    # this many pixels; MaskGenerator returns an empty lips mask below it
     # ═══════════════════════════════════════════════════════════════════
-    LIPS_MASK_THRESHOLD: int = 100  # Minimum pixels for lips mask to be valid
+    LIPS_MASK_THRESHOLD: int = 200
 
     # Training strategy
     # Self-reconstruction with optional reference mouth corruption.

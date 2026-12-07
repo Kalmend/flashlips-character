@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | In progress (2026-12-07): group 1 fixed, two of its tickets wait on files outside the fix's scope |
+| **Status** | In progress (2026-12-07): groups 1 and 2 fixed; BUG-07 waits on the `prepare_character.py` patch |
 | **Source** | [AUDIT.md](../research/AUDIT.md) (RS-03) §1, §3 to §5, [DATASET.md](../research/DATASET.md) (RS-04) §2, [COHESION.md](../research/COHESION.md) (RS-05) §7 and DP-01's smoke runs, with the main session re-reading every claim filed here in the code |
 | **Owner** | Oliver |
 
@@ -39,11 +39,11 @@ then EX-01 and EX-02
 
 | Ticket | What | Estimate | Status |
 |---|---|---|---|
-| [BUG-07](tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) | Validation is neither fixed nor held out | 1 day | Open |
-| [BUG-08](tickets/BUG-08-the-loss-terms-differ-from-their-stated-weights/README.md) | The pixel loss terms differ from their stated weights and threshold | Half a day | Open |
-| [BUG-09](tickets/BUG-09-wrong-landmark-indices-for-eyes-and-nose/README.md) | Wrong landmark indices for the eyes and nose, and an undefined one | Half a day | Open |
-| [BUG-10](tickets/BUG-10-resume-restarts-the-learning-rate-schedule/README.md) | Resuming restarts the learning-rate schedule from a decayed rate | Half a day | Open |
-| [BUG-19](tickets/BUG-19-dataloader-workers-draw-the-same-references-and-flips/README.md) | Every DataLoader worker draws the same references and flips (one shared seed, no `worker_init_fn`) | 1 hour | Open |
+| [BUG-07](tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) | Validation is neither fixed nor held out | 1 day | Blocked: `prepare_character.py` reorder patch to apply |
+| [BUG-08](tickets/BUG-08-the-loss-terms-differ-from-their-stated-weights/README.md) | The pixel loss terms differ from their stated weights and threshold | Half a day | Done; the latent masked terms are open for Oliver |
+| [BUG-09](tickets/BUG-09-wrong-landmark-indices-for-eyes-and-nose/README.md) | Wrong landmark indices for the eyes and nose, and an undefined one | Half a day | Done |
+| [BUG-10](tickets/BUG-10-resume-restarts-the-learning-rate-schedule/README.md) | Resuming restarts the learning-rate schedule from a decayed rate | Half a day | Done |
+| [BUG-19](tickets/BUG-19-dataloader-workers-draw-the-same-references-and-flips/README.md) | Every DataLoader worker draws the same references and flips (one shared seed, no `worker_init_fn`) | 1 hour | Done |
 
 ### Group 3: the Stage 2 paths run
 
