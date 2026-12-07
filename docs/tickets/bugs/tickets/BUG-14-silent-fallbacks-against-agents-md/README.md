@@ -23,13 +23,20 @@ DA-01 (2026-12-07) found two more in preprocessing, where a step fails late or n
 4. **A character is written without audio.** When mel or waveform extraction fails, `prepare_character` logs the error and returns from that step (`character_data_pipeline.py:464-466` and `:538-540`). The run carries on, and only `--validate-only` later reports "Mel spectrograms not found" and 0 Stage 2 sequences.
 5. **`extract_blendshapes` blames the MediaPipe version for any failure.** It catches every exception from the Task API path and reports "blendshape extraction requires mediapipe >= 0.10 with Task API" (`extract_blendshapes.py:139-147`). On Trainer-1 the real cause was a missing system library (`libGLESv2.so.2`) under MediaPipe 1.3.0.
 
+SU-02 (2026-12-07) fixed items 4 and 5 (commit `f31f6a9`) and found three more of the same kind:
+
+6. **A face-model failure becomes "no face" on every frame.** `FaceExtractor.extract` catches every exception per frame, logs it and returns a failed result (`face_extraction.py:254-259`). A CUDA error in the middle of a run would mark every remaining frame as faceless, and the run would finish.
+7. **`prepare_character` carries on after other failed steps.** Reference selection, the Stage 1 and Stage 2 splits and the metadata still log an error and go on (`character_data_pipeline.py:623`, `prepare_character.py:358`).
+8. **Validation passes a character with 0 Stage 2 training chunks.** It only warns (`character_data_pipeline.py:837-838`, `:1052`). SU-02's test clip had 0, because the Stage 1 split is random per frame ([BUG-07](../BUG-07-validation-is-neither-fixed-nor-held-out/README.md)).
+
 **Example.** LipsChange with a random-weight lips encoder trains to completion with a falling loss: z_lips is noise, so the editor learns to ignore it, and the mouth stops following anything.
 
 ## What changes
 
 1. Each of the three raises with a message saying what is missing and what to run.
 2. A frame with no face is dropped from the dataset (its index recorded), not given zero landmarks.
-3. A failed audio step stops `prepare_character` with the error. `extract_blendshapes` re-raises the original exception instead of naming a version.
+3. A failed audio step stops `prepare_character` with the error. `extract_blendshapes` re-raises the original exception instead of naming a version. (Done in SU-02.)
+4. A face-model error stops face extraction; a frame without a face is still a normal result. The steps in item 7 raise. Validation fails a character with no Stage 2 training chunk.
 
 ## Tests
 

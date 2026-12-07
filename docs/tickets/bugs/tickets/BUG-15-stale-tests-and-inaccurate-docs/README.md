@@ -14,6 +14,10 @@
 
 `pytest --slow` fails 6 tests (AUDIT §6). Five test code that no longer exists: `test_visual_editor_trainable_params` reads the removed `lips_proj`, and four tests import the removed `LipsEncoder` (`test_training_step_no_error`, `test_vram_under_limit`, `test_stage1_trainer_device_placement`, `test_stage1_trainer_gradient_accumulation`). The sixth, `test_inference_speed`, asserts more than 30 fps, which a laptop GPU cannot reach (5.3 fps here). `test_lips_encoder.py` tests the removed legacy encoder as a whole. The `requires_models` marker behind `--with-models` is registered but no test uses it. Four tests return a value instead of asserting (`PytestReturnNotNoneWarning`).
 
+Found by SU-02 (2026-12-07):
+- `scripts/data/__init__.py:29-38` lazily imports `face_extraction`, `audio_features`, `reference_selection` and `character_data_pipeline` from `scripts/data`, but those modules are in `scripts/preprocessing`. `from flash_lips.scripts.data import MelExtractor` fails.
+- `audio_features.get_audio_duration` (librosa, which cannot read MP4) and `extract_audio_from_video` (a system ffmpeg; returns False on failure) are unused.
+
 Two docs are wrong: the U-Net docstring says 31 blocks where the code (and Table A.1) has 33, and "52 MediaPipe ARKit blendshapes" is inaccurate: MediaPipe 1.3.0 returns 52 names including `_neutral` and without `tongueOut` (E04).
 
 **Example.** A fix that breaks the trainer's gradient accumulation goes unnoticed, because the test that would catch it fails on an import first.
@@ -25,6 +29,7 @@ Two docs are wrong: the U-Net docstring says 31 blocks where the code (and Table
 3. Use or remove the `requires_models` marker; make the four tests assert.
 4. Fix the two docstrings.
 5. `training_strategy.py:308`, `:387` and `:392` cite "ADR-006", which exists nowhere (the old records in `docs/old-stale-docs/design_decisions/` stop at ADR-005). Point them at [EX-19](../../../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) and [D3](../../../research/DECISIONS.md#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided), or drop the reference (AGENTS.md: a ticket reference only where it explains a current design choice).
+6. Point `scripts/data/__init__.py`'s lazy imports at `scripts/preprocessing`, or remove them; delete the two unused audio helpers.
 
 ## Tests
 
