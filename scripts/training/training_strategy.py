@@ -129,6 +129,36 @@ def corrupt_reference_mouth(
     return ref_frame * (1.0 - ref_mask) + blurred * ref_mask
 
 
+def encode_where_inexact(
+    visual_editor: torch.nn.Module,
+    images: torch.Tensor,
+    stored: Optional[torch.Tensor],
+    exact: Optional[torch.Tensor],
+) -> torch.Tensor:
+    """VAE latents of `images`: the stored latent where it is exact, a fresh encode elsewhere.
+
+    Args:
+        visual_editor: provides encode().
+        images:        (B, 3, H, W) images in [0, 1].
+        stored:        (B, 4, h, w) pre-computed latents, or None to encode every row.
+        exact:         (B,) bool CPU tensor, True where `stored` is the latent of `images`.
+                       On the CPU, picking the rows to encode needs no GPU sync.
+    """
+    if stored is None:
+        return visual_editor.encode(images, deterministic=True)
+    if exact is None:
+        raise ValueError("stored latents need their per-row `exact` flags")
+    redo = torch.nonzero(~exact.bool()).flatten()
+    if redo.numel() == 0:
+        return stored
+    if redo.numel() == exact.numel():
+        return visual_editor.encode(images, deterministic=True)
+    rows = redo.to(images.device)
+    latents = stored.clone()
+    latents[rows] = visual_editor.encode(images[rows], deterministic=True).to(latents.dtype)
+    return latents
+
+
 class TrainingStrategy(ABC):
     """Abstract base class for training strategies."""
 
@@ -151,6 +181,8 @@ class TrainingStrategy(ABC):
         z_gt: Optional[torch.Tensor] = None,
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
+        z_cross_input: Optional[torch.Tensor] = None,
+        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
@@ -172,6 +204,10 @@ class TrainingStrategy(ABC):
             z_gt:            Pre-computed VAE latent of gt_frame.
             z_gt_masked:     Pre-computed VAE latent of gt_frame_masked.
             z_ref:           Pre-computed VAE latent of ref_frame.
+            z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_mask), the
+                             editor input of cross-reconstruction.
+            z_cross_input_exact: (B,) bool CPU tensor: True where z_cross_input is exactly
+                             that latent. Rows that are not are encoded from the image.
 
         Returns:
             Dictionary of losses including 'total'.
@@ -249,6 +285,8 @@ class SelfReconStrategy(TrainingStrategy):
         z_gt: Optional[torch.Tensor] = None,
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
+        z_cross_input: Optional[torch.Tensor] = None,
+        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         # ColorJitter applied to GT before extracting z_lips (FlashLips Appendix A.1):
         # breaks any z_lips→colour association. Loss compares against ORIGINAL gt_frame.
@@ -340,6 +378,8 @@ class CrossReconStrategy(TrainingStrategy):
         z_gt: Optional[torch.Tensor] = None,
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
+        z_cross_input: Optional[torch.Tensor] = None,
+        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         gt_for_lips = apply_color_jitter(
             gt_frame, self.color_jitter, VISUAL_EDITOR_CONFIG.COLOR_JITTER_PROBABILITY
@@ -359,7 +399,9 @@ class CrossReconStrategy(TrainingStrategy):
             if z_ref is None:
                 z_ref = visual_editor.encode(ref_frame, deterministic=True)
             ref_frame_masked = ref_frame * (1.0 - ref_mask)
-            z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
+            z_ref_masked = encode_where_inexact(
+                visual_editor, ref_frame_masked, z_cross_input, z_cross_input_exact
+            )
 
         out = visual_editor(
             ref_frame_masked,
@@ -426,6 +468,8 @@ class AlternatingStrategy(TrainingStrategy):
         z_gt: Optional[torch.Tensor] = None,
         z_gt_masked: Optional[torch.Tensor] = None,
         z_ref: Optional[torch.Tensor] = None,
+        z_cross_input: Optional[torch.Tensor] = None,
+        z_cross_input_exact: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         kwargs = dict(
             batch_idx=batch_idx,
@@ -444,6 +488,8 @@ class AlternatingStrategy(TrainingStrategy):
             z_gt=z_gt,
             z_gt_masked=z_gt_masked,
             z_ref=z_ref,
+            z_cross_input=z_cross_input,
+            z_cross_input_exact=z_cross_input_exact,
         )
 
         if epoch < self.warmup_epochs:

@@ -4,16 +4,24 @@ Trainer class for Stage 1 (Visual Editor + Lips Encoder) training.
 Encapsulates training logic, checkpointing, and logging for better
 code organization and testability.
 
-Ticket: C1-3 (ticket_charspec_003_visual_editor.md) - Code quality improvements
+Runs on one device, or as one rank of a DistributedDataParallel job (when
+torch.distributed is initialised): every rank trains on its own shard of the
+data and gradients are averaged across ranks at each optimizer step; rank 0
+alone keeps the EMA weights, validates, logs and writes checkpoints.
 """
 
 import logging
+import math
 import sys
+import time
+from contextlib import ExitStack
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import torch
+import torch.distributed as dist
 import torch.nn as nn
+from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 
 
@@ -40,6 +48,19 @@ def _strip_compile_prefix(state_dict: dict) -> dict:
     requires stripping the prefix first.
     """
     return {k.removeprefix('_orig_mod.'): v for k, v in state_dict.items()}
+
+
+class _VisualEditorDDP(DistributedDataParallel):
+    """DDP wrapper of a VisualEditor that also exposes its encode().
+
+    The training strategies call visual_editor.encode() (frozen VAE, no gradient,
+    nothing to synchronise) besides the forward pass, which goes through DDP.
+    """
+
+    def encode(self, *args, **kwargs) -> torch.Tensor:
+        return self.module.encode(*args, **kwargs)
+
+
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
@@ -120,6 +141,7 @@ class Stage1Trainer:
         use_gradient_checkpointing: bool = False,
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
+        log_interval: int = 1,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -128,6 +150,19 @@ class Stage1Trainer:
         self.device = device
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Distributed data parallel: one process per GPU (torchrun), rank 0 is the main one.
+        self.distributed = dist.is_available() and dist.is_initialized()
+        self.rank = dist.get_rank() if self.distributed else 0
+        self.world_size = dist.get_world_size() if self.distributed else 1
+        self.is_main = self.rank == 0
+
+        # Micro-batches between read-backs of the losses from the device. The losses of
+        # every micro-batch are still logged; reading them once per interval avoids a GPU
+        # sync on each micro-batch.
+        if log_interval < 1:
+            raise ValueError(f"log_interval must be >= 1, got {log_interval}")
+        self.log_interval = log_interval
         
         # Training strategy
         if training_strategy is None:
@@ -178,19 +213,36 @@ class Stage1Trainer:
             visual_editor.unet = _compile(visual_editor.unet)
             logger.info("torch.compile done")
         
-        # Exponential Moving Average for stable models
-        self.use_ema = use_ema
+        # The modules a training step calls: DDP wrappers when distributed (their forward
+        # and backward average the gradients across ranks), else the modules themselves.
+        # Validation, EMA and checkpoints use the modules themselves.
+        if self.distributed:
+            device_ids = [device.index] if device.type == "cuda" else None
+            # gradient_as_bucket_view: gradients live in DDP's communication buckets
+            # instead of a second copy of every gradient.
+            self.step_lips_encoder = DistributedDataParallel(
+                self.lips_encoder, device_ids=device_ids, gradient_as_bucket_view=True,
+            )
+            self.step_visual_editor = _VisualEditorDDP(
+                visual_editor, device_ids=device_ids, gradient_as_bucket_view=True,
+            )
+        else:
+            self.step_lips_encoder = self.lips_encoder
+            self.step_visual_editor = visual_editor
+
+        # Exponential Moving Average for stable models; rank 0 keeps it (and saves it).
+        self.use_ema = use_ema and self.is_main
         self.ema_decay = ema_decay
-        if use_ema:
+        if self.use_ema:
             self.ema_lips_encoder = self._create_ema_model(lips_encoder)
             self.ema_visual_editor = self._create_ema_model(visual_editor)
         
-        # TensorBoard logging
+        # TensorBoard logging (rank 0)
         if log_dir is None:
             log_dir = self.output_dir / "logs"
         self.log_dir = Path(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        self.writer = SummaryWriter(self.log_dir)
+        self.writer = SummaryWriter(self.log_dir) if self.is_main else None
         
         # LR scheduler: cosine decay over epochs after warmup.
         # ReduceLROnPlateau is unsuitable here because consistently improving
@@ -211,7 +263,8 @@ class Stage1Trainer:
             f"grad_accum={gradient_accumulation_steps}, "
             f"amp={use_amp}, ema={use_ema}, warmup={self.warmup_epochs} epochs ({lr_schedule_pct*100:.0f}%), "
             f"cosine decay for remaining epochs, "
-            f"compile={use_compile}, grad_ckpt={use_gradient_checkpointing}"
+            f"compile={use_compile}, grad_ckpt={use_gradient_checkpointing}, "
+            f"ranks={self.world_size}, log_interval={log_interval}"
         )
     
     def _create_ema_model(self, model: nn.Module) -> nn.Module:
@@ -283,9 +336,57 @@ class Stage1Trainer:
             # After warmup, leave LR scheduling to the scheduler.
             return
     
+    def _batch_to_device(self, batch: Dict) -> Dict[str, Optional[torch.Tensor]]:
+        """The strategy inputs of a batch, on the device (copies are asynchronous from
+        pinned memory). Pre-computed latents are None when the dataset has none;
+        z_cross_input_exact stays on the CPU."""
+        def to_device(key: str) -> Optional[torch.Tensor]:
+            value = batch.get(key)
+            return None if value is None else value.to(self.device, non_blocking=True)
+
+        return dict(
+            gt_frame=to_device('target'),
+            gt_frame_masked=to_device('target_masked'),
+            ref_frame=to_device('reference'),
+            gt_mask=to_device('mouth_mask'),
+            ref_mask=to_device('reference_mask'),
+            lips_mask=to_device('lips_mask'),
+            blendshapes=to_device('blendshapes'),
+            z_gt=to_device('z_target'),
+            z_gt_masked=to_device('z_target_masked'),
+            z_ref=to_device('z_reference'),
+            z_cross_input=to_device('z_reference_masked'),
+            z_cross_input_exact=batch.get('z_reference_masked_exact'),
+        )
+
+    def _barrier(self) -> None:
+        """Wait for every rank (no-op on one device)."""
+        if self.distributed:
+            if self.device.type == "cuda":
+                dist.barrier(device_ids=[self.device.index])
+            else:
+                dist.barrier()
+
+    def _read_losses(self, pending: List[Dict[str, torch.Tensor]]) -> List[Dict[str, float]]:
+        """Copy the buffered per-micro-batch losses to the host in one transfer.
+
+        When distributed, each value is first averaged across ranks, so every rank
+        reads the loss of the whole global micro-batch.
+        """
+        flat = torch.stack([v.detach().float().reshape(()) for losses in pending for v in losses.values()])
+        if self.distributed:
+            dist.all_reduce(flat)
+            flat /= self.world_size
+        values = iter(flat.cpu().tolist())
+        return [{key: next(values) for key in losses} for losses in pending]
+
     def train_epoch(self, dataloader: DataLoader) -> Dict[str, float]:
         """
         Train for one epoch with gradient accumulation and mixed precision.
+
+        The losses stay on the device and are read back every log_interval
+        micro-batches (and at the end of the epoch); TensorBoard still gets the
+        losses of every micro-batch, at the same global steps.
         
         Args:
             dataloader: Training dataloader
@@ -293,8 +394,8 @@ class Stage1Trainer:
         Returns:
             Dictionary of average losses
         """
-        self.lips_encoder.train()
-        self.visual_editor.train()
+        self.step_lips_encoder.train()
+        self.step_visual_editor.train()
         
         # Apply learning rate warmup
         self._apply_warmup_lr(self.current_epoch)
@@ -305,6 +406,14 @@ class Stage1Trainer:
         accumulation_count = 0
         
         total_batches = len(dataloader)
+        trainable_params = list(self.lips_encoder.parameters()) + list(self.visual_editor.parameters())
+
+        # Losses not yet read back, the global step of the first, and the samples seen
+        # since the last read-back (for the throughput).
+        pending: List[Dict[str, torch.Tensor]] = []
+        pending_first_step = 0
+        interval_samples = 0
+        interval_start = time.perf_counter()
         
         # Configure tqdm for smooth updates (avoid buffering issues)
         pbar = tqdm(
@@ -314,87 +423,60 @@ class Stage1Trainer:
             miniters=1,  # Update every iteration (but throttled by mininterval)
             file=sys.stdout,  # Force stdout to avoid hidden stderr in some terminals
             dynamic_ncols=True,  # Adjust width to terminal
+            disable=not self.is_main,
         )
         for batch_idx, batch in enumerate(pbar):
-            # Move to device
-            target = batch['target'].to(self.device)
-            target_masked = batch['target_masked'].to(self.device)
-            reference = batch['reference'].to(self.device)
-            mouth_mask = batch['mouth_mask'].to(self.device)
-            reference_mask = batch['reference_mask'].to(self.device)
-            lips_mask = batch['lips_mask'].to(self.device)
-            blendshapes = batch.get('blendshapes')
-            if blendshapes is not None:
-                blendshapes = blendshapes.to(self.device)
+            inputs = self._batch_to_device(batch)
+            global_step = self.current_epoch * total_batches + batch_idx
+            if not pending:
+                pending_first_step = global_step
 
-            # Pre-computed VAE latents (None when precompute_latents.py has not been run)
-            z_gt = batch.get('z_target')
-            if z_gt is not None:
-                z_gt = z_gt.to(self.device)
-            z_gt_masked = batch.get('z_target_masked')
-            if z_gt_masked is not None:
-                z_gt_masked = z_gt_masked.to(self.device)
-            z_ref = batch.get('z_reference')
-            if z_ref is not None:
-                z_ref = z_ref.to(self.device)
-
-            # Forward pass with AMP
-            with torch.amp.autocast('cuda', enabled=self.use_amp):
-                # Use training strategy to compute losses
-                # Strategy handles self-recon, cross-recon, or a mix
-                losses = self.strategy.compute_losses(
-                    batch_idx=batch_idx,
-                    epoch=self.current_epoch,
-                    lips_encoder=self.lips_encoder,
-                    visual_editor=self.visual_editor,
-                    criterion=self.criterion,
-                    gt_frame=target,
-                    gt_frame_masked=target_masked,
-                    ref_frame=reference,
-                    gt_mask=mouth_mask,
-                    ref_mask=reference_mask,
-                    device=self.device,
-                    lips_mask=lips_mask,
-                    blendshapes=blendshapes,
-                    z_gt=z_gt,
-                    z_gt_masked=z_gt_masked,
-                    z_ref=z_ref,
-                )
-                
-                # Diagnostic: Check for NaN in individual loss components
-                if torch.isnan(losses['total']) or torch.isinf(losses['total']):
-                    # Use tqdm.write() to avoid interfering with progress bar
-                    pbar.write("NaN/Inf detected in total loss! Checking components:")
-                    for key, value in losses.items():
-                        if torch.isnan(value) or torch.isinf(value):
-                            pbar.write(f"  {key}: {value.item()} (NaN/Inf)")
-                        else:
-                            pbar.write(f"  {key}: {value.item():.4f} (OK)")
-                
-                # Scale loss for gradient accumulation
-                # Always scale by intended accumulation steps for consistent learning rate
-                loss = losses['total'] / self.gradient_accumulation_steps
-            
-            # Backward pass with gradient scaling
-            if self.scaler is not None:
-                self.scaler.scale(loss).backward()
-            else:
-                loss.backward()
-            
             accumulation_count += 1
-
             # Optimizer step (every accumulation window or at last batch)
             is_last_batch = batch_idx == (total_batches - 1)
-            if accumulation_count % self.gradient_accumulation_steps == 0 or is_last_batch:
+            is_optimizer_step = (
+                accumulation_count % self.gradient_accumulation_steps == 0 or is_last_batch
+            )
+
+            with ExitStack() as stack:
+                # Between optimizer steps, DDP accumulates gradients locally; the backward
+                # of the step's last micro-batch averages them across ranks.
+                if self.distributed and not is_optimizer_step:
+                    stack.enter_context(self.step_lips_encoder.no_sync())
+                    stack.enter_context(self.step_visual_editor.no_sync())
+
+                # Forward pass with AMP
+                # fp16 (not bf16): Turing GPUs such as the T4 have no bf16 support.
+                with torch.amp.autocast('cuda', dtype=torch.float16, enabled=self.use_amp):
+                    # Use training strategy to compute losses
+                    # Strategy handles self-recon, cross-recon, or a mix
+                    losses = self.strategy.compute_losses(
+                        batch_idx=batch_idx,
+                        epoch=self.current_epoch,
+                        lips_encoder=self.step_lips_encoder,
+                        visual_editor=self.step_visual_editor,
+                        criterion=self.criterion,
+                        device=self.device,
+                        **inputs,
+                    )
+
+                    # Scale loss for gradient accumulation
+                    # Always scale by intended accumulation steps for consistent learning rate
+                    loss = losses['total'] / self.gradient_accumulation_steps
+
+                # Backward pass with gradient scaling
+                if self.scaler is not None:
+                    self.scaler.scale(loss).backward()
+                else:
+                    loss.backward()
+
+            if is_optimizer_step:
                 # Unscale gradients for clipping
                 if self.scaler is not None:
                     self.scaler.unscale_(self.optimizer)
                 
                 # Gradient clipping
-                torch.nn.utils.clip_grad_norm_(
-                    list(self.lips_encoder.parameters()) + list(self.visual_editor.parameters()),
-                    max_norm=1.0
-                )
+                torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=1.0)
                 
                 # Optimizer step
                 if self.scaler is not None:
@@ -407,26 +489,41 @@ class Stage1Trainer:
                 
                 # Update EMA
                 self._update_ema()
-            
-            # Accumulate losses (unscaled for reporting)
-            for key, value in losses.items():
-                if key not in total_losses:
-                    total_losses[key] = 0.0
-                total_losses[key] += value.item()
-            
+
+            pending.append({key: value.detach() for key, value in losses.items()})
+            interval_samples += inputs['gt_frame'].shape[0] * self.world_size
             n_batches += 1
-            
-            # Update progress bar
-            pbar.set_postfix({
-                'loss': f"{losses['total'].item():.4f}",
-                'l1_pix': f"{losses['l1_pixel_masked'].item():.4f}",
-                'lr': f"{current_lr:.2e}",
-            })
-            
-            # Log to tensorboard
-            global_step = self.current_epoch * len(dataloader) + batch_idx
-            for key, value in losses.items():
-                self.writer.add_scalar(f'train/{key}', value.item(), global_step)
+
+            if len(pending) < self.log_interval and not is_last_batch:
+                continue
+
+            # Read back the buffered losses (the one sync of the interval)
+            for offset, step_losses in enumerate(self._read_losses(pending)):
+                step = pending_first_step + offset
+                for key, value in step_losses.items():
+                    total_losses[key] = total_losses.get(key, 0.0) + value
+                if self.is_main:
+                    for key, value in step_losses.items():
+                        self.writer.add_scalar(f'train/{key}', value, step)
+                    # Diagnostic: Check for NaN in individual loss components
+                    if not math.isfinite(step_losses['total']):
+                        pbar.write(f"NaN/Inf detected in total loss at step {step}! Checking components:")
+                        for key, value in step_losses.items():
+                            state = "NaN/Inf" if not math.isfinite(value) else "OK"
+                            pbar.write(f"  {key}: {value:.4f} ({state})")
+            elapsed = time.perf_counter() - interval_start
+            if self.is_main:
+                samples_per_s = interval_samples / elapsed
+                self.writer.add_scalar('perf/samples_per_s', samples_per_s, global_step)
+                pbar.set_postfix({
+                    'loss': f"{step_losses['total']:.4f}",
+                    'l1_pix': f"{step_losses['l1_pixel_masked']:.4f}",
+                    'lr': f"{current_lr:.2e}",
+                    'samples/s': f"{samples_per_s:.2f}",
+                })
+            pending = []
+            interval_samples = 0
+            interval_start = time.perf_counter()
         
         # Average losses
         if n_batches == 0:
@@ -439,7 +536,7 @@ class Stage1Trainer:
     
     def validate(self, dataloader: DataLoader) -> Dict[str, float]:
         """
-        Validate on validation set.
+        Validate on validation set (rank 0 only when distributed).
         
         Args:
             dataloader: Validation dataloader
@@ -463,27 +560,6 @@ class Stage1Trainer:
                 dynamic_ncols=True,
             )
             for batch in pbar:
-                # Move to device
-                target = batch['target'].to(self.device)
-                target_masked = batch['target_masked'].to(self.device)
-                reference = batch['reference'].to(self.device)
-                mouth_mask = batch['mouth_mask'].to(self.device)
-                reference_mask = batch['reference_mask'].to(self.device)
-                lips_mask = batch['lips_mask'].to(self.device)
-                blendshapes = batch.get('blendshapes')
-                if blendshapes is not None:
-                    blendshapes = blendshapes.to(self.device)
-
-                z_gt = batch.get('z_target')
-                if z_gt is not None:
-                    z_gt = z_gt.to(self.device)
-                z_gt_masked = batch.get('z_target_masked')
-                if z_gt_masked is not None:
-                    z_gt_masked = z_gt_masked.to(self.device)
-                z_ref = batch.get('z_reference')
-                if z_ref is not None:
-                    z_ref = z_ref.to(self.device)
-
                 # Use same strategy as training
                 losses = self.strategy.compute_losses(
                     batch_idx=0,  # Batch index not used in validation
@@ -491,17 +567,8 @@ class Stage1Trainer:
                     lips_encoder=self.lips_encoder,
                     visual_editor=self.visual_editor,
                     criterion=self.criterion,
-                    gt_frame=target,
-                    gt_frame_masked=target_masked,
-                    ref_frame=reference,
-                    gt_mask=mouth_mask,
-                    ref_mask=reference_mask,
                     device=self.device,
-                    lips_mask=lips_mask,
-                    blendshapes=blendshapes,
-                    z_gt=z_gt,
-                    z_gt_masked=z_gt_masked,
-                    z_ref=z_ref,
+                    **self._batch_to_device(batch),
                 )
                 
                 # Accumulate losses
@@ -668,6 +735,11 @@ class Stage1Trainer:
             logger.info(f"\n{'='*50}")
             logger.info(f"Epoch {epoch+1}/{epochs}")
             logger.info(f"{'='*50}")
+
+            # A DistributedSampler shuffles by epoch: each epoch gets a new order.
+            sampler = getattr(train_loader, "sampler", None)
+            if hasattr(sampler, "set_epoch"):
+                sampler.set_epoch(epoch)
             
             # Train
             train_losses = self.train_epoch(train_loader)
@@ -676,44 +748,47 @@ class Stage1Trainer:
                 f"Train losses: total={train_losses['total']:.4f}, "
                 f"l1_pix={train_losses['l1_pixel_masked']:.4f}"
             )
-            
-            # Validate
-            val_losses = self.validate(val_loader)
-            
-            logger.info(
-                f"Val losses: total={val_losses['total']:.4f}, "
-                f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
-            )
-            
+
             # Learning rate scheduling: step cosine only after warmup
             if self.current_epoch >= self.warmup_epochs:
                 self.scheduler.step()
-            
-            # Save checkpoint every 10% of epochs or when best
-            is_best = val_losses['total'] < self.best_val_loss
-            if (epoch + 1) % save_interval == 0 or is_best:
-                if is_best:
-                    self.best_val_loss = val_losses['total']
-                self.save_checkpoint(epoch, val_losses, is_best=is_best)
+
+            # Validation and checkpoints on rank 0; the other ranks wait for it.
+            if self.is_main:
+                val_losses = self.validate(val_loader)
+
+                logger.info(
+                    f"Val losses: total={val_losses['total']:.4f}, "
+                    f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
+                )
+
+                # Save checkpoint every 10% of epochs or when best
+                is_best = val_losses['total'] < self.best_val_loss
+                if (epoch + 1) % save_interval == 0 or is_best:
+                    if is_best:
+                        self.best_val_loss = val_losses['total']
+                    self.save_checkpoint(epoch, val_losses, is_best=is_best)
+            self._barrier()
         
         # Save final models
-        logger.info("Training complete! Saving final checkpoints...")
-        save_flashlips_encoder(
-            self.lips_encoder,
-            self.optimizer,
-            epochs,
-            self.output_dir,
-            filename="lips_encoder_final.pt",
-        )
-        save_visual_editor(
-            self.visual_editor,
-            self.optimizer,
-            epochs,
-            self.output_dir,
-            filename="visual_editor_final.pt",
-        )
-        
-        self.writer.close()
+        if self.is_main:
+            logger.info("Training complete! Saving final checkpoints...")
+            save_flashlips_encoder(
+                self.lips_encoder,
+                self.optimizer,
+                epochs,
+                self.output_dir,
+                filename="lips_encoder_final.pt",
+            )
+            save_visual_editor(
+                self.visual_editor,
+                self.optimizer,
+                epochs,
+                self.output_dir,
+                filename="visual_editor_final.pt",
+            )
+            self.writer.close()
+        self._barrier()
     
     @classmethod
     def from_checkpoints(
@@ -737,6 +812,7 @@ class Stage1Trainer:
         ema_decay: float = 0.999,
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
+        log_interval: int = 1,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training)."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
@@ -776,6 +852,7 @@ class Stage1Trainer:
             ema_decay=ema_decay,
             sigma_max=sigma_max,
             corrupt_probability=corrupt_probability,
+            log_interval=log_interval,
         )
         
         # Restore training state

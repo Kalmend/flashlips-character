@@ -31,6 +31,9 @@ _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 logger = logging.getLogger(__name__)
 
+# Seed of the reference and flip draws
+DEFAULT_RNG_SEED = 42
+
 
 class VisualEditorDataset(Dataset):
     """
@@ -62,7 +65,7 @@ class VisualEditorDataset(Dataset):
         character_name: str,
         data_root: Path = _ROOT / "data/characters",
         split: str = "train",
-        rng_seed: int = 42,
+        rng_seed: int = DEFAULT_RNG_SEED,
     ):
         super().__init__()
         self.character_name = character_name
@@ -112,9 +115,9 @@ class VisualEditorDataset(Dataset):
         self.mask_generator = None
 
         # --- Pre-computed VAE latents (optional, produced by precompute_latents.py) ---
-        # When present, eliminates 3 frozen VAE encode calls per batch (~32% of
-        # batch time). The VAE is flip-equivariant so latents are stored un-flipped
-        # and torch.flip is applied at load time when the augmentation fires.
+        # When present, they replace the frozen VAE encodes of fixed frames (about a
+        # quarter of a Stage 1 step on a T4). Latents are stored un-flipped; see
+        # __getitem__ for flipped samples.
         self._latents_full_file   = self.data_dir / "latents" / "latents.npy"
         self._latents_masked_file = self.data_dir / "latents" / "latents_masked.npy"
         self.has_precomputed_latents = (
@@ -231,18 +234,27 @@ class VisualEditorDataset(Dataset):
 
         if self.has_precomputed_latents:
             # Load pre-computed latents (fp16 → fp32 for training stability).
-            # The SDXL VAE is fully-convolutional, so flip_h(encode(x)) == encode(flip_h(x)).
-            # We store un-flipped latents and flip the last (width) dimension when the
-            # augmentation fires, matching the spatial flip applied to the image tensors.
+            # Latents are stored un-flipped; when the augmentation fires they are flipped
+            # along the width, which only approximates the latent of the flipped image
+            # (BUG-03).
             z_target   = torch.from_numpy(self._latents_full[frame_idx].copy()).float()
             z_t_masked = torch.from_numpy(self._latents_masked[frame_idx].copy()).float()
             z_ref_lat  = torch.from_numpy(self._latents_full[ref_idx].copy()).float()
+            z_ref_masked = torch.from_numpy(self._latents_masked[ref_idx].copy()).float()
             if flipped:
                 z_target   = torch.flip(z_target,   dims=[-1])
                 z_t_masked = torch.flip(z_t_masked, dims=[-1])
                 z_ref_lat  = torch.flip(z_ref_lat,  dims=[-1])
+                z_ref_masked = torch.flip(z_ref_masked, dims=[-1])
             item["z_target"]         = z_target
             item["z_target_masked"]  = z_t_masked
             item["z_reference"]      = z_ref_lat
+            # Latent of the reference with its mouth zeroed (reference * (1 - reference_mask)),
+            # the editor input of a cross-reconstruction sample. For an unflipped frame the
+            # stored row is the latent of exactly that image (same MaskGenerator mask, equal
+            # up to fp16 storage); a flipped one is not, so it is marked inexact and the
+            # strategy encodes the image instead.
+            item["z_reference_masked"] = z_ref_masked
+            item["z_reference_masked_exact"] = not flipped
 
         return item

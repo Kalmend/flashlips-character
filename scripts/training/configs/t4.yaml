@@ -1,0 +1,17 @@
+# NVIDIA T4 — 16 GB VRAM, Turing (sm_75): the EC2 hosts (g4dn.12xlarge, 4x T4, one run per GPU)
+# Turing has fp16 tensor cores and no bf16: training uses fp16 autocast with a GradScaler
+# (performance.amp; the trainers set dtype=torch.float16 explicitly).
+# Same memory as the RTX 4060 Ti 16 GB: batch 4 with accumulation 2 (effective 8).
+
+training:
+  batch_size: 4
+  gradient_accumulation_steps: 2  # effective batch 8
+
+performance:
+  amp: true                       # fp16 on the T4
+  compile: false
+  gradient_checkpointing: false
+
+dataloader:
+  num_workers: 6                  # 48 vCPUs shared by up to 4 runs per host
+  val_num_workers: 2

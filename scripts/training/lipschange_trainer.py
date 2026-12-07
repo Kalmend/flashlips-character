@@ -302,7 +302,8 @@ class LipsChangeTrainer:
         )
 
         for batch in pbar:
-            with torch.amp.autocast("cuda", enabled=self.use_amp):
+            # fp16 (not bf16): Turing GPUs such as the T4 have no bf16 support.
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=self.use_amp):
                 losses = self._train_step(batch)
                 loss = losses["total"]
 

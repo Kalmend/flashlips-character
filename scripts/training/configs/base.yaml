@@ -42,6 +42,11 @@ performance:
   ema: true                      # exponential moving average
   ema_decay: 0.999
 
+# ---- Logging ----
+logging:
+  interval: 20                   # micro-batches between read-backs of the losses from the GPU
+                                 # (one sync per interval; TensorBoard still gets every micro-batch)
+
 # ---- DataLoader ----
 dataloader:
   num_workers: 4

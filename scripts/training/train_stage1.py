@@ -13,24 +13,33 @@ Usage:
         --config rtx_4090 \\
         run.character=my_char \\
         training.epochs=200
+
+On several GPUs of one machine (DistributedDataParallel, one process per GPU):
+    python -m torch.distributed.run --standalone --nproc_per_node 4 \\
+        -m flash_lips.scripts.training.train_stage1 --config t4 run.character=my_char
+
+Each rank trains on its own shard of every epoch with training.batch_size samples
+per micro-batch, so the effective batch is
+batch_size * gradient_accumulation_steps * number of GPUs.
 """
 
 import logging
+import os
+import random
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 from omegaconf import DictConfig
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 import torch
-import torch.nn as nn
-from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
-from tqdm import tqdm
+import torch.distributed as dist
+from torch.utils.data import DataLoader, DistributedSampler
 
-from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
-from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+from flash_lips.scripts.data.visual_editor_dataset import DEFAULT_RNG_SEED, VisualEditorDataset
 from flash_lips.scripts.models import FlashLipsEncoder, VisualEditor
 from flash_lips.scripts.models.config import (
     VISUAL_EDITOR_CONFIG,
@@ -47,6 +56,10 @@ from flash_lips.scripts.training.train_config import (
 
 logger = logging.getLogger(__name__)
 
+# How long the ranks of a distributed run wait for each other: rank 0 validates and
+# writes checkpoints at the end of each epoch while the others wait at a barrier.
+DISTRIBUTED_TIMEOUT = timedelta(minutes=60)
+
 
 def _resolve_path(raw: str, root: Path = _ROOT) -> Path:
     """Turn a config path into an absolute path relative to *root*."""
@@ -54,35 +67,107 @@ def _resolve_path(raw: str, root: Path = _ROOT) -> Path:
     return p if p.is_absolute() else root / p
 
 
-def train_stage1(cfg: DictConfig):
-    """Train Stage 1: Lips Encoder + Visual Editor jointly."""
+def seed_everything(seed: int) -> None:
+    """Seed Python, NumPy and torch (CPU and every GPU).
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
-    logger.info("Resolved config:\n%s", dump_config(cfg))
+    DataLoader workers draw their torch seeds from the main process's generator, so
+    they follow too.
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
 
-    # --- Unpack config ---
-    character_name = cfg.run.character
-    data_root = _resolve_path(cfg.run.data_root)
-    output_dir = _resolve_path(cfg.run.output_dir) / character_name
+
+def init_distributed() -> tuple[int, int, int]:
+    """Join the process group when launched by torchrun; return (rank, local_rank, world_size).
+
+    Without torchrun (WORLD_SIZE unset or 1) this is a single-process run: (0, 0, 1).
+    NCCL on GPUs, gloo on the CPU.
+    """
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    if world_size == 1:
+        return 0, 0, 1
+    local_rank = int(os.environ["LOCAL_RANK"])
+    if torch.cuda.is_available():
+        torch.cuda.set_device(local_rank)
+        backend = "nccl"
+    else:
+        backend = "gloo"
+    dist.init_process_group(backend, timeout=DISTRIBUTED_TIMEOUT)
+    return dist.get_rank(), local_rank, world_size
+
+
+def resolve_output_dirs(cfg: DictConfig) -> tuple[Path, Path]:
+    """Return (output_dir, log_dir) for the run, creating both."""
+    output_dir = _resolve_path(cfg.run.output_dir) / cfg.run.character
     output_dir.mkdir(parents=True, exist_ok=True)
-
     if cfg.run.log_dir is not None:
         log_dir = _resolve_path(cfg.run.log_dir)
     else:
         log_dir = output_dir / "logs"
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
+    return output_dir, log_dir
 
+
+def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, VisualEditorDataset]:
+    """Return the (train, val) datasets of cfg.run.character.
+
+    The training dataset's reference and flip draws are seeded per rank, so the ranks
+    of a distributed run do not repeat each other's draws; rank 0 draws as a
+    single-process run does.
+    """
+    data_root = _resolve_path(cfg.run.data_root)
+    train_dataset = VisualEditorDataset(
+        cfg.run.character, data_root, split="train", rng_seed=DEFAULT_RNG_SEED + rank,
+    )
+    val_dataset = VisualEditorDataset(cfg.run.character, data_root, split="val")
+    return train_dataset, val_dataset
+
+
+def make_train_loader(cfg: DictConfig, dataset: VisualEditorDataset, sampler=None) -> DataLoader:
+    """Training DataLoader; shuffles unless a sampler is given."""
+    return DataLoader(
+        dataset,
+        batch_size=cfg.training.batch_size,
+        shuffle=sampler is None,
+        sampler=sampler,
+        num_workers=cfg.dataloader.num_workers,
+        pin_memory=cfg.dataloader.pin_memory,
+        persistent_workers=cfg.dataloader.persistent_workers,
+        prefetch_factor=cfg.dataloader.prefetch_factor,
+    )
+
+
+def make_val_loader(cfg: DictConfig, dataset: VisualEditorDataset) -> DataLoader:
+    """Validation DataLoader (no shuffle)."""
+    return DataLoader(
+        dataset,
+        batch_size=cfg.training.batch_size,
+        shuffle=False,
+        num_workers=cfg.dataloader.val_num_workers,
+        pin_memory=cfg.dataloader.pin_memory,
+        persistent_workers=cfg.dataloader.persistent_workers,
+    )
+
+
+def build_trainer(
+    cfg: DictConfig,
+    device: torch.device,
+    output_dir: Path,
+    log_dir: Path,
+) -> tuple[Stage1Trainer, int]:
+    """Build the Stage 1 trainer and return (trainer, start_epoch).
+
+    Resumes from cfg.run.resume when set, else from the latest checkpoint in
+    output_dir when there is one, else builds fresh models.
+    """
     resume_from: Optional[Path] = None
     if cfg.run.resume is not None:
         resume_from = Path(cfg.run.resume)
 
     # Training params
     epochs = cfg.training.epochs
-    batch_size = cfg.training.batch_size
     lr = cfg.training.lr
     weight_decay = cfg.training.weight_decay
     grad_accum = cfg.training.gradient_accumulation_steps
@@ -99,49 +184,6 @@ def train_stage1(cfg: DictConfig):
     use_ema = cfg.performance.ema
     ema_decay = cfg.performance.ema_decay
 
-    # DataLoader
-    num_workers = cfg.dataloader.num_workers
-    val_num_workers = cfg.dataloader.val_num_workers
-    pin_memory = cfg.dataloader.pin_memory
-    persistent_workers = cfg.dataloader.persistent_workers
-    prefetch_factor = cfg.dataloader.prefetch_factor
-
-    # --- Device ---
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    logger.info("Training on device: %s", device)
-
-    # --- TensorBoard ---
-    writer = SummaryWriter(log_dir)
-
-    # --- Datasets ---
-    train_dataset = VisualEditorDataset(character_name, data_root, split="train")
-    val_dataset = VisualEditorDataset(character_name, data_root, split="val")
-
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        persistent_workers=persistent_workers,
-        prefetch_factor=prefetch_factor,
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=val_num_workers,
-        pin_memory=pin_memory,
-        persistent_workers=persistent_workers,
-    )
-
-    logger.info(
-        "Datasets loaded: %d train, %d val  (batch=%d, accum=%d, effective=%d)",
-        len(train_dataset), len(val_dataset),
-        batch_size, grad_accum, batch_size * grad_accum,
-    )
-
-    # --- Build or resume trainer ---
     if resume_from is not None:
         resume_from = Path(resume_from)
         lips_encoder_path = resume_from.parent / resume_from.name.replace(
@@ -168,6 +210,7 @@ def train_stage1(cfg: DictConfig):
             ema_decay=ema_decay,
             sigma_max=sigma_max,
             corrupt_probability=corrupt_probability,
+            log_interval=cfg.logging.interval,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -204,6 +247,7 @@ def train_stage1(cfg: DictConfig):
                 ema_decay=ema_decay,
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
+                log_interval=cfg.logging.interval,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -252,10 +296,61 @@ def train_stage1(cfg: DictConfig):
                 training_strategy=strategy,
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
+                log_interval=cfg.logging.interval,
             )
             start_epoch = 0
 
-    trainer.train(train_loader, val_loader, epochs=epochs, start_epoch=start_epoch)
+    return trainer, start_epoch
+
+
+def train_stage1(cfg: DictConfig):
+    """Train Stage 1: Lips Encoder + Visual Editor jointly.
+
+    Under torchrun, each process trains one GPU's rank of a DistributedDataParallel run.
+    """
+    rank = int(os.environ.get("RANK", "0"))
+    logging.basicConfig(
+        level=logging.INFO if rank == 0 else logging.WARNING,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    )
+    logger.info("Resolved config:\n%s", dump_config(cfg))
+
+    rank, local_rank, world_size = init_distributed()
+    try:
+        # Rank 0 seeds as a single-process run; DDP copies its initial weights to
+        # every rank, and the other ranks draw different augmentations.
+        seed_everything(cfg.run.seed + rank)
+
+        output_dir, log_dir = resolve_output_dirs(cfg)
+
+        if torch.cuda.is_available():
+            device = torch.device("cuda", local_rank) if world_size > 1 else torch.device("cuda")
+        else:
+            device = torch.device("cpu")
+        logger.info("Training on device: %s (%d process(es))", device, world_size)
+
+        train_dataset, val_dataset = make_datasets(cfg, rank)
+        sampler = (
+            DistributedSampler(train_dataset, num_replicas=world_size, rank=rank,
+                               shuffle=True, seed=cfg.run.seed)
+            if world_size > 1 else None
+        )
+        train_loader = make_train_loader(cfg, train_dataset, sampler=sampler)
+        val_loader = make_val_loader(cfg, val_dataset) if rank == 0 else None
+
+        batch_size = cfg.training.batch_size
+        grad_accum = cfg.training.gradient_accumulation_steps
+        logger.info(
+            "Datasets loaded: %d train, %d val  (batch=%d, accum=%d, ranks=%d, effective=%d)",
+            len(train_dataset), len(val_dataset),
+            batch_size, grad_accum, world_size, batch_size * grad_accum * world_size,
+        )
+
+        trainer, start_epoch = build_trainer(cfg, device, output_dir, log_dir)
+        trainer.train(train_loader, val_loader, epochs=cfg.training.epochs, start_epoch=start_epoch)
+    finally:
+        if world_size > 1:
+            dist.destroy_process_group()
 
 
 def main():

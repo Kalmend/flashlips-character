@@ -1,462 +1,332 @@
 """
-Training pipeline profiler.
+Stage 1 training throughput and GPU-time profile, measured on the real trainer.
 
-Measures time and throughput at each stage of the training loop so you can
-identify the bottleneck before optimising:
+Builds the trainer as train_stage1 does (same --config and overrides) and runs
+Stage1Trainer.train_epoch on a step-limited loader, so the numbers cover everything a
+training micro-batch does: data loading, the training strategy (colour jitter, reference
+blur, VAE encodes), forward and backward, the losses, the optimizer, EMA and logging.
+Validation and checkpointing are not run.
 
-    DataLoader throughput   (are workers / disk the bottleneck?)
-    Host→Device transfer    (pin_memory / batch-size effects)
-    Lips Encoder forward    (blendshape MLP + mouth-crop CNN)
-    VAE encode ×3           (frozen; target, masked-target, reference)
-    UNet forward            (trainable core of Visual Editor)
-    Loss computation        (L1 latent/pixel + VGG perceptual)
-    Backward pass
-    Optimiser step
+Reports:
+    samples/s over --steps micro-batches, after --warmup micro-batches that are not timed
+    the share of that time the main process waited for the DataLoader
+    peak GPU memory
+    with --profile N: GPU kernel time per component over N further micro-batches
+        (torch.profiler), and a Chrome trace (open it in https://ui.perfetto.dev)
 
-Usage:
-    python -m flash_lips.scripts.tools.profile_training --name <character>
+The results are printed and written to <out-dir>/profile.json.
 
-    # Sweep workers to find the sweet spot
-    python -m flash_lips.scripts.tools.profile_training --name <character> --num-workers 0
-    python -m flash_lips.scripts.tools.profile_training --name <character> --num-workers 8
-
-    # Also export a chrome://tracing JSON (open in chrome://tracing or Perfetto)
-    python -m flash_lips.scripts.tools.profile_training --name <character> --torch-profile
-
-    # Benchmark gradient checkpointing VRAM/speed tradeoff
-    python -m flash_lips.scripts.tools.profile_training --name <character> --gradient-checkpointing
-
-    # Benchmark torch.compile speedup (first run is slow due to JIT)
-    python -m flash_lips.scripts.tools.profile_training --name <character> --compile
-
-Output:
-    Console table with mean ± std timings (ms) and % of measured batch time.
-    With --torch-profile: profile_<character>_<timestamp>.json in the CWD.
+Usage (one GPU):
+    python -m flash_lips.scripts.tools.profile_training --config t4 run.character=synth_smoke \\
+        --steps 40 --warmup 8 --profile 8 --out-dir /tmp/profile
 """
 
 import argparse
-import datetime
+import json
 import logging
-import statistics
+import sys
 import time
-from contextlib import contextmanager
+from collections import defaultdict
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, Optional
 
 import torch
-from torch.utils.data import DataLoader
+from torch.autograd import DeviceType
+from torch.profiler import ProfilerActivity, record_function
+from torch.utils.data import DataLoader, RandomSampler
 
-_ROOT = Path(__file__).parents[2]  # flash_lips/
+from flash_lips.scripts.training import training_strategy
+from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
+from flash_lips.scripts.training.train_config import dump_config, parse_args_and_load
+from flash_lips.scripts.training.train_stage1 import (
+    build_trainer,
+    make_datasets,
+    make_train_loader,
+    seed_everything,
+)
 
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Timing helpers
-# ---------------------------------------------------------------------------
+class StepLimitedLoader:
+    """Iterates a DataLoader once and times the micro-batches from index `warmup` on.
 
-class Timer:
-    """Accumulates wall-clock (and optional CUDA-sync) timings for one stage."""
+    ``len()`` is the loader's length, as Stage1Trainer.train_epoch expects. CUDA is
+    synchronised when the timed window opens (before micro-batch `warmup` is handed out)
+    and when it closes (when the trainer asks for the batch after the last one), so the
+    window covers exactly the GPU work of the timed micro-batches.
 
-    def __init__(self, name: str, use_cuda: bool):
-        self.name = name
-        self.use_cuda = use_cuda
-        self.samples: List[float] = []
+    Args:
+        loader:   the DataLoader to iterate.
+        warmup:   micro-batches handed out before the timed window opens.
+        device:   the CUDA device to synchronise.
+        on_batch: called with the micro-batch index before each micro-batch is handed out.
+    """
 
-    @contextmanager
-    def measure(self):
-        if self.use_cuda:
-            torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        yield
-        if self.use_cuda:
-            torch.cuda.synchronize()
-        self.samples.append((time.perf_counter() - t0) * 1000)  # ms
+    def __init__(self, loader: DataLoader, warmup: int, device: torch.device,
+                 on_batch: Optional[Callable[[int], None]] = None):
+        self.loader = loader
+        self.warmup = warmup
+        self.device = device
+        self.on_batch = on_batch
+        self.t_start: Optional[float] = None
+        self.t_end: Optional[float] = None
+        self.data_wait = 0.0
 
-    def stats(self) -> dict:
-        if not self.samples:
-            return {"mean_ms": 0.0, "std_ms": 0.0, "total_ms": 0.0, "n": 0}
-        return {
-            "mean_ms": statistics.mean(self.samples),
-            "std_ms": statistics.stdev(self.samples) if len(self.samples) > 1 else 0.0,
-            "total_ms": sum(self.samples),
-            "n": len(self.samples),
-        }
+    def __len__(self) -> int:
+        return len(self.loader)
 
-
-def _fmt(stats: dict) -> str:
-    return (
-        f"{stats['mean_ms']:8.2f} ± {stats['std_ms']:6.2f} ms"
-        f"  (total {stats['total_ms']/1000:.2f}s, n={stats['n']})"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Profiler
-# ---------------------------------------------------------------------------
-
-def profile_training_pipeline(
-    character_name: str,
-    data_root: Path = _ROOT / "data/characters",
-    batch_size: int = 4,
-    num_workers: int = 4,
-    n_warmup_batches: int = 3,
-    n_profile_batches: int = 20,
-    device: Optional[torch.device] = None,
-    use_torch_profile: bool = False,
-    use_compile: bool = True,
-    use_gradient_checkpointing: bool = False,
-) -> None:
-    """Run a short profiling loop and print a per-stage timing breakdown."""
-    from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
-    from flash_lips.scripts.models import FlashLipsEncoder, VisualEditor
-    from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG, VISUAL_EDITOR_CONFIG
-    from flash_lips.scripts.training.losses import VisualEditorLoss
-
-    if device is None:
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    use_cuda = device.type == "cuda"
-    use_amp = use_cuda
-
-    logger.info(
-        f"Profiling — character={character_name}  device={device}"
-        f"  batch_size={batch_size}  num_workers={num_workers}"
-        + ("  compile=ON" if use_compile else "")
-        + ("  grad_ckpt=ON" if use_gradient_checkpointing else "")
-    )
-
-    # ---- Dataset & DataLoader -----------------------------------------------
-    dataset = VisualEditorDataset(character_name, data_root, split="train")
-    loader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        pin_memory=use_cuda,
-        persistent_workers=(num_workers > 0),
-        prefetch_factor=2 if num_workers > 0 else None,
-    )
-
-    # ---- Models -------------------------------------------------------------
-    logger.info("Building models (VAE download may take a moment on first run)...")
-    lips_encoder = FlashLipsEncoder().to(device)
-    lips_encoder.train()
-
-    visual_editor = VisualEditor(
-        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
-        vae_model_id=VISUAL_EDITOR_CONFIG.VAE_MODEL_ID,
-        freeze_vae=VISUAL_EDITOR_CONFIG.FREEZE_VAE,
-        use_gradient_checkpointing=use_gradient_checkpointing,
-    ).to(device)
-    visual_editor.train()
-
-    criterion = VisualEditorLoss().to(device)
-    scaler = torch.amp.GradScaler("cuda") if use_amp else None
-
-    trainable = list(lips_encoder.parameters()) + list(visual_editor.parameters())
-    optimizer = torch.optim.AdamW(trainable, lr=1e-4)
-
-    if use_compile and torch.cuda.is_available():
-        try:
-            import triton  # noqa: F401
-            backend_desc = "inductor/reduce-overhead"
-            _compile = lambda m: torch.compile(m, mode='reduce-overhead')  # noqa: E731
-        except ImportError:
-            backend_desc = "cudagraphs (Triton not available)"
-            _compile = lambda m: torch.compile(m, backend='cudagraphs')  # noqa: E731
-        logger.info("Compiling lips_encoder and visual_editor.unet (%s, first batch will be slow)...", backend_desc)
-        lips_encoder = _compile(lips_encoder)
-        visual_editor.unet = _compile(visual_editor.unet)
-
-    # ---- Timers (one per stage) ---------------------------------------------
-    # DataLoader uses wall-clock only (no CUDA work happens here).
-    t_loader   = Timer("dataloader",     use_cuda=False)
-    t_transfer = Timer("host→device",    use_cuda)
-    t_encoder  = Timer("lips_encoder",   use_cuda)   # blendshape MLP + mouth CNN
-    t_vae      = Timer("vae_encode×3",   use_cuda)   # frozen; target + masked + ref
-    t_unet     = Timer("unet_forward",   use_cuda)   # trainable UNet
-    t_loss     = Timer("loss_compute",   use_cuda)
-    t_backward = Timer("backward",       use_cuda)
-    t_optim    = Timer("optim_step",     use_cuda)
-
-    total_frames = 0
-    wall_start = time.perf_counter()
-
-    # ---- Optional torch.profiler -------------------------------------------
-    prof = None
-    if use_torch_profile:
-        prof = torch.profiler.profile(
-            activities=[
-                torch.profiler.ProfilerActivity.CPU,
-                *(
-                    [torch.profiler.ProfilerActivity.CUDA]
-                    if use_cuda
-                    else []
-                ),
-            ],
-            schedule=torch.profiler.schedule(
-                wait=1,
-                warmup=n_warmup_batches,
-                active=n_profile_batches,
-                repeat=1,
-            ),
-            record_shapes=True,
-            profile_memory=True,
-            with_stack=False,
-        )
-        prof.__enter__()
-
-    # ---- Main loop ----------------------------------------------------------
-    loader_iter = iter(loader)
-    for step in range(n_warmup_batches + n_profile_batches):
-        is_warmup = step < n_warmup_batches
-
-        # -- DataLoader (host only) --
-        with t_loader.measure():
+    def __iter__(self):
+        it = iter(self.loader)
+        i = 0
+        while True:
+            t = time.perf_counter()
             try:
-                batch = next(loader_iter)
+                batch = next(it)
             except StopIteration:
-                loader_iter = iter(loader)
-                batch = next(loader_iter)
+                break
+            wait = time.perf_counter() - t
+            if i == self.warmup:
+                torch.cuda.synchronize(self.device)
+                self.t_start = time.perf_counter()
+            elif i > self.warmup:
+                self.data_wait += wait
+            if self.on_batch is not None:
+                self.on_batch(i)
+            yield batch
+            i += 1
+        torch.cuda.synchronize(self.device)
+        self.t_end = time.perf_counter()
 
-        # -- Host → Device --
-        with t_transfer.measure():
-            target        = batch["target"].to(device, non_blocking=True)
-            target_masked = batch["target_masked"].to(device, non_blocking=True)
-            reference     = batch["reference"].to(device, non_blocking=True)
-            mouth_mask    = batch["mouth_mask"].to(device, non_blocking=True)
-            lips_mask     = batch["lips_mask"].to(device, non_blocking=True)
-            blendshapes   = batch["blendshapes"].to(device, non_blocking=True)
-            # Pre-computed latents (None when precompute_latents.py has not been run)
-            z_gt        = batch["z_target"].to(device, non_blocking=True)        if "z_target"        in batch else None
-            z_gt_masked = batch["z_target_masked"].to(device, non_blocking=True) if "z_target_masked" in batch else None
-            z_ref       = batch["z_reference"].to(device, non_blocking=True)     if "z_reference"     in batch else None
-            if use_cuda:
-                torch.cuda.synchronize()
+    @property
+    def elapsed(self) -> float:
+        return self.t_end - self.t_start
 
-        optimizer.zero_grad(set_to_none=True)
 
-        # -- Lips Encoder: blendshape MLP + mouth-crop CNN --
-        with t_encoder.measure():
-            with torch.amp.autocast("cuda", enabled=use_amp):
-                z_lips = lips_encoder(blendshapes, target, mouth_mask)
+# Components of a micro-batch, in report order. Forward ranges wrap a module call or a
+# method; backward ranges open when a module's output gradient is ready and close when
+# its input gradient is (full backward hooks).
+FORWARD_LABELS = (
+    "colour jitter", "reference blur", "lips encoder fwd", "vae encode",
+    "unet fwd", "vae decode fwd", "vgg19 fwd", "facenet fwd",
+)
+BACKWARD_LABELS = ("unet bwd", "vae decoder bwd", "vgg19 bwd", "facenet bwd")
+STEP_LABELS = ("grad unscale + clip", "optimizer step", "ema update")
 
-        # -- VAE encode ×3 — skipped when pre-computed latents are available --
-        with t_vae.measure():
-            with torch.no_grad(), torch.amp.autocast("cuda", enabled=use_amp):
-                if z_gt is None:
-                    z_gt        = visual_editor.encode(target,        deterministic=True)
-                if z_gt_masked is None:
-                    z_gt_masked = visual_editor.encode(target_masked, deterministic=True)
-                if z_ref is None:
-                    z_ref       = visual_editor.encode(reference,     deterministic=True)
-                # Explicit sync so timer measures actual GPU work (near-zero when using cached latents)
-                if use_cuda:
-                    torch.cuda.synchronize()
 
-        # -- UNet forward --
-        with t_unet.measure():
-            with torch.amp.autocast("cuda", enabled=use_amp):
-                out = visual_editor(
-                    target_masked, reference, z_lips,
-                    ref_mouth_mask=None,
-                    z_masked=z_gt_masked,
-                    z_ref=z_ref,
-                    return_latent=True,
-                )
-            pred, z_pred = out.image, out.z_out
+class _Ranges:
+    """Opens and closes named torch.profiler ranges from hooks (a stack per label)."""
 
-        # -- Loss --
-        with t_loss.measure():
-            with torch.amp.autocast("cuda", enabled=use_amp):
-                loss_dict = criterion(pred, target, z_pred, z_gt, mouth_mask, lips_mask)
-                loss = loss_dict["total"]
+    def __init__(self):
+        self._open = defaultdict(list)
 
-        # -- Backward --
-        with t_backward.measure():
-            if scaler is not None:
-                scaler.scale(loss).backward()
-            else:
-                loss.backward()
+    def enter(self, label: str) -> None:
+        rf = record_function(label)
+        rf.__enter__()
+        self._open[label].append(rf)
 
-        # -- Optimiser --
-        with t_optim.measure():
-            if scaler is not None:
-                scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                optimizer.step()
+    def exit(self, label: str) -> None:
+        self._open[label].pop().__exit__(None, None, None)
 
-        if not is_warmup:
-            total_frames += target.size(0)
 
-        if prof is not None:
-            prof.step()
+def annotate(trainer: Stage1Trainer) -> Callable[[], None]:
+    """Wrap the trainer's components in profiler ranges; return a function that unwraps them."""
+    ranges = _Ranges()
+    undo: list[Callable[[], None]] = []
+    editor, criterion = trainer.visual_editor, trainer.criterion
 
-    wall_elapsed = time.perf_counter() - wall_start
+    def wrap_attr(owner, name: str, label: str) -> None:
+        had_own = name in vars(owner)
+        original = getattr(owner, name)
 
-    if prof is not None:
-        prof.__exit__(None, None, None)
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_path = f"profile_{character_name}_{ts}.json"
-        prof.export_chrome_trace(out_path)
-        logger.info(f"Chrome trace saved → {out_path}")
+        def wrapped(*args, **kwargs):
+            with record_function(label):
+                return original(*args, **kwargs)
 
-    # ---- Drop warmup samples ------------------------------------------------
-    all_timers = [t_loader, t_transfer, t_encoder, t_vae, t_unet, t_loss, t_backward, t_optim]
-    for t in all_timers:
-        t.samples = t.samples[n_warmup_batches:]
+        setattr(owner, name, wrapped)
+        if had_own:
+            undo.append(lambda: setattr(owner, name, original))
+        else:
+            # An instance attribute shadowing a class method: removing it restores the method.
+            undo.append(lambda: delattr(owner, name))
 
-    batch_total_ms = sum(t.stats()["mean_ms"] for t in all_timers)
-    throughput = total_frames / max(wall_elapsed, 1e-6)
+    def wrap_module(module: torch.nn.Module, fwd_label: Optional[str], bwd_label: Optional[str]) -> None:
+        handles = []
+        if fwd_label is not None:
+            handles += [
+                module.register_forward_pre_hook(lambda m, a: ranges.enter(fwd_label)),
+                module.register_forward_hook(lambda m, a, o: ranges.exit(fwd_label)),
+            ]
+        if bwd_label is not None:
+            handles += [
+                module.register_full_backward_pre_hook(lambda m, g: ranges.enter(bwd_label)),
+                module.register_full_backward_hook(lambda m, gi, go: ranges.exit(bwd_label)),
+            ]
+        undo.append(lambda: [h.remove() for h in handles])
 
-    # ---- Report -------------------------------------------------------------
+    wrap_attr(training_strategy, "apply_color_jitter", "colour jitter")
+    wrap_attr(training_strategy, "corrupt_reference_mouth", "reference blur")
+    wrap_attr(editor, "encode", "vae encode")
+    wrap_attr(editor, "decode", "vae decode fwd")
+    # The lips encoder's inputs need no gradient, so a full backward hook would close at
+    # once: its (small) backward is left in "other".
+    wrap_module(trainer.lips_encoder, "lips encoder fwd", None)
+    wrap_module(editor.unet, "unet fwd", "unet bwd")
+    wrap_module(editor.vae.decoder, None, "vae decoder bwd")
+    if criterion.use_vgg:
+        wrap_module(criterion.vgg, "vgg19 fwd", "vgg19 bwd")
+    if criterion.use_vggface:
+        wrap_module(criterion.vggface, "facenet fwd", "facenet bwd")
+
+    if trainer.scaler is not None:
+        wrap_attr(trainer.scaler, "unscale_", "grad unscale + clip")
+    wrap_attr(torch.nn.utils, "clip_grad_norm_", "grad unscale + clip")
+    opt_handles = [
+        trainer.optimizer.register_step_pre_hook(lambda o, a, k: ranges.enter("optimizer step")),
+        trainer.optimizer.register_step_post_hook(lambda o, a, k: ranges.exit("optimizer step")),
+    ]
+    undo.append(lambda: [h.remove() for h in opt_handles])
+    wrap_attr(trainer, "_update_ema", "ema update")
+
+    def unwrap() -> None:
+        for fn in reversed(undo):
+            fn()
+
+    return unwrap
+
+
+def gpu_breakdown(prof: torch.profiler.profile, n_steps: int) -> dict:
+    """GPU kernel milliseconds per micro-batch, per labelled range.
+
+    Each kernel counts once, for the innermost labelled range around the CPU op that
+    launched it (backward ranges can contain other modules' backward ops, e.g. the
+    identity net's inside VGG19's); kernels outside every range are "other".
+    """
+    labels = FORWARD_LABELS + BACKWARD_LABELS + STEP_LABELS
+    per_label = {label: 0.0 for label in labels + ("other",)}
+    for evt in prof.events():
+        if evt.device_type != DeviceType.CPU or not evt.kernels:
+            continue
+        node, label = evt, "other"
+        while node is not None:
+            if node.name in per_label:
+                label = node.name
+                break
+            node = node.cpu_parent
+        per_label[label] += sum(k.duration for k in evt.kernels) / 1000.0 / n_steps
+    other = per_label.pop("other")
+    total = sum(per_label.values()) + other
+    return {"per_component_ms": per_label, "other_ms": other, "gpu_kernel_ms": total}
+
+
+def _parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    p = argparse.ArgumentParser(
+        description="Stage 1 throughput and GPU-time profile on the real trainer. "
+                    "Other arguments (--config NAME, key=value) go to the trainer's config.",
+    )
+    p.add_argument("--steps", type=int, default=40, help="Timed micro-batches (default: %(default)s)")
+    p.add_argument("--warmup", type=int, default=8, help="Untimed micro-batches first (default: %(default)s)")
+    p.add_argument("--profile", type=int, default=0, metavar="N",
+                   help="Also profile N micro-batches with torch.profiler (default: off)")
+    p.add_argument("--out-dir", type=Path, required=True,
+                   help="Directory for profile.json, the trace and the throwaway checkpoint/log dirs")
+    return p.parse_known_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> None:
+    args, config_args = _parse(sys.argv[1:] if argv is None else argv)
+    cfg = parse_args_and_load(config_args)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logger.info("Resolved config:\n%s", dump_config(cfg))
+    if not torch.cuda.is_available():
+        raise RuntimeError("profile_training needs a CUDA GPU")
+
+    device = torch.device("cuda")
+    out_dir = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_dir, log_dir = out_dir / "checkpoints", out_dir / "logs"
+    if ckpt_dir.exists() and any(ckpt_dir.iterdir()):
+        raise FileExistsError(f"{ckpt_dir} is not empty: the trainer would resume from it. Use a new --out-dir.")
+    ckpt_dir.mkdir(exist_ok=True)
+    log_dir.mkdir(exist_ok=True)
+
+    seed_everything(cfg.run.seed)
+    train_dataset, _ = make_datasets(cfg)
+    trainer, _ = build_trainer(cfg, device, ckpt_dir, log_dir)
+    batch_size = cfg.training.batch_size
+
+    def loader_for(n_batches: int) -> DataLoader:
+        sampler = RandomSampler(train_dataset, num_samples=n_batches * batch_size)
+        return make_train_loader(cfg, train_dataset, sampler=sampler)
+
+    torch.cuda.reset_peak_memory_stats(device)
+    timed = StepLimitedLoader(loader_for(args.warmup + args.steps), args.warmup, device)
+    trainer.train_epoch(timed)
+    samples_per_s = args.steps * batch_size / timed.elapsed
+    result = {
+        "config": {
+            "strategy": cfg.training.strategy,
+            "batch_size": batch_size,
+            "gradient_accumulation_steps": cfg.training.gradient_accumulation_steps,
+            "num_workers": cfg.dataloader.num_workers,
+            "precomputed_latents": train_dataset.has_precomputed_latents,
+            "gpu": torch.cuda.get_device_name(device),
+        },
+        "warmup": args.warmup,
+        "steps": args.steps,
+        "samples_per_s": samples_per_s,
+        "s_per_microbatch": timed.elapsed / args.steps,
+        "data_wait_fraction": timed.data_wait / timed.elapsed,
+        "peak_allocated_gb": torch.cuda.max_memory_allocated(device) / 1024 ** 3,
+        "peak_reserved_gb": torch.cuda.max_memory_reserved(device) / 1024 ** 3,
+    }
+
+    if args.profile > 0:
+        # Two micro-batches settle the new loader and the hooks before recording.
+        schedule = torch.profiler.schedule(wait=1, warmup=1, active=args.profile, repeat=1)
+        with torch.profiler.profile(
+            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], schedule=schedule,
+        ) as prof:
+            unwrap = annotate(trainer)
+            try:
+                trainer.train_epoch(StepLimitedLoader(
+                    loader_for(args.profile + 2), 0, device, on_batch=lambda i: prof.step() if i else None,
+                ))
+                prof.step()
+            finally:
+                unwrap()
+        result["profile"] = gpu_breakdown(prof, args.profile)
+        result["profile"]["steps"] = args.profile
+        prof.export_chrome_trace(str(out_dir / "trace.json"))
+
+    _report(result)
+    (out_dir / "profile.json").write_text(json.dumps(result, indent=2))
+    logger.info("Wrote %s", out_dir / "profile.json")
+
+
+def _report(result: dict) -> None:
+    c = result["config"]
     print()
-    print("=" * 78)
-    print(f"  Training pipeline profile — {character_name}")
-    print(f"  device={device}  batch_size={batch_size}  num_workers={num_workers}  amp={use_amp}"
-          + ("  compile=ON" if use_compile else "") + ("  grad_ckpt=ON" if use_gradient_checkpointing else ""))
-    print(f"  profiled {n_profile_batches} batches ({total_frames} frames after warmup)")
-    print("=" * 78)
-    print(f"  {'Stage':<20}  {'mean ± std':>32}  {'% batch':>8}")
-    print("-" * 78)
-    for t in all_timers:
-        s = t.stats()
-        pct = s["mean_ms"] / max(batch_total_ms, 1e-6) * 100
-        print(f"  {t.name:<20}  {_fmt(s)}  {pct:7.1f}%")
-    print("-" * 78)
-    print(f"  {'SUM (measured)':<20}  {batch_total_ms:8.2f} ms/batch")
-    print(f"  {'Throughput':<20}  {throughput:8.1f} frames/s  ({throughput/batch_size:.1f} batches/s)")
-
-    if use_cuda:
-        mem_alloc    = torch.cuda.max_memory_allocated(device) / 1024**3
-        mem_reserved = torch.cuda.max_memory_reserved(device) / 1024**3
-        print(
-            f"  {'Peak GPU mem':<20}  {mem_alloc:.2f} GB allocated"
-            f" / {mem_reserved:.2f} GB reserved"
-        )
-    print("=" * 78)
-
-    _print_hints(all_timers, batch_total_ms, num_workers)
-
-
-def _print_hints(timers: List[Timer], batch_total_ms: float, num_workers: int) -> None:
-    """Print bottleneck-specific optimisation hints."""
-    stats = {t.name: t.stats()["mean_ms"] for t in timers}
-
-    def pct(name: str) -> float:
-        return stats.get(name, 0.0) / max(batch_total_ms, 1e-6) * 100
-
-    loader_pct   = pct("dataloader")
-    transfer_pct = pct("host→device")
-    encoder_pct  = pct("lips_encoder")
-    vae_pct      = pct("vae_encode×3")
-    unet_pct     = pct("unet_forward")
-    backward_pct = pct("backward")
-
-    print()
-    print("  Hints:")
-
-    if loader_pct > 30:
-        print(
-            f"  [!] DataLoader is {loader_pct:.0f}% of batch time."
-            f" Try more workers (current: {num_workers}),"
-            " pre-decode frames to .npy, or use a ramdisk / LMDB."
-        )
-    if transfer_pct > 10:
-        print(
-            f"  [!] Host→Device transfer is {transfer_pct:.0f}%."
-            " Verify pin_memory=True and that workers finish before the GPU stalls."
-        )
-    if vae_pct > 25:
-        print(
-            f"  [!] VAE encode×3 is {vae_pct:.0f}%."
-            " Pre-encode all frames to latents once and load from disk"
-            " (saves 3× VAE passes per batch)."
-        )
-    if unet_pct > 50:
-        print(
-            f"  [!] UNet forward is {unet_pct:.0f}%."
-            " Confirm AMP is active. Consider torch.compile(visual_editor,"
-            " mode='reduce-overhead') for a free 10-20% speedup."
-        )
-    if encoder_pct > 20:
-        print(
-            f"  [!] Lips Encoder is {encoder_pct:.0f}%."
-            " The mouth-crop CNN dominates; consider reducing MOUTH_CNN_BASE_CHANNELS"
-            " or using a lighter backbone."
-        )
-    if backward_pct > 40:
-        print(
-            f"  [!] Backward pass is {backward_pct:.0f}%."
-            " Gradient accumulation amortises the optimiser overhead over several batches."
-        )
-
-    balanced = loader_pct <= 20 and vae_pct <= 20 and unet_pct <= 55 and backward_pct <= 40
-    if balanced:
-        print("  [OK] No single stage dominates — pipeline looks balanced.")
-    print()
-
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-def main():
-    parser = argparse.ArgumentParser(description="Profile the Stage 1 training pipeline.")
-    parser.add_argument(
-        "--name", required=True,
-        help="Character name (data/characters/<name>)",
-    )
-    parser.add_argument(
-        "--data-root",
-        default=str(_ROOT / "data/characters"),
-        help="Root directory for character data",
-    )
-    parser.add_argument("--batch-size",      type=int, default=4)
-    parser.add_argument("--num-workers",     type=int, default=4)
-    parser.add_argument(
-        "--warmup-batches", type=int, default=3,
-        help="Batches to discard before recording timings (default: 3)",
-    )
-    parser.add_argument(
-        "--profile-batches", type=int, default=20,
-        help="Batches to measure (default: 20)",
-    )
-    parser.add_argument(
-        "--torch-profile", action="store_true",
-        help="Export a chrome://tracing JSON via torch.profiler",
-    )
-    parser.add_argument(
-        "--compile", action="store_true", default=False,
-        help="Apply torch.compile (cudagraphs on Windows, inductor on Linux). Default: off.",
-    )
-    parser.add_argument(
-        "--no-compile", dest="compile", action="store_false",
-        help="Disable torch.compile (default)",
-    )
-    parser.add_argument(
-        "--gradient-checkpointing", action="store_true",
-        help="Enable gradient checkpointing on UNet (fewer activation bytes, ~30%% slower backward)",
-    )
-    args = parser.parse_args()
-
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-
-    profile_training_pipeline(
-        character_name=args.name,
-        data_root=Path(args.data_root),
-        batch_size=args.batch_size,
-        num_workers=args.num_workers,
-        n_warmup_batches=args.warmup_batches,
-        n_profile_batches=args.profile_batches,
-        use_torch_profile=args.torch_profile,
-        use_compile=args.compile,
-        use_gradient_checkpointing=args.gradient_checkpointing,
-    )
+    print("=" * 72)
+    print(f"  Stage 1 profile: {c['strategy']}, batch {c['batch_size']} (accum {c['gradient_accumulation_steps']}), "
+          f"latents={'yes' if c['precomputed_latents'] else 'no'}, {c['num_workers']} workers, {c['gpu']}")
+    print("=" * 72)
+    print(f"  samples/s           {result['samples_per_s']:8.2f}   "
+          f"({result['s_per_microbatch']:.3f} s per micro-batch, {result['steps']} timed after {result['warmup']})")
+    print(f"  DataLoader wait     {100 * result['data_wait_fraction']:7.1f} %")
+    print(f"  peak GPU memory     {result['peak_allocated_gb']:7.2f} GB allocated, "
+          f"{result['peak_reserved_gb']:.2f} GB reserved")
+    prof = result.get("profile")
+    if prof:
+        wall_ms = 1000 * result["s_per_microbatch"]
+        print("-" * 72)
+        print(f"  GPU kernel time per micro-batch over {prof['steps']} micro-batches (torch.profiler)")
+        for label, ms in prof["per_component_ms"].items():
+            print(f"    {label:<22} {ms:8.1f} ms  {100 * ms / prof['gpu_kernel_ms']:5.1f} %")
+        print(f"    {'other':<22} {prof['other_ms']:8.1f} ms  {100 * prof['other_ms'] / prof['gpu_kernel_ms']:5.1f} %")
+        print(f"    {'all kernels':<22} {prof['gpu_kernel_ms']:8.1f} ms  "
+              f"= {100 * prof['gpu_kernel_ms'] / wall_ms:.0f} % of the timed wall time per micro-batch")
+    print("=" * 72)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,112 @@
+"""
+Writes a small synthetic character in the Stage 1 data layout, for smoke-testing training
+(e.g. a new host or GPU) without a real dataset.
+
+Each frame is a drawn face whose mouth opens and closes over time; landmarks follow the
+mouth, and the blendshapes carry the mouth opening. The model cannot learn anything
+useful from it; it only exercises the full data and training path.
+
+Layout written (as VisualEditorDataset reads it):
+    <out>/<name>/frames/000000.png ...         256x256 RGB
+    <out>/<name>/landmarks/landmarks.npy        (N, 106, 2) float32
+    <out>/<name>/landmarks/blendshapes.npy      (N, 52) float32
+    <out>/<name>/stage1/splits/{train,val,test}.txt
+    <out>/<name>/stage1/reference_pool/reference_indices.txt
+
+Usage:
+    python -m flash_lips.scripts.tools.make_synthetic_character --name synth_smoke --frames 200 --out temp/synthetic
+"""
+
+import argparse
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
+from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+
+_SIZE = PIPELINE_CONFIG.DEFAULT_FACE_SIZE
+_VAL_FRACTION = 0.1
+_REFERENCE_COUNT = 8
+_MOUTH_CENTER = (128, 182)
+
+
+def _landmarks(opening: float) -> np.ndarray:
+    """106 points: mouth contour around the mouth, chin and face side where the mask expects them."""
+    lm = np.zeros((PIPELINE_CONFIG.N_LANDMARKS, 2), dtype=np.float32)
+    lm[:] = (128, 128)
+    cx, cy = _MOUTH_CENTER
+    mouth = range(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END)
+    for k, i in enumerate(mouth):
+        angle = 2 * np.pi * k / len(mouth)
+        lm[i] = (cx + 26 * np.cos(angle), cy + (6 + 14 * opening) * np.sin(angle))
+    lm[PIPELINE_CONFIG.BOTTOM_CHIN_INDEX] = (128, 238)
+    for k, i in enumerate(range(PIPELINE_CONFIG.CHIN_LANDMARKS_START, PIPELINE_CONFIG.CHIN_LANDMARKS_END)):
+        lm[i] = (78 + 6 * k, 205 + 6 * k)
+    for k, i in enumerate(range(PIPELINE_CONFIG.RIGHT_FACE_START, PIPELINE_CONFIG.RIGHT_FACE_END)):
+        lm[i] = (178 - 6 * k, 205 + 6 * k)
+    return lm
+
+
+def _frame(opening: float, rng: np.random.RandomState) -> np.ndarray:
+    img = np.full((_SIZE, _SIZE, 3), (205, 185, 165), dtype=np.uint8)
+    cv2.ellipse(img, (128, 128), (90, 115), 0, 0, 360, (190, 160, 135), -1)
+    for x in (95, 161):
+        cv2.circle(img, (x, 100), 12, (255, 255, 255), -1)
+        cv2.circle(img, (x, 100), 5, (40, 30, 30), -1)
+    cv2.line(img, (128, 110), (122, 150), (150, 120, 100), 3)
+    cx, cy = _MOUTH_CENTER
+    cv2.ellipse(img, (cx, cy), (26, int(6 + 14 * opening)), 0, 0, 360, (120, 50, 60), -1)
+    cv2.ellipse(img, (cx, cy), (20, max(1, int(2 + 10 * opening))), 0, 0, 360, (40, 10, 20), -1)
+    noise = rng.normal(0, 3, img.shape)
+    return np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+
+
+def make_character(out_root: Path, name: str, frames: int, seed: int = 0) -> Path:
+    if frames < 20:
+        raise ValueError("Use at least 20 frames (train, val and reference splits need some each)")
+    char_dir = out_root / name
+    if char_dir.exists():
+        raise FileExistsError(f"{char_dir} exists; remove it or pick another name")
+    frames_dir = char_dir / FILES.FRAMES_DIR
+    landmarks_dir = char_dir / FILES.LANDMARKS_DIR
+    splits_dir = char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR
+    ref_dir = char_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR
+    for d in (frames_dir, landmarks_dir, splits_dir, ref_dir):
+        d.mkdir(parents=True)
+
+    rng = np.random.RandomState(seed)
+    openings = 0.5 + 0.5 * np.sin(np.arange(frames) * 0.35)
+    landmarks = np.stack([_landmarks(o) for o in openings])
+    blendshapes = rng.uniform(0, 0.1, (frames, FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM)).astype(np.float32)
+    blendshapes[:, 0] = openings  # one coefficient carries the mouth opening
+    for i, o in enumerate(openings):
+        img = _frame(float(o), rng)
+        cv2.imwrite(str(frames_dir / FILES.FRAME_PATTERN.format(i)), img[:, :, ::-1])
+    np.save(landmarks_dir / FILES.LANDMARKS_FILE, landmarks)
+    np.save(landmarks_dir / "blendshapes.npy", blendshapes)
+
+    indices = np.arange(frames)
+    n_val = max(2, int(frames * _VAL_FRACTION))
+    val, test, train = indices[:n_val], indices[n_val:2 * n_val], indices[2 * n_val:]
+    for fname, idx in ((FILES.TRAIN_SPLIT, train), (FILES.VAL_SPLIT, val), (FILES.TEST_SPLIT, test)):
+        (splits_dir / fname).write_text("".join(f"{i}\n" for i in idx))
+    refs = train[:: max(1, len(train) // _REFERENCE_COUNT)][:_REFERENCE_COUNT]
+    (ref_dir / FILES.REFERENCE_INDICES_FILE).write_text("".join(f"{i}\n" for i in refs))
+    return char_dir
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--name", required=True, help="Character name (directory name)")
+    parser.add_argument("--frames", type=int, default=200)
+    parser.add_argument("--out", type=Path, required=True, help="Directory that receives <name>/")
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    path = make_character(args.out, args.name, args.frames, args.seed)
+    print(f"Synthetic character written to {path}")
+
+
+if __name__ == "__main__":
+    main()
