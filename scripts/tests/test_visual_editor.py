@@ -457,6 +457,31 @@ def test_each_pixel_term_equals_its_weight_for_a_unit_error():
         assert losses['l1_pixel_lips'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_PIXEL_LIPS)
 
 
+def test_each_latent_term_equals_its_weight_for_a_unit_error():
+    """With an error of 1 in every latent channel, the latent terms are per-element means
+    of 1 times their weight: over the latent mask in self-reconstruction, and over the
+    mask and its complement in cross-reconstruction."""
+    from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG as CFG
+
+    size, latent = 64, 8
+    mouth_mask = _square(2, size, size // 2)
+    image = torch.rand(2, 3, size, size)
+    z_target = torch.zeros(2, 4, latent, latent)
+    z_pred = z_target + 1.0
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+
+    losses = criterion(image, image, z_pred, z_target, mouth_mask)
+    assert losses['l1_latent'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_LATENT)
+    assert losses['l1_latent_masked'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_LATENT_MASKED)
+
+    losses = criterion.compute_cross_recon_losses(
+        pred=image, z_pred=z_pred, mouth_source=image, z_mouth_source=z_target,
+        identity_source=image, z_identity_source=z_target, mouth_mask=mouth_mask,
+    )
+    assert losses['l1_latent'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_LATENT)
+    assert losses['l1_latent_masked'].item() == pytest.approx(CFG.LOSS_WEIGHT_L1_LATENT_MASKED)
+
+
 def test_the_lips_term_applies_per_sample():
     """A batch with one lips area above τ_lips and one below: the term is the first
     sample's alone, whatever the second sample's error."""

@@ -35,6 +35,10 @@ training:
   lr_schedule_pct: 0.05  # fraction of total epochs used for warmup
   lr_min: 0.0            # cosine floor; set to e.g. 1e-5 for short trial runs to avoid dead LR tail
 
+  # Validate every N epochs; the last epoch is always validated. The best and EMA-best
+  # checkpoints are chosen among the validated epochs only.
+  val_every_n_epochs: 1
+
 # ---- Performance / hardware tuning ----
 performance:
   compile: false                 # torch.compile (inductor/cudagraphs)

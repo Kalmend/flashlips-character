@@ -1,4 +1,4 @@
-# BUG-08: The pixel loss terms differ from their stated weights and threshold
+# BUG-08: The masked loss terms differ from their stated weights and threshold
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | |
 | **Estimate** | Half a day |
-| **Status** | Done (2026-12-07); one related term open for Oliver |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -48,8 +48,9 @@ The README says the Stage 1 loss implements Eq. 9 with its weights exactly. Thre
   - with an error of 1 inside the masks, each pixel term equals its weight, in self- and cross-reconstruction;
   - in a batch with one lips area above τ and one below, the term is the first sample's alone, and it is 0 with none above.
 - Effect on training: the two pixel terms weigh a third of what they did against the perceptual terms.
-- **Open for Oliver** (not in this ticket):
-  - The latent masked terms have the same pattern: `l1_latent_masked` in both methods, and cross-reconstruction's `l1_latent` over the inverted mask.
-  - They sum over the 4 latent channels and divide by the mask's pixel count, so they are 4× their stated weight of 0.1. By the paper's MAE_w they are wrong too.
-  - Options: (a) the same fix, which cuts their effective weight by 4; (b) keep them, and say so in the README.
-  - Until then, the README's "all weights implemented exactly" is still not true for them.
+- **The latent masked terms** had the same pattern: `l1_latent_masked` in both methods, and cross-reconstruction's `l1_latent` over the inverted mask. They summed over the 4 latent channels and divided by the mask's pixel count, so they were 4× their stated weight of 0.1.
+  - **Decided (Oliver, 2026-12-07):** option (a), the same fix. "We have yet to find good working values for these anyway."
+  - `losses.py`: one helper, `_l1_masked`, is the MAE_w of every masked term, latent and pixel: the absolute error inside the mask divided by the mask's support times the channel count. The latent terms are a per-element mean over the 4 latent channels at their stated 0.1, a quarter of their former effective weight.
+  - Test in `test_visual_editor.py`: with a latent error of 1 everywhere, `l1_latent` and `l1_latent_masked` each equal their weight, in self- and cross-reconstruction.
+  - With this, every weight of Eq. 9 is applied as stated, so the README's "all weights implemented exactly" holds.
+- **Decided (Oliver, 2026-12-07):** accepted: τ = 200, and the shifted balance between the pixel and the perceptual terms.

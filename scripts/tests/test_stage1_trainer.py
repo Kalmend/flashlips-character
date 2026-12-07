@@ -7,6 +7,8 @@ Covers:
   with the same values as a read-back on every micro-batch, with one read-back per interval
 - the EMA models copy the live BatchNorm statistics, fail on a name they lack, match the live
   models at decay 0, are validated themselves and saved as *_ema_best by their own loss
+- validation runs every val_every_n_epochs epochs and on the last one; the best and EMA-best
+  checkpoints are chosen among the validated epochs, and the periodic checkpoints are kept
 - VisualEditorDataset returns the stored latents of the images of each sample (the flipped
   files for a flipped sample) and swaps the left/right blendshapes on a flip
 - validation is fixed: the val split is not flipped and keeps one reference per frame, the
@@ -116,7 +118,7 @@ class _Recorder:
         pass
 
 
-def _trainer(tmp_path, log_interval=1, accumulation=2):
+def _trainer(tmp_path, log_interval=1, accumulation=2, val_every_n_epochs=1):
     torch.manual_seed(0)
     lips_encoder, visual_editor = _TinyLipsEncoder(), _TinyEditor()
     optimizer = torch.optim.AdamW(list(lips_encoder.parameters()) + list(visual_editor.parameters()), lr=1e-2)
@@ -124,7 +126,7 @@ def _trainer(tmp_path, log_interval=1, accumulation=2):
         lips_encoder, visual_editor, criterion=nn.Identity(), optimizer=optimizer,
         device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
         gradient_accumulation_steps=accumulation, use_amp=False, use_ema=True, total_epochs=2,
-        log_interval=log_interval,
+        log_interval=log_interval, val_every_n_epochs=val_every_n_epochs,
     )
     if trainer.writer is not None:
         trainer.writer.close()
@@ -277,6 +279,99 @@ class TestEma:
         ema_best_state = [state for epoch, name, state in saves if (epoch, name) == (2, "lips_encoder_ema_best.pt")][0]
         assert ema_best_state["val_losses"]["total"] == 0.9 and ema_best_state["best_ema_val_loss"] == 0.9
         assert (trainer.best_val_loss, trainer.best_ema_val_loss) == (0.5, 0.9)
+
+
+# ---------------------------------------------------------------------------
+# Validation every N epochs
+# ---------------------------------------------------------------------------
+
+class TestValidateEveryN:
+    """train() with stubbed epochs, validations and saves: which epochs are validated, which
+    are chosen as best, and which are saved."""
+
+    def _run(self, tmp_path, monkeypatch, n, epochs, live_totals, ema_totals=None):
+        """Run train(); the validation losses are taken in order from live_totals (and
+        ema_totals). Returns the trainer, the validated epochs (live, EMA) and the saves."""
+        trainer = _trainer(tmp_path, val_every_n_epochs=n)
+        live_totals = iter(live_totals)
+        ema_totals = iter(ema_totals if ema_totals is not None else [])
+        validated, ema_validated = [], []
+
+        def validate(loader):
+            validated.append(trainer.current_epoch)
+            return {"total": next(live_totals), "l1_pixel_masked": 0.0}
+
+        def validate_ema(loader):
+            ema_validated.append(trainer.current_epoch)
+            return {"total": next(ema_totals)}
+
+        trainer.train_epoch = lambda loader: {"total": 0.0, "l1_pixel_masked": 0.0}
+        trainer.validate, trainer.validate_ema = validate, validate_ema
+        saves = []
+        monkeypatch.setattr(stage1_trainer, "save_flashlips_encoder", _record_saves_with_epoch(saves))
+        monkeypatch.setattr(stage1_trainer, "save_visual_editor", _record_saves_with_epoch(saves))
+        trainer.train(None, None, epochs=epochs)
+        return trainer, validated, ema_validated, saves
+
+    def test_every_nth_epoch_and_the_last_are_validated(self, tmp_path, monkeypatch):
+        _, validated, ema_validated, _ = self._run(
+            tmp_path, monkeypatch, n=3, epochs=7, live_totals=[1.0] * 3, ema_totals=[1.0] * 3,
+        )
+        assert validated == [2, 5, 6]
+        assert ema_validated == [2, 5, 6]
+
+    def test_n_of_one_validates_every_epoch(self, tmp_path, monkeypatch):
+        _, validated, ema_validated, _ = self._run(
+            tmp_path, monkeypatch, n=1, epochs=4, live_totals=[1.0] * 4, ema_totals=[1.0] * 4,
+        )
+        assert validated == ema_validated == [0, 1, 2, 3]
+
+    def test_the_bests_are_chosen_among_the_validated_epochs(self, tmp_path, monkeypatch):
+        # Validated epochs 1, 3, 5 (and 5 is the last): live best at 3, EMA best at 5
+        trainer, _, _, saves = self._run(
+            tmp_path, monkeypatch, n=2, epochs=6,
+            live_totals=[1.0, 0.5, 0.7], ema_totals=[1.0, 2.0, 0.9],
+        )
+        best = [(epoch, name) for epoch, name, _ in saves if name.endswith("_best.pt")]
+        assert best == [
+            (1, "lips_encoder_best.pt"), (1, "visual_editor_best.pt"),
+            (1, "lips_encoder_ema_best.pt"), (1, "visual_editor_ema_best.pt"),
+            (3, "lips_encoder_best.pt"), (3, "visual_editor_best.pt"),
+            (5, "lips_encoder_ema_best.pt"), (5, "visual_editor_ema_best.pt"),
+        ]
+        assert (trainer.best_val_loss, trainer.best_ema_val_loss) == (0.5, 0.9)
+
+    def test_the_periodic_checkpoints_are_kept_on_epochs_not_validated(self, tmp_path, monkeypatch):
+        # 7 epochs save every epoch; the epochs not validated save without validation losses
+        _, _, _, saves = self._run(
+            tmp_path, monkeypatch, n=3, epochs=7, live_totals=[3.0, 2.0, 1.0], ema_totals=[3.0, 2.0, 1.0],
+        )
+        latest = {
+            epoch: state for epoch, name, state in saves
+            if name == f"visual_editor_latest_epoch{epoch:03d}.pt"
+        }
+        assert sorted(latest) == list(range(7))
+        for epoch, state in latest.items():
+            if epoch in (2, 5, 6):
+                assert state["val_losses"]["total"] == {2: 3.0, 5: 2.0, 6: 1.0}[epoch]
+            else:
+                assert state["val_losses"] is None
+            assert state["best_val_loss"] == {0: float("inf"), 1: float("inf"), 2: 3.0, 3: 3.0,
+                                              4: 3.0, 5: 2.0, 6: 1.0}[epoch]
+        ema_latest = [
+            state for epoch, name, state in saves
+            if name == f"visual_editor_ema_latest_epoch{epoch:03d}.pt" and epoch in (0, 1, 3, 4)
+        ]
+        assert len(ema_latest) == 4 and all(state["val_losses"] is None for state in ema_latest)
+
+    def test_n_must_be_positive(self, tmp_path):
+        with pytest.raises(ValueError, match="val_every_n_epochs"):
+            _trainer(tmp_path, val_every_n_epochs=0)
+
+    def test_the_base_config_validates_every_epoch(self):
+        from flash_lips.scripts.training.train_config import load_config
+
+        assert load_config().training.val_every_n_epochs == 1
 
 
 # ---------------------------------------------------------------------------

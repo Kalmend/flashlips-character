@@ -211,6 +211,7 @@ def build_trainer(
             sigma_max=sigma_max,
             corrupt_probability=corrupt_probability,
             log_interval=cfg.logging.interval,
+            val_every_n_epochs=cfg.training.val_every_n_epochs,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -248,6 +249,7 @@ def build_trainer(
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
                 log_interval=cfg.logging.interval,
+                val_every_n_epochs=cfg.training.val_every_n_epochs,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -297,6 +299,7 @@ def build_trainer(
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
                 log_interval=cfg.logging.interval,
+                val_every_n_epochs=cfg.training.val_every_n_epochs,
             )
             start_epoch = 0
 

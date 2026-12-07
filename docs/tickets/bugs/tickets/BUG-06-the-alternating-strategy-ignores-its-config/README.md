@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [EX-19](../../../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) |
 | **Estimate** | Half a day |
-| **Status** | Blocked (2026-12-07): the deployment README fix is for the main session |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -46,4 +46,5 @@ Three defects in the alternating strategy:
 - Tests:
   - `test_training_strategy.py` (3): the alternating strategy gets the corruption settings; with `exp_c`'s config (`ref_corrupt_sigma_max: 0`) its self half applies no blur; validation measures both halves.
   - `test_stage1_trainer.py::TestAlternatingValidation` (2): one validation epoch contains both kinds; every epoch measures the same thing.
-- Open: `scripts/deployment/README.md` still says `training.strategy=alternate` (lines 300, 354, 359 in the working tree). That file is outside this work's files; the fix is a word change to `alternating`.
+- `scripts/deployment/README.md` says `training.strategy=alternating` (the main session's fix, in `6b4f445`).
+- **Decided (Oliver, 2026-12-07):** validation runs both halves, which doubles the alternating strategy's validation cost.

@@ -35,6 +35,7 @@ On resume, `Stage1Trainer` creates a new cosine scheduler from step 0 (`stage1_t
   - `save_checkpoint` stores the cosine scheduler's `state_dict()` and the base learning rates (`scheduler_state` and `base_lrs` in `extra_state`).
   - `from_checkpoints` calls the new `restore_schedule(extra_state)`, which loads both.
   - A checkpoint without them raises `KeyError`, so checkpoints saved before this change cannot be resumed; such a run has to start again.
+  - **Decided (Oliver, 2026-12-07):** accepted.
 - The optimizer's state still holds the rate at the save, so a resumed run continues the same curve, in the warmup and in the cosine.
 - **LipsChange and Stage 2 cannot resume**, so there is nothing to restore:
   - `train_lipschange.py` always starts at epoch 0 from the reconstruction checkpoint.

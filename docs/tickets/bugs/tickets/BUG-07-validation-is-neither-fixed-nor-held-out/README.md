@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md), [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) (its held-out split) |
 | **Estimate** | 1 day |
-| **Status** | Blocked (2026-12-07): the `prepare_character.py` reorder is a patch for the main session to apply |
+| **Status** | Done (2026-12-07) |
 
 ## Motivation
 
@@ -32,7 +32,7 @@ Two defects make the validation loss a poor guide:
 
 ## Done when
 
-- [ ] Both tests pass; preprocessing writes the segment split.
+- [x] Both tests pass; preprocessing writes the segment split.
 
 ## What was done
 
@@ -50,7 +50,7 @@ Two defects make the validation loss a poor guide:
   - A clip too short for val, test and a training segment raises `ValueError`.
 - `create_train_val_split` uses `segment_split`.
 - `select_reference_pool` selects from the training split only. It raises `FileNotFoundError` when the split does not exist yet, and it removes an earlier pool's PNGs.
-- Not done in code: `prepare_character.py` selects the references before it creates the split. The patch that swaps the two steps is at `C:\Users\OKalmend\AppData\Local\Temp\claude\s\934193229602\scratchpad\bug07\prepare_character.patch` (`git apply --check` passes). `scripts/tests/test_real_data.py` and the pipeline's `__main__` already run the steps in the new order.
+- `scripts/preprocessing/prepare_character.py` creates the split before it selects the references (applied by the main session as a patch, in `3919081`). `scripts/tests/test_real_data.py` and the pipeline's `__main__` run the steps in the same order.
 - Sizes on DA-01's `obama_bench_train` (7,104 frames, with the default 10%/5% ratios):
 
   | | train | val | test | in the gaps |
@@ -79,4 +79,9 @@ python -c "from flash_lips.scripts.preprocessing.character_data_pipeline import 
 python -m flash_lips.scripts.preprocessing.prepare_character --name <name> --output-dir <data>/characters --validate-only
 ```
 
-**Validation cost.** Each epoch validates 750 frames. With EMA, that is two passes, and with the alternating strategy each pass runs both halves: up to four forward passes per frame. Validating every few epochs would cut this, but that is Oliver's decision and nothing here changes it.
+**Decided (Oliver, 2026-12-07):** the 5 s segments are accepted.
+
+**Validation cost.** Each epoch validates 750 frames. With EMA, that is two passes, and with the alternating strategy each pass runs both halves: up to four forward passes per frame. Oliver decided to make the interval a setting:
+- `training.val_every_n_epochs` in `base.yaml`, default 1 (every epoch). EX-02 sets it; `l40s.yaml` leaves it at 1.
+- `Stage1Trainer` validates every N-th epoch and always the last one. The best and EMA-best checkpoints are chosen among the validated epochs only. The periodic checkpoints (every 10% of the epochs) are still saved; on an epoch that was not validated, their `val_losses` is `None`.
+- Tests: `test_stage1_trainer.py::TestValidateEveryN` (6): with N = 3 over 7 epochs, epochs 2, 5 and 6 are validated (live and EMA); N = 1 validates every epoch; the bests come from validated epochs only; the periodic checkpoints are kept; N < 1 raises; `base.yaml` gives 1.

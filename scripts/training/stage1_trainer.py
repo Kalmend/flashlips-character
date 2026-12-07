@@ -109,7 +109,10 @@ class Stage1Trainer:
         ema_decay: EMA decay rate (default: 0.999)
         total_epochs: Total number of training epochs (used to calculate proportional warmup/patience)
         lr_schedule_pct: Percentage of total_epochs for warmup and patience (default: 0.05 = 5%)
-    
+        val_every_n_epochs: Validate every N epochs; the last epoch is always validated.
+            The best and EMA-best checkpoints are chosen among the validated epochs only
+            (default: 1, every epoch)
+
     Example:
         >>> trainer = Stage1Trainer(
         ...     lips_encoder, visual_editor,
@@ -142,6 +145,7 @@ class Stage1Trainer:
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
         log_interval: int = 1,
+        val_every_n_epochs: int = 1,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -163,7 +167,11 @@ class Stage1Trainer:
         if log_interval < 1:
             raise ValueError(f"log_interval must be >= 1, got {log_interval}")
         self.log_interval = log_interval
-        
+
+        if val_every_n_epochs < 1:
+            raise ValueError(f"val_every_n_epochs must be >= 1, got {val_every_n_epochs}")
+        self.val_every_n_epochs = val_every_n_epochs
+
         # Training strategy
         if training_strategy is None:
             training_strategy = VISUAL_EDITOR_CONFIG.TRAINING_STRATEGY
@@ -266,7 +274,8 @@ class Stage1Trainer:
             f"amp={use_amp}, ema={use_ema}, warmup={self.warmup_epochs} epochs ({lr_schedule_pct*100:.0f}%), "
             f"cosine decay for remaining epochs, "
             f"compile={use_compile}, grad_ckpt={use_gradient_checkpointing}, "
-            f"ranks={self.world_size}, log_interval={log_interval}"
+            f"ranks={self.world_size}, log_interval={log_interval}, "
+            f"val_every_n_epochs={val_every_n_epochs}"
         )
     
     def _create_ema_model(self, model: nn.Module) -> nn.Module:
@@ -646,7 +655,7 @@ class Stage1Trainer:
     def save_checkpoint(
         self,
         epoch: int,
-        val_losses: Dict[str, float],
+        val_losses: Optional[Dict[str, float]],
         is_best: bool = False,
         ema_val_losses: Optional[Dict[str, float]] = None,
         is_ema_best: bool = False,
@@ -664,9 +673,11 @@ class Stage1Trainer:
 
         Args:
             epoch: Current epoch number
-            val_losses: Validation losses of the live models for this epoch
+            val_losses: Validation losses of the live models for this epoch; None when
+                the epoch was not validated (see val_every_n_epochs)
             is_best: Whether the live models are the best so far
-            ema_val_losses: Validation losses of the EMA models for this epoch
+            ema_val_losses: Validation losses of the EMA models for this epoch; None
+                when the epoch was not validated or EMA is off
             is_ema_best: Whether the EMA models are the best so far
         """
         extra_state = {
@@ -774,6 +785,11 @@ class Stage1Trainer:
                 extra_state=ema_extra_state,
             )
     
+    def _is_validation_epoch(self, epoch: int, epochs: int) -> bool:
+        """Whether the 0-based epoch of a run of `epochs` epochs is validated: every
+        val_every_n_epochs-th epoch, and always the last one."""
+        return (epoch + 1) % self.val_every_n_epochs == 0 or epoch == epochs - 1
+
     def train(
         self,
         train_loader: DataLoader,
@@ -821,24 +837,29 @@ class Stage1Trainer:
                 self.scheduler.step()
 
             # Validation and checkpoints on rank 0; the other ranks wait for it.
+            # Validation runs every val_every_n_epochs epochs and on the last epoch;
+            # the best checkpoints are chosen among the validated epochs.
             if self.is_main:
-                val_losses = self.validate(val_loader)
-
-                logger.info(
-                    f"Val losses: total={val_losses['total']:.4f}, "
-                    f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
-                )
-                is_best = val_losses['total'] < self.best_val_loss
-                if is_best:
-                    self.best_val_loss = val_losses['total']
-
+                validate_now = self._is_validation_epoch(epoch, epochs)
+                val_losses, is_best = None, False
                 ema_val_losses, is_ema_best = None, False
-                if self.use_ema:
-                    ema_val_losses = self.validate_ema(val_loader)
-                    logger.info(f"EMA val losses: total={ema_val_losses['total']:.4f}")
-                    is_ema_best = ema_val_losses['total'] < self.best_ema_val_loss
-                    if is_ema_best:
-                        self.best_ema_val_loss = ema_val_losses['total']
+
+                if validate_now:
+                    val_losses = self.validate(val_loader)
+                    logger.info(
+                        f"Val losses: total={val_losses['total']:.4f}, "
+                        f"l1_pix={val_losses['l1_pixel_masked']:.4f}"
+                    )
+                    is_best = val_losses['total'] < self.best_val_loss
+                    if is_best:
+                        self.best_val_loss = val_losses['total']
+
+                    if self.use_ema:
+                        ema_val_losses = self.validate_ema(val_loader)
+                        logger.info(f"EMA val losses: total={ema_val_losses['total']:.4f}")
+                        is_ema_best = ema_val_losses['total'] < self.best_ema_val_loss
+                        if is_ema_best:
+                            self.best_ema_val_loss = ema_val_losses['total']
 
                 # Save checkpoint every 10% of epochs or when best
                 if (epoch + 1) % save_interval == 0 or is_best or is_ema_best:
@@ -891,6 +912,7 @@ class Stage1Trainer:
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
         log_interval: int = 1,
+        val_every_n_epochs: int = 1,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training)."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
@@ -931,6 +953,7 @@ class Stage1Trainer:
             sigma_max=sigma_max,
             corrupt_probability=corrupt_probability,
             log_interval=log_interval,
+            val_every_n_epochs=val_every_n_epochs,
         )
         
         # Restore training state

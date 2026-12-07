@@ -285,9 +285,9 @@ class VisualEditorLoss(nn.Module):
             + 50  * L_VGG
             + 5   * L_VGGFace
     
-    The masked pixel terms are per-element means over the mask's support (pixels times
-    colour channels), so each enters at its stated weight. The lips term is applied per
-    sample (Eq. 6): to the samples whose lips area is at least τ_lips
+    The masked terms, in latent and in pixel space, are per-element means over the
+    mask's support (positions times channels), so each enters at its stated weight. The
+    lips term is applied per sample (Eq. 6): to the samples whose lips area is at least τ_lips
     (VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD), averaged over those samples.
     
     Args:
@@ -327,9 +327,9 @@ class VisualEditorLoss(nn.Module):
         )
 
     @staticmethod
-    def _l1_pixel_masked(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    def _l1_masked(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         """MAE_w over the batch: |pred - target| inside the (B, 1, H, W) mask, divided by
-        the number of masked elements (pixels times channels)."""
+        the number of masked elements (positions times channels)."""
         support = (mask.sum() * pred.shape[1]).clamp(min=1)
         return ((pred - target).abs() * mask).sum() / support
 
@@ -392,16 +392,14 @@ class VisualEditorLoss(nn.Module):
             size=z_pred.shape[-2:],
             mode='nearest'
         )
-        # MAE_w formula: divide by mask support, not total elements
-        mask_support_latent = mask_small.sum().clamp(min=1)
         losses['l1_latent_masked'] = (
-            ((z_pred - z_target).abs() * mask_small).sum() / mask_support_latent
+            self._l1_masked(z_pred, z_target, mask_small)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT_MASKED
         )
         
         # L1 on masked pixel region
         losses['l1_pixel_masked'] = (
-            self._l1_pixel_masked(pred, target, mouth_mask)
+            self._l1_masked(pred, target, mouth_mask)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
         )
         
@@ -470,24 +468,20 @@ class VisualEditorLoss(nn.Module):
         inv_mask_small = 1.0 - mask_small
 
         # Latent L1 — non-mouth region → identity_source
-        inv_support_latent = inv_mask_small.sum().clamp(min=1)
         losses['l1_latent'] = (
-            ((z_pred - z_identity_source).abs() * inv_mask_small).sum()
-            / inv_support_latent
+            self._l1_masked(z_pred, z_identity_source, inv_mask_small)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT
         )
 
         # Latent L1 — mouth region → mouth_source
-        mask_support_latent = mask_small.sum().clamp(min=1)
         losses['l1_latent_masked'] = (
-            ((z_pred - z_mouth_source).abs() * mask_small).sum()
-            / mask_support_latent
+            self._l1_masked(z_pred, z_mouth_source, mask_small)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT_MASKED
         )
 
         # Pixel L1 — mouth region → mouth_source
         losses['l1_pixel_masked'] = (
-            self._l1_pixel_masked(pred, mouth_source, mouth_mask)
+            self._l1_masked(pred, mouth_source, mouth_mask)
             * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_PIXEL_MASKED
         )
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | In progress (2026-12-07): groups 1 and 2 fixed; BUG-07 waits on the `prepare_character.py` patch |
+| **Status** | In progress (2026-12-07): groups 1 and 2 done; Oliver's decisions on them recorded in each ticket |
 | **Source** | [AUDIT.md](../research/AUDIT.md) (RS-03) §1, §3 to §5, [DATASET.md](../research/DATASET.md) (RS-04) §2, [COHESION.md](../research/COHESION.md) (RS-05) §7 and DP-01's smoke runs, with the main session re-reading every claim filed here in the code |
 | **Owner** | Oliver |
 
@@ -31,16 +31,16 @@ then EX-01 and EX-02
 |---|---|---|---|---|
 | [BUG-01](tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md) | The EMA models never update their BatchNorm statistics, and are chosen by the live models' loss | Expressiveness | Half a day | Done; old-volume check open |
 | [BUG-02](tickets/BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) | Inference and the Stage 2 targets crop the mouth with a different box from training | Expressiveness | 1 day | Done |
-| [BUG-03](tickets/BUG-03-the-flip-augmentation-is-wrong-for-latents-and-blendshapes/README.md) | The flip augmentation is wrong for pre-computed latents and for blendshapes | Both | 1 day | Blocked: `precompute_latents.py` patch to apply |
+| [BUG-03](tickets/BUG-03-the-flip-augmentation-is-wrong-for-latents-and-blendshapes/README.md) | The flip augmentation is wrong for pre-computed latents and for blendshapes | Both | 1 day | Done; old-volume check open |
 | [BUG-04](tickets/BUG-04-the-causal-tcn-is-not-causal/README.md) | The "causal" TCN of Stage 2 is not causal | Expressiveness (audio-driven), streaming | Half a day | Done; Stage 2 needs retraining |
-| [BUG-06](tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) | The alternating strategy ignores its config, and its validation alternates by epoch | Both (`exp_c`) | Half a day | Blocked: deployment README fix |
+| [BUG-06](tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) | The alternating strategy ignores its config, and its validation alternates by epoch | Both (`exp_c`) | Half a day | Done |
 
 ### Group 2: training and measurement are correct
 
 | Ticket | What | Estimate | Status |
 |---|---|---|---|
-| [BUG-07](tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) | Validation is neither fixed nor held out | 1 day | Blocked: `prepare_character.py` reorder patch to apply |
-| [BUG-08](tickets/BUG-08-the-loss-terms-differ-from-their-stated-weights/README.md) | The pixel loss terms differ from their stated weights and threshold | Half a day | Done; the latent masked terms are open for Oliver |
+| [BUG-07](tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) | Validation is neither fixed nor held out; validation every N epochs | 1 day | Done |
+| [BUG-08](tickets/BUG-08-the-loss-terms-differ-from-their-stated-weights/README.md) | The masked loss terms (pixel and latent) differ from their stated weights and threshold | Half a day | Done |
 | [BUG-09](tickets/BUG-09-wrong-landmark-indices-for-eyes-and-nose/README.md) | Wrong landmark indices for the eyes and nose, and an undefined one | Half a day | Done |
 | [BUG-10](tickets/BUG-10-resume-restarts-the-learning-rate-schedule/README.md) | Resuming restarts the learning-rate schedule from a decayed rate | Half a day | Done |
 | [BUG-19](tickets/BUG-19-dataloader-workers-draw-the-same-references-and-flips/README.md) | Every DataLoader worker draws the same references and flips (one shared seed, no `worker_init_fn`) | 1 hour | Done |

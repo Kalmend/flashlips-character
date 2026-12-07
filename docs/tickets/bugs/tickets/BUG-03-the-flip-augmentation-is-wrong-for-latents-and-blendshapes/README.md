@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [EX-06](../../../experiments/tickets/EX-06-colour-augmentation-of-the-whole-stage-1-sample/README.md) (also needs pixel-space augmentation of latents) |
 | **Estimate** | 1 day |
-| **Status** | Blocked (2026-12-07): the `precompute_latents.py` change is a patch for the main session to apply |
+| **Status** | Done (2026-12-07); old-volume check open |
 
 ## Motivation
 
@@ -33,7 +33,7 @@ The same flip also leaves the blendshapes unswapped (`visual_editor_dataset.py:2
 
 ## Done when
 
-- [ ] Both tests pass; the pre-compute step writes the flipped latents.
+- [x] Both tests pass; the pre-compute step writes the flipped latents.
 - [ ] If the old training volume still exists: whether `data/<character>/latents/` existed there, which says whether the first attempt ran with this bug.
 
 ## What was done
@@ -46,11 +46,11 @@ The same flip also leaves the blendshapes unswapped (`visual_editor_dataset.py:2
   - The false equivariance comment is gone.
   - Every stored latent is now the latent of the image it stands for, so `z_reference_masked_exact` and `encode_where_inexact` are removed (`training_strategy.py`, `stage1_trainer.py`).
 - `scripts/tools/make_synthetic_character.py` writes `blendshapes_names.json` with MediaPipe's 52 names (`MEDIAPIPE_BLENDSHAPE_NAMES`, checked against a real `extract_blendshapes` output).
-- `scripts/preprocessing/precompute_latents.py` is outside this work's files. Its change is a patch that also adds `scripts/tests/test_precompute_latents.py`. The patch writes the two flipped files, encoding `flip(frame)` and `flip(frame * (1 - mask))`, and skips only when all four files exist. Its tests pass against the patched module (3).
+- `scripts/preprocessing/precompute_latents.py` (applied by the main session as a patch, in `6b4f445`) writes the two flipped files, encoding `flip(frame)` and `flip(frame * (1 - mask))`, and skips only when all four files exist.
 - Tests:
   - `test_stage1_trainer.py::TestDatasetLatentsAndFlip` (6): each sample gets the stored latents of its own, possibly flipped, images; missing flipped files raise; a flip swaps the left and right blendshapes; missing names raise; an unpaired side raises; the collated batch carries the latents.
   - `test_paper_alignment_track_b.py`: `test_flip_does_not_change_blendshapes` asserted the opposite of this ticket and passed only because its blendshapes were zero. It is replaced by `test_flip_swaps_only_the_left_right_blendshapes`.
-  - `test_precompute_latents.py` (in the patch): a stand-in encoder that is not mirror-equivariant shows the flipped files hold `encode(flip(x))` and `encode(flip(x * (1 - mask)))`; an incomplete set is completed without `--overwrite`; with the real SDXL VAE, a flipped sample's stored latents decode to its images within 1 dB of an unflipped sample's.
+  - `test_precompute_latents.py` (3): a stand-in encoder that is not mirror-equivariant shows the flipped files hold `encode(flip(x))` and `encode(flip(x * (1 - mask)))`; an incomplete set is completed without `--overwrite`; with the real SDXL VAE, a flipped sample's stored latents decode to its images within 1 dB of an unflipped sample's.
 - Measured with the SDXL VAE on the GPU, on the latent a flipped sample is trained on:
 
   | Images | Relative error before | Relative error after | PSNR before | PSNR after | PSNR unflipped |
@@ -61,7 +61,7 @@ The same flip also leaves the blendshapes unswapped (`visual_editor_dataset.py:2
 
   - Relative error is mean |z_used − encode(flip x)| / mean |encode(flip x)|.
   - "Before" is the flipped stored latent. "After" is the stored fp16 latent of the flipped image; its residual error is fp16 rounding.
+- **Decided (Oliver, 2026-12-07):** twice the latent storage is accepted.
 - To finish:
-  - The main session applies the patch.
   - Each host re-runs `precompute_latents --name <character> --overwrite`. The dataset refuses the old two-file sets until then.
   - The old-volume check is open: it needs the old training volume.

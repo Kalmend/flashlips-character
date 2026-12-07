@@ -46,3 +46,4 @@ The README describes Stage 2 as a "Causal TCN", which is what a streaming avatar
     - Six chunks of different lengths, each with its past receptive field and the look-ahead as context, give the one-pass output.
   - `test_predictor_causal` and `test_temporal_conv_causal` only checked shapes. They now check that a later change leaves earlier outputs unchanged.
 - The model's state-dict keys change (`norm1.norm.weight`), so old Stage 2 checkpoints no longer load. Stage 2 has to be retrained (the second done-when item, not done here).
+- **Decided (Oliver, 2026-12-07):** accepted: the per-step LayerNorm, the 120 ms look-ahead, and that old Stage 2 checkpoints no longer load.
