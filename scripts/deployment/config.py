@@ -8,23 +8,11 @@ or by passing CLI flags to remote_train.py.
 import os
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Load .env early so all os.environ.get() calls below pick up the values.
-# This mirrors what pod_manager.init_runpod() does, but here we need it at
-# import time because module-level constants (e.g. SSH_KEY_PATH) are
-# evaluated before init_runpod() is ever called.
-# ---------------------------------------------------------------------------
-def _load_dotenv_early() -> None:
-    dotenv = Path(__file__).parents[2] / ".env"
-    if not dotenv.exists():
-        return
-    for line in dotenv.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip())
+from .env_file import load_dotenv
 
-_load_dotenv_early()
+# .env is loaded at import time because module-level constants (e.g. SSH_KEY_PATH)
+# read os.environ. From a git worktree the main checkout's .env is read as well.
+load_dotenv()
 
 # ---------------------------------------------------------------------------
 # Pod hardware

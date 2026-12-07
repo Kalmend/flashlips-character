@@ -69,3 +69,6 @@ omegaconf>=2.3.0
 
 # Remote training via RunPod
 runpod>=1.7.0
+
+# Remote training on the EC2 hosts (start, stop, describe)
+boto3>=1.34.0

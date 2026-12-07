@@ -1,0 +1,6 @@
+[Unit]
+Description=flash_lips idle watchdog: stop this instance when idle (no training, no SSH)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/flash-lips-idle-watchdog

@@ -1,10 +1,231 @@
 # Deployment — flash_lips
 
-All remote operations go through `remote_train.py`. Local training uses `train_stage1.py` directly.
+Two remote training targets:
+
+- **EC2 hosts** (the main target for experiments): Trainer-1 and Trainer-2, two AWS g4dn.12xlarge
+  instances with 4× NVIDIA T4 (16 GB) each. CLI: `python -m scripts.deployment.ec2`.
+- **RunPod** pods: `python -m scripts.deployment.remote_train` (see [RunPod](#remote-training-runpod) below).
+
+Both use `ssh_client.py` for SSH. Local training uses `train_stage1.py` directly.
 
 ---
 
-## One-time Setup
+## EC2 hosts
+
+### Rules
+
+- **Hosts stay up between jobs, but never sit idle for days.** Each costs about $3.9/hour.
+  Agents do not stop a host at the end of a task, nor for a stretch of coding between runs,
+  unless they are told to; leave it running with no run of yours active.
+- **Every host stops itself when idle**: a systemd timer on the host (the idle watchdog) runs
+  `shutdown -h now` after `EC2_IDLE_STOP_MINUTES` (1440 in `.env.example`: one day) with no
+  run, no job, no GPU process and no SSH session. The instances' shutdown behaviour is `stop`,
+  so the disk (data, venv, runs) is kept. This needs neither your machine nor AWS credentials.
+  Cost wins: the watchdog also stops a host whose finished runs were never fetched.
+- **Do not stop a host under another agent's run.** `ec2 stop` refuses while a run is active,
+  or while a finished run's results were never fetched, unless `--force`.
+- **Clean up after yourself.** Results live on the host's disk; fetching needs the host
+  running. After a run finishes, `ec2 fetch` it, then `ec2 delete-run` it when you no longer
+  need it on the host (runs you never need, such as a smoke test, can be deleted with
+  `--force`).
+- Anything on a host outside `EC2_REMOTE_ROOT` (`/home/ubuntu/flash_lips`) belongs to other
+  projects: never modify or delete it.
+- The account's vCPU quota for G instances is 96: both trainers (48 vCPUs each) fit only when no
+  other G instance in the account runs. `ec2 start` lists what uses the quota when it hits it.
+
+### One-time setup (Windows)
+
+1. `.env` at the main checkout's root (see `.env.example`): `AWS_PROFILE`, `AWS_REGION`,
+   `EC2_TRAINERS`, `EC2_SSH_KEY_PATH`, `EC2_SSH_USER`, `EC2_REMOTE_ROOT`,
+   `EC2_IDLE_STOP_MINUTES`, and `RCLONE_PATH` if rclone is not on PATH.
+   A git worktree has no `.env`; the tools read the main checkout's `.env` from a worktree.
+2. The VPN: the hosts have private IPs only.
+3. rclone (data and results go over SFTP with it): `winget install Rclone.Rclone`. Nothing is
+   written to the global rclone config.
+4. AWS credentials, for start, stop and status only: `aws-azure-login` (sessions last one hour).
+   Everything else (setup, train, monitor, logs, fetch, push-data) is SSH only.
+
+### For agents running experiments
+
+From your worktree, with the repo's venv (`<main checkout>\.venv\Scripts\python.exe`):
+
+```powershell
+# 1. Is a host running, and which GPUs are free?
+python -m scripts.deployment.ec2 status
+
+# 2. If no host is running: start one (needs AWS credentials). start also installs/updates
+#    the idle watchdog. Run setup once per host start if requirements*.txt changed
+#    (idempotent; fast when nothing changed; train tells you when it is needed).
+python -m scripts.deployment.ec2 start trainer-1
+python -m scripts.deployment.ec2 setup trainer-1
+
+# 3. Data: once per host (kept on the host's disk across stops). Incremental and resumable:
+#    rerun the same command after an interruption.
+python -m scripts.deployment.ec2 push-data trainer-1 D:\datasets\characters\alice --name characters/alice
+
+# 4. Launch a run on the first free GPU. Your worktree's code (including uncommitted and
+#    untracked files) is snapshot as a git commit and becomes runs/<run>/code on the host;
+#    the commit SHA is in the run's run.json. Arguments after -- go to the trainer.
+python -m scripts.deployment.ec2 train trainer-1 --run ex06-a -- --config t4 run.character=alice training.epochs=50
+python -m scripts.deployment.ec2 train trainer-1 --run ex06-b -- --config t4 run.character=alice training.lr=2e-4
+
+# 5. Watch: GPU use, each run's state (running/finished/failed/killed/interrupted), epoch,
+#    step, last log lines, disk, watchdog. Covers both hosts.
+python -m scripts.deployment.ec2 monitor
+python -m scripts.deployment.ec2 monitor --watch 60
+python -m scripts.deployment.ec2 logs trainer-1 ex06-a --follow
+
+# 6. Fetch results into output\ec2\<host>\<run>\ of your checkout: logs, TensorBoard
+#    metrics, run.json, and the best checkpoints; files already there are skipped.
+#    --checkpoints: none | ema-best (~0.7 GB per Stage 1 run) | best (default, ~4.4 GB,
+#    with optimizer state) | best-final | all (also *_latest_epochNNN.pt). Downloads run
+#    at about 7 MB/s over the VPN.
+python -m scripts.deployment.ec2 fetch trainer-1 ex06-a
+python -m scripts.deployment.ec2 fetch trainer-1 ex06-a --checkpoints ema-best
+
+# 7. Free the host's disk of runs you have fetched and no longer need there.
+python -m scripts.deployment.ec2 delete-run trainer-1 ex06-a
+
+# 8. Leave the host running: the watchdog stops it after EC2_IDLE_STOP_MINUTES (one day) with
+#    no run, job or SSH session. Stop it yourself only when told to; stop refuses while any
+#    run, yours or another agent's, is active or unfetched.
+python -m scripts.deployment.ec2 stop trainer-1
+```
+
+**Long jobs that are not training** (downloading a dataset onto the host, re-encoding videos,
+preprocessing): use `job`, never a hand-started `nohup` command. A job is a run without a GPU: it
+gets your checkout's code snapshot (`{code}`), logs to `train.log`, shows in `monitor`, blocks
+`stop`, and its processes carry `FLASH_LIPS_RUN`, so **the idle watchdog counts it as activity and
+does not stop the host mid-download**. A command started by hand in an SSH session keeps the host
+up only while that session is open (or while it uses a GPU); after you disconnect, the watchdog
+stops the host `EC2_IDLE_STOP_MINUTES` later and kills it. Short commands: `exec` (foreground, dies with the SSH
+connection).
+
+```powershell
+# A background job (no shell: use bash -c for pipes); placeholders: {code} {data} {out} {run} {python} {root}
+python -m scripts.deployment.ec2 job trainer-1 --name get-obama -- bash {code}/scripts/data/download_obama.sh {data}/raw/obama
+python -m scripts.deployment.ec2 job trainer-1 --name encode --gpu auto -- {python} -m flash_lips.scripts.preprocessing.some_tool --in {data}/raw
+python -m scripts.deployment.ec2 logs trainer-1 get-obama --follow
+# A short foreground command (cwd EC2_REMOTE_ROOT)
+python -m scripts.deployment.ec2 exec trainer-1 -- "df -h /; du -sh data/*"
+# Modest files (a script, a benchmark clip): push-data takes a folder or one file
+python -m scripts.deployment.ec2 push-data trainer-1 D:\clips\bench.mp4 --name benchmark/bench.mp4
+```
+
+Other commands: `kill <host> <run>` (stops a run's whole process group), `delete-run <host> <run>`
+(frees disk; refuses if unfetched unless `--force`), `train --resume` (restarts a stopped run with
+fresh code; the trainer resumes from its latest checkpoint), `train --gpu 2` (a given GPU),
+`train --module <module>` (another trainer; `{data}` and `{out}` in its arguments become the host's
+data dir and the run's output dir), `shell <host>`.
+
+Run names are unique per host (letters, digits, `.`, `_`, `-`). One run per GPU: a run holds a
+lock on its GPU (`flock` on `locks/gpu<N>.lock`) for as long as any of its processes lives;
+`--gpu auto` also skips GPUs that run a process no run started.
+
+**One run on several GPUs:** `train --gpus N` runs the Stage 1 trainer under `torchrun`, one
+process per GPU (DistributedDataParallel). The run takes all N GPU locks or none (`--gpu auto`,
+the default, takes the first N free GPUs; `--gpu 0,1,2,3` names them). Each GPU trains on its
+own shard of the data at `training.batch_size`, and the gradients are averaged at each optimizer
+step, so the effective batch is `batch_size × gradient_accumulation_steps × N`: to keep a 1-GPU
+run's effective batch, divide `training.gradient_accumulation_steps` by N. Rank 0 alone
+validates, logs to TensorBoard, keeps the EMA weights and writes the checkpoints, which load
+like a 1-GPU run's. Other trainers (`--module`) run on one GPU only.
+
+```powershell
+python -m scripts.deployment.ec2 train trainer-2 --run ex02-a --gpus 4 -- --config t4 run.character=alice training.epochs=50
+```
+
+**T4 config:** `--config t4` (batch 4, accumulation 2, fp16 autocast with a GradScaler: Turing
+has no bf16; `torch.compile` off). Measured on the synthetic smoke character, Stage 1 self-recon
+on one T4: 3.07 samples/s (1.30 s per batch of 4) with pre-computed latents, 2.32 without them
+(`precompute_latents` saves a quarter of the time). Four runs side by side on one host each keep
+that speed. Batch 5 fits (12.6 GB); 6 and 8 run out of memory. With `performance.compile=true` the
+Stage 1 trainer fails (CUDA graphs output overwritten) — on any GPU, not only the T4.
+
+**Profiling a training step:** `flash_lips.scripts.tools.profile_training` times the Stage 1
+trainer's own step (samples/s, warm-up excluded, peak memory) and, with `--profile N`, breaks the
+GPU time down by part (VAE, UNet, VGG, ...) into `profile.json` and a Chrome `trace.json`:
+
+```powershell
+python -m scripts.deployment.ec2 train trainer-2 --run prof-1 --module flash_lips.scripts.tools.profile_training -- --config t4 run.character=alice run.data_root={data}/characters --out-dir {out} --steps 40 --warmup 8 --profile 8
+```
+
+**Synthetic data for smoke tests:**
+
+```powershell
+python -m flash_lips.scripts.tools.make_synthetic_character --name synth_smoke --frames 240 --out temp\synthetic
+python -m scripts.deployment.ec2 push-data trainer-1 temp\synthetic\synth_smoke --name characters/synth_smoke
+python -m scripts.deployment.ec2 train trainer-1 --run smoke-1 -- --config t4 run.character=synth_smoke training.epochs=4
+```
+
+### What is on a host
+
+Under `EC2_REMOTE_ROOT` (`/home/ubuntu/flash_lips`):
+
+```
+repo.git/                  bare repo: each run's snapshot commit under refs/flash-lips-runs/<run>
+venv/                      shared Python 3.12 venv from requirements.cuda.txt (uv)
+tools/  cache/             uv, uv-managed Python; uv, Hugging Face and torch caches (pretrained weights)
+data/                      shared datasets (data/characters/<name>/...)
+locks/gpu<N>.lock          per-GPU lock
+runs/<run>/code/           the run's code snapshot (PYTHONPATH via runs/<run>/pkg/flash_lips -> ../code)
+runs/<run>/output/         run.output_dir: checkpoints and TensorBoard logs
+runs/<run>/train.log       stdout and stderr
+runs/<run>/run.json        commit, branch, checkout, command, GPU, launch time
+runs/<run>/{gpu,pid,started_at,exit_code,finished_at,fetched_at}
+```
+
+Outside it, setup installs only the idle watchdog (`/usr/local/sbin/flash-lips-idle-watchdog`,
+`/etc/systemd/system/flash-lips-idle-watchdog.{service,timer}`, `/etc/flash-lips/idle-watchdog.conf`,
+state in `/var/lib/flash-lips-watchdog/`) and, when the driver needs it, NVIDIA driver packages.
+
+### Setup (`ec2 setup <host>`, idempotent)
+
+1. Installs or updates the idle watchdog (also done by `ec2 start`).
+2. Checks the NVIDIA driver: `nvidia-smi` must work. After a kernel update it loads the modules
+   or rebuilds the DKMS module for the running kernel; if the driver is still broken, or older
+   than the 580 server branch, it installs `nvidia-headless-580-server` and reboots.
+3. Installs uv and Python 3.12 into `tools/`, creates `venv/`, and installs
+   `requirements.cuda.txt` from your checkout when its hash differs from the venv's.
+   The GUI OpenCV wheels (`opencv-python`, `opencv-contrib-python`) are replaced by their
+   `-headless` twins at the same version: the GUI wheels need `libGL.so.1`, which a server
+   need not have (Trainer-2 has none), and the headless ones provide the same `cv2`.
+4. Checks that the venv's torch sees as many GPUs as `nvidia-smi` (4).
+5. Prints disk use: the filesystem, our directories, and the rest of the home directory.
+
+### The idle watchdog
+
+`flash-lips-idle-watchdog.timer` runs the check every minute. Activity is: an SSH session
+(interactive or not, including rclone transfers), an SSH login in the last 90 s, an SSM session,
+a process carrying `FLASH_LIPS_RUN` (every process of a `train` run or a `job`), or any GPU
+compute process. After `IDLE_MINUTES` without
+activity it runs `shutdown -h now`. Its last check is in `/var/lib/flash-lips-watchdog/status`
+(shown by `ec2 status`) and its log in `journalctl -u flash-lips-idle-watchdog`.
+
+To test it without waiting a day: `echo IDLE_MINUTES=2 | sudo tee /run/flash-lips/idle-watchdog.override`
+after `sudo mkdir -p /run/flash-lips` (add `DRY_RUN=1` to only log what it would do). `/run` is
+cleared when the host stops, so the override ends there.
+
+### Transfers
+
+All transfers go through `ec2_transfer.HostTransfer`: `push_code` (git snapshot pushed over SSH to
+the host's bare repo), `push_data` and `fetch_results` (rclone copy over SFTP: incremental by
+size and modification time, `--checksum` for MD5, partial files never left under the final name,
+each transferred file checked by MD5). Windows needs only git, OpenSSH (built in) and rclone.
+
+### Troubleshooting
+
+- *AWS credentials are missing or expired*: run `aws-azure-login`. SSH commands keep working.
+- *Cannot reach trainer-N over SSH*: is it running (`ec2 status`) and is the VPN up?
+- *vCPU quota*: see Rules; stop the other G instance only if it is ours, or ask for a quota raise.
+- *requirements differ from the venv*: run `ec2 setup <host>` from your checkout.
+- *A host stays "stopping" for minutes*: normal for a g4dn.12xlarge (Trainer-1 took about 8).
+  `ec2 stop` waits up to 10 minutes (`--no-wait` returns at once); `ec2 start` waits for
+  "stopped" before starting.
+
+---
+
+## RunPod one-time setup
 
 ### 1. API key and SSH key
 
@@ -52,7 +273,7 @@ Go to **RunPod → Settings → SSH Public Keys** and paste the contents of
     training.strategy=alternate
 ```
 
-Available `--config` profiles: `rtx_4060_ti`, `rtx_4090`, `rtx_5090`, `h100_sxm`, `a6000`.
+Available `--config` profiles: `rtx_4060_ti`, `rtx_4090`, `rtx_5090`, `h100_sxm`, `a6000`, `t4`.
 All settings and their defaults are in `scripts/training/configs/base.yaml`.
 
 ---
@@ -195,7 +416,7 @@ If the pod stops before training finishes (spot eviction, manual stop, etc.):
 
 ## Environment Variables
 
-These can be set in `flash_lips/.env` or in the shell:
+These can be set in `.env` or in the shell (from a git worktree, the main checkout's `.env` is read too):
 
 | Variable | Default | Description |
 |---|---|---|
@@ -218,9 +439,19 @@ flash_lips/
   output/runpod/
     active_pod.json             # Active pod ID and connection details
     last_volume.json            # Last network volume ID (survives pod stop)
+  output/ec2/
+    hosts.json                  # EC2 host private IPs (main checkout; shared by worktrees)
+    <host>/<run>/               # Fetched EC2 run results
   scripts/deployment/
-    config.py                   # All defaults and path constants
+    config.py                   # RunPod defaults and path constants
     pod_manager.py              # RunPod API calls (launch, terminate, status)
-    ssh_client.py               # SSH and SCP helpers
-    remote_train.py             # CLI entry point (this document's subject)
+    remote_train.py             # RunPod CLI
+    ssh_client.py               # SSH and SCP helpers (both targets)
+    env_file.py                 # .env loader (also reads the main checkout's .env from a worktree)
+    ec2.py                      # EC2 CLI
+    ec2_config.py               # EC2 settings and host layout
+    ec2_manager.py              # boto3: start, stop, describe
+    ec2_host.py                 # SSH host operations: watchdog, setup, launch, kill, report
+    ec2_transfer.py             # push_code (git snapshot), push_data / fetch_results (rclone SFTP)
+    host_files/                 # Files run on the hosts: idle watchdog, run launcher, host report
 ```

@@ -15,7 +15,6 @@ from .config import (
     CLOUD_TYPE,
     CONTAINER_DISK_IN_GB,
     DOCKER_IMAGE,
-    DOTENV_PATH,
     GPU_COUNT,
     GPU_TYPE_ID,
     LAST_VOLUME_STATE_FILE,
@@ -27,6 +26,7 @@ from .config import (
     VOLUME_IN_GB,
     VOLUME_MOUNT_PATH,
 )
+from .env_file import load_dotenv
 
 logger = logging.getLogger(__name__)
 
@@ -36,20 +36,9 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _load_dotenv(dotenv_path: Path) -> None:
-    """Minimal .env loader — avoids a python-dotenv dependency."""
-    if not dotenv_path.exists():
-        return
-    for line in dotenv_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip())
-
-
 def init_runpod() -> None:
     """Load API key from env / .env and configure the runpod SDK."""
-    _load_dotenv(DOTENV_PATH)
+    load_dotenv()
     api_key = os.environ.get("RUNPOD_API_KEY")
     if not api_key:
         raise ValueError(

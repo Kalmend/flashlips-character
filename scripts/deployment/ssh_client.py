@@ -1,8 +1,10 @@
 """
-SSH and runpodctl-based file transfer for RunPod pods.
+SSH command execution, plus scp and runpodctl file transfer for RunPod pods.
 
-SSH uses the system's OpenSSH client (built into Windows 10+).
-File transfers use ``runpodctl send/receive`` which is peer-to-peer,
+SSH uses the system's OpenSSH client (built into Windows 10+). ``run_ssh`` and
+``interactive_ssh`` serve both targets: RunPod pods and the EC2 hosts
+(``ec2.py``; its transfers are in ``ec2_transfer.py``).
+RunPod file transfers use ``runpodctl send/receive`` which is peer-to-peer,
 requires no server-side setup, and is preinstalled on every RunPod pod.
 
 Install runpodctl locally:
@@ -29,10 +31,13 @@ logger = logging.getLogger(__name__)
 # They are always cleaned up by the finally blocks after each transfer.
 _WORKSPACE_TEMP = Path(__file__).parents[2] / "temp"
 
-# Options applied to every SSH call.
-_SSH_OPTS: list[str] = [
+# Options applied to every SSH call. Host keys are not checked: pods and hosts are
+# reached by IP, and a RunPod pod gets a new host key each launch. LogLevel=ERROR hides
+# the "Permanently added ... to known hosts" warning this causes on every call.
+SSH_OPTIONS: list[str] = [
     "-o", "StrictHostKeyChecking=no",
     "-o", "UserKnownHostsFile=/dev/null",
+    "-o", "LogLevel=ERROR",
     "-o", "ConnectTimeout=30",
     "-o", "ServerAliveInterval=60",
     "-o", "ServerAliveCountMax=10",
@@ -42,7 +47,7 @@ _RUNPODCTL = "runpodctl"
 
 
 def _ssh_base(host: str, port: int, user: str, key_path: str | None) -> list[str]:
-    cmd = ["ssh", *_SSH_OPTS, "-p", str(port)]
+    cmd = ["ssh", *SSH_OPTIONS, "-p", str(port)]
     if key_path:
         cmd += ["-i", key_path]
     cmd.append(f"{user}@{host}")
@@ -71,14 +76,29 @@ def run_ssh(
     key_path: str | None = None,
     check: bool = True,
     capture: bool = False,
+    input: str | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
-    """Execute *command* on the remote host via SSH."""
+    """Execute *command* on the remote host via SSH.
+
+    *input* is sent to the command's stdin (e.g. a script for ``bash -s``). It is sent
+    as UTF-8 bytes, so newlines stay LF on Windows. Captured output is returned as str.
+    """
     cmd = _ssh_base(host, port, user, key_path) + [command]
     dbg = " ".join(cmd)
     if "RUNPOD_API_KEY" in dbg:
         dbg = "<ssh command omitted: contains RUNPOD_API_KEY>"
     logger.debug("SSH: %s", dbg)
-    return subprocess.run(cmd, capture_output=capture, text=True, check=check)
+    result = subprocess.run(
+        cmd, capture_output=capture, check=False, timeout=timeout,
+        input=input.encode("utf-8") if input is not None else None,
+    )
+    if capture:
+        result.stdout = result.stdout.decode("utf-8", errors="replace")
+        result.stderr = result.stderr.decode("utf-8", errors="replace")
+    if check:
+        result.check_returncode()
+    return result
 
 
 def interactive_ssh(
@@ -232,7 +252,7 @@ def upload_filtered(
         size_mb = archive.stat().st_size / (1024 * 1024)
         logger.info("Uploading %.1f MB archive via scp...", size_mb)
 
-        scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+        scp_cmd = ["scp", *SSH_OPTIONS, "-P", str(port)]
         if key_path:
             scp_cmd += ["-i", key_path]
         scp_cmd += [str(archive), f"{user}@{host}:{remote_dir}/{archive_name}"]
@@ -273,7 +293,7 @@ def upload_dir_scp(
         size_mb = archive_path.stat().st_size / (1024 * 1024)
         logger.info("Archive ready: %.0f MB  —  uploading via scp...", size_mb)
 
-        scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+        scp_cmd = ["scp", *SSH_OPTIONS, "-P", str(port)]
         if key_path:
             scp_cmd += ["-i", key_path]
         scp_cmd += [str(archive_path), f"{user}@{host}:{remote_dir}/{archive_name}"]
@@ -326,7 +346,7 @@ def download_dir_scp(
     )
 
     logger.info("Downloading archive via scp ...")
-    scp_cmd = ["scp", *_SSH_OPTS, "-P", str(port)]
+    scp_cmd = ["scp", *SSH_OPTIONS, "-P", str(port)]
     if key_path:
         scp_cmd += ["-i", key_path]
     scp_cmd += [f"{user}@{host}:{remote_archive}", str(tmp_archive)]
