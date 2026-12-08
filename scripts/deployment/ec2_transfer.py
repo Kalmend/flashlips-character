@@ -48,11 +48,14 @@ _SNAPSHOT_IDENTITY = {
 _FETCH_EXCLUDE = ("/code/**", "/pkg/**")
 # Which checkpoints fetch_results brings back. The Stage 1 trainer writes, per model,
 # *_best.pt, *_final.pt and *_latest_epochNNN.pt with the optimizer state (about 3.7 GB
-# for both models) and *_ema_best.pt / *_ema_latest_epochNNN.pt without it (about 0.7 GB).
+# for both models) and *_ema_best.pt / *_ema_latest_epochNNN.pt without it (about 0.7 GB);
+# with training.keep_ema_every_n_epochs also *_ema_epochNNN.pt (about 0.7 GB per kept
+# epoch), which only "ema-epochs" and "all" bring back.
 # Logs, metrics and run metadata always come back.
 CHECKPOINT_SELECTIONS: dict[str, tuple[str, ...]] = {
     "none": (),
     "ema-best": ("*_ema_best.pt", "*_ema_best_sync.pt"),
+    "ema-epochs": ("*_ema_best.pt", "*_ema_best_sync.pt", "*_ema_epoch*.pt"),
     "best": ("*_best.pt", "*_best_sync.pt"),
     "best-final": ("*_best.pt", "*_best_sync.pt", "*_final.pt"),
     "all": ("*.pt",),

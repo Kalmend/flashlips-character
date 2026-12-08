@@ -79,8 +79,10 @@ python -m scripts.deployment.ec2 logs trainer-1 ex06-a --follow
 
 # 6. Fetch results into output\ec2\<host>\<run>\ of your checkout: logs, TensorBoard
 #    metrics, run.json, and the best checkpoints; files already there are skipped.
-#    --checkpoints: none | ema-best (~0.7 GB per Stage 1 run) | best (default, ~4.4 GB,
-#    with optimizer state) | best-final | all (also *_latest_epochNNN.pt). With sync
+#    --checkpoints: none | ema-best (~0.7 GB per Stage 1 run) | ema-epochs (ema-best and the
+#    EMA models kept by training.keep_ema_every_n_epochs, *_ema_epochNNN.pt, ~0.7 GB each) |
+#    best (default, ~4.4 GB, with optimizer state) | best-final | all (also
+#    *_latest_epochNNN.pt). With sync
 #    validation on (training.sync_val_clip), the best selections also take the best-Sync-C
 #    checkpoints (*_best_sync.pt), twice the size. Downloads run at about 7 MB/s over the VPN.
 python -m scripts.deployment.ec2 fetch trainer-1 ex06-a

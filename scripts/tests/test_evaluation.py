@@ -30,6 +30,7 @@ from flash_lips.scripts.evaluation.media import read_audio, read_video, write_vi
 from flash_lips.scripts.evaluation.syncnet.scorer import (
     confidence_from_features, crop_track, mfcc, track_faces,
 )
+from flash_lips.scripts.models.editor_mask import EditorMask
 
 ROOT = Path(__file__).parents[2]
 _PUBLIC_FACES = Path(__file__).parent / "data" / "insightface_106_landmarks.json"
@@ -392,6 +393,7 @@ class _RecordingEncoder(torch.nn.Module):
 class _MaskedPassThrough(torch.nn.Module):
     """An 'editor' that returns its masked input, and records the references it gets."""
     z_lips_dim = 4
+    editor_mask = EditorMask.landmarks()
 
     def __init__(self):
         super().__init__()

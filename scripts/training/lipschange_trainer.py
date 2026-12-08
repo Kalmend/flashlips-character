@@ -14,6 +14,10 @@ Pair-direction sampling (paper Appendix A.2):
 
 The loss is identical to §3.1.3 — VisualEditorLoss with mouth_mask / lips_mask
 used only for weighted pixel losses; the UNet input is never zeroed.
+
+R_φ masks S with the editor mask it was trained with (VisualEditor.editor_mask), so S̃
+differs from S inside that mask; the masked losses cover the same region. L_θ records
+R_φ's editor mask: it is the region L_θ learns to edit.
 """
 
 import logging
@@ -27,6 +31,7 @@ from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
+from ..models.editor_mask import editor_mask_of
 from ..models.flashlips_encoder import FlashLipsEncoder
 from ..models.visual_editor import VisualEditor, load_visual_editor, save_visual_editor
 from ..models.flashlips_encoder import load_flashlips_encoder
@@ -79,10 +84,11 @@ class LipsChangeTrainer:
     ):
         self.asymmetric_pixel_loss = asymmetric_pixel_loss
 
-        # R_phi is frozen — only used for pseudo-pair synthesis
+        # R_phi is frozen — only used for pseudo-pair synthesis, with the mask it was trained with
         self.R_phi = reconstruction_editor.to(device)
         self.R_phi.eval()
         self.R_phi.requires_grad_(False)
+        self.R_phi_mask = editor_mask_of(reconstruction_editor)
 
         self.L_theta = lipschange_editor.to(device)
         self.encoder = lips_encoder.to(device)
@@ -132,6 +138,7 @@ class LipsChangeTrainer:
             f"LipsChangeTrainer ready: "
             f"amp={use_amp}, ema={use_ema}, cosine_lr over {total_epochs} epochs, "
             f"asymmetric_pixel_loss={asymmetric_pixel_loss}, "
+            f"R_phi editor mask={self.R_phi_mask.describe()}, "
             f"output={self.output_dir}"
         )
 
@@ -147,8 +154,13 @@ class LipsChangeTrainer:
         z_lips_sampled: torch.Tensor,
         mouth_mask: torch.Tensor,
     ) -> torch.Tensor:
-        """Use frozen R_φ (WITH mouth mask) to generate S̃."""
-        S_masked = S * (1.0 - mouth_mask)
+        """Use frozen R_φ, with its editor mask, to generate S̃.
+
+        Args:
+            mouth_mask: (B, 1, H, W) landmark mouth masks of S; R_φ's editor mask of them
+                (EditorMask.for_frames) is zeroed.
+        """
+        S_masked = S * (1.0 - self.R_phi_mask.for_frames(mouth_mask))
         return self.R_phi(S_masked, reference, z_lips_sampled)
 
     def _update_ema(self) -> None:
@@ -200,8 +212,10 @@ class LipsChangeTrainer:
         perm = torch.randperm(B, device=self.device)
         z_lips_sampled = z_lips_actual[perm]
 
-        # Synthesise S̃ with frozen R_φ (still uses mask, as R_φ was trained)
+        # Synthesise S̃ with frozen R_φ, masked as R_φ was trained
         S_tilde = self._synthesize(S, reference, z_lips_sampled, mouth_mask)
+        # The masked losses cover the region where S̃ differs from S: R_φ's editor mask
+        edit_mask = self.R_phi_mask.for_frames(mouth_mask)
 
         # Choose direction per element: 2/3 → (S → S̃), 1/3 → (S̃ → S)
         # Per-element mixing ensures both directions appear in every batch,
@@ -230,7 +244,7 @@ class LipsChangeTrainer:
         if not self.asymmetric_pixel_loss:
             # Paper-faithful: full loss applied uniformly to both directions
             losses = self.criterion(
-                out.image, target, out.z_out, z_target, mouth_mask, lips_mask
+                out.image, target, out.z_out, z_target, edit_mask, lips_mask
             )
             return losses
 
@@ -245,7 +259,7 @@ class LipsChangeTrainer:
                 target[has_real_target],
                 out.z_out[has_real_target],
                 z_target[has_real_target],
-                mouth_mask[has_real_target],
+                edit_mask[has_real_target],
                 lips_mask[has_real_target] if lips_mask is not None else None,
             )
         else:
@@ -260,7 +274,7 @@ class LipsChangeTrainer:
                 out.z_out[has_synth_target],
                 z_target[has_synth_target],
                 # Zero mask → pixel losses contribute 0
-                torch.zeros_like(mouth_mask[has_synth_target]),
+                torch.zeros_like(edit_mask[has_synth_target]),
                 None,
             )
         else:
@@ -465,6 +479,7 @@ class LipsChangeTrainer:
             freeze_vae=True,
             vae=R_phi.vae,  # share frozen VAE
             ref_proj_channels=R_phi.ref_proj_channels,
+            editor_mask=R_phi.editor_mask,
         ).to(device)
         L_theta.ref_proj.load_state_dict(R_phi.ref_proj.state_dict())
         L_theta.unet.load_state_dict(R_phi.unet.state_dict())

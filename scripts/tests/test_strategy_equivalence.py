@@ -28,7 +28,10 @@ class OriginalSelfReconStrategy(TrainingStrategy):
     def compute_losses(self, batch_idx, epoch, lips_encoder, visual_editor,
                        criterion, gt_frame, gt_frame_masked, ref_frame,
                        gt_mask, ref_mask, device, lips_mask=None,
-                       blendshapes=None, z_gt=None, z_gt_masked=None, z_ref=None):
+                       blendshapes=None, z_gt=None, z_gt_masked=None, z_ref=None,
+                       **editor_masks):
+        # editor_masks: gt_editor_mask and ref_editor_mask, which equal gt_mask and ref_mask
+        # in these inputs; this strategy masks and scores gt_mask
         from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG
 
         gt_for_lips = apply_color_jitter(
@@ -129,6 +132,8 @@ def _run_strategy(strategy, m):
         ref_frame=m["ref_frame"],
         gt_mask=m["mouth_mask"],
         ref_mask=m["ref_mask"],
+        gt_editor_mask=m["mouth_mask"],
+        ref_editor_mask=m["ref_mask"],
         device=m["device"],
         lips_mask=m["lips_mask"],
         blendshapes=m["blendshapes"],

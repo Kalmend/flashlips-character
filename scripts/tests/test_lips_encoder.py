@@ -473,6 +473,7 @@ def _stage1_training_z_lips(encoder, batch):
         gt_frame=batch["target"], gt_frame_masked=batch["target_masked"],
         ref_frame=batch["reference"], gt_mask=batch["mouth_mask"],
         ref_mask=batch["reference_mask"], lips_mask=batch["lips_mask"],
+        gt_editor_mask=batch["editor_mask"], ref_editor_mask=batch["reference_editor_mask"],
         blendshapes=batch["blendshapes"],
     )
     return computed[0]

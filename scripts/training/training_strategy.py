@@ -132,6 +132,16 @@ def corrupt_reference_mouth(
     return ref_frame * (1.0 - ref_mask) + blurred * ref_mask
 
 
+def check_editor_masks(gt_editor_mask: Optional[torch.Tensor], ref_editor_mask: Optional[torch.Tensor]) -> None:
+    """Raises ValueError unless both editor masks are given."""
+    if gt_editor_mask is None or ref_editor_mask is None:
+        raise ValueError(
+            "gt_editor_mask and ref_editor_mask are required: the regions zeroed in the editor's "
+            "input, over which the masked losses are taken. The dataset provides them as "
+            "'editor_mask' and 'reference_editor_mask'."
+        )
+
+
 class TrainingStrategy(ABC):
     """Abstract base class for training strategies."""
 
@@ -148,6 +158,8 @@ class TrainingStrategy(ABC):
         ref_frame: torch.Tensor,
         gt_mask: torch.Tensor,
         ref_mask: torch.Tensor,
+        gt_editor_mask: torch.Tensor,
+        ref_editor_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
@@ -167,18 +179,25 @@ class TrainingStrategy(ABC):
             visual_editor:   Visual editor model.
             criterion:       Loss function (VisualEditorLoss).
             gt_frame:        Ground truth frames (B, 3, H, W) unmasked.
-            gt_frame_masked: GT frames with mouth blacked out.
+            gt_frame_masked: GT frames with their editor mask (gt_editor_mask) zeroed.
             ref_frame:       Reference frames (B, 3, H, W) unmasked.
-            gt_mask:         Mouth mask for GT frame (B, 1, H, W).
-            ref_mask:        Mouth mask for reference frame (B, 1, H, W).
+            gt_mask:         Landmark mouth mask of the GT frame (B, 1, H, W): the lips
+                             encoder crops the mouth from it.
+            ref_mask:        Landmark mouth mask of the reference (B, 1, H, W): the
+                             reference-mouth blur covers it.
+            gt_editor_mask:  Editor mask of the GT frame (B, 1, H, W), the region zeroed in
+                             gt_frame_masked: the editor generates it, and the masked
+                             losses cover it.
+            ref_editor_mask: Editor mask of the reference (B, 1, H, W): the region zeroed in
+                             the cross-reconstruction input.
             device:          Compute device.
             lips_mask:       Optional tight lips mask (B, 1, H, W).
             blendshapes:     (B, 52) blendshape coefficients. Zeros if None.
             z_gt:            Pre-computed VAE latent of gt_frame.
             z_gt_masked:     Pre-computed VAE latent of gt_frame_masked.
             z_ref:           Pre-computed VAE latent of ref_frame.
-            z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_mask), the
-                             editor input of cross-reconstruction.
+            z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_editor_mask),
+                             the editor input of cross-reconstruction.
             augment:         Apply the strategy's random augmentations (ColorJitter on the
                              z_lips source, reference-mouth blur). Off for validation.
 
@@ -261,6 +280,8 @@ class SelfReconStrategy(TrainingStrategy):
         ref_frame: torch.Tensor,
         gt_mask: torch.Tensor,
         ref_mask: torch.Tensor,
+        gt_editor_mask: torch.Tensor,
+        ref_editor_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
@@ -282,6 +303,7 @@ class SelfReconStrategy(TrainingStrategy):
                 "blendshapes is None — the dataset must always provide a 'blendshapes' key. "
                 "Check that blendshapes.npy exists and the DataLoader key is correct."
             )
+        check_editor_masks(gt_editor_mask, ref_editor_mask)
 
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
 
@@ -313,7 +335,8 @@ class SelfReconStrategy(TrainingStrategy):
         )
         pred, z_pred = out.image, out.z_out
 
-        return criterion(pred, gt_frame, z_pred, z_gt, gt_mask, lips_mask)
+        # The masked losses cover the region the editor generates: its input mask
+        return criterion(pred, gt_frame, z_pred, z_gt, gt_editor_mask, lips_mask)
 
     def get_description(self) -> str:
         if self.sigma_max > 0 and self.corrupt_probability > 0:
@@ -332,6 +355,7 @@ class CrossReconStrategy(TrainingStrategy):
     mouth shape onto ref_frame. Loss is region-specific:
       - mouth region  → must match gt_frame (where z_lips came from)
       - non-mouth     → must match ref_frame (identity to preserve)
+    The mouth region is the reference's editor mask, the region zeroed in the editor's input.
 
     The reference is passed UNMASKED, matching the paper (§3.1.1) and the
     inference distribution. ref_proj sees the reference's own mouth, but z_lips
@@ -355,6 +379,8 @@ class CrossReconStrategy(TrainingStrategy):
         ref_frame: torch.Tensor,
         gt_mask: torch.Tensor,
         ref_mask: torch.Tensor,
+        gt_editor_mask: torch.Tensor,
+        ref_editor_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
@@ -374,6 +400,7 @@ class CrossReconStrategy(TrainingStrategy):
                 "blendshapes is None — the dataset must always provide a 'blendshapes' key. "
                 "Check that blendshapes.npy exists and the DataLoader key is correct."
             )
+        check_editor_masks(gt_editor_mask, ref_editor_mask)
 
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
 
@@ -382,7 +409,7 @@ class CrossReconStrategy(TrainingStrategy):
                 z_gt = visual_editor.encode(gt_frame, deterministic=True)
             if z_ref is None:
                 z_ref = visual_editor.encode(ref_frame, deterministic=True)
-            ref_frame_masked = ref_frame * (1.0 - ref_mask)
+            ref_frame_masked = ref_frame * (1.0 - ref_editor_mask)
             z_ref_masked = z_cross_input
             if z_ref_masked is None:
                 z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
@@ -405,7 +432,7 @@ class CrossReconStrategy(TrainingStrategy):
             z_mouth_source=z_gt,
             identity_source=ref_frame,
             z_identity_source=z_ref,
-            mouth_mask=ref_mask,
+            mouth_mask=ref_editor_mask,
             lips_mask=lips_mask,
         )
 
@@ -459,6 +486,8 @@ class AlternatingStrategy(TrainingStrategy):
         ref_frame: torch.Tensor,
         gt_mask: torch.Tensor,
         ref_mask: torch.Tensor,
+        gt_editor_mask: torch.Tensor,
+        ref_editor_mask: torch.Tensor,
         device: torch.device,
         lips_mask: Optional[torch.Tensor] = None,
         blendshapes: Optional[torch.Tensor] = None,
@@ -479,6 +508,8 @@ class AlternatingStrategy(TrainingStrategy):
             ref_frame=ref_frame,
             gt_mask=gt_mask,
             ref_mask=ref_mask,
+            gt_editor_mask=gt_editor_mask,
+            ref_editor_mask=ref_editor_mask,
             device=device,
             lips_mask=lips_mask,
             blendshapes=blendshapes,

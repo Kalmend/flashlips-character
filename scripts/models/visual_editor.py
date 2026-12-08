@@ -37,6 +37,7 @@ from diffusers import AutoencoderKL
 
 from .checkpoint_types import VisualEditorCheckpoint
 from .config import VISUAL_EDITOR_CONFIG, get_z_lips_dim
+from .editor_mask import CHECKPOINT_KIND_KEY, LANDMARK_EDITOR_MASK, EditorMask
 from .flashlips_unet import FlashLipsUNet
 from .small_unet import SmallUNet
 
@@ -86,7 +87,9 @@ class VisualEditor(nn.Module):
         ref_proj_channels: Output channels for reference projection (default: 16, FlashLips)
         unet_base_channels: Base channels for UNet (default: 128)
         unet_channel_mults: Channel multipliers for UNet (default: (1, 2, 4))
-    
+        editor_mask: The input mask the editor is trained with and takes (editor_mask.py);
+            the frame's landmark mask by default. Saved in its checkpoints.
+
     Example:
         >>> editor = VisualEditor()  # Uses FlashLips defaults (M=32 z_lips)
         >>> target_masked = torch.randn(2, 3, 256, 256)
@@ -107,9 +110,10 @@ class VisualEditor(nn.Module):
         unet_base_channels: int = 128,
         unet_channel_mults: Tuple[int, ...] = (1, 2, 4),
         use_gradient_checkpointing: bool = False,
+        editor_mask: EditorMask = LANDMARK_EDITOR_MASK,
     ):
         super().__init__()
-        
+
         # Use config-based z_lips_dim if not specified
         if z_lips_dim is None:
             z_lips_dim = get_z_lips_dim()
@@ -121,7 +125,10 @@ class VisualEditor(nn.Module):
         self.unet_base_channels = unet_base_channels
         self.unet_channel_mults = unet_channel_mults
         self.use_gradient_checkpointing = use_gradient_checkpointing
-        
+        if not isinstance(editor_mask, EditorMask):
+            raise TypeError(f"editor_mask must be an EditorMask, got {type(editor_mask).__name__}")
+        self.editor_mask = editor_mask
+
         # Load SDXL VAE (auto-downloads from HuggingFace) unless provided
         if vae is None:
             logger.info(f"Loading SDXL VAE from {vae_model_id}...")
@@ -422,7 +429,9 @@ def save_checkpoint(
             "ref_proj_channels": model.ref_proj_channels,
             "unet_base_channels": model.unet_base_channels,
             "unet_channel_mults": model.unet_channel_mults,
+            CHECKPOINT_KIND_KEY: model.editor_mask.kind,
         },
+        **model.editor_mask.checkpoint_entries(),
         "ref_proj_state": model.ref_proj.state_dict(),
         "unet_state": model.unet.state_dict(),
     }
@@ -481,6 +490,7 @@ def load_checkpoint(
         ref_proj_channels=model_config.get("ref_proj_channels", VISUAL_EDITOR_CONFIG.REF_PROJ_CHANNELS),
         unet_base_channels=model_config.get("unet_base_channels", 128),
         unet_channel_mults=tuple(model_config.get("unet_channel_mults", (1, 2, 4))),
+        editor_mask=EditorMask.from_checkpoint(checkpoint),
     )
     
     # Load trainable component states
@@ -526,6 +536,13 @@ def load_visual_editor(
     """Load a VisualEditor model from a checkpoint, returning the model directly."""
     result = load_checkpoint(checkpoint_path, device=device, load_optimizer=False)
     return result.model
+
+
+def read_editor_mask(checkpoint_path: Path) -> EditorMask:
+    """The input mask a visual editor checkpoint records (EditorMask.from_checkpoint),
+    without building the model."""
+    checkpoint = torch.load(Path(checkpoint_path), map_location="cpu", weights_only=False)
+    return EditorMask.from_checkpoint(checkpoint)
 
 
 def create_model(

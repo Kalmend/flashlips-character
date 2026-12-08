@@ -48,6 +48,19 @@ training:
   sync_val_clip: null
   sync_val_frames: 250
 
+  # Keep the EMA models of every Nth epoch as *_ema_epochNNN.pt (NNN the 0-based epoch, as
+  # in *_latest_epochNNN.pt), to choose the epoch afterwards with the evaluation harness.
+  # About 0.7 GB per kept epoch. 0 = off. Needs performance.ema.
+  keep_ema_every_n_epochs: 0
+
+  # The editor's input mask (models/editor_mask.py), recorded in its checkpoints:
+  #   landmarks  each frame's own mouth mask, whose outline follows the frame's jaw
+  #   fixed      one region for every frame: the union of the training frames' mouth masks
+  #              (and their mirror images). Needs its latents:
+  #              python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask fixed
+  # The lips encoder crops the mouth from the landmark mask whichever is set.
+  editor_mask: landmarks
+
 # ---- Performance / hardware tuning ----
 performance:
   compile: false                 # torch.compile (inductor/cudagraphs)

@@ -946,6 +946,7 @@ class TestRclone:
 
     @pytest.mark.parametrize("selection,kept", [
         ("none", []), ("ema-best", ["+ *_ema_best.pt", "+ *_ema_best_sync.pt"]),
+        ("ema-epochs", ["+ *_ema_best.pt", "+ *_ema_best_sync.pt", "+ *_ema_epoch*.pt"]),
         ("best-final", ["+ *_best.pt", "+ *_best_sync.pt", "+ *_final.pt"]),
         ("all", ["+ *.pt"]),
     ])

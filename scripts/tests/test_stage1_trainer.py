@@ -632,9 +632,11 @@ class TestFixedValidation:
             assert _draws(val, [worker_copy[i] for i in range(len(val))]) == passes[0]
 
     def test_the_val_split_is_the_same_on_every_rank(self, tmp_path):
+        from flash_lips.scripts.models.editor_mask import EDITOR_MASK_LANDMARKS
         from flash_lips.scripts.training.train_stage1 import make_datasets
 
-        cfg = OmegaConf.create({"run": {"character": "synth", "data_root": str(_synthetic(tmp_path))}})
+        cfg = OmegaConf.create({"run": {"character": "synth", "data_root": str(_synthetic(tmp_path))},
+                                "training": {"editor_mask": EDITOR_MASK_LANDMARKS}})
         (train0, val0), (train1, val1) = make_datasets(cfg, rank=0), make_datasets(cfg, rank=1)
         assert _draws(val0, [val0[i] for i in range(len(val0))]) == \
             _draws(val1, [val1[i] for i in range(len(val1))])

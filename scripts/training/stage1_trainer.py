@@ -132,6 +132,10 @@ class Stage1Trainer:
             validation epochs, for the live and the EMA models, logs it under 'sync/' and
             'sync_ema/', and saves the models of the highest self-driven Sync-C as
             *_best_sync.pt and *_ema_best_sync.pt. None: off (default)
+        keep_ema_every_n_epochs: Keep the EMA models of every Nth epoch as
+            lips_encoder_ema_epochNNN.pt and visual_editor_ema_epochNNN.pt (NNN the 0-based
+            epoch, as in *_latest_epochNNN.pt), so that the epoch can be chosen afterwards
+            with the evaluation harness. Needs use_ema. 0: off (default)
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -167,6 +171,7 @@ class Stage1Trainer:
         log_interval: int = 1,
         val_every_n_epochs: int = 1,
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
+        keep_ema_every_n_epochs: int = 0,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -193,6 +198,12 @@ class Stage1Trainer:
             raise ValueError(f"val_every_n_epochs must be >= 1, got {val_every_n_epochs}")
         self.val_every_n_epochs = val_every_n_epochs
         self.sync_validation = sync_validation if self.is_main else None
+
+        if keep_ema_every_n_epochs < 0:
+            raise ValueError(f"keep_ema_every_n_epochs must be >= 0, got {keep_ema_every_n_epochs}")
+        if keep_ema_every_n_epochs and not use_ema:
+            raise ValueError("keep_ema_every_n_epochs keeps the EMA models: it needs use_ema")
+        self.keep_ema_every_n_epochs = keep_ema_every_n_epochs
 
         # Training strategy
         if training_strategy is None:
@@ -316,6 +327,7 @@ class Stage1Trainer:
                 unet_base_channels=model.unet_base_channels,
                 unet_channel_mults=model.unet_channel_mults,
                 use_gradient_checkpointing=False,  # EMA is eval-only; no backward needed
+                editor_mask=model.editor_mask,
             )
             ema_model.ref_proj.load_state_dict(_strip_compile_prefix(model.ref_proj.state_dict()))
             ema_model.unet.load_state_dict(_strip_compile_prefix(model.unet.state_dict()))
@@ -419,6 +431,8 @@ class Stage1Trainer:
             ref_frame=to_device('reference'),
             gt_mask=to_device('mouth_mask'),
             ref_mask=to_device('reference_mask'),
+            gt_editor_mask=to_device('editor_mask'),
+            ref_editor_mask=to_device('reference_editor_mask'),
             lips_mask=to_device('lips_mask'),
             blendshapes=to_device('blendshapes'),
             z_gt=to_device('z_target'),
@@ -864,6 +878,25 @@ class Stage1Trainer:
                 filename="visual_editor_ema_best_sync.pt", extra_state=ema_extra_state,
             )
     
+    def save_ema_epoch(
+        self,
+        epoch: int,
+        ema_val_losses: Optional[Dict[str, float]] = None,
+        ema_sync_metrics: Optional[Dict[str, float]] = None,
+    ) -> None:
+        """Keep the EMA models of an epoch as lips_encoder_ema_epochNNN.pt and
+        visual_editor_ema_epochNNN.pt (see keep_ema_every_n_epochs), with the epoch's EMA
+        validation losses and sync metrics when it was validated (else None)."""
+        extra_state = {'val_losses': ema_val_losses, 'sync_metrics': ema_sync_metrics}
+        save_flashlips_encoder(
+            self.ema_lips_encoder, None, epoch, self.output_dir,
+            filename=f"lips_encoder_ema_epoch{epoch:03d}.pt", extra_state=extra_state,
+        )
+        save_visual_editor(
+            self.ema_visual_editor, None, epoch, self.output_dir,
+            filename=f"visual_editor_ema_epoch{epoch:03d}.pt", extra_state=extra_state,
+        )
+
     def _is_validation_epoch(self, epoch: int, epochs: int) -> bool:
         """Whether the 0-based epoch of a run of `epochs` epochs is validated: every
         val_every_n_epochs-th epoch, and always the last one."""
@@ -965,6 +998,8 @@ class Stage1Trainer:
                         sync_metrics=sync_metrics, is_best_sync=is_best_sync,
                         ema_sync_metrics=ema_sync_metrics, is_ema_best_sync=is_ema_best_sync,
                     )
+                if self.keep_ema_every_n_epochs and (epoch + 1) % self.keep_ema_every_n_epochs == 0:
+                    self.save_ema_epoch(epoch, ema_val_losses, ema_sync_metrics)
             self._barrier()
         
         # Save final models
@@ -1012,8 +1047,10 @@ class Stage1Trainer:
         log_interval: int = 1,
         val_every_n_epochs: int = 1,
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
+        keep_ema_every_n_epochs: int = 0,
     ) -> "Stage1Trainer":
-        """Create trainer from existing checkpoints (for resuming training)."""
+        """Create trainer from existing checkpoints (for resuming training). The editor
+        keeps the input mask its checkpoint records."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
         lips_encoder_ckpt = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
 
@@ -1054,8 +1091,9 @@ class Stage1Trainer:
             log_interval=log_interval,
             val_every_n_epochs=val_every_n_epochs,
             sync_validation=sync_validation,
+            keep_ema_every_n_epochs=keep_ema_every_n_epochs,
         )
-        
+
         # Restore training state
         trainer.current_epoch = visual_editor_ckpt.metadata.get('epoch', 0)
         extra_state = visual_editor_ckpt.metadata.get('extra_state', {})

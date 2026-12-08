@@ -26,7 +26,9 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset, get_worker_info
 
+from ..models.editor_mask import EDITOR_MASK_LANDMARKS
 from .config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
+from .editor_mask_files import load_editor_mask, masked_latent_files, precompute_command
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -69,13 +71,21 @@ class VisualEditorDataset(Dataset):
     Loads one frame at a time (no temporal context needed — Stage 1 is
     trained per-frame). Each item contains:
         target          full face crop (3, 256, 256) in [0, 1]
-        target_masked   same crop with mouth region zeroed
+        target_masked   same crop with its editor mask zeroed: the editor's input
         reference       a reference frame from the character's reference pool
-        mouth_mask      lower-face binary mask (1, 256, 256)
-        reference_mask  mouth mask for the reference frame
+        mouth_mask      the target's landmark mouth mask (1, 256, 256): the lips encoder
+                        crops the mouth from it
+        reference_mask  the reference's landmark mouth mask
+        editor_mask     the target's editor mask (1, 256, 256): the region zeroed in
+                        target_masked, which the editor generates
+        reference_editor_mask  the reference's editor mask
         lips_mask       tight lips mask for L_lips loss; zeros if unavailable
         blendshapes     52-D MediaPipe ARKit coefficients for this frame
         frame_idx       integer index of this frame in the character data
+
+    The editor mask (models/editor_mask.py) is each frame's landmark mouth mask, or with
+    editor_mask="fixed" the character's fixed region for every frame, read from beside
+    the pre-computed latents (data/editor_mask_files.py).
 
     On the training split, each sample draws its reference from the pool and a
     horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
@@ -96,6 +106,14 @@ class VisualEditorDataset(Dataset):
         data_root:       Root directory containing character subdirectories.
         split:           "train", "val", or "test".
         rng_seed:        Seed of the reference and flip draws.
+        editor_mask:     The editor mask's kind, models.editor_mask.EDITOR_MASK_KINDS;
+                         the loaded mask is self.editor_mask.
+
+    Raises:
+        FileNotFoundError: a required file is missing; for the fixed mask, its region or
+            record (precompute_latents --editor-mask fixed writes them).
+        ValueError: the fixed mask's record does not match its region or the training
+            split (data/editor_mask_files.load_editor_mask).
     """
 
     def __init__(
@@ -104,6 +122,7 @@ class VisualEditorDataset(Dataset):
         data_root: Path = _ROOT / "data/characters",
         split: str = "train",
         rng_seed: int = DEFAULT_RNG_SEED,
+        editor_mask: str = EDITOR_MASK_LANDMARKS,
     ):
         super().__init__()
         self.character_name = character_name
@@ -162,15 +181,20 @@ class VisualEditorDataset(Dataset):
         self._blendshapes = None
         self.mask_generator = None
 
+        # --- The editor's input mask (fail fast: a fixed mask's region must match its record) ---
+        self.editor_mask = load_editor_mask(self.data_dir, editor_mask)
+        logger.info(f"Editor mask: {self.editor_mask.describe()}")
+
         # --- Pre-computed VAE latents (optional, produced by precompute_latents.py) ---
         # When present, they replace the frozen VAE encodes of fixed frames (about a
         # quarter of a Stage 1 step on a T4). A flipped sample takes its latents from
-        # the files of the flipped frames.
+        # the files of the flipped frames. The masked latents are those of the editor mask.
         latents_dir = self.data_dir / FILES.LATENTS_DIR
         self._latents_full_file   = latents_dir / FILES.LATENTS_FILE
-        self._latents_masked_file = latents_dir / FILES.LATENTS_MASKED_FILE
         self._latents_full_flipped_file   = latents_dir / FILES.LATENTS_FLIPPED_FILE
-        self._latents_masked_flipped_file = latents_dir / FILES.LATENTS_MASKED_FLIPPED_FILE
+        self._latents_masked_file, self._latents_masked_flipped_file = masked_latent_files(
+            latents_dir, self.editor_mask.kind,
+        )
         latent_files = [
             self._latents_full_file, self._latents_masked_file,
             self._latents_full_flipped_file, self._latents_masked_flipped_file,
@@ -179,8 +203,7 @@ class VisualEditorDataset(Dataset):
         if 0 < len(missing_latents) < len(latent_files):
             raise FileNotFoundError(
                 f"Incomplete pre-computed latents in {latents_dir}: missing {missing_latents}. "
-                "Run: python -m flash_lips.scripts.preprocessing.precompute_latents "
-                f"--name {character_name} --overwrite"
+                f"Run: {precompute_command(character_name, self.editor_mask.kind, overwrite=True)}"
             )
         self.has_precomputed_latents = not missing_latents
         if self.has_precomputed_latents:
@@ -191,8 +214,7 @@ class VisualEditorDataset(Dataset):
         else:
             logger.info(
                 f"No pre-computed latents for '{character_name}'. "
-                "Run: python -m flash_lips.scripts.preprocessing.precompute_latents "
-                f"--name {character_name}"
+                f"Run: {precompute_command(character_name, self.editor_mask.kind)}"
             )
         self._latents = None  # lazy-loaded: {flipped: (full, masked)}
 
@@ -285,7 +307,8 @@ class VisualEditorDataset(Dataset):
 
         target = self._load_frame(frame_idx)
         mouth_mask = self.mask_generator.create_mouth_mask(frame_idx)
-        target_masked = target * (1.0 - mouth_mask)
+        editor_mask = self.editor_mask.for_frames(mouth_mask)
+        target_masked = target * (1.0 - editor_mask)
 
         if self.augment:
             ref_idx = self.ref_indices[self._draws().randint(0, len(self.ref_indices))]
@@ -293,6 +316,7 @@ class VisualEditorDataset(Dataset):
             ref_idx = self._fixed_ref_indices[idx]
         reference = self._load_frame(ref_idx)
         reference_mask = self.mask_generator.create_mouth_mask(ref_idx)
+        reference_editor_mask = self.editor_mask.for_frames(reference_mask)
 
         lips_mask = self.mask_generator.create_lips_mask(frame_idx)
 
@@ -306,6 +330,8 @@ class VisualEditorDataset(Dataset):
             reference = torch.flip(reference, dims=[-1])
             mouth_mask = torch.flip(mouth_mask, dims=[-1])
             reference_mask = torch.flip(reference_mask, dims=[-1])
+            editor_mask = torch.flip(editor_mask, dims=[-1])
+            reference_editor_mask = torch.flip(reference_editor_mask, dims=[-1])
             lips_mask = torch.flip(lips_mask, dims=[-1])
             blendshapes = blendshapes[self._blendshape_flip_order]
 
@@ -315,6 +341,8 @@ class VisualEditorDataset(Dataset):
             "reference": reference,
             "mouth_mask": mouth_mask,
             "reference_mask": reference_mask,
+            "editor_mask": editor_mask,
+            "reference_editor_mask": reference_editor_mask,
             "lips_mask": lips_mask,
             "blendshapes": torch.from_numpy(np.ascontiguousarray(blendshapes)).float(),
             "frame_idx": frame_idx,
@@ -323,9 +351,9 @@ class VisualEditorDataset(Dataset):
         if self.has_precomputed_latents:
             # The stored VAE latents of the images above (fp16 → fp32 for training
             # stability): a flipped sample reads the files of the flipped frames.
-            # The masked files hold the latents of frame * (1 - mouth mask), the same
-            # MaskGenerator mask, so z_reference_masked is the latent of
-            # reference * (1 - reference_mask), the editor input of a
+            # The masked files hold the latents of frame * (1 - editor mask), the same
+            # editor mask, so z_reference_masked is the latent of
+            # reference * (1 - reference_editor_mask), the editor input of a
             # cross-reconstruction sample.
             full, masked = self._latents[flipped]
 

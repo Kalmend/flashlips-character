@@ -25,9 +25,9 @@ Two things come before any of them:
 ```
 bugs (groups 1-3) ─┐
 RS-04 (dataset) ───┼-> EX-01 (harness) -> EX-21 (the metrics checked) -> EX-02 (baseline) -> EX-03 (other editors on the same footage)
-                                                           \-> the cheap ones first, no retraining: EX-09, EX-04, EX-05, EX-06's and EX-10's first steps
+                                                           \-> the cheap ones first, no retraining: EX-09, EX-04, EX-05, EX-06's, EX-10's and EX-22's first steps
                                                            \-> EX-19 step 1 (measure the A/B gap, no training)
-                                                           \-> then retraining: EX-19, EX-06, EX-17, EX-18, EX-08, EX-10, EX-11
+                                                           \-> then retraining: EX-22, EX-19, EX-06, EX-17, EX-18, EX-08, EX-10, EX-11
                                                            \-> Stage 2: EX-12, EX-13, EX-14, then EX-15
 ```
 
@@ -69,6 +69,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | [EX-09](tickets/EX-09-can-the-editor-open-the-mouth-wider/README.md) | Can the editor open the mouth wider? A gain on the mouth blendshapes, and the mask at full jaw-open (no retraining) | EX-02 | 1 day | Proposed |
 | [EX-10](tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) | The reference must not supply the mouth: one random or perturbed reference | EX-02 | 1 day + training | Proposed |
 | [EX-11](tickets/EX-11-a-sync-or-lip-reading-loss/README.md) | A sync or lip-reading loss on the editor's output | EX-01, EX-02 | 2-3 days + training | Proposed |
+| [EX-22](tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) | The mask must not tell the mouth: the landmark mask's outline follows the edited frame's jaw, and cross-driven the editor follows it; one fixed region for every frame instead | EX-01, EX-02 | 1 day + training | In progress: diagnostic done, `training.editor_mask=fixed` implemented; the Stage 1 run is next |
 
 ### Audio (Stage 2)
 

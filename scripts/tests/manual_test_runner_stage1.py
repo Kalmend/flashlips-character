@@ -2,7 +2,7 @@
 """
 Interactive manual checks of a trained Stage 1 visual editor.
 
-The editor gets the inputs it is trained on: the frame being edited with its mouth mask
+The editor gets the inputs it is trained on: the frame being edited with its editor mask
 zeroed (the whole frame for a LipsChange editor), a reference drawn from the trained
 character's reference pool, and z_lips from the lips encoder on a driving frame's
 blendshapes and mouth crop. The reference is never the frame being edited, so the mouth
@@ -268,12 +268,15 @@ class Stage1ManualTestRunner:
     def _edit(self, target_idx: int, target: torch.Tensor, reference: torch.Tensor,
               z_lips: torch.Tensor) -> torch.Tensor:
         """The target frame edited to z_lips. A Stage 1 editor (R_phi) was trained on
-        mouth-masked frames, a LipsChange editor (L_theta) on whole frames."""
+        frames with its editor mask zeroed (editor_mask_of), a LipsChange editor (L_theta)
+        on whole frames."""
+        from flash_lips.scripts.models.editor_mask import editor_mask_of
+
         if self.editor_type == "lipschange":
             editor_input = target
         else:
-            mask = self.mask_generator.create_mouth_mask(target_idx).unsqueeze(0).to(self.device)
-            editor_input = target * (1 - mask)
+            mask = editor_mask_of(self.visual_editor).mask(self.mask_generator, target_idx)
+            editor_input = target * (1 - mask.unsqueeze(0).to(self.device))
         return self.visual_editor(editor_input, reference, z_lips)
 
     @staticmethod

@@ -101,6 +101,7 @@ def summary(report: Dict[str, object]) -> str:
 
 def cmd_stage1(args) -> Dict[str, object]:
     from ..models.character_loader import editor_type_of, load_character_models
+    from ..models.editor_mask import editor_mask_of
     from ..models.flashlips_encoder import load_flashlips_encoder
     from ..models.visual_editor import load_checkpoint
     from .stage1 import (measure_speed, other_clip_driver, reference_pool, run_editor,
@@ -118,11 +119,13 @@ def cmd_stage1(args) -> Dict[str, object]:
         editor, encoder = models.visual_editor, models.lips_encoder
         args.editor, args.encoder, editor_type = models.editor_path, models.encoder_path, models.editor_type
     checkpoint = {"editor": str(args.editor), "encoder": str(args.encoder), "editor_type": editor_type}
+    editor_mask = editor_mask_of(editor)
+    checkpoint["editor_mask"] = editor_mask.describe()
 
     clip = load_clip(args.clip, args.audio, args.max_frames, with_blendshapes=True)
     references = reference_pool(args.references)
     scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
-    reference = clip_reference(clip, scorers)
+    reference = clip_reference(clip, scorers, editor_mask)
     report: Dict[str, object] = {
         "checkpoint": checkpoint,
         "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps()),
@@ -156,6 +159,8 @@ def cmd_stage1(args) -> Dict[str, object]:
 
 
 def cmd_audio(args) -> Dict[str, object]:
+    from ..models.character_loader import pick_visual_editor
+    from ..models.visual_editor import read_editor_mask
     from .audio_driven import evaluate_audio_driven
 
     device = _device(args.device)
@@ -165,7 +170,8 @@ def cmd_audio(args) -> Dict[str, object]:
     if args.driving_audio is not None:
         driving = read_audio(args.driving_audio)
         clip = clip.head(min(len(clip), len(driving) // (len(clip.audio) // len(clip))))
-    reference = clip_reference(clip, scorers)
+    # The editor audio_driven loads: the seam is the edge of its mask
+    reference = clip_reference(clip, scorers, read_editor_mask(pick_visual_editor(args.checkpoint_dir)[0]))
     report: Dict[str, object] = {
         "checkpoint_dir": str(args.checkpoint_dir),
         "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},

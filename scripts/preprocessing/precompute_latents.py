@@ -5,20 +5,30 @@ The frozen SDXL VAE encodes three tensors every training batch
 (target, masked-target, reference) — 32% of batch time on a typical GPU.
 Running them once and storing the results eliminates that cost entirely.
 
-Four files are written per character:
+Four files are written per character for the landmark editor mask (the default):
     data/characters/{name}/latents/latents.npy
         fp16, shape (max_stem+1, 4, 32, 32)
         Row i = VAE latent of frame 000000{i:06d}.png
 
     data/characters/{name}/latents/latents_masked.npy
         fp16, same shape
-        Row i = VAE latent of the same frame with the mouth region zeroed
+        Row i = VAE latent of the same frame with its mouth mask zeroed
 
     data/characters/{name}/latents/latents_flipped.npy
     data/characters/{name}/latents/latents_masked_flipped.npy
         The same two latents of the horizontally flipped frame: the dataset's
         flip augmentation reads them. The VAE's kernels are not mirror-symmetric,
         so flipping a stored latent is not the latent of the flipped frame.
+
+With --editor-mask fixed (models/editor_mask.py), the region of the fixed mask is made
+from the training split's landmark masks, and the frames masked with it are encoded
+beside the landmark set, which stays as it is (data/editor_mask_files.py):
+    editor_mask_fixed.npy                    the region, (256, 256) uint8
+    latents_masked_fixed.npy                 the frames with the region zeroed
+    latents_masked_fixed_flipped.npy         the same of the flipped frames
+    editor_mask_fixed.json                   the record, written last
+latents.npy and latents_flipped.npy are shared with the landmark set; they are encoded
+only when missing.
 
 All files share the same stem-indexed layout as blendshapes.npy.
 Rows for deleted frames (gaps in the stem sequence) are filled with zeros;
@@ -28,9 +38,11 @@ Usage:
     python -m flash_lips.scripts.preprocessing.precompute_latents --name <character>
     python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --overwrite
     python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --batch-size 16
+    python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask fixed
 """
 
 import argparse
+import json
 import logging
 from pathlib import Path
 from typing import List
@@ -39,6 +51,8 @@ import numpy as np
 import torch
 from PIL import Image
 from tqdm import tqdm
+
+from flash_lips.scripts.models.editor_mask import EDITOR_MASK_FIXED, EDITOR_MASK_KINDS, EDITOR_MASK_LANDMARKS
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -56,23 +70,51 @@ def precompute_latents(
     batch_size: int = 8,
     device: torch.device = None,
     overwrite: bool = False,
+    editor_mask: str = EDITOR_MASK_LANDMARKS,
 ) -> None:
+    """Encode a character's latents for an editor mask (see the module docstring).
+
+    The files are skipped when they all exist (and, for the fixed mask, its record matches
+    the region and the current training split), unless overwrite.
+
+    Raises:
+        FileNotFoundError: the frames, the landmarks or (fixed mask) the training split
+            are missing.
+        ValueError: an unknown editor mask.
+    """
     from flash_lips.scripts.models import VisualEditor
     from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+    from flash_lips.scripts.models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask, check_editor_mask_kind
     from flash_lips.scripts.data.config import FileNames as FILES
-    from flash_lips.scripts.training.mask_generator import MaskGenerator
+    from flash_lips.scripts.data.editor_mask_files import (
+        fixed_mask_record,
+        load_editor_mask,
+        masked_latent_files,
+        train_split_file,
+    )
+    from flash_lips.scripts.training.mask_generator import MaskGenerator, fixed_region
 
+    fixed = check_editor_mask_kind(editor_mask) == EDITOR_MASK_FIXED
     char_dir = Path(data_root) / character_name
     latents_dir = char_dir / FILES.LATENTS_DIR
     out_full    = latents_dir / FILES.LATENTS_FILE
-    out_masked  = latents_dir / FILES.LATENTS_MASKED_FILE
     out_full_flipped   = latents_dir / FILES.LATENTS_FLIPPED_FILE
-    out_masked_flipped = latents_dir / FILES.LATENTS_MASKED_FLIPPED_FILE
+    out_masked, out_masked_flipped = masked_latent_files(latents_dir, editor_mask)
     out_files = (out_full, out_masked, out_full_flipped, out_masked_flipped)
+    region_file = latents_dir / FILES.EDITOR_MASK_REGION_FILE
+    record_file = latents_dir / FILES.EDITOR_MASK_RECORD_FILE
 
-    if all(f.exists() for f in out_files) and not overwrite:
+    def recorded() -> bool:
+        try:
+            load_editor_mask(char_dir, editor_mask)
+        except (FileNotFoundError, ValueError) as exc:
+            logger.info(f"The fixed editor mask is redone: {exc}")
+            return False
+        return True
+
+    if all(f.exists() for f in out_files) and not overwrite and (not fixed or recorded()):
         logger.info(
-            f"Latent files already exist for '{character_name}'. "
+            f"Latent files already exist for '{character_name}' ({editor_mask} editor mask). "
             "Use --overwrite to recompute."
         )
         return
@@ -110,9 +152,27 @@ def precompute_latents(
         f"(stems 0–{max_stem}, array size {n_total})"
     )
 
-    # ---- Load landmarks and build MaskGenerator ----------------------------
+    # ---- Load landmarks and build the editor mask --------------------------
     landmarks = np.load(landmarks_file)
     mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+    if fixed:
+        split_file = train_split_file(char_dir)
+        if not split_file.exists():
+            raise FileNotFoundError(
+                f"Training split not found: {split_file}. The fixed editor mask is made from the "
+                "training frames. Run: python -m flash_lips.scripts.preprocessing.prepare_character "
+                f"--name {character_name}"
+            )
+        train_frames = [int(line) for line in split_file.read_text().split()]
+        mask = EditorMask.fixed(fixed_region(landmarks, train_frames, mask_gen.image_size))
+        logger.info(f"Fixed editor mask from {len(train_frames)} training frames: {mask.describe()}")
+        # The record is written last: until then the region has no latents
+        record_file.unlink(missing_ok=True)
+        np.save(region_file, mask.region.astype(np.uint8))
+    else:
+        mask = LANDMARK_EDITOR_MASK
+    # The full latents do not depend on the mask: the fixed set reuses the landmark set's
+    encode_full = not fixed or overwrite or not (out_full.exists() and out_full_flipped.exists())
 
     # ---- Load VAE -----------------------------------------------------------
     if device is None:
@@ -164,8 +224,8 @@ def precompute_latents(
             for path, stem in zip(batch_paths, batch_stems):
                 try:
                     img = _load_frame(path)
-                    mouth_mask = mask_gen.create_mouth_mask(stem)  # (1, H, W)
-                    img_masked = img * (1.0 - mouth_mask)
+                    editor_mask_of_frame = mask.mask(mask_gen, stem)  # (1, H, W)
+                    img_masked = img * (1.0 - editor_mask_of_frame)
                     imgs_full.append(img)
                     imgs_masked.append(img_masked)
                     valid_stems.append(stem)
@@ -180,25 +240,34 @@ def precompute_latents(
             batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, 256, 256)
 
             # The flipped masked image is flip(frame * (1 - mask)), which is what the
-            # dataset's flipped target_masked and reference * (1 - reference_mask) are.
-            for arr, images in (
-                (arr_full, batch_full),
+            # dataset's flipped target_masked and reference * (1 - reference_editor_mask) are.
+            encodes = [
                 (arr_masked, batch_masked),
-                (arr_full_flipped, torch.flip(batch_full, dims=[-1])),
                 (arr_masked_flipped, torch.flip(batch_masked, dims=[-1])),
-            ):
+            ]
+            if encode_full:
+                encodes += [
+                    (arr_full, batch_full),
+                    (arr_full_flipped, torch.flip(batch_full, dims=[-1])),
+                ]
+            for arr, images in encodes:
                 z = _encode(images)
                 for i, stem in enumerate(valid_stems):
                     arr[stem] = z[i]
 
     # ---- Save ---------------------------------------------------------------
-    for path, arr in zip(out_files, (arr_full, arr_masked, arr_full_flipped, arr_masked_flipped)):
+    saved = [(out_masked, arr_masked), (out_masked_flipped, arr_masked_flipped)]
+    if encode_full:
+        saved += [(out_full, arr_full), (out_full_flipped, arr_full_flipped)]
+    for path, arr in saved:
         np.save(path, arr)
+    if fixed:
+        record_file.write_text(json.dumps(fixed_mask_record(mask.region, char_dir), indent=2))
 
-    size_mb = sum(f.stat().st_size for f in out_files) / 1024**2
+    size_mb = sum(path.stat().st_size for path, _ in saved) / 1024**2
     logger.info(
-        f"Saved latents for '{character_name}': "
-        f"{', '.join(f.name for f in out_files)}  ({size_mb:.0f} MB total)"
+        f"Saved latents for '{character_name}' ({editor_mask} editor mask): "
+        f"{', '.join(path.name for path, _ in saved)}  ({size_mb:.0f} MB total)"
     )
     if n_failed:
         logger.warning(f"{n_failed} frame(s) failed and were skipped (rows left as zeros).")
@@ -226,6 +295,11 @@ def main():
         "--overwrite", action="store_true",
         help="Re-encode even if latent files already exist",
     )
+    parser.add_argument(
+        "--editor-mask", choices=EDITOR_MASK_KINDS, default=EDITOR_MASK_LANDMARKS,
+        help="The Stage 1 editor's input mask the masked latents are made with "
+             "(training.editor_mask of train_stage1; default: landmarks)",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -235,6 +309,7 @@ def main():
         data_root=Path(args.data_root),
         batch_size=args.batch_size,
         overwrite=args.overwrite,
+        editor_mask=args.editor_mask,
     )
 
 

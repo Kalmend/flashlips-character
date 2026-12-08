@@ -252,7 +252,7 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     seed_everything(cfg.run.seed)
     train_dataset, _ = make_datasets(cfg)
-    trainer, _ = build_trainer(cfg, device, ckpt_dir, log_dir)
+    trainer, _ = build_trainer(cfg, device, ckpt_dir, log_dir, editor_mask=train_dataset.editor_mask)
     batch_size = cfg.training.batch_size
 
     def loader_for(n_batches: int) -> DataLoader:

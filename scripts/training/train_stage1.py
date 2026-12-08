@@ -46,6 +46,7 @@ from flash_lips.scripts.models.config import (
     FLASHLIPS_ENCODER_CONFIG,
     get_z_lips_dim,
 )
+from flash_lips.scripts.models.editor_mask import EditorMask
 from flash_lips.scripts.training.losses import VisualEditorLoss
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 from flash_lips.scripts.training.train_config import (
@@ -111,17 +112,20 @@ def resolve_output_dirs(cfg: DictConfig) -> tuple[Path, Path]:
 
 
 def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, VisualEditorDataset]:
-    """Return the (train, val) datasets of cfg.run.character.
+    """Return the (train, val) datasets of cfg.run.character, with the editor mask of
+    cfg.training.editor_mask.
 
     The training dataset's reference and flip draws are seeded per rank, so the ranks
     of a distributed run do not repeat each other's draws; rank 0 draws as a
     single-process run does.
     """
     data_root = _resolve_path(cfg.run.data_root)
+    editor_mask = cfg.training.editor_mask
     train_dataset = VisualEditorDataset(
         cfg.run.character, data_root, split="train", rng_seed=DEFAULT_RNG_SEED + rank,
+        editor_mask=editor_mask,
     )
-    val_dataset = VisualEditorDataset(cfg.run.character, data_root, split="val")
+    val_dataset = VisualEditorDataset(cfg.run.character, data_root, split="val", editor_mask=editor_mask)
     return train_dataset, val_dataset
 
 
@@ -174,12 +178,18 @@ def build_trainer(
     output_dir: Path,
     log_dir: Path,
     sync_validation=None,
+    *,
+    editor_mask: EditorMask,
 ) -> tuple[Stage1Trainer, int]:
     """Build the Stage 1 trainer and return (trainer, start_epoch).
 
     Resumes from cfg.run.resume when set, else from the latest checkpoint in
     output_dir when there is one, else builds fresh models. sync_validation: see
-    Stage1Trainer (rank 0 only).
+    Stage1Trainer (rank 0 only). editor_mask: the datasets' editor mask
+    (VisualEditorDataset.editor_mask), which a fresh editor takes and records.
+
+    Raises:
+        ValueError: the editor to resume was trained with another editor mask.
     """
     resume_from: Optional[Path] = None
     if cfg.run.resume is not None:
@@ -232,6 +242,7 @@ def build_trainer(
             log_interval=cfg.logging.interval,
             val_every_n_epochs=cfg.training.val_every_n_epochs,
             sync_validation=sync_validation,
+            keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -271,6 +282,7 @@ def build_trainer(
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,
+                keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -287,6 +299,7 @@ def build_trainer(
             visual_editor = VisualEditor(
                 z_lips_dim=z_lips_dim,
                 use_gradient_checkpointing=use_gradient_checkpointing,
+                editor_mask=editor_mask,
             ).to(device)
 
             logger.info("LipsEncoder: %s trainable params", f"{lips_encoder.get_trainable_params():,}")
@@ -322,9 +335,18 @@ def build_trainer(
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,
+                keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
             )
             start_epoch = 0
 
+    resumed_mask = trainer.visual_editor.editor_mask
+    if resumed_mask != editor_mask:
+        raise ValueError(
+            f"The editor to resume was trained with the {resumed_mask.describe()} editor mask; "
+            f"this run's data has the {editor_mask.describe()} one (training.editor_mask). "
+            "Resume with the setting it was trained with, or start a new run in another output_dir."
+        )
+    logger.info("Editor mask: %s", editor_mask.describe())
     return trainer, start_epoch
 
 
@@ -372,7 +394,9 @@ def train_stage1(cfg: DictConfig):
         )
 
         sync_validation = make_sync_validation(cfg, device) if rank == 0 else None
-        trainer, start_epoch = build_trainer(cfg, device, output_dir, log_dir, sync_validation)
+        trainer, start_epoch = build_trainer(
+            cfg, device, output_dir, log_dir, sync_validation, editor_mask=train_dataset.editor_mask,
+        )
         trainer.train(train_loader, val_loader, epochs=cfg.training.epochs, start_epoch=start_epoch)
     finally:
         if world_size > 1:

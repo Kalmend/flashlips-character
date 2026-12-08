@@ -1,9 +1,8 @@
 """
 Mask generation utilities for training data augmentation.
 
-Generates mouth region masks from InsightFace 106-pt facial landmarks.
-
-Ticket: C1-3 (ticket_charspec_003_visual_editor.md) - Code quality improvements
+Generates mouth region masks from InsightFace 106-pt facial landmarks, and the region of
+a fixed editor mask (fixed_region).
 """
 
 import logging
@@ -168,3 +167,36 @@ class MaskGenerator:
             return torch.zeros((1, self.height, self.width), dtype=torch.float32)
         
         return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
+
+
+def fixed_region(
+    landmarks: np.ndarray,
+    frame_indices,
+    image_size: tuple[int, int] = (PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
+) -> np.ndarray:
+    """The region of a fixed editor mask (models/editor_mask.py): the union of the mouth
+    masks (create_mouth_mask) of the given frames and of their mirror images.
+
+    The flip augmentation trains on mirrored frames, whose mouth masks are the mirrored
+    masks; with them the region is left-right symmetric, so a flipped sample is masked
+    with the same region as any other.
+
+    Args:
+        landmarks: (N, 106, 2) InsightFace landmarks of the character's frames.
+        frame_indices: the frames whose masks make the region: the training frames.
+        image_size: (H, W) of the aligned crops.
+
+    Returns:
+        (H, W) bool.
+
+    Raises:
+        ValueError: no frame is given.
+    """
+    frame_indices = [int(i) for i in frame_indices]
+    if not frame_indices:
+        raise ValueError("The fixed region is the union of the training frames' masks: no frame given")
+    generator = MaskGenerator(image_size=image_size, landmarks=landmarks)
+    union = np.zeros(image_size, dtype=bool)
+    for frame_idx in frame_indices:
+        union |= generator.create_mouth_mask(frame_idx)[0].numpy() > 0.5
+    return union | union[:, ::-1]

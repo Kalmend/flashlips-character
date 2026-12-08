@@ -44,6 +44,7 @@ from ..models.audio_encoder import AudioEncoder
 from ..models.audio_predictor import AudioPipeline
 from ..models.character_loader import EDITOR_TYPES, pick_visual_editor
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+from ..models.editor_mask import editor_mask_of
 from ..models.visual_editor import VisualEditor, load_checkpoint as load_visual_editor_checkpoint
 from ..preprocessing.audio_features import load_audio
 
@@ -163,7 +164,7 @@ def edit_frames(
     visual_editor: VisualEditor,
     editor_type: str,
     frames: torch.Tensor,
-    mouth_masks: torch.Tensor,
+    editor_masks: torch.Tensor,
     reference: torch.Tensor,
     z_lips: torch.Tensor,
 ) -> torch.Tensor:
@@ -171,10 +172,11 @@ def edit_frames(
 
     Args:
         visual_editor: The editor, in eval mode.
-        editor_type:   "stage1" (the frame's mouth is zeroed, as in Stage 1 training) or
-                       "lipschange" (the whole frame).
+        editor_type:   "stage1" (the frame's editor mask is zeroed, as in Stage 1
+                       training) or "lipschange" (the whole frame).
         frames:        (B, 3, H, W) RGB in [0, 1].
-        mouth_masks:   (B, 1, H, W), 1 on the mouth (MaskGenerator.create_mouth_mask).
+        editor_masks:  (B, 1, H, W), 1 where the editor's input is zeroed: the mask the
+                       editor was trained with (VisualEditor.editor_mask, EditorMask.mask).
         reference:     (3, H, W) RGB in [0, 1], the same identity, unmasked.
         z_lips:        (B, M).
 
@@ -183,7 +185,7 @@ def edit_frames(
     """
     if editor_type not in EDITOR_TYPES:
         raise ValueError(f"editor_type must be one of {EDITOR_TYPES}, got {editor_type!r}")
-    source = frames * (1.0 - mouth_masks) if editor_type == "stage1" else frames
+    source = frames * (1.0 - editor_masks) if editor_type == "stage1" else frames
     z_ref = visual_editor.encode(reference[None], deterministic=True).expand(len(frames), -1, -1, -1)
     references = reference[None].expand(len(frames), -1, -1, -1)
     return visual_editor(source, references, z_lips, z_ref=z_ref)
@@ -281,14 +283,15 @@ def render(
         reference_index = _first_reference(character_dir)
 
     device = models.device
+    editor_mask = editor_mask_of(models.visual_editor)
     reference = _read_frame(character_dir, reference_index).to(device)
     out = np.empty((n_frames, CONFIG.DEFAULT_FACE_SIZE, CONFIG.DEFAULT_FACE_SIZE, 3), dtype=np.uint8)
     for start in range(0, n_frames, batch_size):
         batch = frame_indices[start:start + batch_size]
         frames = torch.stack([_read_frame(character_dir, i) for i in batch]).to(device)
-        mouth_masks = torch.stack([masks.create_mouth_mask(i) for i in batch]).to(device)
+        editor_masks = torch.stack([editor_mask.mask(masks, i) for i in batch]).to(device)
         edited = edit_frames(
-            models.visual_editor, models.editor_type, frames, mouth_masks, reference,
+            models.visual_editor, models.editor_type, frames, editor_masks, reference,
             z_lips[start:start + len(batch)],
         )
         out[start:start + len(batch)] = (

@@ -176,6 +176,14 @@ class FileNames:
     LATENTS_MASKED_FILE: str = "latents_masked.npy"
     LATENTS_FLIPPED_FILE: str = "latents_flipped.npy"
     LATENTS_MASKED_FLIPPED_FILE: str = "latents_masked_flipped.npy"
+    # The fixed editor mask (models/editor_mask.py), beside the latents: its region, the
+    # latents of the frames masked with it (and of the mirrored frames), and the record
+    # that ties them to the region and to the training split it was made from
+    # (data/editor_mask_files.py)
+    EDITOR_MASK_REGION_FILE: str = "editor_mask_fixed.npy"
+    LATENTS_MASKED_FIXED_FILE: str = "latents_masked_fixed.npy"
+    LATENTS_MASKED_FIXED_FLIPPED_FILE: str = "latents_masked_fixed_flipped.npy"
+    EDITOR_MASK_RECORD_FILE: str = "editor_mask_fixed.json"
 
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"

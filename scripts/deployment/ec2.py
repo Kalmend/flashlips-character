@@ -651,7 +651,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("host")
     p.add_argument("run")
     p.add_argument("--checkpoints", choices=sorted(CHECKPOINT_SELECTIONS), default=DEFAULT_CHECKPOINTS,
-                   help="Which *.pt files: none, ema-best (~0.7 GB per Stage 1 run), best (default, ~4.4 GB: "
+                   help="Which *.pt files: none, ema-best (~0.7 GB per Stage 1 run), ema-epochs (ema-best "
+                        "and the kept *_ema_epochNNN.pt, ~0.7 GB each), best (default, ~4.4 GB: "
                         "with optimizer state), best-final, all (also *_latest_epochNNN.pt). The "
                         "best selections include the best-Sync-C checkpoints (*_best_sync.pt) when "
                         "the run had sync validation on, which doubles their size")

@@ -20,6 +20,7 @@ from typing import Dict, Optional
 import numpy as np
 import torch
 
+from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from .clip import HeldOutClip
 from .landmarks import FanLandmarks
 from .media import read_audio, read_video
@@ -74,8 +75,11 @@ class ClipReference:
         return mouth_opening(self.fan)
 
 
-def clip_reference(clip: HeldOutClip, scorers: Scorers) -> ClipReference:
-    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3])
+def clip_reference(clip: HeldOutClip, scorers: Scorers,
+                   editor_mask: EditorMask = LANDMARK_EDITOR_MASK) -> ClipReference:
+    """editor_mask: the input mask of the editor whose output is scored
+    (editor_mask_of(editor)): the seam is the edge of that mask."""
+    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask)
     return ClipReference(
         fan=scorers.fan(clip.frames),
         mouth_masks=mouth,

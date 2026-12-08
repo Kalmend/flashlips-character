@@ -39,6 +39,11 @@ def _rand(device, *shape):
     return torch.rand(*shape, device=device)
 
 
+def _editor_masks(device, B):
+    """gt_editor_mask and ref_editor_mask of a batch of B samples."""
+    return {key: _rand(device, B, 1, 256, 256).gt(0.5).float() for key in ("gt_editor_mask", "ref_editor_mask")}
+
+
 def _mock_encoder(device, M=32):
     enc = MagicMock()
     enc.return_value = _rand(device, 2, M)
@@ -119,7 +124,7 @@ class TestSelfReconStrategy:
             gt_frame_masked=_rand(device, B, 3, 256, 256),
             ref_frame=_rand(device, B, 3, 256, 256),
             gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
             device=device,
             blendshapes=_rand(device, B, 52),
         )
@@ -159,7 +164,7 @@ class TestSelfReconStrategy:
             gt_frame_masked=_rand(device, B, 3, 256, 256),
             ref_frame=_rand(device, B, 3, 256, 256),
             gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
             device=device,
             blendshapes=_rand(device, B, 52),
             z_ref=precomputed_z_ref,
@@ -317,7 +322,7 @@ class TestCrossReconStrategy:
             gt_frame_masked=_rand(device, B, 3, 256, 256),
             ref_frame=ref_frame,
             gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
             device=device,
             blendshapes=_rand(device, B, 52),
         )
@@ -358,7 +363,7 @@ class TestCrossReconStrategy:
                 gt_frame_masked=_rand(device, B, 3, 256, 256),
                 ref_frame=_rand(device, B, 3, 256, 256),
                 gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-                ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+                ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
                 device=device,
                 blendshapes=None,
             )
@@ -380,7 +385,7 @@ class TestCrossReconStrategy:
             gt_frame_masked=_rand(device, B, 3, 256, 256),
             ref_frame=_rand(device, B, 3, 256, 256),
             gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
             device=device, blendshapes=_rand(device, B, 52),
             z_gt=_rand(device, B, 4, 32, 32), z_ref=_rand(device, B, 4, 32, 32),
             z_cross_input=stored,
@@ -416,7 +421,7 @@ class TestAlternatingStrategy:
             gt_frame_masked=_rand(device, B, 3, 256, 256),
             ref_frame=_rand(device, B, 3, 256, 256),
             gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
-            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
             device=device,
             blendshapes=_rand(device, B, 52),
         ), criterion

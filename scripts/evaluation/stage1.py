@@ -2,12 +2,12 @@
 Stage 1 driven by held-out frames: the editor alone, without Stage 2.
 
 Each clip frame is edited with the inputs training validates on (SelfReconStrategy with
-augment=False): the frame with its mouth mask zeroed (a Stage 1 editor) or the whole frame
-(a LipsChange editor, which is fine-tuned without masks), an unmasked reference from the
-character's reference pool, and z_lips from the lips encoder on the driving frame's
-blendshapes and mouth crop (no colour jitter). Self-driven, the driving frame is the frame
-itself; cross-driven, it is another frame, so the output should take the other frame's
-mouth.
+augment=False): the frame with the editor's mask zeroed (a Stage 1 editor: the mask it was
+trained with, VisualEditor.editor_mask) or the whole frame (a LipsChange editor, which is
+fine-tuned without masks), an unmasked reference from the character's reference pool, and
+z_lips from the lips encoder on the driving frame's blendshapes and mouth crop (no colour
+jitter). Self-driven, the driving frame is the frame itself; cross-driven, it is another
+frame, so the output should take the other frame's mouth.
 """
 
 import time
@@ -22,6 +22,7 @@ from PIL import Image
 from ..data.config import FILES
 from ..data.visual_editor_dataset import DEFAULT_RNG_SEED
 from ..models.character_loader import EDITOR_TYPES
+from ..models.editor_mask import editor_mask_of
 from ..preprocessing.face_extraction import FaceExtractor
 from ..training.mask_generator import MaskGenerator
 from .clip import HeldOutClip
@@ -126,15 +127,17 @@ def run_editor(
         lips_encoder, visual_editor: the lips encoder and the visual editor, put in eval
             mode here.
         references: the character's reference pool (reference_pool).
-        editor_type: "stage1" (the editor gets the frame with its mouth mask zeroed) or
-            "lipschange" (the whole frame); character_loader.editor_type_of tells which a
-            checkpoint is.
+        editor_type: "stage1" (the editor gets the frame with its editor mask zeroed,
+            editor_mask_of(visual_editor)) or "lipschange" (the whole frame);
+            character_loader.editor_type_of tells which a checkpoint is.
         amp: run the editor under fp16 autocast, as training does (the VAE stays fp32).
 
     Raises:
         ValueError: editor_type is neither.
+        TypeError: a "stage1" editor carries no editor mask.
     """
     check_editor_type(editor_type)
+    editor_mask = editor_mask_of(visual_editor) if editor_type == "stage1" else None
     lips_encoder.eval()
     visual_editor.eval()
     device = next(visual_editor.parameters()).device
@@ -150,7 +153,7 @@ def run_editor(
         reference = _to_tensor(references[choice[idx]], device)
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
             z_lips = lips_encoder(blendshapes, drive, drive_mask)
-            source = target * (1.0 - mask) if editor_type == "stage1" else target
+            source = target * (1.0 - editor_mask.for_frames(mask)) if editor_type == "stage1" else target
             image = visual_editor(source, reference, z_lips.float())
         out[idx] = (image.float().clamp(0, 1) * 255.0).round().byte().permute(0, 2, 3, 1).cpu().numpy()
     return out
@@ -184,7 +187,8 @@ def measure_speed(
 
     crop_ms: face detection, landmarks and the aligned 256-px crop of a source frame
         (InsightFace, as preprocessing does), on the clip's source video.
-    mask_ms: the mouth mask from the landmarks; 0 for a LipsChange editor (editor_type
+    mask_ms: the editor's mask of the frame (EditorMask.mask: the mouth mask from the
+        landmarks, or a fixed region); 0 for a LipsChange editor (editor_type
         "lipschange"), which takes the whole frame.
     edit_ms: encode the editor's input (the masked frame, or the whole frame), the UNet
         and decode, with the reference latent cached (a character's reference is fixed
@@ -213,8 +217,9 @@ def measure_speed(
     # The lips encoder takes the mouth mask whichever editor follows it.
     mask = generator.create_mouth_mask(0)[None].to(device)
     if editor_type == "stage1":
-        mask_ms = _timed(lambda: generator.create_mouth_mask(0), repeats, device)
-        source = target * (1.0 - mask)
+        editor_mask = editor_mask_of(visual_editor)
+        mask_ms = _timed(lambda: editor_mask.mask(generator, 0), repeats, device)
+        source = target * (1.0 - editor_mask.mask(generator, 0)[None].to(device))
     else:
         mask_ms, source = 0.0, target
     blendshapes = torch.from_numpy(clip.blendshapes[:1]).to(device) if clip.blendshapes is not None else None

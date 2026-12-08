@@ -50,10 +50,13 @@ class _FakeVisualEditor(nn.Module):
     """
 
     def __init__(self, z_lips_dim: int = 32):
+        from flash_lips.scripts.models.editor_mask import LANDMARK_EDITOR_MASK
+
         super().__init__()
         self.z_lips_dim = z_lips_dim
         self.vae_model_id = "stabilityai/sdxl-vae"
         self.ref_proj_channels = 16
+        self.editor_mask = LANDMARK_EDITOR_MASK
         # Tiny UNet substitute
         self.unet = nn.Conv2d(52, 4, 1)
         self.ref_proj = nn.Conv2d(4, 16, 1)
@@ -246,7 +249,7 @@ class TestD7NoRefMasking:
             visual_editor=fake_editor,
             criterion=criterion,
             gt_frame=gt, gt_frame_masked=gt_masked, ref_frame=ref,
-            gt_mask=mask, ref_mask=mask,
+            gt_mask=mask, ref_mask=mask, gt_editor_mask=mask, ref_editor_mask=mask,
             device=device,
             blendshapes=bs,
         )
