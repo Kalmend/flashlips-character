@@ -23,6 +23,15 @@ Command line of the evaluation harness.
     # The clip's crops and audio as a lossless video, the input for other editors
     python -m flash_lips.scripts.evaluation export --clip data/characters/obama_bench_test \\
         --out output/evaluation/obama_bench_test.mkv
+
+    # EX-21: every metric against known changes of the clip, its noise floor and verdicts;
+    # then the figures from the run's matrix.json and arrays.npz
+    python -m flash_lips.scripts.evaluation validity \\
+        --clip output/evaluation/characters/obama_bench_test \\
+        --other-speech output/ec2/trainer-1/obama-samples/output/clip/Obama_train.mp4 \\
+        --out-dir output/evaluation/ex21
+    python -m flash_lips.scripts.evaluation validity-figures --out-dir output/evaluation/ex21 \\
+        --figures-dir docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim
 """
 
 import argparse
@@ -33,6 +42,7 @@ import sys
 from pathlib import Path
 from typing import Dict, Optional
 
+import numpy as np
 import torch
 
 from .clip import load_clip
@@ -206,6 +216,53 @@ def cmd_export(args) -> Dict[str, object]:
     return {"clip": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps()), "video": str(args.out)}
 
 
+def cmd_validity(args) -> Dict[str, object]:
+    from ..preprocessing.extract_blendshapes import face_landmarker_model_path
+    from ..training.train_config import load_config
+    from .config import SYNC_CONFIG
+    from .landmarks import MediaPipeLandmarks
+    from .validity import MatrixRun, write_outputs
+
+    clip = load_clip(args.clip, args.audio, args.max_frames)
+    other = read_audio(args.other_speech)
+    if len(other) < len(clip.audio):
+        raise SystemExit(f"{args.other_speech} holds {len(other)} samples; the clip's audio needs {len(clip.audio)}")
+    rate = SYNC_CONFIG.SAMPLE_RATE
+    start = (len(other) - len(clip.audio)) // 2 if args.other_speech_start is None else int(args.other_speech_start * rate)
+    if not 0 <= start <= len(other) - len(clip.audio):
+        raise SystemExit(f"--other-speech-start {args.other_speech_start} leaves less audio than the clip needs")
+    stretch = other[start:start + len(clip.audio)]
+    source = {
+        "path": str(args.other_speech), "start_seconds": start / rate, "seconds": len(stretch) / rate,
+        "description": f"{args.other_speech.name} from {start / rate:.1f} s to {(start + len(stretch)) / rate:.1f} s",
+    }
+    validation_frames = args.validation_frames or int(load_config().training.sync_val_frames)
+    mediapipe = MediaPipeLandmarks(args.face_landmarker or face_landmarker_model_path())
+    run = MatrixRun(clip, Scorers(_device(args.device)), mediapipe, stretch, source, validation_frames,
+                    args.out_dir, fresh=args.fresh)
+    try:
+        report, arrays = run.run()
+    finally:
+        mediapipe.close()
+    paths = write_outputs(report, arrays, args.out_dir)
+    logger.info(f"Matrix written to {paths['json']}, {paths['arrays']} and {paths['summary']}")
+    result = {"verdicts": {k: v["verdict"] for k, v in report["verdicts"].items()}, "minutes": report["minutes"],
+              "outputs": {k: str(v) for k, v in paths.items()}}
+    if args.figures_dir is not None:
+        from .validity_figures import draw_all
+        result["figures"] = [str(p) for p in draw_all(report, arrays, args.figures_dir)]
+    return result
+
+
+def cmd_validity_figures(args) -> Dict[str, object]:
+    from .validity_figures import draw_all
+
+    report = json.loads((args.out_dir / "matrix.json").read_text(encoding="utf-8"))
+    with np.load(args.out_dir / "arrays.npz") as data:
+        arrays = {k: data[k] for k in data.files}
+    return {"figures": [str(p) for p in draw_all(report, arrays, args.figures_dir)]}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -259,6 +316,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-frames", type=int)
     p.set_defaults(run=cmd_sync)
 
+    p = sub.add_parser("validity", help="EX-21: every metric against known changes of the clip, with noise floors")
+    p.add_argument("--clip", type=Path, required=True, help="Prepared held-out clip (a character directory)")
+    p.add_argument("--audio", type=Path, help="The clip's source video or audio (default: from its metadata.json)")
+    p.add_argument("--max-frames", type=int, help="Run the matrix on the clip's first N frames")
+    p.add_argument("--other-speech", type=Path, required=True,
+                   help="Other speech of the same speaker (a video or audio file), for the audio replacement")
+    p.add_argument("--other-speech-start", type=float,
+                   help="Where the replacement stretch starts, in seconds (default: centred in the file)")
+    p.add_argument("--face-landmarker", type=Path,
+                   help="MediaPipe's face_landmarker.task (default: MEDIAPIPE_FACE_LANDMARKER_PATH or data/models)")
+    p.add_argument("--validation-frames", type=int,
+                   help="Length of the second noise floor (default: training.sync_val_frames of the training config)")
+    p.add_argument("--out-dir", type=Path, required=True,
+                   help="matrix.json, arrays.npz, summary.md and the per-version cache (readings/) go here")
+    p.add_argument("--figures-dir", type=Path, help="Also draw the figures here")
+    p.add_argument("--fresh", action="store_true", help="Score every version again instead of reusing readings/")
+    p.add_argument("--device", help="cuda or cpu (default: cuda when available)")
+    p.set_defaults(run=cmd_validity)
+
+    p = sub.add_parser("validity-figures", help="EX-21: draw the figures of a validity run")
+    p.add_argument("--out-dir", type=Path, required=True, help="The validity run's --out-dir")
+    p.add_argument("--figures-dir", type=Path, required=True)
+    p.set_defaults(run=cmd_validity_figures)
+
     p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")
     p.add_argument("--clip", type=Path, required=True)
     p.add_argument("--audio", type=Path)
@@ -274,7 +355,7 @@ def main(argv=None) -> None:
     if args.command == "stage1" and args.checkpoint_dir is None and args.editor is None:
         raise SystemExit("stage1 needs --checkpoint-dir, or --editor and --encoder")
     report = args.run(args)
-    if args.command == "export":
+    if args.command in ("export", "validity", "validity-figures"):
         print(json.dumps(report, indent=2))
         return
     _finish(report, args.out)

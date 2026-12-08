@@ -1,0 +1,403 @@
+"""
+Tests of EX-21's perturbations and matrix logic (scripts/evaluation/perturbations.py,
+validity.py). Synthetic inputs with known answers; no model download.
+
+    .venv\\Scripts\\python.exe -m pytest scripts/tests/test_validity.py -q --tb=short
+"""
+
+import numpy as np
+import pytest
+import torch
+
+from flash_lips.scripts.evaluation import metrics as M
+from flash_lips.scripts.evaluation import perturbations as P
+from flash_lips.scripts.evaluation import validity as V
+from flash_lips.scripts.evaluation.config import (MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SYNC_CONFIG,
+                                                  VALIDITY_CONFIG as CFG)
+from flash_lips.scripts.tests.test_evaluation import SKIN_LAB, _face_landmarks, _lab_to_rgb8
+
+SPF = P.SAMPLES_PER_FRAME
+
+
+@pytest.fixture
+def face():
+    """A real face's InsightFace landmarks with the editor's masks, on two flat skin frames."""
+    lm = np.tile(_face_landmarks(), (2, 1, 1))
+    mouth, lips = M.masks_of(lm, (256, 256))
+    frames = np.tile(_lab_to_rgb8(SKIN_LAB), (2, 256, 256, 1))
+    return frames, lm, mouth, lips
+
+
+def _ramp(n: int = 1) -> np.ndarray:
+    """Frames whose grey level is the row number: a row's value says where it came from."""
+    rows = np.arange(256, dtype=np.uint8)[:, None, None]
+    return np.tile(np.broadcast_to(rows, (256, 256, 3)), (n, 1, 1, 1)).copy()
+
+
+# --------------------------------------------------------------------------- colour
+
+class TestColourShift:
+    def test_the_pixels_move_by_the_intended_delta_e(self, face):
+        frames, _, mouth, _ = face
+        out = P.colour_shift(frames, mouth, 4.0)
+        inside = mouth > 0.5
+        before = M.rgb_to_lab(frames[0])[inside[0]]
+        after = M.rgb_to_lab(out[0])[inside[0]]
+        shift = (after - before).mean(0)
+        np.testing.assert_allclose(shift, 4.0 * np.asarray(CFG.COLOUR_DIRECTION), atol=0.3)
+        assert np.linalg.norm(shift) == pytest.approx(4.0, abs=0.3)
+        per_pixel = np.linalg.norm(after - before, axis=1)
+        assert np.all(np.abs(per_pixel - 4.0) < 0.6)  # 8-bit rounding only
+        realised = V.realised_colour_shift(out, frames, mouth)
+        assert realised["delta_e_of_mean"] == pytest.approx(4.0, abs=0.3)
+
+    def test_outside_the_mask_nothing_changes(self, face):
+        frames, _, mouth, _ = face
+        out = P.colour_shift(frames, mouth, 8.0)
+        np.testing.assert_array_equal(out[mouth <= 0.5], frames[mouth <= 0.5])
+
+    def test_the_seam_metric_reads_the_shift_inside_only(self, face):
+        frames, lm, mouth, lips = face
+        out = P.colour_shift(frames, mouth, 2.0)
+        seam = M.seam_colour(out, frames, mouth, lips, lm)
+        assert seam["de_inside"] == pytest.approx(2.0, abs=0.3)
+        assert seam["de_outside"] == 0.0
+
+    def test_zero_is_the_identity_and_bad_arguments_raise(self, face):
+        frames, _, mouth, _ = face
+        np.testing.assert_array_equal(P.colour_shift(frames, mouth, 0.0), frames)
+        with pytest.raises(ValueError, match="negative"):
+            P.colour_shift(frames, mouth, -1.0)
+        with pytest.raises(ValueError, match="unit length"):
+            P.colour_shift(frames, mouth, 1.0, direction=(1.0, 1.0, 0.0))
+
+
+# --------------------------------------------------------------------------- audio
+
+class TestAudio:
+    def test_the_delay_moves_samples_by_k_frames(self):
+        audio = (np.arange(30 * SPF) % 30000).astype(np.int16) + 1
+        for k in (1, 4, 20):
+            out = P.delay_audio(audio, k)
+            assert out.shape == audio.shape and out.dtype == np.int16
+            np.testing.assert_array_equal(out[k * SPF:], audio[:-k * SPF])
+            assert not out[:k * SPF].any()
+        np.testing.assert_array_equal(P.delay_audio(audio, 0), audio)
+        with pytest.raises(ValueError):
+            P.delay_audio(audio, -1)
+        with pytest.raises(ValueError):
+            P.delay_audio(audio, 30)
+
+    def test_replacement_takes_whole_blocks_and_nests(self):
+        n = 260  # 11 blocks of 25 frames, the last one short
+        audio = np.ones(n * SPF, dtype=np.int16)
+        other = np.full(n * SPF + 100, 7, dtype=np.int16)
+        masks = {}
+        for p in CFG.REPLACED_FRACTIONS:
+            out, replaced = P.replace_audio(audio, other, p)
+            masks[p] = replaced
+            np.testing.assert_array_equal(out == 7, np.repeat(replaced, SPF))
+            blocks = replaced[:250].reshape(-1, CFG.REPLACEMENT_BLOCK_FRAMES)
+            assert np.all(blocks.all(1) | ~blocks.any(1))  # whole blocks
+        assert not masks[0.0].any() and masks[1.0].all()
+        for small, large in zip(CFG.REPLACED_FRACTIONS[:-1], CFG.REPLACED_FRACTIONS[1:]):
+            assert np.all(masks[large] | ~masks[small])
+        assert masks[0.5].mean() == pytest.approx(0.5, abs=1.0 / 11)
+        with pytest.raises(ValueError, match="needs"):
+            P.replace_audio(audio, other[:100], 0.5)
+        with pytest.raises(ValueError):
+            P.replace_audio(audio, other, 1.5)
+
+
+# --------------------------------------------------------------------------- warp
+
+class TestLipWarp:
+    @pytest.mark.parametrize("factor", CFG.WARP_FACTORS)
+    def test_pixels_outside_the_region_are_unchanged(self, face, factor):
+        _, lm, mouth, _ = face
+        frame = np.random.RandomState(0).randint(0, 256, (256, 256, 3)).astype(np.uint8)
+        out, region = P.lip_warp_frame(frame, lm[0], mouth[0], factor)
+        np.testing.assert_array_equal(region, mouth[0] > 0.5)
+        np.testing.assert_array_equal(out[~region], frame[~region])
+        if factor == 1.0:
+            np.testing.assert_array_equal(out, frame)
+
+    @pytest.mark.parametrize("factor", [0.5, 0.7, 1.15])
+    def test_rows_near_the_lips_are_scaled_about_the_mouth_centre(self, face, factor):
+        _, lm, mouth, _ = face
+        frame = _ramp()[0]
+        out, _ = P.lip_warp_frame(frame, lm[0], mouth[0], factor)
+        cx, cy = P.mouth_centres(lm[:1])[0]
+        column = out[:, int(round(cx)), 0].astype(float)
+        for dy in (-8, -4, 4, 8):
+            y = int(round(cy + dy))
+            assert column[y] == pytest.approx(cy + (y - cy) / factor, abs=0.6)
+
+    def test_rows_keep_their_order(self, face):
+        _, lm, mouth, _ = face
+        out = P.lip_warp(_ramp(1), lm[:1], mouth[:1], 0.5)[0]
+        assert np.all(np.diff(out[:, :, 0].astype(int), axis=0) >= 0)
+
+    @pytest.mark.parametrize("factor", [0.5, 0.85, 1.15])
+    def test_points_move_with_the_pixels(self, face, factor):
+        _, lm, mouth, _ = face
+        cx, cy = P.mouth_centres(lm[:1])[0]
+        near = np.array([[cx, cy - 4.0], [cx + 3.0, cy + 6.0]])
+        far = np.array([[5.0, 5.0], [250.0, 30.0]])  # outside the mouth mask
+        moved = P.warp_points(np.vstack([near, far]), lm[0], mouth[0], factor)
+        np.testing.assert_allclose(moved[:2, 1], cy + factor * (near[:, 1] - cy), atol=1e-3)
+        np.testing.assert_array_equal(moved[:2, 0], near[:, 0])
+        np.testing.assert_allclose(moved[2:], far, atol=1e-6)
+        # the warped ramp shows each point's source row at its new row
+        out, _ = P.lip_warp_frame(_ramp()[0], lm[0], mouth[0], factor)
+        for (x, y), (_, y_out) in zip(near, moved[:2]):
+            assert out[int(round(y_out)), int(round(x)), 0] == pytest.approx(y, abs=0.5 / factor + 0.6)
+        np.testing.assert_array_equal(P.warp_points(near, lm[0], mouth[0], 1.0), near)
+
+    def test_the_geometric_opening_ratio_is_the_factor(self, face):
+        _, lm, mouth, _ = face
+        cx, cy = P.mouth_centres(lm[:1])[0]
+        fan = np.zeros((2, 68, 2))
+        fan[:, MOUTH_CONFIG.EYE_OUTER_LEFT] = (40.0, 5.0)
+        fan[:, MOUTH_CONFIG.EYE_OUTER_RIGHT] = (216.0, 5.0)
+        mp = np.zeros((2, 8, 2))
+        mp[:, 6], mp[:, 7] = (40.0, 5.0), (216.0, 5.0)
+        for i, (upper, lower) in enumerate(zip(MOUTH_CONFIG.INNER_UPPER, MOUTH_CONFIG.INNER_LOWER)):
+            fan[:, upper], fan[:, lower] = (cx - 6 + 6 * i, cy - 3.0), (cx - 6 + 6 * i, cy + 4.0)
+            mp[:, i], mp[:, 3 + i] = (cx - 6 + 6 * i, cy - 2.0), (cx - 6 + 6 * i, cy + 5.0)
+        for factor in (0.5, 1.0, 1.15):
+            ratios = V.geometric_opening(fan, mp, lm, mouth, factor)
+            assert ratios["geometric_opening_ratio"] == pytest.approx(factor, abs=1e-3)
+            assert ratios["geometric_mp_opening_ratio"] == pytest.approx(factor, abs=1e-3)
+
+    def test_a_region_without_room_to_fall_off_raises(self, face):
+        _, lm, _, _ = face
+        cy = int(P.mouth_centres(lm[:1])[0, 1])
+        band = np.zeros((256, 256), dtype=np.float32)
+        band[cy - 3:cy + 4] = 1.0
+        with pytest.raises(ValueError, match="folds"):
+            P.lip_warp_frame(_ramp()[0], lm[0], band, 0.5)
+        with pytest.raises(ValueError, match="positive"):
+            P.lip_warp_frame(_ramp()[0], lm[0], band, 0.0)
+
+
+# --------------------------------------------------------------------------- sharpness and time
+
+class TestBlurJpegFreeze:
+    def test_blur_changes_only_the_mask_and_softens_it(self, face):
+        _, _, mouth, _ = face
+        noise = np.random.RandomState(1).randint(60, 200, (2, 256, 256, 3)).astype(np.uint8)
+        np.testing.assert_array_equal(P.blur_mouth(noise, mouth, 0.0), noise)
+        out = P.blur_mouth(noise, mouth, 2.0)
+        np.testing.assert_array_equal(out[mouth <= 0.5], noise[mouth <= 0.5])
+        deep = P.feather_weight(mouth[0]) >= 1.0
+        assert out[0][deep].std() < 0.5 * noise[0][deep].std()
+
+    def test_the_feather_rises_from_the_edge(self, face):
+        _, _, mouth, _ = face
+        w = P.feather_weight(mouth[0])
+        assert np.all(w[mouth[0] <= 0.5] == 0) and w.max() == 1.0
+        assert 0 < w[mouth[0] > 0.5].min() < 0.1
+
+    def test_jpeg_loses_more_at_lower_quality(self):
+        frames = np.random.RandomState(2).randint(0, 256, (2, 64, 64, 3)).astype(np.uint8)
+        q95, q15 = P.jpeg(frames, 95), P.jpeg(frames, 15)
+        assert q95.shape == frames.shape and q95.dtype == np.uint8
+        assert M.psnr(q95, frames).mean() > M.psnr(q15, frames).mean()
+
+    def test_the_freeze_holds_the_mouth_of_every_nth_frame(self, face):
+        _, lm, mouth, _ = face
+        frames = np.stack([np.full((256, 256, 3), 10 * t, dtype=np.uint8) for t in range(7)])
+        lms, masks = np.tile(lm[:1], (7, 1, 1)), np.tile(mouth[:1], (7, 1, 1))
+        np.testing.assert_array_equal(P.freeze_mouth(frames, lms, masks, 1), frames)
+        out = P.freeze_mouth(frames, lms, masks, 3)
+        deep = P.feather_weight(masks[0]) >= 1.0
+        outside = masks[0] <= 0.5
+        for t in range(7):
+            held = 3 * (t // 3)
+            assert np.all(out[t][deep] == 10 * held)
+            assert np.all(out[t][outside] == 10 * t)
+
+    def test_dither_moves_each_value_by_at_most_one_level(self):
+        frames = np.random.RandomState(3).randint(0, 256, (2, 32, 32, 3)).astype(np.uint8)
+        frames[0, 0, 0] = (0, 255, 0)
+        out = P.dither(frames)
+        change = out.astype(int) - frames.astype(int)
+        assert np.abs(change).max() == 1 and (change != 0).mean() > 0.5
+        assert out.dtype == np.uint8
+
+
+# --------------------------------------------------------------------------- MediaPipe opening
+
+def test_mediapipe_opening_is_the_gap_over_the_eye_distance():
+    points = np.zeros((1, 478, 2), dtype=np.float32)
+    points[0, MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT] = (60, 100)
+    points[0, MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_RIGHT] = (180, 100)
+    for k, (up, low) in enumerate(zip(MEDIAPIPE_MOUTH_CONFIG.INNER_UPPER, MEDIAPIPE_MOUTH_CONFIG.INNER_LOWER)):
+        points[0, up] = (110 + 10 * k, 190)
+        points[0, low] = (110 + 10 * k, 202)
+    np.testing.assert_allclose(M.mediapipe_mouth_opening(points), [12.0 / 120.0], rtol=1e-6)
+
+
+# --------------------------------------------------------------------------- bootstrap and summaries
+
+class TestBootstrap:
+    def test_blocks_are_consecutive_and_cover_the_clip_length(self):
+        r = V.block_resamples(230, 225, block=50, resamples=20, seed=4)
+        assert r.frames.shape == (20, 230) and r.windows.shape == (20, 225)
+        assert r.frames.min() >= 0 and r.frames.max() < 230 and r.windows.max() < 225
+        assert np.all(np.diff(r.frames[:, :50], axis=1) == 1)
+        again = V.block_resamples(230, 225, block=50, resamples=20, seed=4)
+        np.testing.assert_array_equal(again.frames, r.frames)
+        with pytest.raises(ValueError):
+            V.block_resamples(40, 35, block=50)
+
+    def test_diff_and_interval_handle_infinity(self):
+        assert V.diff(np.inf, np.inf) == 0.0 and V.diff(3.0, 1.0) == 2.0
+        assert V.diff(np.inf, 1.0) == np.inf
+        assert V.interval(np.full(10, np.inf)) == (np.inf, np.inf)
+        lo, hi = V.interval(np.arange(1001, dtype=float))
+        assert lo == pytest.approx(25.0) and hi == pytest.approx(975.0)
+
+
+def _reader(truth_fan_opening, truth_mp_opening):
+    reader = V.Reader.__new__(V.Reader)
+    reader.truth_fan_opening = np.asarray(truth_fan_opening, dtype=np.float64)
+    reader.truth_mp_opening = np.asarray(truth_mp_opening, dtype=np.float64)
+    return reader
+
+
+def _reading(n=60, scale=1.0, seed=0):
+    rng = np.random.RandomState(seed)
+    opening = rng.uniform(0.02, 0.2, n)
+    distances = rng.uniform(9, 11, (n - SYNC_CONFIG.WINDOW_FRAMES, 2 * SYNC_CONFIG.VSHIFT + 1))
+    distances[:, SYNC_CONFIG.VSHIFT] -= 3  # in sync at offset 0
+    per_frame = {k: rng.uniform(0, 1, n) for k in ("lmd", "de_inside", "de_outside") + V._IMAGE}
+    per_frame["fan_opening"] = scale * opening
+    per_frame["mp_opening"] = scale * opening
+    return V.Reading({}, distances, np.zeros((n, 68, 2), np.float32), np.zeros((n, 8, 2), np.float32),
+                     per_frame, 0.0), opening
+
+
+class TestReader:
+    def test_summaries_follow_the_harness_and_the_check_catches_a_mismatch(self):
+        reading, opening = _reading(scale=0.8)
+        reader = _reader(opening, opening)
+        values = reader.summarise(reading)
+        assert values["opening_ratio"] == pytest.approx(0.8)
+        assert values["mp_opening_ratio"] == pytest.approx(0.8)
+        assert values["opening_corr"] == pytest.approx(1.0)
+        assert values["offset"] == 0.0 and values["sync_c"] > 2.0
+        reading.report = {
+            "sync": {"lse_c": values["sync_c"], "lse_d": values["sync_d"], "offset": 0},
+            "mouth": {k: values[k] for k in ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")},
+            "seam": {"de_inside": values["de_inside"], "de_outside": values["de_outside"]},
+            "image": {k: values[k] for k in V._IMAGE},
+        }
+        reader.check(reading)
+        reading.report["mouth"]["opening_ratio"] = 0.9
+        with pytest.raises(RuntimeError, match="reproduce"):
+            reader.check(reading)
+
+    def test_a_reading_survives_the_cache(self, tmp_path):
+        reading, _ = _reading()
+        reading.report = {"sync": {"lse_c": 1.5}}
+        reading.save(tmp_path / "r.npz")
+        back = V.Reading.load(tmp_path / "r.npz")
+        assert back.report == reading.report
+        np.testing.assert_array_equal(back.distances, reading.distances)
+        assert set(back.per_frame) == set(reading.per_frame)
+
+    def test_the_noise_floor_is_at_least_one_frame_for_the_offset(self):
+        reading, opening = _reading()
+        second, _ = _reading(seed=0)
+        second.per_frame["fan_opening"] = second.per_frame["fan_opening"] * 1.01
+        reader = _reader(opening, opening)
+        floor, arrays = V.noise_floor(reader, reading, reading, second, V.block_resamples(60, 55, resamples=50))
+        assert floor["offset"]["half_width"] == 1.0
+        assert floor["opening_ratio"]["second_delta"] == pytest.approx(0.01)
+        assert floor["opening_ratio"]["half_width"] >= 0.01
+        assert arrays["clean"].shape == (50, len(V.KEYS))
+
+
+# --------------------------------------------------------------------------- criteria
+
+def _ideal_cells():
+    """Readings that pass every criterion: each metric moves as the ticket expects and
+    stays put otherwise."""
+    clean = {k: 0.0 for k in V.KEYS}
+    clean.update(sync_c=8.0, sync_d=6.6, opening_ratio=1.0, opening_std_ratio=1.0, opening_corr=1.0,
+                 mp_opening_ratio=1.0, mp_opening_std_ratio=1.0, mp_opening_corr=1.0,
+                 psnr=np.inf, ssim=1.0, lpips=0.0, psnr_mouth=np.inf, ssim_mouth=1.0, lpips_mouth=0.0)
+    cells = {}
+    for change in V.CHANGES:
+        for i, level in enumerate(change.levels):
+            v = dict(clean)
+            if level != change.identity:
+                away = (i + 1) / len(change.levels) if change.identity is None else abs(level - change.identity) + 0.1
+                if change.on_frames:
+                    v.update(psnr=40 - 5 * away, psnr_mouth=40 - 5 * away, ssim=1 - 0.05 * away,
+                             ssim_mouth=1 - 0.05 * away, lpips=0.05 * away, lpips_mouth=0.05 * away)
+            if change.key == "warp":
+                v.update(opening_ratio=level, mp_opening_ratio=level, opening_std_ratio=level, lmd=3 * abs(level - 1))
+            elif change.key == "colour":
+                v.update(de_inside=level)
+            elif change.key == "delay":
+                v.update(offset=-level if level <= SYNC_CONFIG.VSHIFT else 3.0)
+                if level > SYNC_CONFIG.VSHIFT:
+                    v.update(sync_c=2.0, sync_d=9.0)
+            elif change.key == "replace":
+                v.update(sync_c=8.0 - 6 * level, sync_d=6.6 + 2 * level)
+            elif change.key == "freeze":
+                v.update(opening_corr=1.0 - 0.05 * (level - 1), opening_std_ratio=1.0 - 0.02 * (level - 1),
+                         sync_c=8.0 - 0.4 * (level - 1))
+            cells[(change.key, level)] = v
+    floor = {k: {"half_width": 0.01} for k in V.KEYS}
+    floor["offset"]["half_width"] = 1.0
+    floor["psnr"]["half_width"] = floor["psnr_mouth"]["half_width"] = np.inf
+    return cells, clean, floor
+
+
+class TestCriteria:
+    def test_ideal_readings_pass_everything(self):
+        cells, clean, floor = _ideal_cells()
+        checks = V.criteria(cells, clean, floor)
+        failed = [c.detail for c in checks if not c.passed]
+        assert not failed, failed
+        verdicts = V.verdicts(checks)
+        assert {v["verdict"] for v in verdicts.values()} == {"passes"}
+        assert not verdicts["de_outside"]["calibration_tested"]
+        heat = V.cross_sensitivity(cells, clean, floor)
+        assert heat["blur"]["opening_ratio"]["role"] == "flat" and heat["blur"]["opening_ratio"]["ratio"] == 0
+        assert heat["warp"]["opening_ratio"]["role"] == "move"
+
+    def test_a_blur_bias_is_stated_not_failed(self):
+        cells, clean, floor = _ideal_cells()
+        for level in V.CHANGE_BY_KEY["blur"].levels:
+            cells[("blur", level)]["opening_ratio"] = 1.0 - 0.02 * level
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["opening_ratio"]["verdict"] == "passes with a stated bias"
+        (bias,) = verdicts["opening_ratio"]["biases"]
+        assert bias["change"] == "blur" and bias["size"] == pytest.approx(0.08)
+        heat = V.cross_sensitivity(cells, clean, floor)
+        assert heat["blur"]["opening_ratio"]["ratio"] == pytest.approx(8.0)
+
+    def test_a_miscalibrated_opening_fails(self):
+        cells, clean, floor = _ideal_cells()
+        cells[("warp", 0.5)]["opening_ratio"] = 0.6  # MediaPipe reads 0.5
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["opening_ratio"]["verdict"] == "fails"
+
+    def test_sync_c_must_fall_beyond_the_search(self):
+        cells, clean, floor = _ideal_cells()
+        cells[("delay", 20.0)]["sync_c"] = 8.0
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["sync_c"]["verdict"] == "fails"
+
+    def test_monotone_allows_a_reversal_within_the_floor(self):
+        spec = V.Monotone("replace", "sync_c", (0.0, 0.25, 0.5), -1)
+        assert V.check_monotone(spec, [8.0, 8.005, 6.0], 0.01).passed
+        assert not V.check_monotone(spec, [8.0, 8.5, 6.0], 0.01).passed
+        assert not V.check_monotone(spec, [8.0, 7.995, 7.995], 0.01).passed  # moves less than the floor
+        up = V.Monotone("warp", "psnr", (0.5, 1.0), 1)
+        assert V.check_monotone(up, [30.0, np.inf], np.inf).passed

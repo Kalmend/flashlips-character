@@ -86,6 +86,8 @@ A held-out clip is a character directory made by `prepare_character` (plus `extr
 | PSNR, SSIM, LPIPS | per frame, on the whole crop and on the mouth box (the lips encoder's `mouth_crop_box`); SSIM Gaussian σ 1.5; LPIPS AlexNet. Self-driven only | RAD-NeRF / TalkingGaussian meters |
 | Speed | per-frame time at batch 1: InsightFace crop, mouth mask, editor (reference latent cached); fps and per-frame latency from their sum | this ticket |
 
+How far each of these can be trusted on real footage (its calibration, what else moves it, its noise floor and the reading rule for a biased one) is measured in [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md).
+
 Not added: FID and LipScore (RS-04's Obama bar uses neither), the ring at the crop's edge (nothing pastes the crop back yet, EX-07).
 
 LMD is in 256-crop pixels; the published table's are 450-px frame pixels. On the benchmark clip one crop pixel is 0.93 frame pixels (FAN outer-eye-corner distance in the source frame over the crop, median of 40 frames, range 0.88-0.98), so multiply by 0.93 to compare with Wav2Lip's 3.318 and RAD-NeRF's 2.696.

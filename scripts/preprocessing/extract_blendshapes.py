@@ -130,38 +130,48 @@ def extract_blendshapes(
     )
 
 
-def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, max_stem, output_path, character_name):
-    """Use the MediaPipe Task API (>= 0.10) for blendshape extraction."""
+def face_landmarker_model_path() -> Path:
+    """MediaPipe's face_landmarker.task: MEDIAPIPE_FACE_LANDMARKER_PATH when set, else
+    data/models/face_landmarker.task.
+
+    Raises:
+        FileNotFoundError: the variable is not set and the default file does not exist.
+    """
     import os
 
     model_path_env = os.environ.get("MEDIAPIPE_FACE_LANDMARKER_PATH")
     if model_path_env:
-        model_path = Path(model_path_env)
-    else:
-        # Common default download location
-        default_model = _ROOT / "data" / "models" / "face_landmarker.task"
-        if default_model.exists():
-            model_path = default_model
-        else:
-            raise FileNotFoundError(
-                "Face Landmarker model not found.  Download from:\n"
-                "  https://storage.googleapis.com/mediapipe-models/face_landmarker/"
-                "face_landmarker/float16/latest/face_landmarker.task\n"
-                f"and place it at {default_model} "
-                "or set MEDIAPIPE_FACE_LANDMARKER_PATH."
-            )
+        return Path(model_path_env)
+    default_model = _ROOT / "data" / "models" / "face_landmarker.task"
+    if not default_model.exists():
+        raise FileNotFoundError(
+            "Face Landmarker model not found.  Download from:\n"
+            "  https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+            "face_landmarker/float16/latest/face_landmarker.task\n"
+            f"and place it at {default_model} "
+            "or set MEDIAPIPE_FACE_LANDMARKER_PATH."
+        )
+    return default_model
 
-    logger.info(f"Using Face Landmarker model: {model_path}")
 
-    base_options = mp_python.BaseOptions(model_asset_path=str(model_path))
-    options = mp_vision.FaceLandmarkerOptions(
-        base_options=base_options,
-        output_face_blendshapes=True,
+def face_landmarker_options(mp_python, mp_vision, model_path: Path, output_face_blendshapes: bool):
+    """FaceLandmarkerOptions of preprocessing: one face, detection, presence and tracking
+    confidence 0.3, IMAGE mode (each frame on its own)."""
+    return mp_vision.FaceLandmarkerOptions(
+        base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+        output_face_blendshapes=output_face_blendshapes,
         num_faces=1,
         min_face_detection_confidence=0.3,
         min_face_presence_confidence=0.3,
         min_tracking_confidence=0.3,
     )
+
+
+def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, max_stem, output_path, character_name):
+    """Use the MediaPipe Task API (>= 0.10) for blendshape extraction."""
+    model_path = face_landmarker_model_path()
+    logger.info(f"Using Face Landmarker model: {model_path}")
+    options = face_landmarker_options(mp_python, mp_vision, model_path, output_face_blendshapes=True)
 
     import cv2
 

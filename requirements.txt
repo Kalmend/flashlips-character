@@ -74,6 +74,8 @@ lpips==0.1.4
 python_speech_features==0.6
 face-alignment==1.4.1
 scikit-image==0.26.0
+# The metric-validity figures (scripts/evaluation/validity_figures.py); no score depends on it
+matplotlib==3.11.2
 
 # Training utilities
 tensorboard>=2.15.0

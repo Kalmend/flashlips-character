@@ -343,6 +343,12 @@ class SyncNetScorer:
 
     def score_crops(self, crops_bgr: np.ndarray, audio: np.ndarray) -> SyncScore:
         """Scores of (T, 224, 224, 3) BGR crops and their 16 kHz mono int16 audio."""
+        return confidence_from_distances(self.window_distances(crops_bgr, audio), SYNC_CONFIG.VSHIFT)
+
+    def window_distances(self, crops_bgr: np.ndarray, audio: np.ndarray) -> torch.Tensor:
+        """(windows, 2 VSHIFT + 1) distances of each 5-frame window of (T, 224, 224, 3) BGR
+        crops to its 16 kHz mono int16 audio at every offset (offset_distances): the per-window
+        values score_crops summarises."""
         min_length = min(len(crops_bgr), math.floor(len(audio) / SAMPLES_PER_FRAME))
         lastframe = min_length - SYNC_CONFIG.WINDOW_FRAMES
         if lastframe <= 0:
@@ -355,7 +361,7 @@ class SyncNetScorer:
                 f"Audio ({len(audio) / SYNC_CONFIG.SAMPLE_RATE:.4f} s) and video "
                 f"({len(crops_bgr) / SYNC_CONFIG.FPS:.4f} s) lengths differ"
             )
-        return confidence_from_features(
+        return offset_distances(
             self._lip_features(crops_bgr, lastframe), self._audio_features(audio, lastframe), SYNC_CONFIG.VSHIFT,
         )
 

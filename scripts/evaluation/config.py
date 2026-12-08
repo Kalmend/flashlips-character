@@ -84,7 +84,72 @@ class ImageQualityConfig:
     LPIPS_BATCH: int = 32
 
 
+@dataclass(frozen=True)
+class MediaPipeMouthConfig:
+    """Mouth opening on MediaPipe FaceLandmarker's 478-point face mesh: the same measure as
+    MOUTH_CONFIG's (inner-lip gap over the outer-eye-corner distance), read by a second,
+    independent landmarker. EX-21 uses it to judge the realised opening of a warped mouth,
+    so that FAN is not the only judge of a warp the harness's own code made."""
+
+    # Inner-lip points of the canonical mesh paired top to bottom (lipsUpperInner and
+    # lipsLowerInner): left of centre, centre, right of centre
+    INNER_UPPER: Tuple[int, ...] = (82, 13, 312)
+    INNER_LOWER: Tuple[int, ...] = (87, 14, 317)
+    EYE_OUTER_LEFT: int = 33
+    EYE_OUTER_RIGHT: int = 263
+
+
+@dataclass(frozen=True)
+class ValidityConfig:
+    """EX-21: the perturbation matrix that checks each metric on real footage, and its pass
+    criteria (docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim)."""
+
+    # Levels of each change, in the order the ticket lists them
+    WARP_FACTORS: Tuple[float, ...] = (0.5, 0.7, 0.85, 1.0, 1.15)
+    COLOUR_SHIFTS: Tuple[float, ...] = (0.0, 1.0, 2.0, 4.0, 8.0)
+    AUDIO_DELAYS: Tuple[int, ...] = (0, 1, 2, 4, 8, 20)
+    REPLACED_FRACTIONS: Tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)
+    BLUR_SIGMAS: Tuple[float, ...] = (0.0, 0.5, 1.0, 2.0, 4.0)
+    JPEG_QUALITIES: Tuple[int, ...] = (95, 75, 50, 30, 15)
+    FREEZE_PERIODS: Tuple[int, ...] = (1, 2, 3, 5, 10)
+
+    # The colour shift's direction in L*a*b* (unit length): darker, redder and yellower, the
+    # direction of the generated skin's error in EX-01's smoke run (L* down)
+    COLOUR_DIRECTION: Tuple[float, float, float] = (-2.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0)
+    # Other speech replaces whole 1-s blocks (25 frames)
+    REPLACEMENT_BLOCK_FRAMES: int = 25
+    # Blur and freeze blend into the mouth mask over this many pixels inside its edge
+    FEATHER_PX: int = 8
+    # The warp scales a box around the lips (their landmarks, scaled, plus this margin)
+    # exactly, and falls off smoothly to nothing at the mouth mask's edge
+    WARP_CORE_MARGIN_PX: int = 3
+    # The noise floor's second capture: every channel of every pixel moved by -1, 0 or +1
+    DITHER_LEVELS: int = 1
+
+    # Moving-block bootstrap over frames: 2-s blocks, since neighbouring frames are correlated
+    BOOTSTRAP_BLOCK_FRAMES: int = 50
+    BOOTSTRAP_RESAMPLES: int = 1000
+    INTERVAL: Tuple[float, float] = (2.5, 97.5)
+    SEED: int = 0
+
+    # Pass criterion 2, as written in the ticket before the matrix ran
+    OPENING_TOLERANCE: float = 0.05        # opening ratio against MediaPipe's realised factor
+    SEAM_RELATIVE_TOLERANCE: float = 0.15  # seam ΔE against the injected shift ...
+    SEAM_ABSOLUTE_TOLERANCE: float = 0.3   # ... or this, whichever is larger
+    OFFSET_TOLERANCE_FRAMES: int = 1
+    # The offset is an integer: a noise floor narrower than one frame is read as one frame
+    OFFSET_RESOLUTION_FRAMES: int = 1
+
+    # Contact sheets: frames at these percentiles of the clip's FAN opening (closed, half
+    # open, wide open), cropped to the lower face (rows, columns of the 256-px crop)
+    CONTACT_PERCENTILES: Tuple[float, ...] = (5.0, 50.0, 95.0)
+    CONTACT_ROWS: Tuple[int, int] = (140, 256)
+    CONTACT_COLUMNS: Tuple[int, int] = (48, 208)
+
+
 SYNC_CONFIG = SyncConfig()
 MOUTH_CONFIG = MouthConfig()
 SEAM_CONFIG = SeamConfig()
 IMAGE_CONFIG = ImageQualityConfig()
+MEDIAPIPE_MOUTH_CONFIG = MediaPipeMouthConfig()
+VALIDITY_CONFIG = ValidityConfig()

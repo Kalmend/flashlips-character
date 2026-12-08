@@ -23,7 +23,7 @@ import torch
 
 from ..models.config import FLASHLIPS_ENCODER_CONFIG
 from ..models.flashlips_encoder import mouth_crop_box
-from .config import IMAGE_CONFIG, MOUTH_CONFIG, SEAM_CONFIG
+from .config import IMAGE_CONFIG, MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SEAM_CONFIG
 
 
 def _unit(frames: np.ndarray) -> np.ndarray:
@@ -87,20 +87,30 @@ def crop_boxes(frames: np.ndarray, boxes: np.ndarray, size: Optional[int] = None
     return np.stack([cv2.resize(c, (size, size), interpolation=cv2.INTER_LINEAR) for c in crops])
 
 
-def image_quality(output: np.ndarray, target: np.ndarray, lips_masks: np.ndarray, lpips_fn: Lpips) -> Dict[str, float]:
-    """PSNR, SSIM and LPIPS over the whole crop and in a box around the target's lips
-    (LPIPS on the box resized to the lips encoder's mouth-crop size)."""
+def image_quality_per_frame(output: np.ndarray, target: np.ndarray, lips_masks: np.ndarray,
+                            lpips_fn: Lpips) -> Dict[str, np.ndarray]:
+    """Per-frame PSNR, SSIM and LPIPS over the whole crop and in a box around the target's
+    lips (LPIPS on the box resized to the lips encoder's mouth-crop size).
+
+    LPIPS runs in batches of IMAGE_CONFIG.LPIPS_BATCH frames, and cuDNN's TF32 convolutions
+    (PyTorch's default) make a frame's value depend on its batch by about 1e-4 relative, so
+    per-frame values match image_quality's only when taken from the same call."""
     boxes = mouth_boxes(lips_masks)
     out_mouth, tgt_mouth = crop_boxes(output, boxes), crop_boxes(target, boxes)
     size = FLASHLIPS_ENCODER_CONFIG.MOUTH_CROP_SIZE
     return {
-        "psnr": float(psnr(output, target).mean()),
-        "ssim": float(ssim(output, target).mean()),
-        "lpips": float(lpips_fn(output, target).mean()),
-        "psnr_mouth": float(np.mean([psnr(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)])),
-        "ssim_mouth": float(np.mean([ssim(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)])),
-        "lpips_mouth": float(lpips_fn(crop_boxes(output, boxes, size), crop_boxes(target, boxes, size)).mean()),
+        "psnr": psnr(output, target),
+        "ssim": ssim(output, target),
+        "lpips": lpips_fn(output, target),
+        "psnr_mouth": np.array([psnr(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)]),
+        "ssim_mouth": np.array([ssim(o[None], t[None])[0] for o, t in zip(out_mouth, tgt_mouth)]),
+        "lpips_mouth": lpips_fn(crop_boxes(output, boxes, size), crop_boxes(target, boxes, size)),
     }
+
+
+def image_quality(output: np.ndarray, target: np.ndarray, lips_masks: np.ndarray, lpips_fn: Lpips) -> Dict[str, float]:
+    """The means over frames of image_quality_per_frame."""
+    return {k: float(v.mean()) for k, v in image_quality_per_frame(output, target, lips_masks, lpips_fn).items()}
 
 
 # --------------------------------------------------------------------------- mouth
@@ -122,6 +132,19 @@ def mouth_opening(landmarks: np.ndarray) -> np.ndarray:
     gap = np.linalg.norm(upper - lower, axis=-1).mean(1)
     eyes = np.linalg.norm(
         landmarks[:, MOUTH_CONFIG.EYE_OUTER_LEFT] - landmarks[:, MOUTH_CONFIG.EYE_OUTER_RIGHT], axis=-1
+    )
+    return gap / eyes
+
+
+def mediapipe_mouth_opening(landmarks: np.ndarray) -> np.ndarray:
+    """mouth_opening's measure on (T, 478, 2) MediaPipe FaceLandmarker points: the
+    inner-lip gap of three point pairs over the outer-eye-corner distance."""
+    upper = landmarks[:, list(MEDIAPIPE_MOUTH_CONFIG.INNER_UPPER)]
+    lower = landmarks[:, list(MEDIAPIPE_MOUTH_CONFIG.INNER_LOWER)]
+    gap = np.linalg.norm(upper - lower, axis=-1).mean(1)
+    eyes = np.linalg.norm(
+        landmarks[:, MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT] - landmarks[:, MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_RIGHT],
+        axis=-1,
     )
     return gap / eyes
 
