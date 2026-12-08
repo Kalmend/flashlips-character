@@ -14,6 +14,10 @@ Covers:
   audio, and the bound on how many there may be
 - the command line: --av-offset-video VIDEO=FRAMES by file name or path, --av-offset for
   the others
+- a measurement pass (measure_av_offsets): one record per video, written whole, an
+  untrusted measurement recorded with its reason, recorded videos skipped; prepare_character
+  reads the records as measured offsets, refuses an untrusted one, a record of another
+  video, and an offset both stated and recorded
 
 The slow test measures real speech (the benchmark clip, not in the repository; SyncNet and
 S3FD weights download on first use): delayed by k frames it measures k frames more
@@ -23,6 +27,7 @@ negative, and its audio as preprocessing cuts it with the measured offset measur
 """
 
 import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -281,6 +286,95 @@ class TestCommandLine:
 
         with pytest.raises(SystemExit, match="names 0 of the videos"):
             stated_offsets(self.VIDEOS, None, {"Obama.mp4": -6})
+
+
+# ---------------------------------------------------------------------------
+# A measurement pass before the preparation
+# ---------------------------------------------------------------------------
+
+SYNC_STATS = {"confident_windows": 20, "windows": 22, "agreement": 0.95, "agreement_frames": 1, "confidence": 7.1}
+
+
+class TestMeasuredOffsets:
+    VIDEOS = ["/data/obama/a_WeeklyAddress.mp4", "/data/obama/b_WeeklyAddress.mp4", "/data/obama/c_WeeklyAddress.mp4"]
+
+    @staticmethod
+    def _measure(video):
+        if video.startswith("/data/obama/b_"):
+            raise AvOffsetUntrusted("the windows of b_WeeklyAddress.mp4 disagree")
+        return AvOffset(-2, METHOD_SYNCNET, SYNC_STATS)
+
+    def test_each_video_gets_a_record_and_an_untrusted_one_its_reason(self, tmp_path):
+        from flash_lips.scripts.preprocessing.measure_av_offsets import measure_videos, summarise
+
+        measure_videos(self.VIDEOS, tmp_path, self._measure)
+        assert json.loads((tmp_path / "a_WeeklyAddress.json").read_text()) == {
+            "video": "a_WeeklyAddress.mp4", "offset": -2, "method": METHOD_SYNCNET, "sync": SYNC_STATS,
+        }
+        assert json.loads((tmp_path / "b_WeeklyAddress.json").read_text()) == {
+            "video": "b_WeeklyAddress.mp4", "untrusted": "the windows of b_WeeklyAddress.mp4 disagree",
+        }
+        assert not list(tmp_path.glob("*.partial"))
+        summary = summarise(self.VIDEOS, tmp_path)
+        assert summary["recorded"] == 3 and summary["offsets"] == {-2: 2}
+        assert list(summary["untrusted"]) == ["b_WeeklyAddress.mp4"]
+
+    def test_recorded_videos_are_not_measured_again(self, tmp_path):
+        from flash_lips.scripts.preprocessing.measure_av_offsets import measure_videos
+
+        measure_videos(self.VIDEOS[:1], tmp_path, self._measure)
+        measured = []
+        measure_videos(self.VIDEOS, tmp_path, lambda v: measured.append(v) or self._measure(v))
+        assert measured == self.VIDEOS[1:]
+
+    def test_the_preparation_reads_records_as_measured_and_measures_the_others(self, tmp_path):
+        from flash_lips.scripts.preprocessing.measure_av_offsets import measure_videos
+        from flash_lips.scripts.preprocessing.prepare_character import known_offsets
+
+        measure_videos([self.VIDEOS[0]], tmp_path, self._measure)
+        offsets = known_offsets([self.VIDEOS[0], self.VIDEOS[2]], None, {}, tmp_path)
+        assert offsets == {self.VIDEOS[0]: AvOffset(-2, METHOD_SYNCNET, SYNC_STATS)}
+
+    def test_an_untrusted_record_stops_the_preparation(self, tmp_path):
+        from flash_lips.scripts.preprocessing.measure_av_offsets import measure_videos
+        from flash_lips.scripts.preprocessing.prepare_character import known_offsets
+
+        measure_videos(self.VIDEOS, tmp_path, self._measure)
+        with pytest.raises(AvOffsetUntrusted, match="b_WeeklyAddress.json: the windows of b_WeeklyAddress.mp4 disagree"):
+            known_offsets(self.VIDEOS, None, {}, tmp_path)
+        assert set(known_offsets([self.VIDEOS[0], self.VIDEOS[2]], None, {}, tmp_path)) == {self.VIDEOS[0], self.VIDEOS[2]}
+
+    def test_a_record_of_another_video_is_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.av_offset import read_measured_offsets
+
+        (tmp_path / "a_WeeklyAddress.json").write_text(json.dumps(
+            {"video": "a_WeeklyAddress.mkv", "offset": -1, "method": METHOD_SYNCNET, "sync": SYNC_STATS}))
+        with pytest.raises(ValueError, match="not of a_WeeklyAddress.mp4"):
+            read_measured_offsets(tmp_path, self.VIDEOS[:1])
+
+    def test_a_record_without_a_measurement_is_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.av_offset import read_measured_offsets
+
+        (tmp_path / "a_WeeklyAddress.json").write_text(json.dumps(
+            {"video": "a_WeeklyAddress.mp4", "offset": -1, "method": METHOD_MANUAL, "sync": None}))
+        with pytest.raises(ValueError, match="no SyncNet measurement"):
+            read_measured_offsets(tmp_path, self.VIDEOS[:1])
+
+    def test_an_offset_both_stated_and_recorded_is_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.measure_av_offsets import measure_videos
+        from flash_lips.scripts.preprocessing.prepare_character import known_offsets
+
+        measure_videos([self.VIDEOS[0]], tmp_path, self._measure)
+        with pytest.raises(SystemExit, match="a_WeeklyAddress.mp4: an offset is both stated and recorded"):
+            known_offsets([self.VIDEOS[0]], None, {"a_WeeklyAddress.mp4": -1}, tmp_path)
+        with pytest.raises(SystemExit, match="both stated and recorded"):
+            known_offsets([self.VIDEOS[0]], 0, {}, tmp_path)
+
+    def test_a_missing_directory_is_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.av_offset import read_measured_offsets
+
+        with pytest.raises(FileNotFoundError, match="run measure_av_offsets first"):
+            read_measured_offsets(tmp_path / "offsets", self.VIDEOS)
 
 
 # ---------------------------------------------------------------------------

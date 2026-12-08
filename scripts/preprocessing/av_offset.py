@@ -89,6 +89,49 @@ class WindowScore:
     n_frames: int
 
 
+def offset_record(video: str, offset: Optional[AvOffset] = None, untrusted: Optional[str] = None) -> Dict:
+    """The JSON record of one video's measurement (measure_av_offsets): its file name and
+    either the offset found (frames, method, SyncNet's statistics) or why it cannot be
+    trusted."""
+    if (offset is None) == (untrusted is None):
+        raise ValueError("a record holds either an offset or why it cannot be trusted")
+    if offset is None:
+        return {"video": video, "untrusted": untrusted}
+    return {"video": video, "offset": offset.frames, "method": offset.method, "sync": offset.sync}
+
+
+def read_measured_offsets(directory, videos: Sequence[str]) -> Dict[str, AvOffset]:
+    """The offsets a measurement pass (measure_av_offsets) recorded for these videos, by
+    video path. Each video's record is <its file name's stem>.json in directory; a video
+    without one is left out, to be measured as usual.
+
+    Raises:
+        AvOffsetUntrusted: a video's record says its measurement cannot be trusted.
+        ValueError: a record names another video, or holds no SyncNet measurement.
+    """
+    import json
+    from pathlib import Path
+
+    directory = Path(directory)
+    if not directory.is_dir():
+        raise FileNotFoundError(f"No measured offsets at {directory}: run measure_av_offsets first")
+    offsets = {}
+    for video in videos:
+        name = Path(str(video).replace("\\", "/")).name
+        path = directory / f"{Path(name).stem}.json"
+        if not path.exists():
+            continue
+        record = json.loads(path.read_text())
+        if record.get("video") != name:
+            raise ValueError(f"{path} is the record of {record.get('video')!r}, not of {name}")
+        if "untrusted" in record:
+            raise AvOffsetUntrusted(f"{path}: {record['untrusted']}")
+        if record.get("method") != METHOD_SYNCNET:
+            raise ValueError(f"{path} holds no SyncNet measurement (method {record.get('method')!r})")
+        offsets[video] = AvOffset(int(record["offset"]), METHOD_SYNCNET, record["sync"])
+    return offsets
+
+
 def override_hint(video: str) -> str:
     return (
         f"If {video}'s offset is known, state it: prepare_character --av-offset-video {video}=<frames> "

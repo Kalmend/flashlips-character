@@ -137,6 +137,18 @@ The sign convention is SyncNet's, as EX-01's scorer reports it: the offset is �
 
 `prepare_character --av-offset FRAMES` states the offset of every video. `--av-offset-video VIDEO=FRAMES` states one video's, by file name or path, and can be repeated; it wins over `--av-offset`. An explicit 0 keeps a video's audio as it is, deliberately. A stated offset is recorded as `manual`, without `av_sync`. Every offset is measured or stated before `--clean` and before any face is extracted.
 
+### Measuring before preparing
+
+`prepare_character` stops at the first video whose offset it cannot trust, and measures every offset again each time it starts. For a long list of videos (EX-02's 310 weekly addresses) the offsets are measured first, on their own:
+
+```
+python -m flash_lips.scripts.preprocessing.measure_av_offsets --video-list videos.txt --out-dir offsets --workers 4
+```
+
+It measures each video as `prepare_character` does (`CharacterDataPipeline.measure_av_offset`, the same trust rules) and writes one record per video, `<stem>.json`: the file name and either the offset with its method and SyncNet's statistics, or the reason it cannot be trusted. The workers are processes on the same GPU, each taking every n-th video. A video already recorded is skipped, so a stopped pass continues where it stopped, and a record is written whole or not at all. At the end it writes `summary.json` and prints the offsets found and every untrusted video with its reason.
+
+`prepare_character --av-offsets-dir offsets` then reads each video's record as a measured offset (`syncnet`, with its `av_sync`), not a manual one, and measures the videos without a record. An untrusted record stops it, as an untrusted measurement does: such a video is left out of the list or given `--av-offset-video`. A record of another file, a record without a SyncNet measurement, and an offset both stated and recorded are refused.
+
 ### Re-doing the audio of a prepared character
 
 `prepare_character --name C --output-dir ROOT --audio-only` (`CharacterDataPipeline.redo_audio`, then `create_stage2_splits` and validation):
@@ -216,7 +228,7 @@ None of this rules out a constant shift of 1, in the port or in SyncNet itself. 
 
 ### Tests
 
-- `scripts/tests/test_av_offset.py` (26, plus 1 slow):
+- `scripts/tests/test_av_offset.py` (34, plus 1 slow):
   - The consensus: the median of the confident windows; too few, disagreeing, drifting and edge offsets raise with the override hint; one stray in six is kept; the halves follow time, not the order given.
   - The measurement, with a stand-in scorer:
     - each window gets its own frames and its audio with 15 frames on either side;
@@ -229,6 +241,7 @@ None of this rules out a constant shift of 1, in the port or in SyncNet itself. 
     - spans are capped at 24 and spread evenly.
   - The sign of `audio_windows` at −3, 0 and +2, and at 50 fps; the bound on frames without audio.
   - The command line: `--av-offset-video` by name or path, `--av-offset` for the rest, malformed items and unknown names refused.
+  - A measurement pass (8): one record per video, written whole, an untrusted one with its reason, recorded videos skipped; `prepare_character` reads records as measured offsets and measures the others, and refuses an untrusted record, another video's record, a record without a measurement, an offset both stated and recorded, and a missing directory.
   - Slow: on `Obama_test.mp4` the measurement is −6. With the audio delayed by 3 more frames it is −9. Cut per frame by `_video_audio` with the measured offset, it is within ±1 of 0. 45 s on the laptop.
 - `scripts/tests/test_stage2_data.py`:
   - `TestAvOffsetApplied` (6): clicks move to frame c + offset at −3, +2 and at 50 fps; the frames without audio are flagged and silent; the mel features move with the waveform; an untrusted measurement stops the run before any face is extracted; audio far shorter than its video raises.

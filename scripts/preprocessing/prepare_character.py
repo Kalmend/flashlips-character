@@ -24,14 +24,19 @@ Usage:
     python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c --av-offset-video clip.mp4=-6
     python -m flash_lips.scripts.preprocessing.prepare_character --videos a.mp4 b.mp4 --name c --av-offset 0
 
+    # Reuse the offsets a measurement pass recorded (measure_av_offsets); videos without a
+    # record are measured here
+    python -m flash_lips.scripts.preprocessing.prepare_character --videos a.mp4 b.mp4 --name c --av-offsets-dir offsets
+
     # Re-do only the audio of a prepared character from its source videos: offsets, mel,
     # waveform, Stage 2 sequences and splits, metadata. Frames, landmarks, blendshapes,
     # Stage 1 splits, references and latents stay as they are
     python -m flash_lips.scripts.preprocessing.prepare_character --name c --audio-only
 
 Every video's audio-video offset is measured with SyncNet before any face is extracted
-(preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it; a
-measurement that cannot be trusted stops the run and says how to state the offset.
+(preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it or
+--av-offsets-dir holds its measurement; a measurement that cannot be trusted stops the
+run and says how to state the offset.
 """
 
 import argparse
@@ -48,7 +53,7 @@ from rich.table import Table
 
 from ..data.character_metadata import source_videos
 from ..data.config import CONFIG, VIDEO_EXTENSIONS
-from .av_offset import AvOffset
+from .av_offset import AvOffset, read_measured_offsets
 from .character_data_pipeline import CharacterDataPipeline, ProcessingStats
 
 # Set up rich console
@@ -141,6 +146,28 @@ def stated_offsets(videos: List[str], all_videos: Optional[int], per_video: Dict
     return offsets
 
 
+def known_offsets(
+    videos: List[str], all_videos: Optional[int], per_video: Dict[str, int], measured_dir: Optional[Path],
+) -> Dict[str, AvOffset]:
+    """The offsets known before measuring, by video path: stated on the command line
+    (stated_offsets) or recorded by a measurement pass in measured_dir
+    (av_offset.read_measured_offsets). The other videos are measured.
+
+    Raises:
+        SystemExit: a video has both a stated offset and a recorded one.
+        av_offset.AvOffsetUntrusted: a video's recorded measurement cannot be trusted.
+    """
+    stated = stated_offsets(videos, all_videos, per_video)
+    measured = {} if measured_dir is None else read_measured_offsets(measured_dir, videos)
+    both = sorted(set(stated) & set(measured))
+    if both:
+        raise SystemExit(
+            f"{', '.join(Path(v).name for v in both)}: an offset is both stated and recorded in "
+            f"{measured_dir}; state it or measure it, not both"
+        )
+    return {**measured, **stated}
+
+
 def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Path]) -> None:
     """Re-do the character's audio (CharacterDataPipeline.redo_audio), then its Stage 2
     sequences and splits."""
@@ -154,7 +181,7 @@ def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Pat
                 f"({', '.join(Path(r).name for r in recorded)}) by name"
             )
         sources[matches[0]] = given
-    offsets = stated_offsets(recorded, args.av_offset, _parse_video_offsets(args.av_offset_video))
+    offsets = known_offsets(recorded, args.av_offset, _parse_video_offsets(args.av_offset_video), args.av_offsets_dir)
 
     console.print(f"\n[bold]Re-doing the audio of '{args.name}' ({len(recorded)} videos)...[/bold]")
     found = pipeline.redo_audio(sources=sources, av_offsets=offsets)
@@ -379,6 +406,13 @@ Examples:
         metavar="VIDEO=FRAMES",
         help="The offset of one video, named by its file name or path (repeatable)"
     )
+    sync_group.add_argument(
+        "--av-offsets-dir",
+        type=Path,
+        metavar="DIR",
+        help="Offsets measured beforehand by measure_av_offsets, one <stem>.json per video; "
+             "recorded as measured, with SyncNet's statistics. Videos without a record are measured"
+    )
     flags_group.add_argument(
         "--debug",
         action="store_true",
@@ -435,8 +469,8 @@ Examples:
     # measurement that cannot be trusted stops the run here
     offsets: Dict[str, AvOffset] = {}
     if not args.skip_audio:
-        offsets = stated_offsets(
-            [str(v) for v in videos], args.av_offset, _parse_video_offsets(args.av_offset_video),
+        offsets = known_offsets(
+            [str(v) for v in videos], args.av_offset, _parse_video_offsets(args.av_offset_video), args.av_offsets_dir,
         )
         for video in videos:
             if str(video) not in offsets:

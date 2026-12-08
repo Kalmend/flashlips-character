@@ -546,8 +546,8 @@ class TestAudioRedo:
         monkeypatch.setattr(pipeline, "redo_audio", lambda sources, av_offsets: calls.update(
             sources=sources, av_offsets=av_offsets) or av_offsets)
         monkeypatch.setattr(pipeline, "create_stage2_splits", lambda **unused: ([], [], []))
-        args = Namespace(name="two", av_offset=0, av_offset_video=["a.mkv=-6"], val_ratio=0.1, test_ratio=0.05,
-                         debug=False)
+        args = Namespace(name="two", av_offset=0, av_offset_video=["a.mkv=-6"], av_offsets_dir=None,
+                         val_ratio=0.1, test_ratio=0.05, debug=False)
         run_audio_only(pipeline, args, [moved])
         assert calls["sources"] == {str(a): moved}
         assert calls["av_offsets"] == {str(a): AvOffset.manual(-6), str(b): AvOffset.manual(0)}
