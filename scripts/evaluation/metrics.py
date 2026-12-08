@@ -10,6 +10,9 @@ Definitions and their sources:
 - LMD: mean distance between the 20 FAN mouth landmarks of output and reference, each set
   centred on its mean (RAD-NeRF's LMDMeter, region 'mouth'), in crop pixels.
 - Mouth opening: the FAN inner-lip gap over the outer-eye-corner distance.
+- Mouth sharpness: the mean squared 3×3 Laplacian of the grey image over the lips mask,
+  all frames pooled. Its ratio to the ground truth's, read off the truth blurred at known
+  levels (EX-21's blur_mouth), gives an output's equivalent blur (BLUR_MATCH_CONFIG).
 - Seam colour: CIE 1976 ΔE between the mean L*a*b* colours of output and source in a band
   of skin, on each side of the mouth mask's edge.
 """
@@ -24,7 +27,8 @@ import torch
 from ..models.config import FLASHLIPS_ENCODER_CONFIG
 from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from ..models.flashlips_encoder import mouth_crop_box
-from .config import IMAGE_CONFIG, MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SEAM_CONFIG
+from .config import BLUR_MATCH_CONFIG, IMAGE_CONFIG, MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SEAM_CONFIG
+from .perturbations import blur_mouth, feather_weight
 
 
 def _unit(frames: np.ndarray) -> np.ndarray:
@@ -169,6 +173,85 @@ def opening_summary(opening: np.ndarray, reference: np.ndarray, paired: bool) ->
             raise ValueError(f"Paired openings differ in length: {len(opening)} and {len(reference)}")
         out["opening_corr"] = float(np.corrcoef(opening, reference)[0, 1])
     return out
+
+
+# --------------------------------------------------------------------------- mouth sharpness
+
+def mouth_sharpness(frames: np.ndarray, masks: np.ndarray) -> float:
+    """Mean squared Laplacian of the grey frames over the pixels inside the masks (above
+    0.5), all frames pooled: the high-frequency energy of the region.
+
+    Raises:
+        ValueError: the masks hold no pixel.
+    """
+    total, count = 0.0, 0
+    for frame, mask in zip(frames, masks):
+        inside = mask > 0.5
+        grey = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        laplacian = cv2.Laplacian(grey, cv2.CV_32F, ksize=BLUR_MATCH_CONFIG.LAPLACIAN_KSIZE)
+        total += float(np.square(laplacian[inside], dtype=np.float64).sum())
+        count += int(inside.sum())
+    if count == 0:
+        raise ValueError("The masks hold no pixel: no mouth to measure the sharpness of")
+    return total / count
+
+
+def full_blur_region(mouth_masks: np.ndarray) -> np.ndarray:
+    """(T, H, W) bool: the pixels of each mouth mask that blur_mouth blurs in full, its
+    feather weight 1 (VALIDITY_CONFIG.FEATHER_PX or more inside the mask's edge)."""
+    return np.stack([feather_weight(m) >= 1.0 for m in mouth_masks])
+
+
+@dataclass(frozen=True)
+class BlurCalibration:
+    """A clip's mouth sharpness under EX-21's mouth blur (perturbations.blur_mouth) at each
+    level of BLUR_MATCH_CONFIG.SIGMAS: the curve that turns an output's sharpness into the
+    blur that makes the clip as soft.
+
+    sharpness: the clip's own mouth_sharpness.
+    sigmas: the blur levels in pixels, from 0.
+    ratios: the blurred clip's mouth_sharpness over `sharpness` at each level: 1 at 0,
+        falling strictly, above 0.
+    """
+    sharpness: float
+    sigmas: Tuple[float, ...]
+    ratios: Tuple[float, ...]
+
+    def sigma(self, ratio: float) -> Optional[float]:
+        """The blur at which the clip's mouth is `ratio` times as sharp as its own: 0 for a
+        mouth as sharp as the clip's or sharper, and None for one softer than the clip's at
+        the largest level, which the curve cannot place. Between two levels the log of the
+        ratio is interpolated linearly: the sharpness falls about exponentially with the
+        blur, so this follows the curve more closely than the ratio itself does."""
+        if ratio >= self.ratios[0]:
+            return 0.0
+        if ratio < self.ratios[-1]:
+            return None
+        return float(np.interp(-np.log(ratio), -np.log(np.asarray(self.ratios)), self.sigmas))
+
+
+def blur_calibration(frames: np.ndarray, mouth_masks: np.ndarray, sharpness_masks: np.ndarray) -> BlurCalibration:
+    """The BlurCalibration of a clip: its frames blurred inside their mouth masks at each
+    level of BLUR_MATCH_CONFIG.SIGMAS, their sharpness measured inside sharpness_masks.
+
+    Raises:
+        ValueError: the mouth has no texture, or a level does not soften it more than the
+            level before (the curve could not be inverted).
+    """
+    sigmas = BLUR_MATCH_CONFIG.SIGMAS
+    if sigmas[0] != 0.0 or any(b <= a for a, b in zip(sigmas, sigmas[1:])):
+        raise ValueError(f"BLUR_MATCH_CONFIG.SIGMAS must rise strictly from 0, got {sigmas}")
+    own = mouth_sharpness(frames, sharpness_masks)
+    if own <= 0.0:
+        raise ValueError("The clip's mouth has no texture: its sharpness is 0")
+    ratios = [1.0] + [mouth_sharpness(blur_mouth(frames, mouth_masks, s), sharpness_masks) / own for s in sigmas[1:]]
+    if any(b >= a for a, b in zip(ratios, ratios[1:])) or ratios[-1] <= 0.0:
+        raise ValueError(
+            "The clip's mouth sharpness does not fall strictly and stay above 0 with the blur ("
+            + ", ".join(f"σ {s:g}: {r:.4f}" for s, r in zip(sigmas, ratios))
+            + "): the calibration cannot be inverted"
+        )
+    return BlurCalibration(own, tuple(sigmas), tuple(ratios))
 
 
 # --------------------------------------------------------------------------- seam colour

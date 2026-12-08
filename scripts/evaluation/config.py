@@ -87,9 +87,10 @@ class ImageQualityConfig:
 @dataclass(frozen=True)
 class MediaPipeMouthConfig:
     """Mouth opening on MediaPipe FaceLandmarker's 478-point face mesh: the same measure as
-    MOUTH_CONFIG's (inner-lip gap over the outer-eye-corner distance), read by a second,
-    independent landmarker. EX-21 uses it to judge the realised opening of a warped mouth,
-    so that FAN is not the only judge of a warp the harness's own code made."""
+    MOUTH_CONFIG's (inner-lip gap over the outer-eye-corner distance), read by a second
+    landmarker. EX-21 uses it to judge the realised opening of a warped mouth, so that FAN
+    is not the only judge of a warp the harness's own code made; the scorer reports it
+    beside FAN's as a secondary reading (score.py says why it is secondary)."""
 
     # Inner-lip points of the canonical mesh paired top to bottom (lipsUpperInner and
     # lipsLowerInner): left of centre, centre, right of centre
@@ -97,6 +98,42 @@ class MediaPipeMouthConfig:
     INNER_LOWER: Tuple[int, ...] = (87, 14, 317)
     EYE_OUTER_LEFT: int = 33
     EYE_OUTER_RIGHT: int = 263
+
+
+@dataclass(frozen=True)
+class BlurMatchConfig:
+    """FAN's mouth opening against a target blurred to the output's mouth sharpness: EX-21's
+    proposal (a) (docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim).
+    FAN reads a blurred mouth as a closing one (opening ratio 0.987, 0.961 and 0.809 at σ 1,
+    2 and 4 px of EX-21's mouth blur, perturbations.blur_mouth), so a soft output reads
+    muted for its softness alone.
+
+    The sharpness is the mean squared Laplacian of the grey image over the tight lips mask
+    (MaskGenerator.create_lips_mask: the convex hull of the 20 InsightFace lip points,
+    outer and inner contour, dilated by about 6 px; lips, teeth and the inside of the
+    mouth), where FAN's inner-lip points sit, of the pixels the blur reaches in full (the
+    mouth mask less its feathered band, VALIDITY_CONFIG.FEATHER_PX inside its edge; on
+    obama_bench_test that is the whole lips mask). Over the whole mouth mask the skin, which
+    the editor keeps sharper than the lips, dilutes it: EX-02's Stage 1 outputs are 0.52-0.54
+    of the truth's sharpness in the lips mask self-driven and 0.66-0.69 in the mouth mask.
+    And the mouth mask's feathered band keeps its texture under the blur, so there the
+    sharpness stops falling near σ 3 px (0.105 of the truth's at 3 px, 0.098 at 4, 0.096 at
+    6, 0.097 at 8) and softer mouths could not be placed; in the lips mask it keeps falling
+    (0.024, 0.014, 0.0090, 0.0076).
+
+    Cross-driven, the lips mask is the edited frame's: the output's mouth takes the driver's
+    shape, so where it opens wider than the edited frame's, part of its lips lies outside
+    the mask."""
+
+    # Blur levels (px) of the calibration, from 0, rising. OpenCV's 8-bit Gaussian leaves
+    # the frames nearly as they are up to σ 0.3 (obama_bench_test: 0.9998 of the truth's
+    # lips sharpness at 0.3), and the sharpness falls steeply from there (0.97 at 0.35, 0.73
+    # at 0.5, 0.46 at 0.75), so the levels are dense there. The largest is EX-21's largest,
+    # the strongest blur FAN was measured under: a mouth softer than the truth at that level
+    # gets no blur-matched numbers.
+    SIGMAS: Tuple[float, ...] = (0.0, 0.35, 0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
+    # Laplacian aperture (cv2.Laplacian ksize)
+    LAPLACIAN_KSIZE: int = 3
 
 
 @dataclass(frozen=True)
@@ -152,4 +189,5 @@ MOUTH_CONFIG = MouthConfig()
 SEAM_CONFIG = SeamConfig()
 IMAGE_CONFIG = ImageQualityConfig()
 MEDIAPIPE_MOUTH_CONFIG = MediaPipeMouthConfig()
+BLUR_MATCH_CONFIG = BlurMatchConfig()
 VALIDITY_CONFIG = ValidityConfig()

@@ -3,8 +3,9 @@ Tests of the evaluation harness (scripts/evaluation).
 
 The unit tests use synthetic inputs with known answers and need no model download. The
 slow test at the end runs the command line on the first seconds of the benchmark clip
-(output/ec2/trainer-1/obama-samples/output/clip/Obama_test.mp4, not in the repository)
-and downloads SyncNet, S3FD, FAN and LPIPS weights on first use:
+(output/ec2/trainer-1/obama-samples/output/clip/Obama_test.mp4, not in the repository),
+downloads SyncNet, S3FD, FAN and LPIPS weights on first use, and needs MediaPipe's
+face_landmarker.task (MEDIAPIPE_FACE_LANDMARKER_PATH, or data/models):
 
     .venv\\Scripts\\python.exe -m pytest scripts/tests/test_evaluation.py -q --slow
 """
@@ -24,8 +25,9 @@ from PIL import Image
 
 from flash_lips.scripts.data.config import CONFIG, FILES
 from flash_lips.scripts.evaluation import metrics as M
-from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, load_clip
-from flash_lips.scripts.evaluation.config import MOUTH_CONFIG, SEAM_CONFIG, SYNC_CONFIG
+from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, HeldOutClip, load_clip
+from flash_lips.scripts.evaluation.config import (BLUR_MATCH_CONFIG, MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SEAM_CONFIG,
+                                                  SYNC_CONFIG)
 from flash_lips.scripts.evaluation.media import read_audio, read_video, write_video
 from flash_lips.scripts.evaluation.syncnet.scorer import (
     confidence_from_features, crop_track, mfcc, track_faces,
@@ -599,6 +601,22 @@ class TestTrainerSyncHook:
         assert scalars["sync/cross_sync_c"] == {0: 4.0, 1: 4.0}
         assert scalars["sync_ema/cross_opening_corr_edited"] == {0: 0.3, 1: 0.3}
 
+    def test_without_ema_only_the_live_models_are_scored(self, tmp_path, monkeypatch):
+        _, calls, saves = self._run(
+            tmp_path, monkeypatch, n=1, epochs=2, live_sync=[2.0, 1.0], ema_sync=[], use_ema=False,
+        )
+        assert calls == [(0, "live"), (1, "live")]
+        assert {name for _, name, _ in saves if "sync" in name} == {
+            "lips_encoder_best_sync.pt", "visual_editor_best_sync.pt"}
+
+    def test_the_base_config_leaves_it_off(self):
+        from flash_lips.scripts.training.train_config import load_config
+        from flash_lips.scripts.training.train_stage1 import make_sync_validation
+
+        cfg = load_config()
+        assert cfg.training.sync_val_clip is None and cfg.training.sync_val_frames > 0
+        assert make_sync_validation(cfg, torch.device("cpu")) is None
+
 
 def test_cross_opening_tells_the_driver_from_the_edited_frame():
     """A cross-driven output scored against the driver (the edited frames' opening rolled
@@ -619,31 +637,348 @@ def test_cross_opening_tells_the_driver_from_the_edited_frame():
     assert halfway["opening_std_ratio"] < 0.9
     assert 0.4 < halfway["opening_corr"] < 0.9 and 0.4 < halfway["opening_corr_edited"] < 0.9
 
-    def test_without_ema_only_the_live_models_are_scored(self, tmp_path, monkeypatch):
-        _, calls, saves = self._run(
-            tmp_path, monkeypatch, n=1, epochs=2, live_sync=[2.0, 1.0], ema_sync=[], use_ema=False,
-        )
-        assert calls == [(0, "live"), (1, "live")]
-        assert {name for _, name, _ in saves if "sync" in name} == {
-            "lips_encoder_best_sync.pt", "visual_editor_best_sync.pt"}
 
-    def test_the_base_config_leaves_it_off(self):
-        from flash_lips.scripts.training.train_config import load_config
-        from flash_lips.scripts.training.train_stage1 import make_sync_validation
+# --------------------------------------------------------------------------- the mouth's other readings
 
-        cfg = load_config()
-        assert cfg.training.sync_val_clip is None and cfg.training.sync_val_frames > 0
-        assert make_sync_validation(cfg, torch.device("cpu")) is None
+def _textured_clip(n: int, seed: int = 0) -> HeldOutClip:
+    """A clip of n frames of grey noise, each frame at its own contrast, around a real
+    face's InsightFace landmarks (so that the editor's masks are those of a face)."""
+    rng = np.random.RandomState(seed)
+    noise = rng.randint(0, 256, (n, 256, 256, 1)).astype(np.float64)
+    contrast = rng.uniform(0.4, 1.0, (n, 1, 1, 1))
+    frames = np.clip(np.round(128 + (noise - 128) * contrast), 0, 255).astype(np.uint8).repeat(3, axis=-1)
+    return HeldOutClip(
+        directory=Path("textured"), stems=np.arange(n), frames=frames,
+        landmarks=np.tile(_face_landmarks(), (n, 1, 1)), source_indices=np.arange(n),
+        audio=np.zeros(n * SAMPLES_PER_FRAME, dtype=np.int16), blendshapes=None, source_video=Path("textured.mp4"),
+    )
+
+
+def _mp_face(gap: float) -> np.ndarray:
+    """478 MediaPipe-ordered points: eyes 60 px apart, inner lips `gap` px apart."""
+    points = np.zeros((478, 2), dtype=np.float32)
+    points[MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT] = (100, 100)
+    points[MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_RIGHT] = (160, 100)
+    for k, (up, low) in enumerate(zip(MEDIAPIPE_MOUTH_CONFIG.INNER_UPPER, MEDIAPIPE_MOUTH_CONFIG.INNER_LOWER)):
+        points[up] = (120 + 10 * k, 180 - gap / 2)
+        points[low] = (120 + 10 * k, 180 + gap / 2)
+    return points
+
+
+def _with_codes(frames: np.ndarray, fan_codes, mp_codes) -> np.ndarray:
+    """The frames with the gap each stub landmarker reads written into the corner pixel,
+    far outside the mouth: FAN's in the red channel, MediaPipe's in the green."""
+    out = frames.copy()
+    out[:, 0, 0, 0] = fan_codes
+    out[:, 0, 0, 1] = mp_codes
+    return out
+
+
+class _CodedFan:
+    """A FAN that reads the inner-lip gap (code / 10 px) from each frame's corner pixel,
+    and records the frames it is given."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, frames):
+        self.calls.append(frames)
+        return np.stack([_fan_face(f[0, 0, 0] / 10.0) for f in frames])
+
+
+class _SharpnessFan(_CodedFan):
+    """A FAN that reads a softer mouth as a closing one: the inner-lip gap follows the
+    frame's mean squared Laplacian over `region` (H, W)."""
+
+    def __init__(self, region: np.ndarray):
+        super().__init__()
+        self.region = region
+
+    def __call__(self, frames):
+        self.calls.append(frames)
+        return np.stack([_fan_face(M.mouth_sharpness(f[None], self.region[None]) / 50000.0) for f in frames])
+
+
+class _StubSync:
+    def score(self, frames, audio):
+        from flash_lips.scripts.evaluation.syncnet import SyncScore
+
+        return SyncScore(lse_c=8.0, lse_d=6.0, offset=0, windows=len(frames) - SYNC_CONFIG.WINDOW_FRAMES + 1)
+
+
+class _StubScorers:
+    """Scorers with stub landmarkers and SyncNet, and no LPIPS network."""
+
+    def __init__(self, fan):
+        self.fan = fan
+        self.mediapipe = lambda frames: np.stack([_mp_face(f[0, 0, 1] / 10.0) for f in frames])
+        self.sync = _StubSync()
+        self.lpips = lambda output, target: np.zeros(len(output), dtype=np.float32)
+
+
+@pytest.fixture(scope="module")
+def calibrated():
+    """Frames of noise, their mouth masks, the fully blurred region and the calibration."""
+    clip = _textured_clip(4)
+    mouth, _ = M.masks_of(clip.landmarks, clip.frames.shape[1:3])
+    region = M.full_blur_region(mouth)
+    return clip.frames, mouth, region, M.blur_calibration(clip.frames, mouth, region)
+
+
+class TestBlurCalibration:
+    def test_the_curve_starts_at_one_and_falls(self, calibrated):
+        *_, calibration = calibrated
+        assert calibration.sigmas == BLUR_MATCH_CONFIG.SIGMAS
+        assert calibration.ratios[0] == 1.0
+        assert all(b < a for a, b in zip(calibration.ratios, calibration.ratios[1:]))
+
+    @pytest.mark.parametrize("sigma", [0.5, 0.8, 1.7, 3.0])
+    def test_it_recovers_a_known_blur(self, calibrated, sigma):
+        from flash_lips.scripts.evaluation.perturbations import blur_mouth
+
+        frames, mouth, region, calibration = calibrated
+        ratio = M.mouth_sharpness(blur_mouth(frames, mouth, sigma), region) / calibration.sharpness
+        assert calibration.sigma(ratio) == pytest.approx(sigma, abs=0.05)
+
+    def test_as_sharp_or_sharper_is_no_blur(self, calibrated):
+        frames, _, region, calibration = calibrated
+        assert calibration.sigma(M.mouth_sharpness(frames, region) / calibration.sharpness) == 0.0
+        sharper = np.clip(frames.astype(np.int32) * 2 - 128, 0, 255).astype(np.uint8)
+        ratio = M.mouth_sharpness(sharper, region) / calibration.sharpness
+        assert ratio > 1.0 and calibration.sigma(ratio) == 0.0
+
+    def test_softer_than_the_largest_level_is_not_placed(self, calibrated):
+        *_, calibration = calibrated
+        assert calibration.sigma(calibration.ratios[-1]) == pytest.approx(BLUR_MATCH_CONFIG.SIGMAS[-1])
+        assert calibration.sigma(0.5 * calibration.ratios[-1]) is None
+
+    def test_the_full_blur_region_is_where_the_feather_weight_is_one(self, calibrated):
+        from flash_lips.scripts.evaluation.perturbations import feather_weight
+
+        _, mouth, region, _ = calibrated
+        assert region.any() and not (region & (mouth <= 0.5)).any()
+        assert np.all(np.stack([feather_weight(m) for m in mouth])[region] == 1.0)
+
+    def test_the_clips_sharpness_is_read_on_its_lips(self):
+        from flash_lips.scripts.evaluation.score import clip_reference
+
+        clip = _textured_clip(3)
+        reference = clip_reference(clip, _StubScorers(_CodedFan()))
+        mouth, lips = M.masks_of(clip.landmarks, clip.frames.shape[1:3])
+        np.testing.assert_array_equal(reference.sharpness_masks, (lips > 0.5) & M.full_blur_region(mouth))
+        # On a real face the lips lie in the part of the mouth mask the blur reaches in full
+        assert reference.sharpness_masks.sum() == (lips > 0.5).sum() > 0
+
+    def test_a_fixed_mask_editor_moves_the_seam_but_not_the_blur_matching(self):
+        """The seam is the edge of the scored editor's mask; the blur matching stays on the
+        frames' landmark masks, so its readings compare across editors."""
+        from flash_lips.scripts.evaluation.score import clip_reference
+
+        clip = _textured_clip(3)
+        landmark = clip_reference(clip, _StubScorers(_CodedFan()))
+        region = np.zeros(clip.frames.shape[1:3], dtype=bool)
+        region[140:, 20:236] = True
+        fixed = clip_reference(clip, _StubScorers(_CodedFan()), EditorMask.fixed(region))
+
+        np.testing.assert_array_equal(landmark.editor_masks, landmark.mouth_masks)
+        np.testing.assert_array_equal(fixed.editor_masks, np.broadcast_to(region, fixed.editor_masks.shape))
+        np.testing.assert_array_equal(fixed.mouth_masks, landmark.mouth_masks)
+        np.testing.assert_array_equal(fixed.sharpness_masks, landmark.sharpness_masks)
+        assert fixed.blur.ratios == landmark.blur.ratios
+
+    def test_a_mouth_without_texture_cannot_be_calibrated(self, calibrated):
+        _, mouth, region, _ = calibrated
+        with pytest.raises(ValueError, match="no texture"):
+            M.blur_calibration(np.full((len(mouth), 256, 256, 3), 128, dtype=np.uint8), mouth, region)
+
+
+class TestMouthReadings:
+    def test_the_matched_numbers_use_the_target_blurred_to_the_outputs_sharpness(self):
+        """A FAN that reads blur as closing: an output that is only a blurred truth reads
+        muted against the truth, and as open as the truth blurred to its sharpness."""
+        from flash_lips.scripts.evaluation.perturbations import blur_mouth
+        from flash_lips.scripts.evaluation.score import clip_reference, score_output
+
+        clip = _textured_clip(6)
+        mouth, _ = M.masks_of(clip.landmarks, clip.frames.shape[1:3])
+        fan = _SharpnessFan(M.full_blur_region(mouth)[0])
+        scorers = _StubScorers(fan)
+        reference = clip_reference(clip, scorers)
+        output = blur_mouth(clip.frames, reference.mouth_masks, 0.8)
+        report = score_output(output, clip.audio, clip, reference, scorers, self_driven=True)
+
+        matched = report["mouth_blur_matched"]
+        assert matched["blur_sigma"] == pytest.approx(0.8, abs=0.05)
+        np.testing.assert_array_equal(fan.calls[-1], blur_mouth(clip.frames, reference.mouth_masks,
+                                                                matched["blur_sigma"]))
+        assert report["mouth"]["opening_ratio"] < 0.5
+        assert matched["opening_ratio"] == pytest.approx(1.0, abs=0.05)
+        assert matched["opening_corr"] > 0.99 and "lmd" in matched
+
+    def test_the_ground_truth_against_itself(self):
+        from flash_lips.scripts.evaluation.score import clip_reference, ground_truth_report, score_output
+
+        rng = np.random.RandomState(1)
+        clip = _textured_clip(8)
+        clip.frames = _with_codes(clip.frames, rng.randint(20, 200, 8), rng.randint(20, 200, 8))
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        report = score_output(clip.frames, clip.audio, clip, reference, scorers, self_driven=True)
+        matched, mediapipe = report["mouth_blur_matched"], report["mouth_mediapipe"]
+        assert matched["blur_sigma"] == 0.0 and matched["sharpness_ratio"] == 1.0
+        assert matched["opening_ratio"] == pytest.approx(1.0) and matched["opening_corr"] == pytest.approx(1.0)
+        assert matched["lmd"] == pytest.approx(0.0, abs=1e-6)
+        assert mediapipe["opening_ratio"] == pytest.approx(1.0) and mediapipe["opening_corr"] == pytest.approx(1.0)
+        assert "opening_corr_edited" not in report["mouth"] and "opening_corr_edited" not in mediapipe
+        truth = ground_truth_report(clip, reference)
+        assert truth["mouth_mediapipe"]["opening_mean"] == pytest.approx(mediapipe["opening_mean"])
+        assert truth["blur_calibration"]["sigmas"] == list(BLUR_MATCH_CONFIG.SIGMAS)
+
+    def test_cross_driven_against_the_driver_and_the_edited_frame(self):
+        """The output's opening is 0.7 driver + 0.3 edited frame by FAN, and 0.4 driver +
+        0.6 edited frame by MediaPipe: each block correlates with both as its own reading
+        says, and the plain FAN numbers are those against the driver."""
+        from flash_lips.scripts.evaluation.score import clip_reference, mouth_target, score_output
+
+        n, rng = 12, np.random.RandomState(2)
+        edited, driven = rng.randint(20, 200, n), rng.randint(20, 200, n)
+        fan_out = np.round(0.7 * driven + 0.3 * edited).astype(int)
+        mp_out = np.round(0.4 * driven + 0.6 * edited).astype(int)
+        clip = _textured_clip(n)
+        clip.frames = _with_codes(clip.frames, edited, edited)
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        driver = mouth_target(_with_codes(_textured_clip(n, seed=3).frames, driven, driven), clip.landmarks, scorers)
+        output = _with_codes(clip.frames, fan_out, mp_out)
+        report = score_output(output, clip.audio, clip, reference, scorers, self_driven=False, driver=driver)
+
+        def r(a, b):  # the stubs' points are float32
+            return pytest.approx(np.corrcoef(a, b)[0, 1], rel=1e-4)
+
+        mouth, mediapipe = report["mouth"], report["mouth_mediapipe"]
+        assert mouth["opening_ratio"] == pytest.approx(fan_out.mean() / driven.mean(), rel=1e-5)
+        assert mouth["opening_corr"] == r(fan_out, driven)
+        assert mouth["opening_corr_edited"] == r(fan_out, edited)
+        assert mouth["opening_corr_driver_edited"] == r(driven, edited)
+        assert mediapipe["opening_ratio"] == pytest.approx(mp_out.mean() / driven.mean(), rel=1e-5)
+        assert mediapipe["opening_corr"] == r(mp_out, driven)
+        assert mediapipe["opening_corr_edited"] == r(mp_out, edited)
+        # As sharp as the clip it edits: the blur-matched numbers are the plain ones
+        matched = report["mouth_blur_matched"]
+        assert matched["blur_sigma"] == 0.0
+        assert {k: matched[k] for k in ("opening_ratio", "opening_corr", "lmd")} == {
+            k: mouth[k] for k in ("opening_ratio", "opening_corr", "lmd")}
+        assert "image" not in report
+
+        # Driven by audio alone: the clip's statistics, and the edited frame's correlation
+        unpaired = score_output(output, clip.audio, clip, reference, scorers, self_driven=False)
+        assert "opening_corr" not in unpaired["mouth"] and "lmd" not in unpaired["mouth"]
+        assert unpaired["mouth"]["opening_ratio"] == pytest.approx(fan_out.mean() / edited.mean(), rel=1e-5)
+        assert unpaired["mouth"]["opening_corr_edited"] == r(fan_out, edited)
+        assert "opening_corr_driver_edited" not in unpaired["mouth"]
+        assert unpaired["mouth_mediapipe"]["opening_corr_edited"] == r(mp_out, edited)
+
+    def test_a_mouth_softer_than_the_calibration_gets_no_matched_numbers(self):
+        from flash_lips.scripts.evaluation.cli import summary
+        from flash_lips.scripts.evaluation.score import clip_reference, score_output
+
+        clip = _textured_clip(6)
+        clip.frames = _with_codes(clip.frames, np.arange(6) * 10 + 50, np.arange(6) * 10 + 50)
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        flat = _with_codes(np.full_like(clip.frames, 128), np.arange(6) * 10 + 50, np.arange(6) * 10 + 50)
+        report = score_output(flat, clip.audio, clip, reference, scorers, self_driven=True)
+        matched = report["mouth_blur_matched"]
+        assert matched["blur_sigma"] is None and matched["sharpness_ratio"] < reference.blur.ratios[-1]
+        assert matched["softer_than_sigma"] == BLUR_MATCH_CONFIG.SIGMAS[-1]
+        assert "opening_ratio" not in matched
+        table = summary({"self": report})
+        assert f"> {BLUR_MATCH_CONFIG.SIGMAS[-1]:g}" in table and "MediaPipe open ratio" in table
+
+    def test_a_driver_and_a_self_driven_output_are_refused(self):
+        from flash_lips.scripts.evaluation.score import clip_reference, mouth_target, score_output
+
+        clip = _textured_clip(6)
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        driver = mouth_target(clip.frames, clip.landmarks, scorers)
+        with pytest.raises(ValueError, match="self-driven"):
+            score_output(clip.frames, clip.audio, clip, reference, scorers, self_driven=True, driver=driver)
+
+
+class TestMediaPipeModel:
+    def test_a_missing_model_fails_before_anything_is_scored(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation.score import Scorers
+
+        with pytest.raises(FileNotFoundError, match="--face-landmarker"):
+            Scorers(torch.device("cpu"), face_landmarker=tmp_path / "face_landmarker.task")
+        monkeypatch.setenv("MEDIAPIPE_FACE_LANDMARKER_PATH", str(tmp_path / "elsewhere.task"))
+        with pytest.raises(FileNotFoundError, match="MEDIAPIPE_FACE_LANDMARKER_PATH"):
+            Scorers(torch.device("cpu"))
+
+    def test_frames_without_a_face_are_refused_not_dropped(self):
+        pytest.importorskip("mediapipe")
+        from flash_lips.scripts.evaluation.landmarks import MediaPipeLandmarks
+
+        class Detector:
+            """Finds a face in the frames whose grey level is even."""
+
+            def detect(self, image):
+                found = int(image.numpy_view()[0, 0, 0]) % 2 == 0
+                points = [type("P", (), {"x": 0.5, "y": 0.5})()] * 478
+                return type("Result", (), {"face_landmarks": [points] if found else []})()
+
+        reader = object.__new__(MediaPipeLandmarks)
+        reader._landmarker = Detector()
+        frames = np.stack([np.full((8, 8, 3), v, dtype=np.uint8) for v in (2, 4, 6)])
+        assert reader(frames).shape == (3, 478, 2)
+        frames[1] = 5
+        with pytest.raises(ValueError, match=r"no face in 1 of 3 frames \(\[1\]\)"):
+            reader(frames)
+
+
+def test_the_video_commands_shifted_driver_is_the_stage1_commands(tmp_path):
+    import argparse
+
+    from flash_lips.scripts.evaluation.cli import video_driver
+    from flash_lips.scripts.evaluation.stage1 import shifted_driver
+
+    clip = load_clip(_fake_clip(tmp_path / "c", list(range(7)), 7), with_blendshapes=True)
+    scorers = _StubScorers(_CodedFan())
+    args = argparse.Namespace(mode="cross", driver=None, driver_audio=None, shifted_driver=True)
+    target, description = video_driver(args, clip, scorers)
+    expected = shifted_driver(clip, len(clip) // 2)
+    np.testing.assert_array_equal(target.frames, expected.frames)
+    np.testing.assert_array_equal(target.mouth_masks, M.masks_of(expected.landmarks, (256, 256))[0])
+    assert description == expected.description
+    with pytest.raises(SystemExit, match="--mode cross"):
+        video_driver(argparse.Namespace(mode="self", driver=None, driver_audio=None, shifted_driver=True),
+                     clip, scorers)
+    assert video_driver(argparse.Namespace(mode="cross", driver=None, driver_audio=None, shifted_driver=False),
+                        clip, scorers) == (None, None)
 
 
 # --------------------------------------------------------------------------- the real clip
 
+def _face_landmarker_found() -> bool:
+    from flash_lips.scripts.evaluation.landmarks import face_landmarker_path
+
+    try:
+        face_landmarker_path()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 @pytest.mark.slow
 @pytest.mark.downloads
 @pytest.mark.skipif(not BENCHMARK_TEST_CLIP.exists(), reason="benchmark clip not downloaded")
+@pytest.mark.skipif(not _face_landmarker_found(),
+                    reason="MediaPipe's face_landmarker.task not found (MEDIAPIPE_FACE_LANDMARKER_PATH)")
 def test_cli_scores_the_ground_truth_against_itself(tmp_path):
     """Prepare four seconds of the benchmark clip, export its crops and score them against
-    the clip: a perfect self-driven output. Then shift the audio."""
+    the clip: a perfect self-driven output, by every reading of the mouth. Then shift the
+    audio."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     n = 100
     subprocess.run(
@@ -671,6 +1006,18 @@ def test_cli_scores_the_ground_truth_against_itself(tmp_path):
     assert scored["mouth"]["opening_ratio"] == pytest.approx(1.0)
     assert scored["mouth"]["opening_corr"] == pytest.approx(1.0)
     assert scored["mouth"]["lmd"] == pytest.approx(0.0, abs=1e-6)
+    # As sharp as itself: no blur, so the blur-matched numbers are the plain ones
+    matched = scored["mouth_blur_matched"]
+    assert matched["blur_sigma"] == 0.0 and matched["sharpness_ratio"] == pytest.approx(1.0)
+    assert matched["opening_ratio"] == pytest.approx(1.0) and matched["opening_std_ratio"] == pytest.approx(1.0)
+    assert matched["opening_corr"] == pytest.approx(1.0)
+    assert matched["lmd"] == pytest.approx(0.0, abs=1e-6)
+    mediapipe = scored["mouth_mediapipe"]
+    assert mediapipe["opening_ratio"] == pytest.approx(1.0) and mediapipe["opening_std_ratio"] == pytest.approx(1.0)
+    assert mediapipe["opening_corr"] == pytest.approx(1.0)
+    assert truth["mouth_mediapipe"]["opening_mean"] == pytest.approx(mediapipe["opening_mean"])
+    calibration = truth["blur_calibration"]
+    assert calibration["sigmas"] == list(BLUR_MATCH_CONFIG.SIGMAS) and calibration["sharpness_ratios"][0] == 1.0
     assert scored["sync"] == truth["sync"]
     # Real speech in sync: SyncNet is confident (the full clip's ground truth scores 8.5).
     # The clip's audio is 6 frames late; preprocessing measured that, and the clip's frames

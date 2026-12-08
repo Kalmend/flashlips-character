@@ -54,6 +54,7 @@ Committed to `dev` on top of `075d71f` (bug group 3, whose `inference/audio_to_v
 - `requirements.txt`: `lpips==0.1.4`, `python_speech_features==0.6`, `face-alignment==1.4.1`, `scikit-image==0.26.0`. `pyproject.toml`: the two new packages.
 - `scripts/deployment/ec2_transfer.py`: `ec2 fetch`'s best selections also take the best-Sync-C checkpoints (`*_best_sync.pt`).
 - `scripts/tests/test_evaluation.py`.
+- For the mouth's other readings (below, "Two more readings of the mouth"): `score.py` (`mouth_blur_matched`, `mouth_mediapipe`, the edited-frame correlation; `MouthTarget`, `mouth_target` for driving frames; `Scorers.mediapipe`), `metrics.py` (`mouth_sharpness`, `full_blur_region`, `BlurCalibration`, `blur_calibration`), `config.py` (`BLUR_MATCH_CONFIG`: the calibration's levels and the Laplacian aperture, with their source), `landmarks.py` (`face_landmarker_path`, the model file checked with an actionable message), `cli.py` (`--face-landmarker`, `video --shifted-driver`, the second summary table; `validity` shares the scorers' MediaPipe landmarker).
 
 ### Command line
 
@@ -69,8 +70,11 @@ python -m flash_lips.scripts.evaluation stage1 --editor lipschange_best.pt --enc
 python -m flash_lips.scripts.evaluation audio --checkpoint-dir checkpoints/<character> \
     --clip data/characters/obama_bench_test [--driving-audio other.wav]
 
-# Another editor's output: a 25 fps video of aligned crops, one per clip frame
+# Another editor's output: a 25 fps video of aligned crops, one per clip frame; cross-driven by
+# the clip half its length later (the stage1 command's default driver), or by another clip (--driver)
 python -m flash_lips.scripts.evaluation video --video out.mkv --clip data/characters/obama_bench_test --mode self
+python -m flash_lips.scripts.evaluation video --video stage1_cross.mkv --clip data/characters/obama_bench_test \
+    --mode cross --shifted-driver
 
 # The clip's crops and audio as a lossless video (the input for other editors), and Sync of any video
 python -m flash_lips.scripts.evaluation export --clip data/characters/obama_bench_test --out clip.mkv
@@ -79,6 +83,8 @@ python -m flash_lips.scripts.evaluation sync --video Obama_test.mp4
 
 A held-out clip is a character directory made by `prepare_character` (plus `extract_blendshapes` for `stage1`) from a 25 fps video. Its audio is cut to the kept frames: each frame gets the 40 ms at its own source frame, so frames and audio stay aligned across the frames preprocessing dropped. Every report has a `ground_truth` row: the clip's own frames scored the same way, the bar for that clip.
 
+`stage1`, `audio` and `video` also read the mouth with MediaPipe: its `face_landmarker.task` comes from `--face-landmarker`, else `MEDIAPIPE_FACE_LANDMARKER_PATH` or `data/models/`, and a missing file stops the command before anything is scored.
+
 ### Metrics
 
 | Metric | Definition | Source |
@@ -86,6 +92,9 @@ A held-out clip is a character directory made by `prepare_character` (plus `extr
 | Sync-C, Sync-D (LSE-C, LSE-D), offset | S3FD at 0.25 scale, one face track over the clip, the 224-px crop, 13 MFCCs, 5-frame windows, ±15-frame offset search; LSE-D the smallest mean distance, LSE-C the median over offsets minus it. The reference's XVID and MJPEG round trip is repeated (`--no-sync-codecs` turns it off) | syncnet_python `run_pipeline.py`, `SyncNetInstance.evaluate`; Wav2Lip `evaluation/` |
 | LMD | 20 FAN mouth points (48-67), each set centred on its mean, mean point distance, in 256-crop pixels | RAD-NeRF / TalkingGaussian `LMDMeter` |
 | Mouth opening | FAN inner-lip gap (pairs 61-67, 62-66, 63-65) over the outer-eye-corner distance (36-45). Reported: ratio of the means (below 1 is muted), ratio of the spreads, per-frame correlation | this ticket |
+| Blur-matched mouth opening (`mouth_blur_matched`) | The mouth opening's ratio, spread ratio and correlation, and LMD, against the target blurred to the output's mouth sharpness. Sharpness: mean squared 3×3 Laplacian of the grey image over the tight lips mask (the editor's lips mask: the convex hull of the 20 InsightFace lip points dilated by about 6 px; lips, teeth, inside of the mouth), of the pixels the blur reaches in full (8 px or more inside the mouth mask's edge: the whole lips mask on the benchmark clip), all frames pooled, as a ratio to the clip's own; the clip blurred by EX-21's `blur_mouth` at σ 0-4 px gives the curve that turns the ratio into an equivalent σ (log-ratio interpolation; 0 for an output as sharp as the clip or sharper; none, and no matched numbers, beyond 4 px). σ is measured against the clip the output edits; the target (the clip's frames, or the driver's) is blurred in its own mouth masks. Reported with `blur_sigma` and `sharpness_ratio`; the clip's curve is in the `ground_truth` row (`blur_calibration`) | [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md) proposal (a) |
+| MediaPipe mouth opening (`mouth_mediapipe`), secondary | The same measure on MediaPipe FaceLandmarker's mesh (inner-lip pairs 82-87, 13-14, 312-317 over the eye corners 33-263): ratio, spread ratio and correlation against the target | [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md) proposal (b) |
+| Opening correlation with the edited frame (`opening_corr_edited`), cross-driven | The output's opening (FAN, and MediaPipe in its block) against the edited frame's own; with driving frames also `opening_corr_driver_edited`, the driver's against the edited frame's, which shows whether the two are different moments | [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md); `validation.cross_opening` |
 | Seam ΔE | CIE76 ΔE between the mean L\*a\*b\* of output and source in an 8-px band on each side of the editor's mouth-mask edge, inside the face hull, with the lips (grown 8 px) and non-skin (source L\* outside 35-235 of 255) left out; the signed L\*a\*b\* shift too | LANDSCAPE §7.1 item 7; VidDub's skin range |
 | PSNR, SSIM, LPIPS | per frame, on the whole crop and on the mouth box (the lips encoder's `mouth_crop_box`); SSIM Gaussian σ 1.5; LPIPS AlexNet. Self-driven only | RAD-NeRF / TalkingGaussian meters |
 | Speed | per-frame time at batch 1: InsightFace crop, mouth mask, editor (reference latent cached); fps and per-frame latency from their sum | this ticket |
@@ -99,7 +108,7 @@ LMD is in 256-crop pixels; the published table's are 450-px frame pixels. On the
 ### Downloads
 
 All into the torch hub cache (`torch.hub.get_dir()/checkpoints`), never the repository:
-`syncnet_v2.model` (55 MB) and `sfd_face.pth` (90 MB) from the VGG lipsync page, checked by SHA-256 in `config.py`; FAN `2DFAN4` (96 MB) and its `s3fd` (90 MB) by `face_alignment`; torchvision's AlexNet (244 MB) by `lpips`. Preparing a clip locally also needs MediaPipe's `face_landmarker.task` (3.8 MB, `MEDIAPIPE_FACE_LANDMARKER_PATH`).
+`syncnet_v2.model` (55 MB) and `sfd_face.pth` (90 MB) from the VGG lipsync page, checked by SHA-256 in `config.py`; FAN `2DFAN4` (96 MB) and its `s3fd` (90 MB) by `face_alignment`; torchvision's AlexNet (244 MB) by `lpips`. Preparing a clip locally, and scoring (MediaPipe's reading of the mouth), also need MediaPipe's `face_landmarker.task` (3.8 MB, `MEDIAPIPE_FACE_LANDMARKER_PATH` or `--face-landmarker`).
 
 ### Ground truth against the published number
 
@@ -125,9 +134,40 @@ Self-driven, what the mask leaves of the frame agrees with z_lips, so a model th
 
 The numbers go to TensorBoard under `sync/` and `sync_ema/` (with the ground truth's Sync-C as `gt_sync_c`), the log prints both passes' main numbers, and the models of the highest self-driven Sync-C are saved as `lips_encoder_best_sync.pt` / `visual_editor_best_sync.pt` (`*_ema_best_sync.pt` for EMA), next to the loss-based ones; selection does not use the cross-driven numbers. `best_sync_c` is kept in the checkpoint for resume. SyncNet and FAN use the ground truth's face boxes for the output (the same aligned crop), so an early, blurred output is measured rather than failing face detection. The references come from the trained character's pool.
 
+### Two more readings of the mouth (EX-21's proposals (a) and (b))
+
+[EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md) found that FAN reads a blurred mouth as a closing one (opening ratio 0.999, 0.987, 0.961 and 0.809 at a Gaussian blur of σ 0.5, 1, 2 and 4 px inside the mouth mask; opening r −0.035 at σ 2 and −0.168 at σ 4; LMD rises too), that MediaPipe's reading of the same measure is flat under blur up to σ 2 px, and proposed two corrections. **Decided (Oliver, 2026-12-08):** both (a) and (b), as readings beside the plain FAN numbers, not instead of them. The plain numbers (`mouth`) stay the headline: they compare with every earlier report, and decisions are made on FAN. The training hook is unchanged. Every command that scores outputs (`stage1`, `audio`, `video`; `score.py`) adds, for each output:
+
+- **`mouth_blur_matched`, (a):** FAN's opening ratio, spread ratio, correlation and LMD against the target blurred to the output's mouth sharpness, so that the part of a deficit that is softness alone cancels. The sharpness is the mean squared 3×3 Laplacian of the grey image inside the tight lips mask (where FAN's inner-lip points sit; over the whole mouth mask the skin, which the editor keeps sharper, dilutes it), all frames pooled, as a ratio to the clip's own. The clip blurred by EX-21's `blur_mouth` at σ 0, 0.35, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 3 and 4 px gives the curve that turns the ratio into an equivalent σ (`blur_sigma`), interpolating the log of the ratio between levels; the levels are dense where the curve bends (OpenCV's 8-bit Gaussian changes almost nothing up to σ 0.3, then the sharpness falls steeply). An output as sharp as the clip or sharper gets σ 0 (and the plain numbers again). Beyond 4 px, EX-21's largest level, nothing is matched: `blur_sigma` is null, `softer_than_sigma` says 4, the opening numbers are left out and the log says so. σ is always measured against the clip the output edits (the output is made from those frames, in their lips masks); the target blurred is the clip's frames self-driven, the driver's frames in their own mouth masks cross-driven, and the clip's frames (their statistics) when only audio drove it. The clip's curve is in the `ground_truth` row (`blur_calibration`). Cross-driven, the lips mask is the edited frame's while the output's mouth takes the driver's shape, so where it opens wider part of its lips lies outside the mask.
+- **`mouth_mediapipe`, (b):** MediaPipe FaceLandmarker's opening ratio, spread ratio and correlation against the target (the `ground_truth` row gets its mean and spread). Secondary, for two reasons: the editor's expression input, the blendshapes, is MediaPipe's reading of the driver, so MediaPipe judging the output is not independent of what the model was given (a misreading shared by both cancels); and MediaPipe fits a whole-face mesh, so it may read the edited frame's jaw into the mouth. A frame in which MediaPipe finds no face stops the scoring, as FAN's do; no frame is dropped or filled in.
+- **Cross-driven, `opening_corr_edited`** in both blocks: the output's opening against the edited frame's own, which rises when the mouth comes from what the mask leaves of the edited frame instead of from the driver (the training hook's `cross_opening_corr_edited`). It separates the two only when the edited frame and its driver are different moments; with driving frames, `opening_corr_driver_edited` (the driver's opening against the edited frame's) shows whether they are: near 0 for the clip against itself half its length later.
+
+The blur is always applied and read in the frames' own landmark mouth masks, EX-21's `blur_mouth`, whichever mask the scored editor takes, so the blur-matched numbers of a fixed-mask editor ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)) compare with a landmark-mask editor's; only the seam bands follow the editor's own mask (`ClipReference.editor_masks`). The `video` command does not know which editor made the video, so its seam bands are the landmark mask's.
+
+The `video` command's cross-driven mode compared the mouth with the clip's opening statistics unless given another clip (`--driver`); `--shifted-driver` pairs it with the clip half its length later, the `stage1` command's default driver, so saved `stage1` outputs can be scored again. The MediaPipe model file is checked when the scorers are made, before anything is scored.
+
+The extra cost: per clip, MediaPipe on its frames and ten blurs of it for the curve (CPU); per output, MediaPipe on it, and one FAN pass on the blurred target when σ > 0. The `validity` command (EX-21) scores through the same `score_output`, so a rerun of its matrix also computes these readings (and shares the scorers' MediaPipe landmarker); its own numbers are unchanged.
+
+On [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md)'s four Stage 1 outputs (the full clip, 698 frames), scored again with `video` (cross-driven with `--shifted-driver`), on top of 9fc8dd4 with this change. The plain numbers are EX-02's within its floors (cross-driven Sync-C 4.24 and 4.51), so `--shifted-driver` is the driver `stage1` used. The ground truth's opening mean is 0.103 by FAN and 0.097 by MediaPipe.
+
+| | Self, seed 42 | Self, seed 43 | Cross, seed 42 | Cross, seed 43 |
+|---|---|---|---|---|
+| FAN: opening ratio / spread ratio / r | 0.985 / 0.966 / 0.955 | 0.989 / 0.958 / 0.960 | 0.897 / 0.738 / 0.690 | 0.909 / 0.709 / 0.670 |
+| FAN: LMD (px) | 1.86 | 1.87 | 3.23 | 3.23 |
+| Lips sharpness ratio | 0.536 | 0.516 | 0.450 | 0.444 |
+| Blur σ (px) | 0.66 | 0.68 | 0.76 | 0.77 |
+| Blur-matched FAN: ratio / spread / r | 0.992 / 0.972 / 0.954 | 0.995 / 0.965 / 0.957 | 0.902 / 0.744 / 0.691 | 0.916 / 0.714 / 0.671 |
+| Blur-matched LMD (px) | 1.86 | 1.88 | 3.21 | 3.20 |
+| MediaPipe: ratio / spread / r | 1.037 / 0.976 / 0.965 | 1.016 / 0.970 / 0.970 | 1.018 / 0.748 / 0.654 | 1.017 / 0.751 / 0.640 |
+| r with the edited frame: FAN / MediaPipe | | | 0.279 / 0.555 | 0.350 / 0.597 |
+
+- Matching the blur moves FAN's numbers by under 1% (ratio and spread up by 0.005-0.007), as EX-21's blur entries predict at these σ: the softness is not what makes the cross-driven range smaller.
+- MediaPipe's numbers and both edited-frame correlations are EX-02's (computed there by hand from the saved outputs).
+- σ depends on where the sharpness is read and on the curve's levels. Over the whole mouth mask the skin, sharper than the lips, gives 0.55 / 0.57 self-driven and 0.57 / 0.59 cross-driven (seeds 42 / 43) on the harness's levels. EX-02's 0.73-0.75 and 0.80 px (lips) and the 0.58 / 0.62 px of the mouth-mask prototype (seed 42) were read off levels 0, 0.5, 1, 1.5, 2, 3 and 4 px with the ratio interpolated linearly; the curve bends between them, so that overstates σ by about 0.05-0.07 px. On those levels the harness's own measurements give the same: 0.73 / 0.75 self-driven in the lips and 0.58 / 0.62 for seed 42 in the mouth mask. Cross-driven, EX-02 compared the output with the driver's sharpness (0.47); the harness compares it with the clip it edits, in the edited frames' lips masks (0.44-0.45, 0.83-0.84 px on the coarse levels).
+
 ### Tests
 
-`scripts/tests/test_evaluation.py`: 43 fast tests on synthetic inputs, no download, and 2 slow ones. The fast ones:
+`scripts/tests/test_evaluation.py`: 64 fast tests on synthetic inputs, no download, and 2 slow ones. The fast ones:
 
 - identical frames give PSNR inf and SSIM 1, a known error gives its PSNR; mouth boxes follow the lips;
 - the opening is the gap over the eye distance; identical mouths give ratio 1, correlation 1 and LMD 0; a mouth half shut gives ratio 0.5; LMD ignores where the mouth is but not its shape;
@@ -136,12 +176,13 @@ The numbers go to TensorBoard under `sync/` and `sync_ema/` (with the ground tru
 - the lossless video round trip; a clip's audio follows its kept frames across a gap; other frame rates and missing blendshapes raise;
 - the editor gets training's inputs (masked frame, references by the dataset's seed, the driver's blendshapes, frame and mask); a LipsChange editor gets the whole frame; an unknown editor kind is refused; a shifted driver moves mouth and audio together;
 - the audio adapter calls BUG-13's `render` with the clip's frames, in order;
-- the trainer hook: runs on the validation epochs for both models, `*_best_sync.pt` follows the highest Sync-C, the numbers reach TensorBoard (the cross-driven ones too), live only without EMA, off in the base config;
-- the cross-driven opening tells the driver from the edited frame: an output that copies the edited frame's opening correlates with it and not with the driver.
+- the trainer hook: runs on the validation epochs for both models, `*_best_sync.pt` follows the highest Sync-C, the numbers reach TensorBoard (the cross-driven ones too), live only without EMA, off in the base config (these last two were indented into a module-level test until the merge with EX-22 and did not run; they pass);
+- the cross-driven opening tells the driver from the edited frame: an output that copies the edited frame's opening correlates with it and not with the driver;
+- the mouth's other readings: the sharpness calibration starts at 1 and falls, recovers a known blur (0.5, 0.8, 1.7 and 3 px, within 0.05 px), gives 0 for an output as sharp or sharper, does not place one softer than its largest level, and refuses a mouth without texture; the fully blurred region is where the feather weight is 1, and the clip's sharpness is read on its lips; with a stub FAN that reads blur as closing, an output that is only a blurred truth reads muted plainly (ratio under 0.5) and as open as the truth blur-matched (within 0.05 of 1), against the truth blurred to the measured σ; the ground truth against itself gives σ 0 and ratios and correlations 1 in every block; cross-driven with stub landmarkers, each block's correlations with the driver, with the edited frame and between the two are the ones its readings give, and without driving frames the clip's statistics and the edited-frame correlation; a mouth softer than the calibration gets no matched numbers and the summary says "> 4"; a missing MediaPipe model (argument or environment variable) raises before anything is scored; MediaPipe refuses frames without a face, naming them; the `video` command's `--shifted-driver` gives the `stage1` command's shifted driver; for an editor with a fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)) the seam bands follow its region while the blur matching stays on the frames' landmark masks.
 
-Slow (`--slow`, with downloads; both pass locally in 4 min): the command line on 100 frames of the benchmark clip prepared from scratch (ground truth against itself: PSNR inf, ΔE 0, ratio 1, LMD 0, its own Sync; audio 2 s late loses more than 3 Sync-C, 4 frames late moves the offset by 4), and the training validation on the prepared clip (the ground truth scores its own Sync-C and ratio 1; a still mouth loses Sync-C and correlation; cross-driven, the driver's own frames score its Sync-C and ratio 1, and the unchanged edited frames correlate with themselves, not the driver, and lose more than 2 Sync-C).
+Slow (`--slow`, with downloads; both pass locally, 7 min with the GPU shared on 2026-12-08): the command line on 100 frames of the benchmark clip prepared from scratch (ground truth against itself: PSNR inf, ΔE 0, ratio 1, LMD 0, blur σ 0 with blur-matched and MediaPipe ratios and correlations 1, its own Sync; audio 2 s late loses more than 3 Sync-C, 4 frames late moves the offset by 4; it also needs MediaPipe's model), and the training validation on the prepared clip (the ground truth scores its own Sync-C and ratio 1; a still mouth loses Sync-C and correlation; cross-driven, the driver's own frames score its Sync-C and ratio 1, and the unchanged edited frames correlate with themselves, not the driver, and lose more than 2 Sync-C).
 
-The whole suite (2026-12-08, with the cross-driven pass): 665 passed, 28 skipped.
+The whole suite (2026-12-08, with the mouth's other readings and EX-22's editor mask): 737 passed, 28 skipped.
 
 ### Left
 

@@ -11,8 +11,33 @@ frame. Two modes:
   scored against the driving audio; the mouth is compared with the driving frames when
   they exist (paired), else with the clip's own opening statistics; the seam is compared
   with the clip frames that were edited. Image quality needs a ground truth: left out.
+
+The mouth opening is read three ways (EX-21 checked FAN's reading on known changes of the
+clip: docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim):
+
+- `mouth`: FAN against the target, the headline, comparable with every earlier report.
+- `mouth_blur_matched`: FAN against the target blurred to the output's mouth sharpness
+  (EX-21's proposal (a)). FAN reads a blurred mouth as a closing one (opening ratio 0.96 at
+  a Gaussian blur of σ 2 px inside the mouth mask, 0.81 at 4 px), so a soft output reads
+  muted for its softness alone; against a target as soft as the output that part cancels.
+  The output's equivalent blur is measured in the lips against the clip it edits, whose
+  frames it is made from (BLUR_MATCH_CONFIG), and is reported with the numbers.
+- `mouth_mediapipe`: MediaPipe FaceLandmarker's reading of the same measure (EX-21's
+  proposal (b)), flat under blur up to σ 2 px. It is secondary: the editor's expression
+  input, the blendshapes, is MediaPipe's reading of the driver, so MediaPipe judging the
+  output is not independent of what the model was given (a misreading shared by both
+  cancels); and MediaPipe fits a whole-face mesh, so it may read the edited frame's jaw
+  into the mouth.
+
+Cross-driven, the FAN and MediaPipe blocks also hold opening_corr_edited: the correlation
+of the output's opening with the edited frame's own, which rises when the mouth comes from
+what the mask leaves of the edited frame rather than from the driver. It separates the two
+only when the edited frame and its driver are different moments; with driving frames,
+opening_corr_driver_edited (the driver's opening against the edited frame's) shows whether
+they are.
 """
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
@@ -22,20 +47,35 @@ import torch
 
 from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from .clip import HeldOutClip
-from .landmarks import FanLandmarks
+from .landmarks import FanLandmarks, MediaPipeLandmarks, face_landmarker_path
 from .media import read_audio, read_video
-from .metrics import Lpips, image_quality, lmd, masks_of, mouth_opening, opening_summary, seam_colour
+from .metrics import (BlurCalibration, Lpips, blur_calibration, full_blur_region, image_quality, lmd, masks_of,
+                      mediapipe_mouth_opening, mouth_opening, mouth_sharpness, opening_summary, seam_colour)
+from .perturbations import blur_mouth
 from .syncnet import SyncNetScorer, SyncScore
+
+logger = logging.getLogger(__name__)
 
 
 class Scorers:
-    """The evaluation models, loaded on first use and shared between calls."""
+    """The evaluation models, loaded on first use and shared between calls.
 
-    def __init__(self, device: Optional[torch.device] = None, sync_codec_round_trip: bool = True):
+    Args:
+        face_landmarker: MediaPipe's face_landmarker.task (default: preprocessing's,
+            landmarks.face_landmarker_path); checked here, before anything is scored.
+
+    Raises:
+        FileNotFoundError: MediaPipe's model file does not exist.
+    """
+
+    def __init__(self, device: Optional[torch.device] = None, sync_codec_round_trip: bool = True,
+                 face_landmarker: Optional[Path] = None):
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.sync_codec_round_trip = sync_codec_round_trip
+        self.face_landmarker = face_landmarker_path(face_landmarker)
         self._sync: Optional[SyncNetScorer] = None
         self._fan: Optional[FanLandmarks] = None
+        self._mediapipe: Optional[MediaPipeLandmarks] = None
         self._lpips: Optional[Lpips] = None
 
     @property
@@ -51,6 +91,12 @@ class Scorers:
         return self._fan
 
     @property
+    def mediapipe(self) -> MediaPipeLandmarks:
+        if self._mediapipe is None:
+            self._mediapipe = MediaPipeLandmarks(self.face_landmarker)
+        return self._mediapipe
+
+    @property
     def lpips(self) -> Lpips:
         if self._lpips is None:
             self._lpips = Lpips(self.device)
@@ -58,45 +104,159 @@ class Scorers:
 
 
 @dataclass
+class MouthTarget:
+    """Frames an output's mouth is compared with, and their readings.
+
+    frames: (T, H, W, 3) RGB uint8.
+    mouth_masks: (T, H, W) the landmark mouth masks of these frames
+        (MaskGenerator.create_mouth_mask), where a blur-matched target is blurred.
+    fan: (T, 68, 2) FAN landmarks.
+    mediapipe: (T, 478, 2) MediaPipe FaceLandmarker landmarks.
+    """
+    frames: np.ndarray
+    mouth_masks: np.ndarray
+    fan: np.ndarray
+    mediapipe: np.ndarray
+
+
+def mouth_target(frames: np.ndarray, landmarks_106: np.ndarray, scorers: Scorers) -> MouthTarget:
+    """The MouthTarget of driving frames, with their (T, 106, 2) InsightFace landmarks.
+
+    Raises:
+        ValueError: FAN or MediaPipe finds no face in some frames.
+    """
+    mouth, _ = masks_of(landmarks_106, frames.shape[1:3])
+    return MouthTarget(frames, mouth, scorers.fan(frames), scorers.mediapipe(frames))
+
+
+@dataclass
 class ClipReference:
     """What the scorer needs of a clip, computed once per clip.
 
     fan: (T, 68, 2) FAN landmarks of the clip frames.
-    mouth_masks, lips_masks: (T, H, W) the editor's masks of the clip frames.
+    mediapipe: (T, 478, 2) MediaPipe FaceLandmarker landmarks of the clip frames.
+    mouth_masks, lips_masks: (T, H, W) the landmark mouth masks and the tight lips masks of
+        the clip frames (MaskGenerator).
+    editor_masks: (T, H, W) the input mask of the scored editor in each clip frame, the
+        region it generates (EditorMask.mask): the seam is its edge.
+    sharpness_masks: (T, H, W) bool, where the mouth's sharpness is measured: the lips
+        masks' pixels that the calibration's blur reaches in full (metrics.full_blur_region
+        of the mouth masks; BLUR_MATCH_CONFIG says why the lips).
+    blur: the clip's mouth sharpness under blur, which places an output's sharpness.
     sync: the clip's own Sync scores (its frames with its audio): the ground-truth row.
     """
     fan: np.ndarray
+    mediapipe: np.ndarray
     mouth_masks: np.ndarray
+    editor_masks: np.ndarray
     lips_masks: np.ndarray
+    sharpness_masks: np.ndarray
+    blur: BlurCalibration
     sync: SyncScore
 
     @property
     def opening(self) -> np.ndarray:
         return mouth_opening(self.fan)
 
+    @property
+    def mediapipe_opening(self) -> np.ndarray:
+        return mediapipe_mouth_opening(self.mediapipe)
+
+    def target(self, clip: HeldOutClip) -> MouthTarget:
+        """The clip's own frames as a MouthTarget."""
+        return MouthTarget(clip.frames, self.mouth_masks, self.fan, self.mediapipe)
+
 
 def clip_reference(clip: HeldOutClip, scorers: Scorers,
                    editor_mask: EditorMask = LANDMARK_EDITOR_MASK) -> ClipReference:
     """editor_mask: the input mask of the editor whose output is scored
-    (editor_mask_of(editor)): the seam is the edge of that mask."""
-    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask)
+    (editor_mask_of(editor)): the seam is the edge of that mask. The blur matching takes
+    the frames' landmark mouth masks whichever it is, so that its readings compare across
+    editors.
+
+    Raises:
+        ValueError: FAN or MediaPipe finds no face in some clip frames, or the clip's
+            mouth sharpness cannot be calibrated (metrics.blur_calibration).
+    """
+    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3])
+    editor_masks, _ = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask)
+    sharpness_masks = (lips > 0.5) & full_blur_region(mouth)
     return ClipReference(
         fan=scorers.fan(clip.frames),
+        mediapipe=scorers.mediapipe(clip.frames),
         mouth_masks=mouth,
+        editor_masks=editor_masks,
         lips_masks=lips,
+        sharpness_masks=sharpness_masks,
+        blur=blur_calibration(clip.frames, mouth, sharpness_masks),
         sync=scorers.sync.score(clip.frames, clip.audio),
     )
 
 
 def ground_truth_report(clip: HeldOutClip, reference: ClipReference) -> Dict[str, object]:
-    """The clip's own numbers: the bar a self-driven output is compared with."""
-    opening = reference.opening
+    """The clip's own numbers: the bar a self-driven output is compared with, and the
+    calibration that places an output's mouth sharpness."""
+    opening, mp_opening = reference.opening, reference.mediapipe_opening
     return {
         "frames": len(clip),
         "gaps": len(clip.gaps()),
         "sync": reference.sync.as_dict(),
         "mouth": {"opening_mean": float(opening.mean()), "opening_std": float(opening.std())},
+        "mouth_mediapipe": {"opening_mean": float(mp_opening.mean()), "opening_std": float(mp_opening.std())},
+        "blur_calibration": {
+            "sharpness": reference.blur.sharpness,
+            "sigmas": list(reference.blur.sigmas),
+            "sharpness_ratios": list(reference.blur.ratios),
+        },
     }
+
+
+def _correlation(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def _edited(opening: np.ndarray, edited: np.ndarray, driver: Optional[np.ndarray]) -> Dict[str, float]:
+    """A cross-driven output's opening against the edited frames' own, and, with driving
+    frames, the driver's opening against the edited frames' (near 0 when the two are
+    different moments)."""
+    out = {"opening_corr_edited": _correlation(opening, edited)}
+    if driver is not None:
+        out["opening_corr_driver_edited"] = _correlation(driver, edited)
+    return out
+
+
+def blur_matched(output: np.ndarray, fan: np.ndarray, target: MouthTarget, paired: bool,
+                 reference: ClipReference, scorers: Scorers) -> Dict[str, object]:
+    """FAN's mouth opening of an output against its target blurred to the output's mouth
+    sharpness.
+
+    The sharpness is the output's against the clip's own frames (the frames it edits), in
+    the clip's sharpness masks, placed on the clip's BlurCalibration; the target is blurred
+    in its own mouth masks (perturbations.blur_mouth). Beyond the calibration's largest
+    level there is no blur to match: blur_sigma is None, softer_than_sigma names that level
+    and the opening numbers are left out.
+
+    Args:
+        fan: (T, 68, 2) FAN landmarks of the output.
+        target: what the output's mouth is compared with.
+        paired: compare frame by frame (opening_corr and LMD too), else the statistics.
+    """
+    ratio = mouth_sharpness(output, reference.sharpness_masks) / reference.blur.sharpness
+    sigma = reference.blur.sigma(ratio)
+    out: Dict[str, object] = {"sharpness_ratio": ratio, "blur_sigma": sigma}
+    if sigma is None:
+        out["softer_than_sigma"] = reference.blur.sigmas[-1]
+        logger.warning(
+            f"The output's mouth is {ratio:.3f} times as sharp as the clip's, softer than the clip "
+            f"blurred by {reference.blur.sigmas[-1]:g} px (ratio {reference.blur.ratios[-1]:.3f}), the "
+            "calibration's largest level: no blur-matched numbers"
+        )
+        return out
+    blurred = target.fan if sigma == 0.0 else scorers.fan(blur_mouth(target.frames, target.mouth_masks, sigma))
+    out.update(opening_summary(mouth_opening(fan), mouth_opening(blurred), paired=paired))
+    if paired:
+        out["lmd"] = float(lmd(fan, blurred).mean())
+    return out
 
 
 def score_output(
@@ -106,7 +266,7 @@ def score_output(
     reference: ClipReference,
     scorers: Scorers,
     self_driven: bool,
-    driver_fan: Optional[np.ndarray] = None,
+    driver: Optional[MouthTarget] = None,
 ) -> Dict[str, object]:
     """Every metric of one output.
 
@@ -116,20 +276,21 @@ def score_output(
         clip: the held-out clip whose frames were edited.
         reference: clip_reference(clip).
         self_driven: the output was driven by the clip's own mouth or audio.
-        driver_fan: cross-driven by another video's mouth: that video's (T, 68, 2) FAN
-            landmarks, for the paired mouth metrics.
+        driver: cross-driven by another video's mouth (or the clip's own at other
+            moments): those frames, one per clip frame (mouth_target), for the paired
+            mouth metrics.
 
     Raises:
         ValueError: the output does not match the clip frame for frame, or a metric
-            cannot be computed (no face found, empty seam band).
+            cannot be computed (no face found by FAN or MediaPipe, empty seam band).
     """
     if output.shape != clip.frames.shape:
         raise ValueError(
             f"The output has frames {output.shape}, the clip {clip.frames.shape}: one edited "
             "frame per clip frame, same size"
         )
-    if self_driven and driver_fan is not None:
-        raise ValueError("A self-driven output follows the clip's own mouth: no driver landmarks")
+    if self_driven and driver is not None:
+        raise ValueError("A self-driven output follows the clip's own mouth: no driver frames")
 
     report: Dict[str, object] = {
         "mode": "self" if self_driven else "cross",
@@ -139,15 +300,26 @@ def score_output(
 
     fan = scorers.fan(output)
     opening = mouth_opening(fan)
-    paired = reference.fan if self_driven else driver_fan
-    if paired is not None:
-        mouth = opening_summary(opening, mouth_opening(paired), paired=True)
-        mouth["lmd"] = float(lmd(fan, paired).mean())
-    else:
-        mouth = opening_summary(opening, reference.opening, paired=False)
-    report["mouth"] = mouth
+    mp_opening = mediapipe_mouth_opening(scorers.mediapipe(output))
+    target = reference.target(clip) if self_driven else driver
+    paired = target is not None
+    if target is None:
+        target = reference.target(clip)
+    target_opening = mouth_opening(target.fan)
+    target_mp_opening = mediapipe_mouth_opening(target.mediapipe)
 
-    report["seam"] = seam_colour(output, clip.frames, reference.mouth_masks, reference.lips_masks, clip.landmarks)
+    mouth = opening_summary(opening, target_opening, paired=paired)
+    if paired:
+        mouth["lmd"] = float(lmd(fan, target.fan).mean())
+    mediapipe = opening_summary(mp_opening, target_mp_opening, paired=paired)
+    if not self_driven:
+        mouth.update(_edited(opening, reference.opening, target_opening if paired else None))
+        mediapipe.update(_edited(mp_opening, reference.mediapipe_opening, target_mp_opening if paired else None))
+    report["mouth"] = mouth
+    report["mouth_blur_matched"] = blur_matched(output, fan, target, paired, reference, scorers)
+    report["mouth_mediapipe"] = mediapipe
+
+    report["seam"] = seam_colour(output, clip.frames, reference.editor_masks, reference.lips_masks, clip.landmarks)
     if self_driven:
         report["image"] = image_quality(output, clip.frames, reference.lips_masks, scorers.lpips)
     return report
@@ -160,7 +332,7 @@ def score_video_file(
     scorers: Scorers,
     self_driven: bool,
     driving_audio: Optional[Path] = None,
-    driver_fan: Optional[np.ndarray] = None,
+    driver: Optional[MouthTarget] = None,
 ) -> Dict[str, object]:
     """score_output of a video file of aligned crops. Its own audio track is the driving
     audio unless driving_audio names another file.
@@ -172,6 +344,6 @@ def score_video_file(
     if abs(fps - 25.0) > 1e-3:
         raise ValueError(f"{video} runs at {fps} fps; the evaluation needs 25 fps")
     audio = read_audio(driving_audio if driving_audio is not None else video)
-    report = score_output(frames, audio, clip, reference, scorers, self_driven, driver_fan)
+    report = score_output(frames, audio, clip, reference, scorers, self_driven, driver)
     report["video"] = str(video)
     return report

@@ -6,8 +6,8 @@ Face landmarks of the evaluation.
   TalkingGaussian (`LMDMeter(backend='fan')`). Its S3FD detector finds the face; the
   weights download into torch's hub cache on first use.
 - MediaPipeLandmarks: MediaPipe FaceLandmarker's 478-point mesh, the landmarker
-  preprocessing runs for the blendshapes. EX-21 uses it as a second, independent reader
-  of the mouth opening.
+  preprocessing runs for the blendshapes: the second reader of the mouth opening (EX-21's
+  matrix, and the scorer's secondary reading).
 """
 
 from pathlib import Path
@@ -77,33 +77,54 @@ class FanLandmarks:
         ]).astype(np.float32)
 
 
+def face_landmarker_path(path: Optional[Path] = None) -> Path:
+    """MediaPipe's face_landmarker.task: `path` when given, else preprocessing's
+    (preprocessing.extract_blendshapes.face_landmarker_model_path: MEDIAPIPE_FACE_LANDMARKER_PATH,
+    or data/models/face_landmarker.task).
+
+    Raises:
+        FileNotFoundError: the file does not exist.
+    """
+    from ..preprocessing.extract_blendshapes import face_landmarker_model_path
+
+    path = Path(path) if path is not None else face_landmarker_model_path()
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"MediaPipe's FaceLandmarker model not found: {path}. Pass --face-landmarker "
+            "<face_landmarker.task> or set MEDIAPIPE_FACE_LANDMARKER_PATH to it (the model "
+            "preprocessing extracts the blendshapes with)."
+        )
+    return path
+
+
 class MediaPipeLandmarks:
     """MediaPipe FaceLandmarker landmarks of every frame, each frame on its own (IMAGE mode,
     preprocessing's options), on the CPU.
 
     Args:
-        model_path: face_landmarker.task (preprocessing.extract_blendshapes.face_landmarker_model_path()).
+        model_path: face_landmarker.task; by default preprocessing's (face_landmarker_path).
+
+    Raises:
+        FileNotFoundError: the model file does not exist.
     """
 
-    def __init__(self, model_path: Path):
+    def __init__(self, model_path: Optional[Path] = None):
         from mediapipe.tasks import python as mp_python
         from mediapipe.tasks.python import vision as mp_vision
 
         from ..preprocessing.extract_blendshapes import face_landmarker_options
 
-        model_path = Path(model_path)
-        if not model_path.is_file():
-            raise FileNotFoundError(f"MediaPipe's FaceLandmarker model not found: {model_path}")
-        self.model_path = model_path
+        self.model_path = face_landmarker_path(model_path)
         self._landmarker = mp_vision.FaceLandmarker.create_from_options(
-            face_landmarker_options(mp_python, mp_vision, model_path, output_face_blendshapes=False)
+            face_landmarker_options(mp_python, mp_vision, self.model_path, output_face_blendshapes=False)
         )
 
     def __call__(self, frames_rgb: np.ndarray) -> np.ndarray:
         """(T, 478, 2) landmarks in pixels of (T, H, W, 3) RGB uint8 frames.
 
         Raises:
-            ValueError: MediaPipe finds no face in some frames; their indices are listed.
+            ValueError: MediaPipe finds no face in some frames; their indices are listed. No
+                frame is dropped or filled in, so the readings stay paired with the frames.
         """
         import mediapipe as mp
 

@@ -13,9 +13,15 @@ Command line of the evaluation harness.
     python -m flash_lips.scripts.evaluation audio \\
         --checkpoint-dir checkpoints/obama_bench_train --clip data/characters/obama_bench_test
 
-    # A finished video of aligned 256-px crops, one per clip frame (another editor's output)
+    # A finished video of aligned 256-px crops, one per clip frame (another editor's output);
+    # cross-driven by the clip half its length later, as the stage1 command drives it
     python -m flash_lips.scripts.evaluation video --video out.mkv \\
         --clip data/characters/obama_bench_test --mode self
+    python -m flash_lips.scripts.evaluation video --video stage1_cross.mkv \\
+        --clip data/characters/obama_bench_test --mode cross --shifted-driver
+
+    # stage1, audio and video also read the mouth with MediaPipe: its face_landmarker.task
+    # comes from --face-landmarker, else MEDIAPIPE_FACE_LANDMARKER_PATH or data/models
 
     # Sync-C / Sync-D of any talking-face video (the published ground-truth check)
     python -m flash_lips.scripts.evaluation sync --video Obama_test.mp4
@@ -40,14 +46,15 @@ import logging
 import math
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import torch
 
-from .clip import load_clip
+from .clip import HeldOutClip, load_clip
 from .media import read_audio, read_video, write_video
-from .score import Scorers, clip_reference, ground_truth_report, score_output, score_video_file
+from .score import (MouthTarget, Scorers, clip_reference, ground_truth_report, mouth_target, score_output,
+                    score_video_file)
 
 logger = logging.getLogger(__name__)
 
@@ -78,9 +85,40 @@ def _fmt(value) -> str:
     return str(value)
 
 
+def _table(table) -> str:
+    widths = [max(len(r[i]) for r in table) for i in range(len(table[0]))]
+    return "\n".join("  ".join(c.rjust(w) for c, w in zip(r, widths)) for r in table)
+
+
+def _blur_sigma(matched: Dict[str, object]) -> str:
+    if matched.get("blur_sigma") is None and "softer_than_sigma" in matched:
+        return f"> {matched['softer_than_sigma']:g}"
+    return _fmt(matched.get("blur_sigma"))
+
+
+# The mouth's other readings, one row each: (label, report block, key)
+_MOUTH_ROWS = (
+    ("FAN spread ratio", "mouth", "opening_std_ratio"),
+    ("lips sharpness ratio", "mouth_blur_matched", "sharpness_ratio"),
+    ("blur sigma (px)", "mouth_blur_matched", "blur_sigma"),
+    ("blur-matched open ratio", "mouth_blur_matched", "opening_ratio"),
+    ("blur-matched spread ratio", "mouth_blur_matched", "opening_std_ratio"),
+    ("blur-matched open r", "mouth_blur_matched", "opening_corr"),
+    ("blur-matched LMD", "mouth_blur_matched", "lmd"),
+    ("MediaPipe open ratio", "mouth_mediapipe", "opening_ratio"),
+    ("MediaPipe spread ratio", "mouth_mediapipe", "opening_std_ratio"),
+    ("MediaPipe open r", "mouth_mediapipe", "opening_corr"),
+    ("open r with edited frame", "mouth", "opening_corr_edited"),
+    ("MediaPipe r with edited frame", "mouth_mediapipe", "opening_corr_edited"),
+)
+
+
 def summary(report: Dict[str, object]) -> str:
-    """A table of the headline numbers of each scored output in a report."""
-    rows = []
+    """Tables of the numbers of each scored output in a report: the headline numbers, one
+    row per output (and the ground truth's); then the mouth's other readings, one column
+    per output: FAN against the target blurred to the output's mouth sharpness, MediaPipe's
+    reading, and cross-driven the correlation with the edited frame's own opening."""
+    rows, outputs = [], []
     for name, part in report.items():
         if not isinstance(part, dict) or "sync" not in part:
             continue
@@ -92,11 +130,20 @@ def summary(report: Dict[str, object]) -> str:
             seam.get("de_inside"), seam.get("de_outside"),
             image.get("psnr"), image.get("ssim"), image.get("lpips"),
         ])
+        if "mouth_blur_matched" in part:
+            outputs.append((name, part))
     header = ["", "Sync-C", "Sync-D", "offset", "open ratio", "open r", "LMD",
               "dE in", "dE out", "PSNR", "SSIM", "LPIPS"]
-    table = [header] + [[_fmt(v) for v in row] for row in rows]
-    widths = [max(len(r[i]) for r in table) for i in range(len(header))]
-    return "\n".join("  ".join(c.rjust(w) for c, w in zip(r, widths)) for r in table)
+    text = _table([header] + [[_fmt(v) for v in row] for row in rows])
+    if outputs:
+        mouth_table = [["mouth, other readings"] + [name for name, _ in outputs]]
+        for label, block, key in _MOUTH_ROWS:
+            mouth_table.append([label] + [
+                _blur_sigma(part[block]) if key == "blur_sigma" else _fmt(part.get(block, {}).get(key))
+                for _, part in outputs
+            ])
+        text += "\n\n" + _table(mouth_table)
+    return text
 
 
 def cmd_stage1(args) -> Dict[str, object]:
@@ -110,6 +157,7 @@ def cmd_stage1(args) -> Dict[str, object]:
     device = _device(args.device)
     if (args.editor is None) != (args.encoder is None):
         raise SystemExit("Give both --editor and --encoder, or neither (the best of --checkpoint-dir)")
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
     if args.editor is not None:
         editor = load_checkpoint(args.editor, device=device, load_optimizer=False).model
         encoder = load_flashlips_encoder(args.encoder, device=device, load_optimizer=False).model
@@ -124,7 +172,6 @@ def cmd_stage1(args) -> Dict[str, object]:
 
     clip = load_clip(args.clip, args.audio, args.max_frames, with_blendshapes=True)
     references = reference_pool(args.references)
-    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
     reference = clip_reference(clip, scorers, editor_mask)
     report: Dict[str, object] = {
         "checkpoint": checkpoint,
@@ -147,7 +194,7 @@ def cmd_stage1(args) -> Dict[str, object]:
             driver = shifted_driver(clip, len(clip) // 2)
         frames = run_editor(encoder, editor, clip, driver, references, editor_type, args.batch_size, args.amp)
         cross = score_output(frames, driver.audio, clip, reference, scorers, self_driven=False,
-                             driver_fan=scorers.fan(driver.frames))
+                             driver=mouth_target(driver.frames, driver.landmarks, scorers))
         cross["driver"] = driver.description
         report["cross"] = cross
         if save_dir is not None:
@@ -164,8 +211,8 @@ def cmd_audio(args) -> Dict[str, object]:
     from .audio_driven import evaluate_audio_driven
 
     device = _device(args.device)
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
     clip = load_clip(args.clip, args.audio, args.max_frames)
-    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
     driving = None
     if args.driving_audio is not None:
         driving = read_audio(args.driving_audio)
@@ -184,25 +231,42 @@ def cmd_audio(args) -> Dict[str, object]:
     return report
 
 
+def video_driver(args, clip: HeldOutClip, scorers: Scorers) -> Tuple[Optional[MouthTarget], Optional[str]]:
+    """The driving frames of the video command's output and their description: another
+    prepared clip's (--driver), the clip's own half its length later (--shifted-driver), or
+    none (the mouth is compared with the clip's opening statistics)."""
+    if args.driver is None and not args.shifted_driver:
+        return None, None
+    if args.mode != "cross":
+        raise SystemExit("--driver and --shifted-driver are for --mode cross")
+    if args.driver is not None and args.shifted_driver:
+        raise SystemExit("Give --driver or --shifted-driver, not both")
+    if args.driver is not None:
+        other = load_clip(args.driver, args.driver_audio, len(clip))
+        return mouth_target(other.frames, other.landmarks, scorers), f"cross ({other.name})"
+    # stage1.shifted_driver's frames and landmarks (the stage1 command's default driver),
+    # without the blendshapes that only the editor needs
+    shift = len(clip) // 2
+    frames, landmarks = np.roll(clip.frames, -shift, axis=0), np.roll(clip.landmarks, -shift, axis=0)
+    return mouth_target(frames, landmarks, scorers), f"cross ({clip.name} shifted by {shift} frames)"
+
+
 def cmd_video(args) -> Dict[str, object]:
     device = _device(args.device)
+    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
     clip = load_clip(args.clip, args.audio, args.max_frames)
-    scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs)
+    driver, description = video_driver(args, clip, scorers)
     reference = clip_reference(clip, scorers)
-    driver_fan = None
-    if args.driver is not None:
-        if args.mode != "cross":
-            raise SystemExit("--driver is for --mode cross")
-        driver = load_clip(args.driver, args.driver_audio, len(clip))
-        driver_fan = scorers.fan(driver.frames)
     report: Dict[str, object] = {
         "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
         "ground_truth": ground_truth_report(clip, reference),
     }
     report[args.mode] = score_video_file(
         args.video, clip, reference, scorers, self_driven=args.mode == "self",
-        driving_audio=args.driving_audio, driver_fan=driver_fan,
+        driving_audio=args.driving_audio, driver=driver,
     )
+    if description is not None:
+        report[args.mode]["driver"] = description
     return report
 
 
@@ -224,11 +288,11 @@ def cmd_export(args) -> Dict[str, object]:
 
 
 def cmd_validity(args) -> Dict[str, object]:
-    from ..preprocessing.extract_blendshapes import face_landmarker_model_path
     from ..training.train_config import load_config
     from .config import SYNC_CONFIG
-    from .landmarks import MediaPipeLandmarks
     from .validity import MatrixRun, write_outputs
+
+    scorers = Scorers(_device(args.device), face_landmarker=args.face_landmarker)
 
     clip = load_clip(args.clip, args.audio, args.max_frames)
     other = read_audio(args.other_speech)
@@ -244,9 +308,8 @@ def cmd_validity(args) -> Dict[str, object]:
         "description": f"{args.other_speech.name} from {start / rate:.1f} s to {(start + len(stretch)) / rate:.1f} s",
     }
     validation_frames = args.validation_frames or int(load_config().training.sync_val_frames)
-    mediapipe = MediaPipeLandmarks(args.face_landmarker or face_landmarker_model_path())
-    run = MatrixRun(clip, Scorers(_device(args.device)), mediapipe, stretch, source, validation_frames,
-                    args.out_dir, fresh=args.fresh)
+    mediapipe = scorers.mediapipe
+    run = MatrixRun(clip, scorers, mediapipe, stretch, source, validation_frames, args.out_dir, fresh=args.fresh)
     try:
         report, arrays = run.run()
     finally:
@@ -286,6 +349,9 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--clip", type=Path, required=True, help="Prepared held-out clip (a character directory)")
             p.add_argument("--audio", type=Path, help="The clip's source video or audio (default: from its metadata.json)")
             p.add_argument("--max-frames", type=int, help="Use the clip's first N frames")
+            p.add_argument("--face-landmarker", type=Path,
+                           help="MediaPipe's face_landmarker.task, the mouth's second reader "
+                                "(default: MEDIAPIPE_FACE_LANDMARKER_PATH or data/models)")
         p.add_argument("--device", help="cuda or cpu (default: cuda when available)")
         p.add_argument("--no-sync-codecs", action="store_true",
                        help="Score SyncNet on the crops as they are, without the reference's XVID and JPEG steps")
@@ -322,6 +388,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--driving-audio", type=Path, help="The driving audio, if not the video's own audio track")
     p.add_argument("--driver", type=Path, help="Cross-driven by another clip's mouth: that prepared clip")
     p.add_argument("--driver-audio", type=Path, help="The driver's source video or audio")
+    p.add_argument("--shifted-driver", action="store_true",
+                   help="Cross-driven by the clip itself half its length later, wrapping round (the stage1 "
+                        "command's default driver): the mouth is compared with those frames")
     p.set_defaults(run=cmd_video)
 
     p = sub.add_parser("sync", help="Sync-C and Sync-D of any 25 fps talking-face video")
