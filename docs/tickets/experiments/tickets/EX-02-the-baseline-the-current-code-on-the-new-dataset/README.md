@@ -248,7 +248,7 @@ So the offsets are measured first, on their own, to find every untrusted address
 
 **Decided (Oliver, 2026-12-08): leave out every address whose offset cannot be trusted.** A guessed offset is what DA-02 exists to prevent: a wrong one teaches Stage 2 mouths early or late. At the rate so far, about 6 of the 310 (2%).
 
-The pass continues as run `addr-offsets-2` (Trainer-1, from 15:18 UTC, commit `95dac0a`) with DA-02's committed `measure_av_offsets`, which takes the same measurement and record format and skips the 57 addresses already recorded. It pauses tonight for EX-22's run on Trainer-1 and resumes after. Then `prepare_character --av-offsets-dir` prepares the trusted addresses with these offsets, recorded as measured, without measuring them again.
+The pass continues as run `addr-offsets-2` (Trainer-1, from 15:18 UTC, commit `95dac0a`) with DA-02's committed `measure_av_offsets`, which takes the same measurement and record format and skips the 57 addresses already recorded. It was stopped at 15:44 UTC with 70 records for EX-22's run on Trainer-1, and resumes after it, skipping them. Then `prepare_character --av-offsets-dir` prepares the trusted addresses with these offsets, recorded as measured, without measuring them again.
 
 ### Before Stage 2
 

@@ -92,7 +92,7 @@ EX-02's seed 42 `visual_editor_best.pt` and `lips_encoder_best.pt`, the held-out
 - **Something else mutes too.** With the driver's mask, the one this checkpoint reads best, the range is still about 10% short (spread ratio 0.90) and Sync-C is 2.7 below the truth's.
 - **A fixed mask on a model trained with landmark masks is out of distribution.** It removes the following entirely (−0.06), but the mouths are smaller (opening ratio 0.73), follow the driver less (0.52) and are off colour (ΔE inside 4.45, against 1.4): the hole is larger than any the model saw. This says nothing about a model trained with a fixed mask, which is step 2.
 
-### Step 2: the fixed mask in training (implemented; the run is next)
+### Step 2: the fixed mask in training
 
 The region for `obama_bench_train`, from its training split: 0.282 of the crop (table above). The host needs, once, the fixed-mask latents beside the landmark ones (the full latents are reused, so only the two masked files are encoded):
 
@@ -101,6 +101,15 @@ python -m flash_lips.scripts.preprocessing.precompute_latents --name obama_bench
 ```
 
 and the run takes `training.editor_mask=fixed`, optionally with `training.keep_ema_every_n_epochs=N` to keep the EMA models of every Nth epoch for choosing the epoch afterwards with EX-01 (fetched with `--checkpoints ema-epochs`).
+
+**The runs.** Both from commit `46e3c31`, EX-02's Stage 1 recipe (`l40s.yaml` as it is: 100 epochs at batch 16, learning rate 1e-4 cosine, validation every epoch, sync validation on `obama_bench_test`, which since `9fc8dd4` also drives the clip cross-driven), with `training.editor_mask=fixed` and `training.keep_ema_every_n_epochs=5`. Each is one job: the fixed-mask latents, then the training.
+
+| Run | Host | Seed | Started (UTC) |
+|---|---|---|---|
+| `ex22-stage1-fixed` | Trainer-2 | 42 (base) | 2026-12-08 15:45 |
+| `ex22-stage1-fixed-seed43` | Trainer-1 | 43 | 2026-12-08 15:46 |
+
+Both hosts made the same region from the same split (`editor_mask_fixed.json`: region SHA-256 `fc25e226…`, split `7d724e5a…`, 28.2% of the crop) and encoded its latents in about 2 minutes. Trainer-1's offset pass (EX-02, Stage 2's data) was stopped for this run, at 70 of 310 records; it resumes after, skipping them. Each run takes about 12 h, as EX-02's did.
 
 ## What was done
 
