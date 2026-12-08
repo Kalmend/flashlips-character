@@ -40,7 +40,7 @@ The cheap experiments run on the baseline's checkpoints at inference, so they co
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-01](tickets/EX-01-an-evaluation-harness/README.md) | An evaluation harness: lip sync, mouth opening, seam colour and speed; checkpoints chosen by sync score | RS-04 | 2-3 days | In progress: harness and Stage 1 hook done |
-| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: Stage 1 training, two seeds |
+| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: Stage 1 trained (two seeds); preparing Stage 2's data |
 | [EX-03](tickets/EX-03-other-editors-on-the-same-footage/README.md) | Other editors on the same footage: ComplexSync and MuseTalk 1.5 | EX-01 | 2 days | Proposed |
 | [EX-21](tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md) | Do the metrics measure what they claim? Known changes to the held-out clip (warp, colour, audio, blur, JPEG, freeze), each metric's calibration, cross-sensitivity and noise floor | EX-01 | 1 day + a few hours of scoring | Done: the opening ratio fails (FAN doubles a geometric change and reads blur as a closing mouth); reading rules for EX-02 |
 

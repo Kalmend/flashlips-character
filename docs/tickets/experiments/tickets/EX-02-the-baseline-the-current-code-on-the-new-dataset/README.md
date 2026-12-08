@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-08): the full Stage 1 runs (two seeds) are training |
+| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds); the pilot for Stage 2's data is running |
 
 ## Motivation
 
@@ -84,6 +84,29 @@ The second seed is Oliver's choice (2026-12-08): it measures the run-to-run spre
 
 Before they started, both trainers re-did the audio of the benchmark characters with DA-02 (`prepare_character --audio-only`, commit `8dee0df` on Trainer-1, `7a2b2e8` for `obama_bench_test` on Trainer-2): offset −6 for `Obama_train.mp4` and `Obama_test.mp4`, validation passed. Frames, landmarks, Stage 1 splits and latents are unchanged, so the learning-rate runs above and these runs see the same Stage 1 data; only the sync validation's audio moved, which Sync-C's offset search absorbs.
 
+**Result.** Both ran their 100 epochs and exited 0, `ex02-stage1` at 07:10 and `ex02-stage1-seed43` at 07:21 UTC on 2026-12-08. From both `train.log`s (validation loss on the 750 validation frames; Sync-C and the FAN opening ratio on the first 250 frames of `obama_bench_test`, where the ground truth's Sync-C is 8.43):
+
+| | Seed 42 | Seed 43 |
+|---|---|---|
+| Lowest validation loss (epoch) | 54.81 (33) | 54.70 (34) |
+| Lowest EMA validation loss (epoch) | 54.01 (24) | 53.94 (26) |
+| Validation loss, epoch 100 | 56.58 | 56.55 |
+| Training loss, epoch 34 → 100 | 48.57 → 40.19 | 48.46 → 40.12 |
+| Sync-C, mean of epochs 11–35 / 36–60 / 81–100 | 7.89 / 7.88 / 7.86 | 7.96 / 7.98 / 7.88 |
+| EMA Sync-C, the same windows | 7.96 / 7.91 / 7.86 | 8.02 / 7.97 / 7.90 |
+| Opening ratio, the same windows | 0.947 / 0.963 / 0.963 | 0.950 / 0.962 / 0.965 |
+| Highest single-epoch Sync-C (epoch) | 8.12 (17) | 8.20 (14) |
+| Epoch 100: Sync-C, EMA Sync-C, opening, EMA opening | 7.83, 7.86, 0.962, 0.962 | 7.90, 7.89, 0.966, 0.964 |
+
+Read against EX-21's floors on these frames (Sync-C 0.18, opening ratio 0.0064):
+
+- **The seeds agree.** Every Sync-C and opening ratio above differs between them by less than its floor.
+- **The validation loss turns after about epoch 30; the metrics do not.** The total is lowest at epochs 33 and 34 (EMA 24 and 26) and rises by 1.8 to epoch 100, while training loss falls from 48.5 to 40.1: the editor fits its training frames better than held-out ones. Its pixel L1 term (`l1_pix`) is lowest at epochs 48 and 44 (0.1735 and 0.1727) and ends less than 1% above that, so the rise is in the other terms, which the log does not break out. The metrics do not suffer: Sync-C's 25-epoch means move by at most 0.1, inside its floor, and the opening ratio rises by about 0.015 after epoch 35. The highest single-epoch Sync-Cs are the best of 100 noisy scorings, not a better model. Changing the schedule is out of scope here; the configs stay as they are.
+- **Sync-C stays about 0.5 below the ground truth's**, roughly three floors.
+- **The editor barely mutes the mouth.** An opening ratio of 0.96 means, by EX-21's reading rule, a mouth about 2% less open than the truth if the output is as sharp; if it is softer, part of the reading is softness, and the mouth is closer still. Driven by z_lips from the held-out frames, Stage 1 alone does not show the muted mouth; step 3 measures whether it appears when Stage 2 drives the editor.
+
+The trainer keeps, per run, the lowest-validation-loss models (`*_best.pt`, epochs 33 and 34), the highest-Sync-C ones (`*_best_sync.pt`, epochs 17 and 14), their EMA counterparts, `*_final.pt` and the latest epoch's. Stage 1.5 (`train_lipschange --reconstruction-checkpoint`) and Stage 2 (`train_stage2`'s default) take `*_best.pt`.
+
 ### Stage 2's data
 
 On the protocol split, Stage 2 gets 42 training sequences and about 86 chunks of 2 s from `obama_bench_train` (about 3 minutes of speech), and `obama_bench_test` 5. A Stage 2 trained on that little may look muted for want of data, not because of its design. DA-01 left it to this ticket whether to add the weekly addresses (DATASET.md §1, the use-case run).
@@ -97,6 +120,8 @@ python -m scripts.deployment.ec2 job <host> --name addr-pilot --gpu auto -- bash
 ```
 
 where the script picks the three videos from `{data}/obama/manifest.json` and `{data}/obama/25fps/`, then runs `prepare_character --videos ... --name obama_addr_pilot --output-dir {data}/characters --clean` and `extract_blendshapes --name obama_addr_pilot --data-root {data}/characters`, printing each step's seconds, the frame count and `du` of the result.
+
+Started on Trainer-1 on 2026-12-08 at 11:05 UTC, from commit `ae7fee8`, once both Stage 1 runs had finished. The three addresses are `010111_WeeklyAddress` (180 s), `073110_WeeklyAddress` (331 s) and `20170114_Weekly_Address_HD` (224 s).
 
 ### Before Stage 2
 

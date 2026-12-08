@@ -34,3 +34,15 @@ EX-01's mouth-opening ratio, Sync-C and LPIPS on held-out frames, against steps.
 
 - [ ] Mouth opening and Sync-C against training steps, up to where they stop improving.
 - [ ] The step count for the recipe, recorded here.
+
+## Progress
+
+### Step 1, read from EX-02's Stage 1 runs (2026-12-08)
+
+[EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md)'s two Stage 1 runs (seeds 42 and 43, 100 epochs at batch 16 on 5,688 training frames, about 35.5k steps, cosine decay from 1e-4) are not still improving at the end:
+
+- the total validation loss is lowest at epochs 33 and 34 and rises after; its pixel L1 term (`l1_pix`; the log has no lips-only L1) is lowest at epochs 48 and 44 and ends less than 1% above that;
+- the opening ratio reaches about 0.963 by epoch 35 and stays there to epoch 100;
+- Sync-C's 25-epoch means stay within [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md)'s floor from epoch 10 on.
+
+So under this schedule the Stage 1 editor is not stopped before the mouth learns to open: driven by the held-out frames' own z_lips it reaches a mouth at most about 2% less open than the truth. This does not test the paper's OneCycle schedule, nor LipsChange's or Stage 2's length.
