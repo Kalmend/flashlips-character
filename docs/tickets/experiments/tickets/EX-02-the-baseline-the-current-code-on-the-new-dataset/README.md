@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds) and measured; Stage 1.5 is training; Stage 2's data (310 addresses) is being prepared |
+| **Status** | In progress (2026-12-08): Stage 1 (two seeds) and Stage 1.5 trained and measured: cross-driven, both mute the mouth, and the mask's outline is a cause ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)); Stage 1 is retrained with a fixed mask; Stage 2's data (310 addresses) is being measured |
 
 ## Motivation
 
@@ -152,6 +152,70 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex02-lipschange --module 
 
 The two checkpoints were copied to Trainer-2's `data/checkpoints/ex02-stage1/` (MD5 equal to the fetched files). The lips encoder is given explicitly, and the Stage 1 dataset always supplies blendshapes, so neither of [BUG-14](../../../bugs/tickets/BUG-14-silent-fallbacks-against-agents-md/README.md)'s LipsChange fallbacks (a random-weight encoder, zero blendshapes) can fire. The trainer takes no seed, and validates by loss only; EX-01 scores its checkpoints afterwards, self- and cross-driven.
 
+It exited 0 at 13:30 UTC. Validation loss by epoch (from 0): 39.03, 38.29, 38.75, 38.53, 37.33, 36.40, 36.17, 37.22, 36.41, 35.74, lowest at the last, so `lipschange_best.pt` and `lipschange_ema_best.pt` both hold epoch 9 (the trainer saves the EMA copy when the live loss improves; it has no EMA validation of its own). The loss still falls at the end of these 10 epochs (about 14k steps at batch 4; the paper fine-tunes for 200k iterations).
+
+### Step 3, Stage 1.5: EX-01 on the held-out clip
+
+Both checkpoints with seed 42's `lips_encoder_best.pt` (LipsChange keeps the lips encoder frozen), scored as Stage 1 was, on the local GPU at commit `9fc8dd4` (EX-01's `stage1` gives a LipsChange editor the whole frame, which it reads from the checkpoint's name). Against the Stage 1 editor it starts from:
+
+| | Stage 1, seed 42 | LipsChange | LipsChange EMA | Floor |
+|---|---|---|---|---|
+| Self: Sync-C | 7.88 | 8.20 | 8.21 | 0.104 |
+| Self: FAN opening / spread ratio | 0.985 / 0.964 | 0.960 / 0.970 | 0.963 / 0.972 | 0.0034 / 0.0094 |
+| Self: PSNR / SSIM / LPIPS | 33.85 / 0.954 / 0.025 | 35.83 / 0.963 / 0.023 | 35.92 / 0.963 / 0.023 | |
+| Cross: Sync-C | 4.24 | 4.16 | 4.23 | 0.104 |
+| Cross: FAN opening / spread ratio | 0.896 / 0.740 | 0.878 / 0.705 | 0.879 / 0.704 | 0.0034 / 0.0094 |
+| Cross: r with the driver / with the edited frame | 0.69 / 0.28 | 0.67 / 0.28 | 0.67 / 0.29 | 0.0104 |
+| Cross: MediaPipe spread ratio | 0.748 | 0.732 | 0.728 | |
+| Cross: seam ΔE inside / outside | 1.42 / 1.14 | 1.54 / 1.25 | 1.52 / 1.23 | 0.0199 / 0.019 |
+| Sharpness over the mouth mask, as EX-21's blur σ: self / cross | 0.58 / 0.62 px | 0.76 / 0.79 px | 0.76 / 0.79 px | |
+
+(The sharpness here is measured over the whole mouth mask; step 3's 0.73-0.80 px is over the tight lips mask, which is softer.)
+
+- **Cross-driven, LipsChange is no better than the Stage 1 editor it starts from.** Sync-C and the correlations are within about two floors; the spread ratio is 0.035 lower (about 4 floors, but within the 0.031 by which the two Stage 1 seeds differ); its output follows the edited frame as much (0.28-0.29), although it has no mask.
+- **Self-driven it scores better**, but self-driven its input is the ground-truth frame, mouth included.
+- **It is softer** (0.79 against 0.62 px cross-driven) and its colour shift about 0.1 ΔE larger (5 floors).
+- **Why it cannot do better:** two thirds of its pseudo-pairs (`lipschange_trainer.py`, the S → S̃ direction) take the frozen Stage 1 editor's own cross-driven output as the target, made with the edited frame's own mask; only the other third (S̃ → S) has real targets. LipsChange learns to reproduce the Stage 1 editor's muted, partly leaked mouth. The muting has to be fixed in Stage 1.
+
+Outputs in `output/evaluation/ex02/lipschange_best/` and `lipschange_ema_best/`.
+
+### Re-picking the Stage 1 checkpoint
+
+The loss picks `*_best.pt`, and neither the loss nor the trainer's self-driven Sync-C sees the cross-driven muting. Each run kept six checkpoints; all were scored with EX-01's `stage1` on the hosts (jobs `ex02-stage1-candidates-seed42` on Trainer-1 and `ex02-stage1-candidates-seed43` on Trainer-2, commit `1b9f154`, `--amp --batch-size 4`, on the held-out clip pushed from the laptop with equal checksums, outputs kept on the hosts). Rescored there, each `*_best.pt` reproduces the laptop's numbers within the floors (seed 42 cross: Sync-C 4.28 against 4.24, spread 0.739 against 0.740; seed 43: 4.47 against 4.52, 0.712 against 0.709).
+
+| Checkpoint (epoch, seed 42 / 43) | Self Sync-C | Self opening | Cross Sync-C | Cross opening | Cross spread | Cross r | Cross ΔE inside |
+|---|---|---|---|---|---|---|---|
+| `best` (33 / 34) | 7.87 / 7.95 | 0.985 / 0.989 | 4.28 / 4.47 | 0.899 / 0.912 | 0.739 / 0.712 | 0.693 / 0.671 | 1.42 / 1.14 |
+| `best_sync` (17 / 14) | 7.95 / 8.04 | 0.982 / 0.931 | 4.50 / 4.67 | 0.890 / 0.870 | 0.735 / 0.669 | 0.705 / 0.665 | 1.48 / 1.71 |
+| `final` (100) | 7.76 / 7.82 | 0.989 / 0.983 | 3.75 / 3.93 | 0.919 / 0.907 | 0.725 / 0.700 | 0.644 / 0.671 | 0.97 / 1.00 |
+| `ema_best` (24 / 26) | 7.97 / 7.89 | 0.983 / 0.977 | 4.28 / 4.50 | 0.908 / 0.905 | 0.750 / 0.713 | 0.687 / 0.686 | 1.25 / 1.23 |
+| `ema_best_sync` (17 / about 31) | 7.91 / 7.91 | 0.979 / 0.977 | 4.20 / 4.52 | 0.908 / 0.900 | 0.717 / 0.721 | 0.678 / 0.688 | 1.40 / 1.19 |
+| `ema_latest_epoch099` (100) | 7.81 / 7.77 | 0.989 / 0.984 | 3.69 / 3.93 | 0.918 / 0.906 | 0.725 / 0.697 | 0.645 / 0.669 | 0.97 / 1.01 |
+
+- **No kept checkpoint escapes the muting:** the cross-driven spread ratio is 0.67-0.75 in all twelve.
+- **The last epoch is about 0.5 Sync-C below the loss pick cross-driven** (5 floors, both seeds), and its opening correlation is lower for seed 42: training past the validation minimum costs cross-driven sync ([EX-17](../EX-17-train-as-long-as-the-paper/README.md)).
+- The Sync-C picks are slightly more in sync cross-driven (+0.2), within seed noise, and seed 43's is the least open, with the largest colour shift.
+
+### Step 4: the mask's outline tells the mouth
+
+Asked by Oliver (2026-12-08): does the editor take the mouth from the mask's shape? The mask is the convex hull of the edited frame's own mouth, chin and jaw landmarks, dilated about 20 px, so its outline follows that frame's mouth. Two checks, both on seed 42's `*_best.pt`:
+
+- **Single frames, by eye** (a side conversation; its notes are not in the repository): with the same frame, reference and z_lips, swapping only the mask moves the output's mouth toward what the mask's outline implies, both ways. The mask alone, read at 32×32 by ridge regression, predicts a held-out frame's `jawOpen` with R² 0.70.
+- **The whole clip, cross-driven, four masks** (a scratch script reusing the harness's scoring):
+
+| Mask | r with the driver | r with the edited frame | Opening ratio | Spread ratio | Sync-C | LMD | ΔE inside |
+|---|---|---|---|---|---|---|---|
+| The edited frame's (training's) | 0.69 | 0.27 | 0.90 | 0.74 | 4.27 | 3.23 | 1.42 |
+| The driver frame's | 0.92 | 0.02 | 0.93 | 0.90 | 5.63 | 2.52 | 1.48 |
+| The union of both | 0.84 | 0.22 | 0.95 | 0.74 | 4.85 | 2.82 | 1.62 |
+| One fixed region (the union over the clip) | 0.52 | −0.06 | 0.73 | 0.65 | 4.82 | 3.72 | 4.45 |
+
+With the driver's mask the output stops following the edited frame (0.27 → 0.02), follows the driver at 0.92, and its range grows from 0.74 to 0.90; the driver's mask leaves none of the edited frame's lips visible. So the mask's outline carries most of what the editor takes from the edited frame. It is not all of the muting: with the driver's mask the range is still about 10% short and Sync-C 2.7 below the truth's. The fixed region removes the following entirely, but a model trained on landmark masks renders smaller, off-colour mouths in a hole larger than any it saw. The driver's mask is not available at inference (Stage 2 gives z_lips, not a frame), so the fix is a mask that does not depend on the frame's mouth, trained with: [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md).
+
+Video: `output/evaluation/ex02/mask_diag_seed42/side_by_side.mp4` (driver | edited frame | the output under the edited frame's mask, the driver's, the fixed one; the driver's audio).
+
+**Decided (Oliver, 2026-12-08): retrain Stage 1 with the fixed mask tonight**, seeds 42 and 43, one on each trainer (EX-22).
+
 ### Stage 2's data
 
 On the protocol split, Stage 2 gets 42 training sequences and about 86 chunks of 2 s from `obama_bench_train` (about 3 minutes of speech), and `obama_bench_test` 5. A Stage 2 trained on that little may look muted for want of data, not because of its design. DA-01 left it to this ticket whether to add the weekly addresses (DATASET.md §1, the use-case run).
@@ -178,7 +242,13 @@ The dropped frames are those without a detected face. `prepare_character` took 5
 
 Scaled to the 310 training addresses (about 15 h of video): about 15 h on one L40S and about 117 GB, which only Trainer-1 has room for (471 GB free; Trainer-2 has 104 GB and not the addresses). Every offset is measured before any face is extracted, so an address whose offset cannot be trusted stops the job within its first hours, not at the end.
 
-Run `addr-train` on Trainer-1, from 11:20 UTC, commit `cbb6a53`: the same steps for all 310 training addresses, as the character `obama_addr_train`.
+Run `addr-train` on Trainer-1, from 11:20 UTC, commit `cbb6a53`: the same steps for all 310 training addresses, as the character `obama_addr_train`. It exited 1 while measuring the offsets, at the 41st address: `021911_WeeklyAddress`'s windows disagree (12 of its 18 confident windows at −1, the others at 0 to +3: 72% within ±1, under the 80% DA-02 requires).
+
+So the offsets are measured first, on their own, to find every untrusted address before the preparation starts. Run `addr-offsets` on Trainer-1 from 12:43 UTC, commit `c83860a` (an inline script calling `CharacterDataPipeline.measure_av_offset` in 4 worker processes, one JSON record per address): 57 addresses by 14:40 UTC, when it was stopped for the checkpoint scoring above. About 2 minutes an address with 4 workers on one GPU, far slower than the pilot's 45 s inside `prepare_character`; all 310 would take about 10 h. Of the first 55: offsets −4 (1), −3 (5), −2 (16), −1 (29), 0 (2), and one untrusted, `021911_WeeklyAddress`.
+
+**Decided (Oliver, 2026-12-08): leave out every address whose offset cannot be trusted.** A guessed offset is what DA-02 exists to prevent: a wrong one teaches Stage 2 mouths early or late. At the rate so far, about 6 of the 310 (2%).
+
+The pass continues as run `addr-offsets-2` (Trainer-1, from 15:18 UTC, commit `95dac0a`) with DA-02's committed `measure_av_offsets`, which takes the same measurement and record format and skips the 57 addresses already recorded. It pauses tonight for EX-22's run on Trainer-1 and resumes after. Then `prepare_character --av-offsets-dir` prepares the trusted addresses with these offsets, recorded as measured, without measuring them again.
 
 ### Before Stage 2
 
