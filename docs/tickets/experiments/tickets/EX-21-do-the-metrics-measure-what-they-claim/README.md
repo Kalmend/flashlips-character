@@ -223,21 +223,43 @@ JPEG of the whole crop: blocks at quality 30 and 15, and the opening unchanged, 
 
 The mouth held for n frames: each still looks natural, because the freeze changes timing, not appearance; only Sync-C and the opening correlation see it.
 
+### Seeing the changes
+
+The figures show three frames per change. To watch and hear every version against the clip:
+
+```
+python -m flash_lips.scripts.evaluation validity-preview --out-dir output/evaluation/ex21
+```
+
+It writes `output/evaluation/ex21/preview/index.html` (gitignored), a page a browser opens from the disk. The versions are made again with the run's own `apply_change`, and the page is written only if they are the versions the run scored: the contact frames of every change to the frames must equal the crops in `arrays.npz` bit for bit, and the realised amounts (the colour shift on the pixels, the delay in samples, the replaced fraction) must equal `matrix.json`'s. The page also lists whether each source the versions are made with still hashes as the run recorded it. The audio changes have no stored copy, so for them the page rests on the realised amounts and the unchanged sources.
+
+For each version the page has:
+
+- a video of the clip, the version and their difference (×4, with the edge of the mouth mask, outside which only JPEG may change anything), the whole crop above and the lower face enlarged below, with the version's audio. Switching level keeps the time, so a delay or a replacement can be heard against the clip at the same moment;
+- a strip that scrolls with the video: the clip's and the version's spectrograms, the audio level per frame and the lip gap per frame (for the warp, moved as the warp moves the pixels; for the freeze, held), with a tick per frame;
+- the run's numbers for the version beside the clip's, the change, the noise floor and what the ticket expects of that metric under that change;
+- the three contact frames as lossless PNG, with wipe and flicker against the clip, and FAN's and MediaPipe's landmarks as the run read them; for the warp, also the clean frame's landmarks moved with the pixels, where a landmarker that followed the pixels exactly would put them.
+
+Against the run above (2026-12-08): all 36 versions passed. The 25 changes to the frames have contact frames identical to the scored ones, the 16 recorded realised amounts came out equal, and every source hashed as the run recorded it. 31 videos (the clip and the 30 changed versions), 250 MB in all, took 13 minutes on this laptop's CPU (no model is loaded). A version can be opened directly as `index.html#<name>`, e.g. `#delay_8`.
+
 ### Tests
 
 `scripts/tests/test_validity.py`: 36 tests, synthetic inputs, no download. Each change: the colour shift gives the intended ΔE on the pixels and nothing outside the mask (and the seam metric reads it inside only); the delay moves samples by k × 640; the replacement takes whole 1-s blocks, nested; the warp leaves every pixel outside its region unchanged at every factor, scales rows about the mouth centre, keeps their order and refuses a fold; `warp_points` moves points with the pixels and the geometric opening ratio of a warp is its factor; blur and freeze stay in the mask and feather in; JPEG loses more at lower quality; the dither moves each value by at most one level. The matrix logic: the bootstrap blocks, infinite values, the Reader's summaries reproduce the harness and its check catches a mismatch, the cache, the offset's floor of one frame, and the criteria and verdicts on ideal and on deliberately broken readings.
 
 The whole suite: 640 passed, 28 skipped (2026-12-08, after the final run).
 
+`scripts/tests/test_validity_preview.py`: 14 tests of the preview. A version made as the run made it passes the checks, and one pixel off in a contact frame, a realised amount unlike the run's, or an identity level that changes the clip each raise; a changed source is named; the warp scales the lip gap by its factor and the freeze holds it; the audio level and spectrogram of known signals; the difference panel, the layout, the MP4 (every frame and the audio) and the page's JSON (non-finite numbers as null).
+
 ### Files
 
 - `scripts/evaluation/perturbations.py` (new): the changes, and `warp_points`.
 - `scripts/evaluation/validity.py` (new): the runner, the bootstrap, the noise floor, the criteria, the verdicts and the summary.
 - `scripts/evaluation/validity_figures.py` (new): the figures.
-- `scripts/evaluation/cli.py`: the `validity` and `validity-figures` commands.
+- `scripts/evaluation/validity_preview.py` and `validity_preview.html` (new): the page that shows every version, checked against the run.
+- `scripts/evaluation/cli.py`: the `validity`, `validity-figures` and `validity-preview` commands.
 - `scripts/evaluation/config.py`: `VALIDITY_CONFIG` (levels, tolerances, bootstrap) and `MEDIAPIPE_MOUTH_CONFIG`.
 - `scripts/evaluation/landmarks.py`: `MediaPipeLandmarks`, with preprocessing's options.
 - `scripts/evaluation/metrics.py`: `mediapipe_mouth_opening`; `image_quality_per_frame` (`image_quality` is its mean).
 - `scripts/evaluation/syncnet/scorer.py`: `window_distances`, the per-window values `score_crops` summarises (same numbers).
 - `scripts/preprocessing/extract_blendshapes.py`: `face_landmarker_model_path` and `face_landmarker_options` taken out of the extraction so the harness uses the same model and options (same behaviour).
-- `scripts/tests/test_validity.py` (new); `requirements.txt`: matplotlib, for the figures.
+- `scripts/tests/test_validity.py` and `test_validity_preview.py` (new); `requirements.txt`: matplotlib, for the figures.

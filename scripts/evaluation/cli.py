@@ -263,6 +263,12 @@ def cmd_validity_figures(args) -> Dict[str, object]:
     return {"figures": [str(p) for p in draw_all(report, arrays, args.figures_dir)]}
 
 
+def cmd_validity_preview(args) -> Dict[str, object]:
+    from .validity_preview import build_preview
+
+    return build_preview(args.out_dir, args.preview_dir, args.changes)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -340,6 +346,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--figures-dir", type=Path, required=True)
     p.set_defaults(run=cmd_validity_figures)
 
+    p = sub.add_parser("validity-preview",
+                       help="EX-21: every scored version beside the clip, as videos with audio and lossless stills "
+                            "on one page, each checked against the run first")
+    p.add_argument("--out-dir", type=Path, required=True, help="The validity run's --out-dir")
+    p.add_argument("--preview-dir", type=Path, help="Where the page goes (default: <out-dir>/preview)")
+    p.add_argument("--changes", nargs="+", help="Only these changes, e.g. warp delay (default: all)")
+    p.set_defaults(run=cmd_validity_preview)
+
     p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")
     p.add_argument("--clip", type=Path, required=True)
     p.add_argument("--audio", type=Path)
@@ -355,7 +369,7 @@ def main(argv=None) -> None:
     if args.command == "stage1" and args.checkpoint_dir is None and args.editor is None:
         raise SystemExit("stage1 needs --checkpoint-dir, or --editor and --encoder")
     report = args.run(args)
-    if args.command in ("export", "validity", "validity-figures"):
+    if args.command in ("export", "validity", "validity-figures", "validity-preview"):
         print(json.dumps(report, indent=2))
         return
     _finish(report, args.out)

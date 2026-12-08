@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EX-21: the changes, shown</title>
+<style>
+:root {
+  --bg: #16181b; --panel: #1f2226; --line: #33373d; --text: #e6e6e6; --muted: #9aa0a6;
+  --clip: #9aa0a6; --version: #5b9cf5; --fan: #f28e2b; --mp: #c678dd; --expected: #ffffff;
+  --gap: 12px; --radius: 6px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button, select { background: #2a2e33; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: #555b63; }
+button[aria-pressed="true"] { background: #2f4a6e; border-color: var(--version); }
+label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.proof ul { margin: 6px 0 0; padding-left: 18px; }
+.proof li.changed::marker { content: "! "; }
+.stage { display: flex; flex-direction: column; gap: 6px; }
+.labels { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; text-align: center; font-weight: 600; }
+.labels span:nth-child(2) { color: var(--version); }
+video { width: 100%; background: #000; border-radius: 4px; display: block; }
+.transport { justify-content: space-between; }
+#strip { width: 100%; height: 300px; display: block; background: #111315; border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+tr.move td:first-child { font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); }
+.card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card canvas { width: 100%; display: block; border-radius: 4px; background: #000; cursor: col-resize; }
+.card .numbers { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.key { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 4px; }
+kbd { background: #2a2e33; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="row" style="justify-content: space-between;">
+    <h1>EX-21: the changes, shown</h1>
+    <span class="muted" id="runline"></span>
+  </header>
+
+  <section class="panel proof" id="proof"></section>
+
+  <section class="panel">
+    <div class="row" id="change-buttons" role="group" aria-label="Change"></div>
+    <div class="row" id="level-buttons" role="group" aria-label="Level" style="margin-top: 8px;"></div>
+  </section>
+
+  <section class="panel stage">
+    <div class="labels"><span>Clip</span><span id="version-label"></span><span id="diff-label"></span></div>
+    <video id="video" preload="auto" playsinline></video>
+    <div class="row transport">
+      <div class="row">
+        <button id="play" title="Play or pause (space)">Play</button>
+        <button id="prev" title="Previous frame (←)">◀ frame</button>
+        <button id="next" title="Next frame (→)">frame ▶</button>
+        <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select></label>
+        <label><input type="checkbox" id="loop" checked> Loop</label>
+      </div>
+      <span id="clock" class="muted"></span>
+    </div>
+    <p class="muted" id="stage-note"></p>
+    <canvas id="strip"></canvas>
+    <p class="muted" id="strip-note"></p>
+  </section>
+
+  <section class="panel">
+    <h2 id="measured-title">What the run measured on this version</h2>
+    <p class="muted" id="realised"></p>
+    <p class="muted" id="checks" style="margin-top: 4px;"></p>
+    <div style="overflow-x: auto; margin-top: 10px;"><table id="measured"></table></div>
+  </section>
+
+  <section class="panel" id="stills-panel">
+    <h2>Contact frames, lossless</h2>
+    <p class="muted" id="stills-note"></p>
+    <div class="row" style="margin: 10px 0;">
+      <div class="row" role="group" aria-label="Show" id="modes"></div>
+      <label><input type="checkbox" id="zoom" checked> Lower face only</label>
+      <label><input type="checkbox" id="show-fan" checked><span class="key" style="background: var(--fan)"></span>FAN</label>
+      <label><input type="checkbox" id="show-mp" checked><span class="key" style="background: var(--mp)"></span>MediaPipe</label>
+      <label id="expected-toggle"><input type="checkbox" id="show-expected" checked><span class="key" style="background: var(--expected)"></span>Where the warp moved the clean landmarks</label>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <p class="muted">Keys: <kbd>space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> one frame, <kbd>↑</kbd> <kbd>↓</kbd> the level, <kbd>1</kbd>–<kbd>7</kbd> the change. Switching keeps the time, so a level and the clip can be compared at the same moment.</p>
+</main>
+
+<script type="application/json" id="manifest">__MANIFEST__</script>
+<script>
+"use strict";
+const M = JSON.parse(document.getElementById("manifest").textContent);
+const FPS = M.run.fps, N = M.run.frames, S = M.settings;
+const $ = (id) => document.getElementById(id);
+const video = $("video"), strip = $("strip");
+const css = getComputedStyle(document.documentElement);
+const color = (name) => css.getPropertyValue(name).trim();
+
+const state = { ci: 0, li: 0, mode: "wipe", wipe: 0.5, flickerOn: false };
+const images = new Map();
+function image(src) {
+  if (!images.has(src)) {
+    const img = new Image();
+    img.onload = () => { drawStrip(); drawStills(); };
+    img.src = src;
+    images.set(src, img);
+  }
+  return images.get(src);
+}
+
+// --------------------------------------------------------------- labels
+function levelText(change, level) {
+  const v = level.level;
+  const text = {
+    warp: () => `opening ×${v}`,
+    colour: () => `ΔE ${v}`,
+    delay: () => `${v} frame${v === 1 ? "" : "s"} late (${v * 1000 / FPS} ms)`,
+    replace: () => `${Math.round(v * 100)}% replaced`,
+    blur: () => `σ ${v} px`,
+    jpeg: () => `quality ${v}`,
+    freeze: () => v === 1 ? "every frame" : `every ${v}th frame held`,
+  }[change.key];
+  return (text ? text() : `${v} ${change.unit}`) + (level.identity ? " (= clip)" : "");
+}
+const fmt = (x, d = 3) => (x === null || x === undefined) ? "—" : Number(x).toFixed(d);
+const current = () => M.changes[state.ci].levels[state.li];
+const change = () => M.changes[state.ci];
+
+// --------------------------------------------------------------- proof
+function renderProof() {
+  const r = M.run;
+  $("runline").textContent = `run of ${r.started}, commit ${r.commit.slice(0, 7)}${r.code_uncommitted ? " (evaluation code uncommitted then; the hashes below are what count)" : ""} · ${r.clip}, ${r.frames} frames`;
+  const versions = M.checked.length;
+  const frameChecks = M.checked.filter((c) => c.checks.some((t) => t.includes("contact frames identical"))).length;
+  const realised = M.checked.filter((c) => c.checks.some((t) => t.startsWith("realised"))).length;
+  const changed = M.sources.filter((s) => !s.same);
+  const items = [
+    `${frameChecks} versions change the frames: each one's contact frames, made again here, are identical to the ones the run scored (bit for bit).`,
+    `${realised} versions have realised amounts in the run (colour shift on the pixels, delay in samples, replaced fraction): all come out the same here.`,
+    `Changes to the audio have no stored copy; they rest on those amounts and on the sources below.`,
+  ];
+  const sources = M.sources.map((s) => `<li class="${s.same ? "" : "changed"}">${s.file}: ${s.same ? "same as when the run scored" : "<b>changed since the run</b>"}</li>`).join("");
+  $("proof").innerHTML = `<h2>Checked against the run before this page was written (${versions} versions)</h2><ul>${items.map((t) => `<li>${t}</li>`).join("")}</ul>
+    <p class="muted" style="margin-top: 8px;">The code that makes the versions${changed.length ? `: ${changed.length} file(s) changed since the run` : ", hashed as the run recorded it"}:</p><ul>${sources}</ul>
+    <p class="muted" style="margin-top: 6px;">Other speech for the replacement: ${M.run.other_speech}.</p>`;
+}
+
+// --------------------------------------------------------------- controls
+function renderControls() {
+  $("change-buttons").innerHTML = "";
+  M.changes.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.textContent = `${i + 1} ${c.label}`;
+    b.setAttribute("aria-pressed", String(i === state.ci));
+    b.onclick = () => select(i, defaultLevel(i));
+    $("change-buttons").appendChild(b);
+  });
+  $("level-buttons").innerHTML = "";
+  change().levels.forEach((l, i) => {
+    const b = document.createElement("button");
+    b.textContent = levelText(change(), l);
+    b.setAttribute("aria-pressed", String(i === state.li));
+    b.onclick = () => select(state.ci, i);
+    $("level-buttons").appendChild(b);
+  });
+  const c = change(), v = current();
+  $("version-label").textContent = `${c.label}: ${levelText(c, v)}`;
+  $("diff-label").textContent = `Difference ×${S.diff_gain}`;
+  $("stage-note").textContent = c.on_frames
+    ? `Right: each pixel's largest channel difference ×${S.diff_gain}; blue: the edge of the mouth mask, outside which the warp, colour, blur and freeze may not change anything (JPEG changes the whole crop). Below: the lower face enlarged. Sound: the clip's audio.`
+    : `The frames are the clip's (the difference is black); the sound is the version's audio. Switch to "(= clip)" at the same moment to hear the difference.`;
+}
+function defaultLevel(ci) {
+  const levels = M.changes[ci].levels;
+  const i = levels.findIndex((l) => !l.identity);
+  return i < 0 ? 0 : i;
+}
+function select(ci, li) {
+  const t = video.currentTime || 0, playing = !video.paused;
+  state.ci = ci; state.li = li;
+  const src = current().video;
+  if (video.getAttribute("src") !== src) {
+    video.setAttribute("src", src);
+    video.addEventListener("loadedmetadata", () => {
+      video.currentTime = Math.min(t, video.duration - 0.5 / FPS);
+      if (playing) video.play();
+    }, { once: true });
+  }
+  history.replaceState(null, "", `#${current().name}`);
+  renderControls(); renderMeasured(); renderStills(); drawStrip();
+}
+function fromHash() {
+  const name = decodeURIComponent(location.hash.slice(1));
+  for (let ci = 0; ci < M.changes.length; ci++) {
+    const li = M.changes[ci].levels.findIndex((l) => l.name === name);
+    if (li >= 0) return [ci, li];
+  }
+  return [0, defaultLevel(0)];
+}
+
+// --------------------------------------------------------------- transport
+const frameNow = () => Math.max(0, Math.min(N - 1, Math.floor(video.currentTime * FPS + 1e-4)));
+function seekFrame(f) { video.pause(); video.currentTime = (Math.max(0, Math.min(N - 1, f)) + 0.5) / FPS; }
+$("play").onclick = () => video.paused ? video.play() : video.pause();
+$("prev").onclick = () => seekFrame(frameNow() - 1);
+$("next").onclick = () => seekFrame(frameNow() + 1);
+$("speed").onchange = (e) => { video.playbackRate = Number(e.target.value); };
+$("loop").onchange = (e) => { video.loop = e.target.checked; };
+video.loop = true;
+video.addEventListener("play", () => { $("play").textContent = "Pause"; });
+video.addEventListener("pause", () => { $("play").textContent = "Play"; });
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  const levels = change().levels.length;
+  if (e.key === " ") { e.preventDefault(); $("play").click(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); seekFrame(frameNow() - 1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); seekFrame(frameNow() + 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); select(state.ci, Math.max(0, state.li - 1)); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); select(state.ci, Math.min(levels - 1, state.li + 1)); }
+  else if (/^[1-9]$/.test(e.key) && Number(e.key) <= M.changes.length) select(Number(e.key) - 1, defaultLevel(Number(e.key) - 1));
+});
+
+// --------------------------------------------------------------- strip
+function drawStrip() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = strip.clientWidth, H = strip.clientHeight;
+  if (strip.width !== Math.round(W * dpr)) { strip.width = Math.round(W * dpr); strip.height = Math.round(H * dpr); }
+  const ctx = strip.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const c = change(), v = current();
+  const t = video.currentTime || 0, half = S.half_window_s, t0 = t - half, t1 = t + half;
+  const left = 150, right = 10, plotW = W - left - right;
+  const x = (time) => left + (time - t0) / (t1 - t0) * plotW;
+  const rows = [
+    { kind: "spec", label: "Clip audio", src: M.clip.spectrogram, h: 58 },
+    { kind: "spec", label: c.on_frames || v.identity ? "Version audio (= clip)" : "Version audio", src: v.spectrogram || M.clip.spectrogram, h: 58, replaced: v.replaced },
+    { kind: "line", label: "Audio level, dB", h: 62, unit: "dB", series: [[M.clip.level, color("--clip")], ...(v.level_db ? [[v.level_db, color("--version")]] : [])], lo: S.level_floor_db, hi: 0 },
+    { kind: "line", label: "Lip gap, px", h: 62, unit: "px", series: [[M.clip.gap, color("--clip")], ...(v.gap ? [[v.gap, color("--version")]] : [])] },
+  ];
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  let y = 6;
+  for (const row of rows) {
+    ctx.fillStyle = color("--muted");
+    ctx.fillText(row.label, 8, y + row.h / 2);
+    if (row.kind === "spec") {
+      const img = image(row.src);
+      if (img.complete && img.naturalWidth) {
+        const cps = S.spectrogram_columns_per_s;
+        const sx0 = Math.max(0, t0 * cps), sx1 = Math.min(img.naturalWidth, t1 * cps);
+        if (sx1 > sx0) ctx.drawImage(img, sx0, 0, sx1 - sx0, img.naturalHeight, x(sx0 / cps), y, x(sx1 / cps) - x(sx0 / cps), row.h);
+      }
+      if (row.replaced) {
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        for (let f = Math.max(0, Math.floor(t0 * FPS)); f < Math.min(N, Math.ceil(t1 * FPS)); f++) {
+          if (row.replaced[f]) ctx.fillRect(x(f / FPS), y + row.h - 4, x((f + 1) / FPS) - x(f / FPS) + 0.5, 4);
+        }
+        ctx.fillStyle = color("--muted");
+        ctx.fillText("white bar: replaced", 8, y + row.h / 2 + 15);
+      }
+    } else {
+      let lo = row.lo, hi = row.hi;
+      if (lo === undefined) {
+        const all = row.series.flatMap(([s]) => s);
+        lo = Math.min(0, ...all); hi = Math.max(...all) * 1.08 + 0.5;
+      }
+      ctx.strokeStyle = color("--line"); ctx.lineWidth = 1;
+      ctx.strokeRect(left, y, plotW, row.h);
+      ctx.fillStyle = color("--muted");
+      ctx.fillText(`${Math.round(hi)}`, left - 28, y + 7);
+      ctx.fillText(`${Math.round(lo)}`, left - 28, y + row.h - 7);
+      const yy = (val) => y + row.h - (val - lo) / (hi - lo) * row.h;
+      ctx.save(); ctx.beginPath(); ctx.rect(left, y, plotW, row.h); ctx.clip();
+      for (const [series, stroke] of row.series) {
+        ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.beginPath();
+        const f0 = Math.max(0, Math.floor(t0 * FPS) - 1), f1 = Math.min(N - 1, Math.ceil(t1 * FPS) + 1);
+        for (let f = f0; f <= f1; f++) {
+          const px = x((f + 0.5) / FPS), py = yy(series[f]);
+          f === f0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    y += row.h + 8;
+  }
+  // time axis: a tick every frame, a label every half second
+  ctx.strokeStyle = color("--line"); ctx.fillStyle = color("--muted");
+  for (let f = Math.max(0, Math.floor(t0 * FPS)); f <= Math.min(N, Math.ceil(t1 * FPS)); f++) {
+    const px = x(f / FPS), major = f % (FPS / 2) === 0;
+    ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y + (major ? 7 : 3)); ctx.stroke();
+    if (major) ctx.fillText(`${(f / FPS).toFixed(1)} s`, px - 12, y + 16);
+  }
+  // playhead: the frame on screen
+  const fx = x((frameNow() + 0.5) / FPS);
+  ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(fx, 2); ctx.lineTo(fx, y); ctx.stroke();
+  $("clock").textContent = `frame ${frameNow()} (0–${N - 1}) · ${(video.currentTime || 0).toFixed(2)} s`;
+  $("strip-note").innerHTML = `${2 * half} s around the playhead (white line). Grey: the clip; <span style="color: var(--version)">blue</span>: the version, where it differs. Lip gap: the gap between the inner edges of the lips' centres, from the clip's InsightFace landmarks${c.key === "warp" ? ", moved as the warp moves the pixels" : c.key === "freeze" ? ", held as the freeze holds the mouth" : ""}. A tick per frame (${1000 / FPS} ms).`;
+}
+let lastTime = -1;
+(function loop() {
+  if (video.currentTime !== lastTime) { lastTime = video.currentTime; drawStrip(); }
+  requestAnimationFrame(loop);
+})();
+window.addEventListener("resize", () => { drawStrip(); renderStills(); });
+
+// --------------------------------------------------------------- measured
+const REALISED = {
+  geometric_opening_ratio: ["Geometric opening ratio (FAN's clean points moved with the pixels)", 3],
+  geometric_mp_opening_ratio: ["Geometric opening ratio (MediaPipe's clean points moved with the pixels)", 3],
+  mediapipe_opening_ratio: ["MediaPipe reads an opening ratio of", 3],
+  delta_e_of_mean: ["ΔE76 of the mean colour change in the mask", 2],
+  mean_pixel_delta_e: ["mean ΔE76 per pixel", 2],
+  samples: ["delay in samples at 16 kHz", 0],
+  fraction_of_frames: ["fraction of frames replaced", 3],
+};
+function renderMeasured() {
+  const c = change(), v = current();
+  const parts = Object.entries(v.realised || {}).filter(([k]) => REALISED[k]).map(([k, val]) => `${REALISED[k][0]}: ${fmt(val, REALISED[k][1])}`);
+  $("realised").textContent = parts.length ? `Realised: ${parts.join(" · ")}.` : "";
+  $("checks").textContent = `Checked against the run: ${v.checks.join("; ")}.`;
+  const rows = M.metrics.map((m) => {
+    const val = v.values[m.key], delta = v.delta[m.key], floor = M.floors[m.key], role = v.roles[m.key];
+    const clipVal = (val !== null && delta !== null && val !== undefined && delta !== undefined) ? val - delta : null;
+    const infinite = (x) => x === null && m.key.startsWith("psnr");
+    const show = (x) => infinite(x) ? "∞ (identical)" : fmt(x);
+    const beyond = delta !== null && delta !== undefined && floor !== undefined && Math.abs(delta) > floor;
+    const expect = role === "move" ? "should move" : role === "flat" ? (beyond ? "should stay within its floor: moved beyond it" : "should stay within its floor") : "";
+    return `<tr class="${role}"><td>${m.label}</td><td>${show(clipVal)}</td><td>${show(val)}</td><td>${delta === null ? "—" : (delta > 0 ? "+" : "") + fmt(delta)}</td><td>${fmt(floor)}</td><td>${expect}</td></tr>`;
+  }).join("");
+  $("measured").innerHTML = `<thead><tr><th>Metric</th><th>Clip</th><th>This version</th><th>Change</th><th>Noise floor</th><th>Expected</th></tr></thead><tbody>${rows}</tbody>`;
+  $("measured-title").textContent = `What the run measured: ${c.label}, ${levelText(c, v)}`;
+}
+
+// --------------------------------------------------------------- stills
+const MODES = [["wipe", "Wipe"], ["flicker", "Flicker"], ["clip", "Clip"], ["version", "Version"]];
+function renderModes() {
+  $("modes").innerHTML = "";
+  for (const [key, text] of MODES) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.setAttribute("aria-pressed", String(state.mode === key));
+    b.onclick = () => { state.mode = key; renderModes(); drawStills(); };
+    $("modes").appendChild(b);
+  }
+}
+let cards = [];
+function renderStills() {
+  const c = change(), v = current();
+  $("stills-panel").style.display = c.on_frames ? "" : "none";
+  if (!c.on_frames) return;
+  $("expected-toggle").style.display = c.key === "warp" ? "" : "none";
+  $("stills-note").textContent = `The frames at the 5th, 50th and 95th percentile of the clip's FAN opening, as PNG. Wipe: move the pointer across a frame (clip left, version right). Landmarks: as FAN and MediaPipe read them in the run${c.key === "warp" ? "; white: the clean frame's landmarks moved as the warp moves the pixels, where a landmarker that followed the pixels exactly would put them" : ""}.`;
+  $("cards").innerHTML = "";
+  cards = v.stills.map((still, i) => {
+    const clipStill = M.clip.stills[i];
+    const el = document.createElement("div");
+    el.className = "card";
+    const canvas = document.createElement("canvas");
+    const numbers = document.createElement("div");
+    numbers.className = "numbers";
+    const ratio = (a, b) => b ? ` (×${(a / b).toFixed(2)})` : "";
+    const o = still.opening, co = clipStill.opening;
+    let html = `<b>Frame ${still.frame}</b>, ${still.label}<br>Opening, FAN: ${fmt(co.fan)} → ${fmt(o.fan)}${ratio(o.fan, co.fan)}<br>Opening, MediaPipe: ${fmt(co.mediapipe)} → ${fmt(o.mediapipe)}${ratio(o.mediapipe, co.mediapipe)}`;
+    if (still.expected) html += `<br>Geometric: FAN ${fmt(still.expected.opening.fan)}${ratio(still.expected.opening.fan, co.fan)}, MediaPipe ${fmt(still.expected.opening.mediapipe)}${ratio(still.expected.opening.mediapipe, co.mediapipe)}`;
+    numbers.innerHTML = html;
+    el.append(canvas, numbers);
+    $("cards").appendChild(el);
+    canvas.addEventListener("pointermove", (e) => {
+      const r = canvas.getBoundingClientRect();
+      state.wipe = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      if (state.mode === "wipe") drawStills();
+    });
+    return { canvas, still, clipStill, clipImg: image(clipStill.image), verImg: image(still.image) };
+  });
+  drawStills();
+}
+function drawLandmarks(ctx, lm, map, opts) {
+  if (!lm) return;
+  const dot = (p, r, fill, stroke) => { const [px, py] = map(p); ctx.beginPath(); ctx.arc(px, py, r, 0, 2 * Math.PI); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); } };
+  const poly = (pts, stroke, dash) => { ctx.setLineDash(dash || []); ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.beginPath(); pts.forEach((p, i) => { const [px, py] = map(p); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); };
+  if (opts.fan) { poly(lm.fan.slice(0, 12), opts.fanColor, opts.dash); poly(lm.fan.slice(12), opts.fanColor, opts.dash); }
+  if (opts.mp) lm.mp.forEach((p) => opts.ring ? dot(p, 3.5, null, opts.mpColor) : dot(p, 2.5, opts.mpColor, "#000"));
+}
+function drawStills() {
+  const c = change();
+  if (!c.on_frames) return;
+  const zoom = $("zoom").checked, showFan = $("show-fan").checked, showMp = $("show-mp").checked;
+  const showExpected = c.key === "warp" && $("show-expected").checked;
+  const [r0, r1] = S.contact_rows, [c0, c1] = S.contact_columns;
+  const src = zoom ? { x: c0, y: r0, w: c1 - c0, h: r1 - r0 } : { x: 0, y: 0, w: S.crop, h: S.crop };
+  const dpr = window.devicePixelRatio || 1;
+  for (const card of cards) {
+    const { canvas, still, clipStill, clipImg, verImg } = card;
+    const W = canvas.clientWidth, H = W * src.h / src.w;
+    canvas.style.height = `${H}px`;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = !zoom;
+    const scale = W / src.w;
+    const map = ([px, py]) => [(px - src.x) * scale, (py - src.y) * scale];
+    const side = (img, lmSets, clipX0, clipX1) => {
+      if (!img.complete || !img.naturalWidth) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(clipX0, 0, clipX1 - clipX0, H); ctx.clip();
+      ctx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, W, H);
+      for (const [lm, opts] of lmSets) drawLandmarks(ctx, lm, map, opts);
+      ctx.restore();
+    };
+    const base = { fan: showFan, mp: showMp, fanColor: color("--fan"), mpColor: color("--mp") };
+    const clipSets = [[clipStill, base]];
+    const verSets = [[still, base]];
+    if (showExpected && still.expected) verSets.push([still.expected, { fan: true, mp: true, fanColor: color("--expected"), mpColor: color("--expected"), dash: [4, 3], ring: true }]);
+    const showVersion = state.mode === "version" || (state.mode === "flicker" && state.flickerOn);
+    if (state.mode === "wipe") {
+      const split = state.wipe * W;
+      side(clipImg, clipSets, 0, split);
+      side(verImg, verSets, split, W);
+      ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(split, 0); ctx.lineTo(split, H); ctx.stroke();
+      ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(4, 4, 34, 16); ctx.fillRect(W - 58, 4, 54, 16);
+      ctx.fillStyle = "#fff"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+      ctx.fillText("clip", 9, 12); ctx.fillText("version", W - 53, 12);
+    } else {
+      side(showVersion ? verImg : clipImg, showVersion ? verSets : clipSets, 0, W);
+      ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(4, 4, 54, 16);
+      ctx.fillStyle = "#fff"; ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "middle";
+      ctx.fillText(showVersion ? "version" : "clip", 9, 12);
+    }
+  }
+}
+["zoom", "show-fan", "show-mp", "show-expected"].forEach((id) => { $(id).onchange = drawStills; });
+setInterval(() => { if (state.mode === "flicker") { state.flickerOn = !state.flickerOn; drawStills(); } }, 600);
+
+renderProof();
+renderModes();
+select(...fromHash());
+window.addEventListener("hashchange", () => select(...fromHash()));
+</script>
+</body>
+</html>
