@@ -23,6 +23,9 @@ Usage:
     print(models.editor_type)   # "lipschange" or "stage1"
     models.visual_editor.eval()
     models.lips_encoder.eval()
+
+    # Two given files instead of the best of a directory
+    models = load_models(Path("visual_editor_best.pt"), Path("lips_encoder_best.pt"))
 """
 
 import logging
@@ -53,6 +56,26 @@ class CharacterModels:
     encoder_path: Path
 
 
+def editor_type_of(path: Path) -> str:
+    """"lipschange" or "stage1": the kind of a visual editor checkpoint, from its file name
+    as the trainers write it (lipschange_*.pt or visual_editor_*.pt). The kind decides the
+    editor's input: a LipsChange editor takes the whole frame, a Stage 1 editor the frame
+    with its mouth mask zeroed.
+
+    Raises:
+        ValueError: the name is neither.
+    """
+    name = Path(path).name
+    if name.startswith("lipschange_"):
+        return "lipschange"
+    if name.startswith("visual_editor_"):
+        return "stage1"
+    raise ValueError(
+        f"{path}: a visual editor checkpoint is named lipschange_*.pt (LipsChange) or "
+        "visual_editor_*.pt (Stage 1); the name tells which input the editor takes"
+    )
+
+
 def pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
     """Return (path, editor_type) for the best available visual editor checkpoint, in
     the priority order of the module docstring.
@@ -61,24 +84,21 @@ def pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
         FileNotFoundError: no visual editor checkpoint in checkpoint_dir.
     """
     candidates = [
-        ("lipschange_ema_best.pt",         "lipschange"),
-        ("lipschange_best.pt",             "lipschange"),
-        ("visual_editor_ema_best.pt",      "stage1"),
-        ("visual_editor_best.pt",          "stage1"),
+        "lipschange_ema_best.pt",
+        "lipschange_best.pt",
+        "visual_editor_ema_best.pt",
+        "visual_editor_best.pt",
     ]
-    for filename, editor_type in candidates:
+    for filename in candidates:
         p = checkpoint_dir / filename
         if p.exists():
-            return p, editor_type
+            return p, editor_type_of(p)
 
     # Fall back to latest epoch checkpoint
-    lc_latest = sorted(checkpoint_dir.glob("lipschange_latest_epoch*.pt"))
-    if lc_latest:
-        return lc_latest[-1], "lipschange"
-
-    ve_latest = sorted(checkpoint_dir.glob("visual_editor_latest_epoch*.pt"))
-    if ve_latest:
-        return ve_latest[-1], "stage1"
+    for pattern in ("lipschange_latest_epoch*.pt", "visual_editor_latest_epoch*.pt"):
+        latest = sorted(checkpoint_dir.glob(pattern))
+        if latest:
+            return latest[-1], editor_type_of(latest[-1])
 
     raise FileNotFoundError(
         f"No visual editor checkpoint found in {checkpoint_dir}.\n"
@@ -125,27 +145,46 @@ def load_character_models(
     Raises:
         FileNotFoundError: If no suitable checkpoint is found.
     """
+    checkpoint_dir = Path(checkpoint_dir)
+    ve_path, _ = pick_visual_editor(checkpoint_dir)
+    return load_models(ve_path, _pick_lips_encoder(checkpoint_dir), device=device)
+
+
+def load_models(
+    editor_path: Path,
+    encoder_path: Path,
+    device: Optional[torch.device] = None,
+) -> CharacterModels:
+    """Load a given visual editor and lips encoder checkpoint, without their optimizer state.
+
+    Args:
+        editor_path:   lipschange_*.pt or visual_editor_*.pt (editor_type_of).
+        encoder_path:  A lips encoder checkpoint trained with that editor.
+        device:        Target device. Auto-detects CUDA if None.
+
+    Returns:
+        CharacterModels with both models in eval mode on the target device.
+
+    Raises:
+        ValueError: editor_path is not named as an editor checkpoint.
+    """
     from .flashlips_encoder import load_flashlips_encoder
     from .visual_editor import load_checkpoint as _load_ve_checkpoint
 
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    checkpoint_dir = Path(checkpoint_dir)
-
-    ve_path, editor_type = pick_visual_editor(checkpoint_dir)
-    le_path = _pick_lips_encoder(checkpoint_dir)
+    ve_path, le_path = Path(editor_path), Path(encoder_path)
+    editor_type = editor_type_of(ve_path)
 
     logger.info(f"Visual editor  ({editor_type}): {ve_path.name}")
     encoder_weights = "EMA" if "_ema_" in le_path.name else "live"
     logger.info(f"Lips encoder:  {le_path.name} ({encoder_weights} weights)")
 
-    ve_ckpt = _load_ve_checkpoint(ve_path, device=device, load_optimizer=False)
-    visual_editor = ve_ckpt.model
+    visual_editor = _load_ve_checkpoint(ve_path, device=device, load_optimizer=False).model
     visual_editor.eval()
 
-    le_ckpt = load_flashlips_encoder(le_path, device=device)
-    lips_encoder = le_ckpt.model
+    lips_encoder = load_flashlips_encoder(le_path, device=device, load_optimizer=False).model
     lips_encoder.eval()
 
     return CharacterModels(

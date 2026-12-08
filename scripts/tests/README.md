@@ -104,9 +104,9 @@ These are not pytest tests — they load real trained checkpoints and produce vi
 ---
 
 ### `manual_test_runner_stage1.py`
-Interactive Stage 1 quality checker. Loads a trained `VisualEditor` checkpoint for a named character and runs a structured set of checks: self-reconstruction quality, z_lips influence on output, mask coverage, identity preservation, and inference speed. Saves image grids to `test_output/`.
+Interactive Stage 1 quality checker. Edits a character's frames with a trained visual editor and lips encoder, with the inputs of training: the frame with its mouth mask zeroed, a reference from the trained character's reference pool (never the frame itself), and z_lips of a driving frame. Checks self-reconstruction, mouth transfer to the frames with the most different mouth shapes, seams and identity by eye, and the self-reconstruction PSNR around the lips (EX-01's `psnr_mouth`).
 
-**Run:** `python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name <character_name>`  
+**Run:** `python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name <clip_character> --references <trained_character> --checkpoint <checkpoint_dir>` (the best checkpoints, EMA first), or `--editor <file> --encoder <file>` for two given files. `--device cpu` when the GPU is busy.  
 **Output:** `flash_lips/output/tests/manual_test_runner_stage1/<character_name>/`
 
 ---

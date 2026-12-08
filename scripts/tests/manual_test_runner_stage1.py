@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """
-Interactive Manual Testing Runner for C1-3 Visual Editor (Stage 1).
+Interactive manual checks of a trained Stage 1 visual editor.
 
-Guides the tester through all manual checks with automated data gathering
-and interactive visual verification of reconstruction quality.
+The editor gets the inputs it is trained on: the frame being edited with its mouth mask
+zeroed (the whole frame for a LipsChange editor), a reference drawn from the trained
+character's reference pool, and z_lips from the lips encoder on a driving frame's
+blendshapes and mouth crop. The reference is never the frame being edited, so the mouth
+of an output can only come from z_lips.
 
 Usage:
-    python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name character_name
-    python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name character_name --checkpoint path/to/checkpoint
-    
-By default, looks for checkpoints in flash_lips/checkpoints/{character_name}/
-Priority: best > latest > final
+    # The best checkpoints of a directory (character_loader's priority: EMA first)
+    python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name obama_bench_test \\
+        --references obama_bench_train --checkpoint output/ec2/<host>/<run>/output/obama_bench_train
+
+    # Two given checkpoint files
+    python -m flash_lips.scripts.tests.manual_test_runner_stage1 --name obama_bench_test \\
+        --references obama_bench_train --editor <dir>/visual_editor_best.pt --encoder <dir>/lips_encoder_best.pt
+
+--name is the character whose frames are edited (a held-out clip, or the trained
+character); --references is the trained character, whose reference pool supplies the
+references. The checkpoint directory defaults to checkpoints/<references>.
 """
 
 import argparse
@@ -19,7 +28,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -32,6 +41,63 @@ try:
     HAS_CV2 = True
 except ImportError:
     HAS_CV2 = False
+
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.evaluation.metrics import crop_boxes, mouth_boxes, psnr
+
+# The self-reconstruction PSNR the editor should reach in the box around the lips
+MOUTH_PSNR_TARGET_DB = 25.0
+# Outputs for different z_lips whose mean absolute difference stays below this are taken
+# as identical: the editor ignores z_lips
+IDENTICAL_OUTPUT_DIFF = 1e-4
+
+
+def select_diverse_mouths(landmarks: np.ndarray, candidates: Sequence[int], n: int,
+                          seed: int) -> List[int]:
+    """n of the candidate frames whose mouth shapes differ most (farthest-point sampling).
+
+    A shape is the frame's InsightFace mouth points, centred on their mean and scaled to
+    unit norm, so where the mouth sits and how large it is do not count.
+
+    Args:
+        landmarks: (N, 106, 2) InsightFace landmarks of the character's frames.
+        candidates: frame indices to choose from.
+        seed: draws the first frame.
+
+    Raises:
+        ValueError: fewer than n candidates.
+    """
+    candidates = np.asarray(candidates)
+    if len(candidates) < n:
+        raise ValueError(f"{n} mouth shapes requested from {len(candidates)} candidate frames")
+    mouth = landmarks[:, PIPELINE_CONFIG.MOUTH_ALL_START:PIPELINE_CONFIG.MOUTH_ALL_END, :].astype(np.float64)
+    mouth = mouth - mouth.mean(axis=1, keepdims=True)
+    mouth = mouth.reshape(len(mouth), -1)
+    norms = np.linalg.norm(mouth, axis=1, keepdims=True)
+    mouth = mouth / np.where(norms > 0, norms, 1.0)
+
+    shapes = mouth[candidates]
+    first = int(np.random.RandomState(seed).randint(len(candidates)))
+    selected = [int(candidates[first])]
+    nearest = np.linalg.norm(shapes - shapes[first], axis=1)
+    while len(selected) < n:
+        k = int(np.argmax(nearest))
+        selected.append(int(candidates[k]))
+        nearest = np.minimum(nearest, np.linalg.norm(shapes - shapes[k], axis=1))
+    return selected
+
+
+def mouth_psnr(output: np.ndarray, target: np.ndarray, lips_mask: np.ndarray) -> float:
+    """PSNR in dB of an RGB uint8 frame against its target in the box around the target's
+    lips: EX-01's psnr_mouth for one frame.
+
+    Args:
+        output, target: (H, W, 3) RGB uint8.
+        lips_mask: (H, W) the target's lips mask (MaskGenerator.create_lips_mask).
+    """
+    box = mouth_boxes(lips_mask[None])
+    out_crop, tgt_crop = crop_boxes(output[None], box)[0], crop_boxes(target[None], box)[0]
+    return float(psnr(out_crop[None], tgt_crop[None])[0])
 
 
 @dataclass
@@ -51,188 +117,237 @@ class TestReport:
     timestamp: str
     checkpoint_path: Optional[str] = None
     results: List[TestResult] = field(default_factory=list)
-    
+
     @property
     def passed_count(self) -> int:
         return sum(1 for r in self.results if r.passed and not r.skipped)
-    
+
     @property
     def failed_count(self) -> int:
         return sum(1 for r in self.results if not r.passed and not r.skipped)
-    
+
     @property
     def skipped_count(self) -> int:
         return sum(1 for r in self.results if r.skipped)
-    
+
     @property
     def all_passed(self) -> bool:
         return self.failed_count == 0
 
 
+def _label(panel: np.ndarray, text: str) -> np.ndarray:
+    panel = panel.copy()
+    cv2.putText(panel, text, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+    return panel
+
+
 class Stage1ManualTestRunner:
-    """Interactive manual test runner for Visual Editor."""
-    
+    """Interactive manual test runner for the Stage 1 visual editor."""
+
     def __init__(
         self,
         character_name: str,
-        checkpoint_path: Optional[str] = None,
+        references_name: str,
+        checkpoint_dir: Optional[Path] = None,
+        editor_path: Optional[Path] = None,
+        encoder_path: Optional[Path] = None,
         enable_visual: bool = True,
-        n_samples: int = 10
+        n_samples: int = 10,
+        n_transfers: int = 8,
+        device: Optional[str] = None,
     ):
         self.character_name = character_name
-        self.checkpoint_path = checkpoint_path
         self.enable_visual = enable_visual and HAS_CV2
         self.n_samples = n_samples
-        
+        self.n_transfers = n_transfers
+
         self.data_path = _ROOT / "data/characters" / character_name
+        self.references_path = _ROOT / "data/characters" / references_name
         self.output_path = _ROOT / "output/tests/manual_test_runner_stage1" / character_name
         self.output_path.mkdir(parents=True, exist_ok=True)
-        
-        self.report = TestReport(
-            character_name=character_name,
-            timestamp=datetime.now().isoformat(),
-            checkpoint_path=str(checkpoint_path) if checkpoint_path else None
-        )
-        
-        # Check data exists
+
         if not self.data_path.exists():
             print(f"\n[ERROR] Character data not found: {self.data_path}")
             print("Run the data preparation pipeline first:")
             print(f"  python -m flash_lips.scripts.preprocessing.prepare_character --video VIDEO --name {character_name}")
             sys.exit(1)
-        
-        # Load models and mask generator
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self._load_models()
-        self._load_mask_generator()
-    
-    def _load_mask_generator(self):
-        """Load mask generator with landmarks."""
-        print(f"\n[INFO] Loading mask generator...")
-        
-        try:
-            from flash_lips.scripts.training.mask_generator import MaskGenerator
-            
-            # Load landmarks if available
-            landmarks_path = self.data_path / "landmarks" / "landmarks.npy"
-            if landmarks_path.exists():
-                landmarks = np.load(landmarks_path)
-                print(f"  [OK] Loaded landmarks: {landmarks.shape}")
-            else:
-                landmarks = None
-                print(f"  [WARN] No landmarks found, will use ellipse fallback")
-            
-            self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
-            
-            # Load blendshapes for FlashLipsEncoder (MediaPipe ARKit 52-coefficient inputs)
-            blendshapes_path = self.data_path / "landmarks" / "blendshapes.npy"
-            if not blendshapes_path.exists():
-                print(f"  [ERROR] Blendshapes not found: {blendshapes_path}")
-                print(f"  Run: python -m flash_lips.scripts.preprocessing.extract_blendshapes --name <character>")
-                sys.exit(1)
-            self._blendshapes = np.load(blendshapes_path)
-            print(f"  [OK] Loaded blendshapes: {self._blendshapes.shape}")
-            
-        except Exception as e:
-            print(f"\n[ERROR] Failed to load mask generator: {e}")
-            sys.exit(1)
-    
-    def _load_models(self):
-        """Load Visual Editor and Lips Encoder models."""
+
+        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        self._load_models(checkpoint_dir, editor_path, encoder_path)
+        self.report = TestReport(
+            character_name=character_name,
+            timestamp=datetime.now().isoformat(),
+            checkpoint_path=f"{self.editor_path} + {self.encoder_path}",
+        )
+        self._load_character()
+        self._load_references()
+
+    def _load_models(self, checkpoint_dir: Optional[Path], editor_path: Optional[Path],
+                     encoder_path: Optional[Path]):
+        """Load the visual editor and lips encoder: two given files, or the best of a directory."""
         print(f"\n[INFO] Loading models on {self.device}...")
+        from flash_lips.scripts.models.character_loader import load_character_models, load_models
 
         try:
-            from flash_lips.scripts.models.character_loader import load_character_models
-
-            checkpoint_path = Path(self.checkpoint_path)
-            checkpoint_dir = checkpoint_path if checkpoint_path.is_dir() else checkpoint_path.parent
-
-            models = load_character_models(checkpoint_dir, device=self.device)
-
-            self.visual_editor = models.visual_editor
-            self.lips_encoder = models.lips_encoder
-            self.editor_type = models.editor_type
-
-            tag = f"[{models.editor_type}]"
-            print(f"  {tag} Visual Editor: {models.editor_path.name}")
-            print(f"  Lips Encoder:    {models.encoder_path.name}")
-            print("  [OK] Models loaded successfully")
-
-        except FileNotFoundError as e:
+            if editor_path is not None:
+                models = load_models(editor_path, encoder_path, device=self.device)
+            else:
+                models = load_character_models(checkpoint_dir, device=self.device)
+        except (FileNotFoundError, ValueError) as e:
             print(f"\n[ERROR] {e}")
             sys.exit(1)
-        except ImportError as e:
-            print(f"\n[ERROR] Failed to import models: {e}")
-            print("Ensure diffusers is installed: pip install diffusers")
+
+        self.visual_editor = models.visual_editor
+        self.lips_encoder = models.lips_encoder
+        self.editor_type = models.editor_type
+        self.editor_path, self.encoder_path = models.editor_path, models.encoder_path
+        print(f"  [{models.editor_type}] Visual Editor: {models.editor_path}")
+        print(f"  Lips Encoder:    {models.encoder_path}")
+        print("  [OK] Models loaded successfully")
+
+    def _load_character(self):
+        """The edited character's frames, landmarks (for the masks) and blendshapes."""
+        from flash_lips.scripts.training.mask_generator import MaskGenerator
+
+        self.frames = sorted((self.data_path / "frames").glob("*.png"))
+        if not self.frames:
+            print(f"\n[ERROR] No frames in {self.data_path / 'frames'}")
             sys.exit(1)
-        except Exception as e:
-            print(f"\n[ERROR] Failed to load models: {e}")
+
+        landmarks_path = self.data_path / "landmarks" / "landmarks.npy"
+        blendshapes_path = self.data_path / "landmarks" / "blendshapes.npy"
+        for path, fix in ((landmarks_path, "prepare_character"), (blendshapes_path, "extract_blendshapes")):
+            if not path.exists():
+                print(f"\n[ERROR] Not found: {path}")
+                print(f"  Run: python -m flash_lips.scripts.preprocessing.{fix} --name {self.character_name}")
+                sys.exit(1)
+        self.landmarks = np.load(landmarks_path)
+        self.blendshapes = np.load(blendshapes_path)
+        self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self.landmarks)
+        print(f"  [OK] {len(self.frames)} frames, landmarks {self.landmarks.shape}, "
+              f"blendshapes {self.blendshapes.shape}")
+
+    def _load_references(self):
+        """The trained character's reference pool, and one reference per frame drawn as the
+        evaluation harness draws them."""
+        from flash_lips.scripts.evaluation.stage1 import reference_choice, reference_pool
+
+        try:
+            self.reference_pool = reference_pool(self.references_path)
+        except FileNotFoundError as e:
+            print(f"\n[ERROR] {e}")
+            print("  --references names the trained character, whose reference pool the editor saw in training.")
             sys.exit(1)
-    
+        n_frames = int(self.frames[-1].stem) + 1
+        self.reference_index = reference_choice(n_frames, len(self.reference_pool))
+        print(f"  [OK] {len(self.reference_pool)} references from {self.references_path.name}")
+
+    # -------------------------------------------------------------------------
+    # Inputs and outputs
+    # -------------------------------------------------------------------------
+
+    def _frame(self, frame_path: Path) -> Tuple[np.ndarray, torch.Tensor]:
+        """(BGR uint8 for display, (1, 3, H, W) RGB tensor in [0, 1])."""
+        bgr = cv2.imread(str(frame_path))
+        return bgr, self._tensor(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+
+    def _tensor(self, rgb: np.ndarray) -> torch.Tensor:
+        return torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0).float().div(255.0).to(self.device)
+
+    def _reference(self, frame_idx: int) -> Tuple[np.ndarray, torch.Tensor]:
+        """The pool reference of a frame: (BGR uint8, tensor)."""
+        rgb = self.reference_pool[self.reference_index[frame_idx]]
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), self._tensor(rgb)
+
+    def _z_lips(self, frame_idx: int, image: torch.Tensor) -> torch.Tensor:
+        """z_lips of a frame: its blendshapes and the mouth crop its training mask boxes."""
+        blendshapes = torch.from_numpy(self.blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
+        mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
+        return self.lips_encoder(blendshapes, image, mask)
+
+    def _edit(self, target_idx: int, target: torch.Tensor, reference: torch.Tensor,
+              z_lips: torch.Tensor) -> torch.Tensor:
+        """The target frame edited to z_lips. A Stage 1 editor (R_phi) was trained on
+        mouth-masked frames, a LipsChange editor (L_theta) on whole frames."""
+        if self.editor_type == "lipschange":
+            editor_input = target
+        else:
+            mask = self.mask_generator.create_mouth_mask(target_idx).unsqueeze(0).to(self.device)
+            editor_input = target * (1 - mask)
+        return self.visual_editor(editor_input, reference, z_lips)
+
+    @staticmethod
+    def _rgb(output: torch.Tensor) -> np.ndarray:
+        return (output.clamp(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy() * 255).round().astype(np.uint8)
+
+    def _show(self, title: str, images: List[np.ndarray]):
+        print("\n  Press any key to advance, ESC to finish early\n")
+        for img in images:
+            cv2.imshow(title, img)
+            if cv2.waitKey(0) == 27:  # ESC
+                break
+        cv2.destroyAllWindows()
+
+    # -------------------------------------------------------------------------
+    # Run
+    # -------------------------------------------------------------------------
+
     def run_all_tests(self) -> TestReport:
         """Run all manual tests interactively."""
         self._print_header()
-        
-        # Section 1: Model Architecture
-        print("\n" + "="*60)
+
+        print("\n" + "=" * 60)
         print("SECTION 1: MODEL ARCHITECTURE VALIDATION")
-        print("="*60)
+        print("=" * 60)
         self._test_model_loaded()
         self._test_forward_pass()
-        
-        # Section 2: Self-Reconstruction Quality
-        print("\n" + "="*60)
+
+        print("\n" + "=" * 60)
         print("SECTION 2: SELF-RECONSTRUCTION QUALITY")
-        print("="*60)
+        print("=" * 60)
         self._test_self_reconstruction()
-        
-        # Section 3: Cross-Reconstruction
-        print("\n" + "="*60)
+
+        print("\n" + "=" * 60)
         print("SECTION 3: CROSS-RECONSTRUCTION (Mouth Transfer)")
-        print("="*60)
+        print("=" * 60)
         self._test_cross_reconstruction()
-        
-        # Section 4: Visual Artifacts
-        print("\n" + "="*60)
+
+        print("\n" + "=" * 60)
         print("SECTION 4: VISUAL ARTIFACT INSPECTION")
-        print("="*60)
+        print("=" * 60)
         self._test_mask_boundaries()
         self._test_identity_preservation()
-        
-        # Section 5: Quantitative Metrics
-        print("\n" + "="*60)
+
+        print("\n" + "=" * 60)
         print("SECTION 5: QUANTITATIVE METRICS")
-        print("="*60)
+        print("=" * 60)
         self._test_psnr_metrics()
-        
-        # Final Report
+
         self._print_report()
-        
         return self.report
-    
+
     def _print_header(self):
-        """Print test header."""
-        print("\n" + "="*60)
-        print("MANUAL TEST RUNNER - C1-3 Visual Editor (Stage 1)")
-        print("="*60)
-        print(f"Character: {self.character_name}")
-        print(f"Data path: {self.data_path}")
+        print("\n" + "=" * 60)
+        print("MANUAL TEST RUNNER - Stage 1 Visual Editor")
+        print("=" * 60)
+        print(f"Character:   {self.character_name}")
+        print(f"Data path:   {self.data_path}")
+        print(f"References:  {self.references_path}")
         print(f"Output path: {self.output_path}")
-        print(f"Device: {self.device}")
+        print(f"Device:      {self.device}")
         print(f"Visual tests: {'Enabled' if self.enable_visual else 'Disabled'}")
-        if self.checkpoint_path:
-            print(f"Checkpoint: {self.checkpoint_path}")
-        print("="*60)
-    
+        print(f"Editor:      {self.editor_path} ({self.editor_type})")
+        print(f"Encoder:     {self.encoder_path}")
+        print("=" * 60)
+
     def _add_result(self, result: TestResult):
-        """Add a test result to the report."""
         self.report.results.append(result)
-        status = "[PASS]" if result.passed else ("[SKIP]" if result.skipped else "[FAIL]")
+        status = "[SKIP]" if result.skipped else ("[PASS]" if result.passed else "[FAIL]")
         print(f"  {status}: {result.name}")
         if result.details:
             for line in result.details.split("\n"):
                 print(f"         {line}")
-    
+
     def _ask_pass_fail(self, prompt: str) -> Optional[bool]:
         """Ask user for pass/fail confirmation."""
         while True:
@@ -244,608 +359,232 @@ class Stage1ManualTestRunner:
             elif response in ('s', 'skip'):
                 return None
             print("  Please enter 'y' for pass, 'n' for fail, or 's' to skip")
-    
+
+    def _add_manual_result(self, name: str, question: str, details: str = ""):
+        answer = self._ask_pass_fail(question)
+        if answer is None:
+            self._add_result(TestResult(name=name, passed=True, skipped=True))
+        else:
+            self._add_result(TestResult(name=name, passed=answer, requires_manual=True, details=details))
+
+    def _skip_visual(self, name: str) -> bool:
+        if not self.enable_visual:
+            self._add_result(TestResult(name=name, passed=True, skipped=True, details="Visual tests disabled"))
+            return True
+        return False
+
     # -------------------------------------------------------------------------
     # Section 1: Model Architecture
     # -------------------------------------------------------------------------
-    
+
     def _test_model_loaded(self):
         """Verify models loaded successfully."""
         print("\n[Test] Model Loading...")
-        
         try:
             ve_params = self.visual_editor.get_param_summary()
             le_params = self.lips_encoder.get_param_summary()
-            
             details = f"Visual Editor: {ve_params['trainable']:,} trainable params\n"
             details += f"Lips Encoder: {le_params['total']:,} total params"
-            
-            self._add_result(TestResult(
-                name="Models loaded",
-                passed=True,
-                details=details
-            ))
+            self._add_result(TestResult(name="Models loaded", passed=True, details=details))
         except Exception as e:
-            self._add_result(TestResult(
-                name="Models loaded",
-                passed=False,
-                details=f"Error: {e}"
-            ))
-    
+            self._add_result(TestResult(name="Models loaded", passed=False, details=f"Error: {e}"))
+
     def _test_forward_pass(self):
         """Test basic forward pass."""
         print("\n[Test] Forward Pass...")
-        
         try:
             with torch.no_grad():
-                # Create dummy inputs
                 target_masked = torch.randn(1, 3, 256, 256, device=self.device)
                 reference = torch.randn(1, 3, 256, 256, device=self.device)
                 z_lips = torch.randn(1, self.visual_editor.z_lips_dim, device=self.device)
-                
-                # Forward pass
                 output = self.visual_editor(target_masked, reference, z_lips)
-                
-                # Verify output
                 assert output.shape == (1, 3, 256, 256), f"Unexpected shape: {output.shape}"
                 assert not torch.isnan(output).any(), "Output contains NaN"
                 assert not torch.isinf(output).any(), "Output contains Inf"
-                
                 self._add_result(TestResult(
                     name="Forward pass",
                     passed=True,
                     details=f"Output shape: {tuple(output.shape)}, range: [{output.min():.3f}, {output.max():.3f}]"
                 ))
         except Exception as e:
-            self._add_result(TestResult(
-                name="Forward pass",
-                passed=False,
-                details=f"Error: {e}"
-            ))
-    
+            self._add_result(TestResult(name="Forward pass", passed=False, details=f"Error: {e}"))
+
     # -------------------------------------------------------------------------
     # Section 2: Self-Reconstruction
     # -------------------------------------------------------------------------
-    
+
     def _test_self_reconstruction(self):
-        """Test self-reconstruction quality."""
+        """Each frame edited to its own z_lips, with a pool reference."""
         print("\n[Test] Self-Reconstruction Quality...")
-        
-        if not self.enable_visual:
-            self._add_result(TestResult(
-                name="Self-reconstruction",
-                passed=True,
-                skipped=True,
-                details="Visual tests disabled"
-            ))
+        if self._skip_visual("Self-reconstruction"):
             return
-        
-        # Load test frames
-        frames_dir = self.data_path / "frames"
-        frames = sorted(frames_dir.glob("*.png"))
-        
-        if len(frames) < self.n_samples:
-            self._add_result(TestResult(
-                name="Self-reconstruction",
-                passed=False,
-                details=f"Not enough frames ({len(frames)} < {self.n_samples})"
-            ))
+        if len(self.frames) < self.n_samples:
+            self._add_result(TestResult(name="Self-reconstruction", passed=False,
+                                        details=f"Not enough frames ({len(self.frames)} < {self.n_samples})"))
             return
-        
-        # Select random frames
-        np.random.seed(42)
-        sample_indices = np.random.choice(len(frames), size=self.n_samples, replace=False)
-        
+
+        sample = np.random.RandomState(42).choice(len(self.frames), size=self.n_samples, replace=False)
         print(f"\n  Processing {self.n_samples} frames for self-reconstruction...")
-        
         results = []
-        
         with torch.no_grad():
-            for idx in sample_indices:
-                frame_path = frames[idx]
+            for i in sample:
+                frame_path = self.frames[i]
                 frame_idx = int(frame_path.stem)
-                
-                # Load frame
-                img = cv2.imread(str(frame_path))
-                img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB) / 255.0
-                img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
-                
-                # Create mask using same method as training
-                mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
-
-                # Extract z_lips (mouth crop from the training mask)
-                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, img_tensor, mask)
-
-                # L_theta (lipschange) was trained on full unmasked frames;
-                # R_phi (stage1) was trained on mouth-masked frames.
-                editor_input = img_tensor if self.editor_type == "lipschange" else img_tensor * (1 - mask)
-
-                output = self.visual_editor(editor_input, img_tensor, z_lips)
-
-                # Convert back to numpy
-                output_np = output.cpu().squeeze(0).permute(1, 2, 0).numpy()
-                output_np = np.clip(output_np * 255, 0, 255).astype(np.uint8)
-                output_bgr = cv2.cvtColor(output_np, cv2.COLOR_RGB2BGR)
-                
-                # Create comparison image
-                comparison = np.hstack([img, output_bgr])
-                
-                # Add labels
-                cv2.putText(comparison, "Original", (10, 30), 
-                           cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
-                cv2.putText(comparison, "Reconstructed", (256 + 10, 30),
-                           cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
-                cv2.putText(comparison, f"Frame {frame_path.stem}", (10, 250),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
-                
+                bgr, image = self._frame(frame_path)
+                ref_bgr, reference = self._reference(frame_idx)
+                output = self._edit(frame_idx, image, reference, self._z_lips(frame_idx, image))
+                out_bgr = cv2.cvtColor(self._rgb(output), cv2.COLOR_RGB2BGR)
+                comparison = np.hstack([
+                    _label(bgr, f"Original {frame_path.stem}"),
+                    _label(ref_bgr, "Reference"),
+                    _label(out_bgr, "Reconstructed"),
+                ])
                 results.append(comparison)
-                
-                # Save individual result
-                output_path = self.output_path / f"self_recon_{frame_path.stem}.png"
-                cv2.imwrite(str(output_path), comparison)
-        
+                cv2.imwrite(str(self.output_path / f"self_recon_{frame_path.stem}.png"), comparison)
+
         print(f"  Saved {len(results)} comparison images to {self.output_path}")
-        print("\n  Displaying comparison images...")
-        print("  Check that:")
-        print("    - Mouth region closely matches original")
-        print("    - PSNR in mouth region > 25 dB (expected)")
-        print("    - No visible artifacts or color shifts")
-        print("\n  Press any key to advance, ESC to finish early\n")
-        
-        for i, img in enumerate(results):
-            cv2.imshow("Self-Reconstruction Check", img)
-            key = cv2.waitKey(0)
-            if key == 27:  # ESC
-                break
-        
-        cv2.destroyAllWindows()
-        
-        result = self._ask_pass_fail("Does the mouth region match the original closely?")
-        if result is None:
-            self._add_result(TestResult(name="Self-reconstruction", passed=True, skipped=True))
-        else:
-            self._add_result(TestResult(
-                name="Self-reconstruction",
-                passed=result,
-                requires_manual=True,
-                details=f"Reviewed {len(results)} frames"
-            ))
-    
+        print("\n  Check that:")
+        print("    - The mouth matches the original's, not the reference's")
+        print(f"    - It is as sharp as the original (Section 5 measures PSNR > {MOUTH_PSNR_TARGET_DB:g} dB)")
+        print("    - No visible artifacts or colour shifts")
+        self._show("Self-Reconstruction Check", results)
+        self._add_manual_result("Self-reconstruction", "Does the mouth region match the original closely?",
+                                f"Reviewed {len(results)} frames")
+
     # -------------------------------------------------------------------------
     # Section 3: Cross-Reconstruction
     # -------------------------------------------------------------------------
-    
-    def _test_cross_reconstruction(self):
-        """Test cross-reconstruction (mouth transfer)."""
-        print("\n[Test] Cross-Reconstruction (Mouth Transfer)...")
-        
-        if not self.enable_visual:
-            self._add_result(TestResult(
-                name="Cross-reconstruction",
-                passed=True,
-                skipped=True,
-                details="Visual tests disabled"
-            ))
-            return
-        
-        frames_dir = self.data_path / "frames"
-        frames = sorted(frames_dir.glob("*.png"))
-        
-        if len(frames) < 5:
-            self._add_result(TestResult(
-                name="Cross-reconstruction",
-                passed=False,
-                details="Not enough frames"
-            ))
-            return
-        
-        print("\n  Creating mouth transfer examples...")
-        print("  Selecting maximally different mouth shapes...")
-        
-        # Pick a reference frame
-        np.random.seed(123)
-        ref_idx = np.random.choice(len(frames))
-        ref_frame_path = frames[ref_idx]
-        
-        # Select 5 frames with maximally different mouth shapes
-        source_indices = self._select_diverse_mouth_shapes(
-             frames, 
-             ref_idx=ref_idx, 
-             n_samples=50
-        )
-        
-        results = []
-        
-        # DEBUG: Track outputs to detect if z_lips is being used
-        all_z_lips = []
-        all_outputs = []
-        
-        with torch.no_grad():
-            # Load reference
-            ref_img = cv2.imread(str(ref_frame_path))
-            ref_rgb = cv2.cvtColor(ref_img, cv2.COLOR_BGR2RGB) / 255.0
-            ref_tensor = torch.from_numpy(ref_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
-            
-            # Create mask for reference
-            ref_frame_idx = int(ref_frame_path.stem)
-            mask = self.mask_generator.create_mouth_mask(ref_frame_idx).unsqueeze(0).to(self.device)
-            # L_theta (lipschange) was trained on full unmasked frames;
-            # R_phi (stage1) was trained on mouth-masked frames.
-            ref_input = ref_tensor if self.editor_type == "lipschange" else ref_tensor * (1 - mask)
 
-            print(f"\n  DEBUG: Reference frame {ref_frame_idx}")
-            print(f"  DEBUG: Mask coverage: {mask.sum().item() / mask.numel() * 100:.1f}%")
-            
-            for src_idx in source_indices:
-                src_frame_path = frames[src_idx]
-                
-                # Load source frame for z_lips
-                src_img = cv2.imread(str(src_frame_path))
-                src_rgb = cv2.cvtColor(src_img, cv2.COLOR_BGR2RGB) / 255.0
-                src_tensor = torch.from_numpy(src_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
-                
-                # Extract z_lips from source
-                src_frame_idx = int(src_frame_path.stem)
-                bs_tensor = torch.from_numpy(self._blendshapes[src_frame_idx]).float().unsqueeze(0).to(self.device)
-                src_mask = self.mask_generator.create_mouth_mask(src_frame_idx).unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, src_tensor, src_mask)
-                all_z_lips.append(z_lips.clone())
-                
-                # DEBUG: Print z_lips stats
-                print(f"\n  DEBUG: Source frame {src_frame_path.stem}")
-                print(f"    z_lips mean: {z_lips.mean().item():.6f}, std: {z_lips.std().item():.6f}")
-                print(f"    z_lips min: {z_lips.min().item():.6f}, max: {z_lips.max().item():.6f}")
-                
-                output = self.visual_editor(ref_input, ref_tensor, z_lips)
-                all_outputs.append(output.clone())
-                
-                # Convert back
-                output_np = output.cpu().squeeze(0).permute(1, 2, 0).numpy()
-                output_np = np.clip(output_np * 255, 0, 255).astype(np.uint8)
-                output_bgr = cv2.cvtColor(output_np, cv2.COLOR_RGB2BGR)
-                
-                # Create comparison: reference | source | output
-                comparison = np.hstack([ref_img, src_img, output_bgr])
-                
-                cv2.putText(comparison, "Reference", (10, 30),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-                cv2.putText(comparison, "Mouth Source", (256 + 10, 30),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-                cv2.putText(comparison, "Result", (512 + 10, 30),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-                
+    def _test_cross_reconstruction(self):
+        """One frame edited to the z_lips of frames with the most different mouths."""
+        print("\n[Test] Cross-Reconstruction (Mouth Transfer)...")
+        if self._skip_visual("Cross-reconstruction"):
+            return
+        if len(self.frames) <= self.n_transfers:
+            self._add_result(TestResult(name="Cross-reconstruction", passed=False, details="Not enough frames"))
+            return
+
+        target_path = self.frames[np.random.RandomState(123).randint(len(self.frames))]
+        target_idx = int(target_path.stem)
+        candidates = [int(p.stem) for p in self.frames if int(p.stem) != target_idx]
+        sources = select_diverse_mouths(self.landmarks, candidates, self.n_transfers, seed=42)
+        print(f"\n  Target frame {target_path.stem}; {len(sources)} mouth sources of the most different shapes")
+
+        results, z_all, out_all = [], [], []
+        with torch.no_grad():
+            target_bgr, target = self._frame(target_path)
+            ref_bgr, reference = self._reference(target_idx)
+            frame_paths = {int(p.stem): p for p in self.frames}
+            for src_idx in sources:
+                src_path = frame_paths[src_idx]
+                src_bgr, src = self._frame(src_path)
+                z_lips = self._z_lips(src_idx, src)
+                output = self._edit(target_idx, target, reference, z_lips)
+                z_all.append(z_lips)
+                out_all.append(output)
+                out_bgr = cv2.cvtColor(self._rgb(output), cv2.COLOR_RGB2BGR)
+                comparison = np.hstack([
+                    _label(target_bgr, f"Target {target_path.stem}"),
+                    _label(ref_bgr, "Reference"),
+                    _label(src_bgr, f"Mouth source {src_path.stem}"),
+                    _label(out_bgr, "Result"),
+                ])
                 results.append(comparison)
-                
-                # Save
-                output_path = self.output_path / f"cross_recon_{src_frame_path.stem}.png"
-                cv2.imwrite(str(output_path), comparison)
-        
+                cv2.imwrite(str(self.output_path / f"cross_recon_{src_path.stem}.png"), comparison)
         print(f"  Saved {len(results)} cross-reconstruction examples to {self.output_path}")
-        
-        # DEBUG: Compare z_lips and outputs across different sources
-        print("\n" + "="*60)
-        print("  DEBUG: z_lips COMPARISON (should be DIFFERENT)")
-        print("="*60)
-        for i in range(len(all_z_lips)):
-            for j in range(i + 1, len(all_z_lips)):
-                diff = (all_z_lips[i] - all_z_lips[j]).abs().mean().item()
-                print(f"    z_lips[{i}] vs z_lips[{j}]: diff = {diff:.6f}")
-        
-        print("\n" + "="*60)
-        print("  DEBUG: OUTPUT COMPARISON (should be DIFFERENT if z_lips works)")
-        print("="*60)
-        for i in range(len(all_outputs)):
-            for j in range(i + 1, len(all_outputs)):
-                diff = (all_outputs[i] - all_outputs[j]).abs().mean().item()
-                max_diff = (all_outputs[i] - all_outputs[j]).abs().max().item()
-                print(f"    output[{i}] vs output[{j}]: mean_diff = {diff:.6f}, max_diff = {max_diff:.6f}")
-        
-        if len(all_outputs) >= 2:
-            total_output_diff = sum(
-                (all_outputs[i] - all_outputs[j]).abs().mean().item()
-                for i in range(len(all_outputs))
-                for j in range(i + 1, len(all_outputs))
-            )
-            if total_output_diff < 0.0001:
-                print("\n  [ERROR] ALL OUTPUTS ARE IDENTICAL! z_lips is being IGNORED!")
-                print("  This is a bug - even untrained models should produce different outputs.")
-                
-                # Trace through visual_editor internals to diagnose
-                print("\n  DEEP DEBUG: Tracing through VisualEditor components...")
-                z1, z2 = all_z_lips[0], all_z_lips[1]
-                
-                # z_lips is tiled spatially (no learned projection — paper §3.1.1)
-                latent_h, latent_w = 32, 32
-                z1_spatial = z1.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, latent_h, latent_w)
-                z2_spatial = z2.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, latent_h, latent_w)
-                spatial_diff = (z1_spatial - z2_spatial).abs().mean().item()
-                print(f"    z_lips tiled diff: {spatial_diff:.6f}")
-                
-                # Check full conditioning
-                z_masked = self.visual_editor.encode(ref_input)
-                z_ref = self.visual_editor.encode(ref_tensor)
-                z_ref_adapted = self.visual_editor.ref_proj(z_ref)
-                
-                cond1 = torch.cat([z_masked, z_ref_adapted, z1_spatial], dim=1)
-                cond2 = torch.cat([z_masked, z_ref_adapted, z2_spatial], dim=1)
-                cond_diff = (cond1 - cond2).abs().mean().item()
-                print(f"    conditioning diff: {cond_diff:.6f}")
-                
-                # Check UNet output
-                delta1 = self.visual_editor.unet(cond1)
-                delta2 = self.visual_editor.unet(cond2)
-                delta_diff = (delta1 - delta2).abs().mean().item()
-                print(f"    UNet delta_z diff: {delta_diff:.6f}")
-                
-                # Check final latent
-                z_out1 = z_masked + delta1
-                z_out2 = z_masked + delta2
-                latent_diff = (z_out1 - z_out2).abs().mean().item()
-                print(f"    Final latent diff: {latent_diff:.6f}")
-                
-                if spatial_diff < 0.0001:
-                    print("\n  [ROOT CAUSE] z_lips vectors are identical — encoder not producing different outputs!")
-                elif delta_diff < 0.0001:
-                    print("\n  [ROOT CAUSE] UNet ignores z_lips_spatial in conditioning!")
-                else:
-                    print("\n  [ROOT CAUSE] Difference exists but is lost in VAE decode?")
-            else:
-                print(f"\n  [OK] Outputs differ (total diff: {total_output_diff:.6f})")
-        
-        print("\n  Displaying results...")
-        print("  Check that:")
-        print("    - Result has reference's identity (eyes, nose, skin)")
-        print("    - Result has source's mouth shape")
-        print("    - No artifacts or inconsistencies")
-        print("\n  Press any key to advance, ESC to finish\n")
-        
-        for img in results:
-            cv2.imshow("Cross-Reconstruction Check", img)
-            key = cv2.waitKey(0)
-            if key == 27:
-                break
-        
-        cv2.destroyAllWindows()
-        
-        result = self._ask_pass_fail("Does mouth shape transfer correctly while preserving identity?")
-        if result is None:
-            self._add_result(TestResult(name="Cross-reconstruction", passed=True, skipped=True))
-        else:
+
+        pairs = [(i, j) for i in range(len(out_all)) for j in range(i + 1, len(out_all))]
+        z_diff = np.array([(z_all[i] - z_all[j]).abs().mean().item() for i, j in pairs])
+        out_diff = np.array([(out_all[i] - out_all[j]).abs().mean().item() for i, j in pairs])
+        print(f"  z_lips between sources:  mean |diff| {z_diff.mean():.4f} (min {z_diff.min():.4f})")
+        print(f"  Outputs between sources: mean |diff| {out_diff.mean():.4f} (min {out_diff.min():.4f})")
+        if out_diff.max() < IDENTICAL_OUTPUT_DIFF:
             self._add_result(TestResult(
-                name="Cross-reconstruction",
-                passed=result,
-                requires_manual=True,
-                details=f"Reviewed {len(results)} transfers"
+                name="Cross-reconstruction", passed=False,
+                details="All outputs are identical: the editor ignores z_lips",
             ))
-    
-    def _select_diverse_mouth_shapes(self, frames: List[Path], ref_idx: int, n_samples: int = 5) -> List[int]:
-        """Select frames with maximally different mouth shapes using landmarks.
-        
-        Uses iterative farthest point sampling on mouth landmark distances.
-        """
-        landmarks_path = self.data_path / "landmarks" / "landmarks.npy"
-        
-        if not landmarks_path.exists():
-            print("  [WARN] No landmarks found, falling back to random selection")
-            available_indices = [i for i in range(len(frames)) if i != ref_idx]
-            return list(np.random.choice(available_indices, size=min(n_samples, len(available_indices)), replace=False))
-        
-        landmarks = np.load(landmarks_path)
-        
-        # Extract mouth landmarks (indices 48-67 in 68-point model)
-        # Flatten (x,y) coordinates into a single vector per frame
-        mouth_landmarks = landmarks[:, 48:68, :].reshape(len(landmarks), -1)
-        
-        # Normalize by subtracting mean (center the mouth shape)
-        mouth_landmarks = mouth_landmarks - mouth_landmarks.mean(axis=1, keepdims=True)
-        
-        # Compute norms for normalization
-        norms = np.linalg.norm(mouth_landmarks, axis=1, keepdims=True)
-        norms = np.where(norms > 0, norms, 1.0)  # Avoid division by zero
-        mouth_landmarks = mouth_landmarks / norms
-        
-        # Create candidate pool (exclude reference)
-        candidates = [i for i in range(len(frames)) if i != ref_idx and i < len(landmarks)]
-        
-        if len(candidates) < n_samples:
-            print(f"  [WARN] Only {len(candidates)} candidates available")
-            return candidates
-        
-        # Iterative farthest point sampling
-        selected = []
-        
-        # Start with a random candidate
-        np.random.seed(42)
-        selected.append(np.random.choice(candidates))
-        
-        while len(selected) < n_samples:
-            # Compute minimum distance from each candidate to any selected frame
-            min_distances = []
-            for cand_idx in candidates:
-                if cand_idx in selected:
-                    min_distances.append(-1)  # Already selected
-                    continue
-                
-                # Distance to all selected frames
-                distances = [
-                    np.linalg.norm(mouth_landmarks[cand_idx] - mouth_landmarks[sel_idx])
-                    for sel_idx in selected
-                ]
-                min_distances.append(min(distances))
-            
-            # Select the candidate with maximum minimum distance
-            min_distances = np.array(min_distances)
-            valid_mask = min_distances >= 0
-            if not valid_mask.any():
-                break
-            
-            farthest_idx = candidates[np.argmax(min_distances)]
-            selected.append(farthest_idx)
-        
-        print(f"  Selected {len(selected)} diverse mouth shapes")
-        
-        # Debug: print diversity metrics
-        if len(selected) > 1:
-            pairwise_dists = []
-            for i in range(len(selected)):
-                for j in range(i + 1, len(selected)):
-                    dist = np.linalg.norm(mouth_landmarks[selected[i]] - mouth_landmarks[selected[j]])
-                    pairwise_dists.append(dist)
-            print(f"  Mouth shape diversity (mean pairwise distance): {np.mean(pairwise_dists):.4f}")
-        
-        return selected
-    
+            return
+
+        print("\n  Check that:")
+        print("    - The result has the target's face and the reference's identity (eyes, nose, skin)")
+        print("    - The result has the mouth source's mouth shape, as open as the source")
+        print("    - No artifacts or inconsistencies")
+        self._show("Cross-Reconstruction Check", results)
+        self._add_manual_result("Cross-reconstruction",
+                                "Does mouth shape transfer correctly while preserving identity?",
+                                f"Reviewed {len(results)} transfers")
+
     # -------------------------------------------------------------------------
     # Section 4: Visual Artifacts
     # -------------------------------------------------------------------------
-    
+
     def _test_mask_boundaries(self):
         """Check for mask boundary artifacts."""
         print("\n[Test] Mask Boundary Artifacts...")
-        
-        if not self.enable_visual:
-            self._add_result(TestResult(
-                name="Mask boundaries",
-                passed=True,
-                skipped=True,
-                details="Visual tests disabled"
-            ))
+        if self._skip_visual("Mask boundaries"):
             return
-        
-        result = self._ask_pass_fail(
-            "Review saved images in output folder. Are mask edges seamless (no visible seams/color shifts)?"
+        self._add_manual_result(
+            "Mask boundaries",
+            "Review saved images in output folder. Are mask edges seamless (no visible seams/color shifts)?",
+            f"Review images in {self.output_path}",
         )
-        
-        if result is None:
-            self._add_result(TestResult(name="Mask boundaries", passed=True, skipped=True))
-        else:
-            self._add_result(TestResult(
-                name="Mask boundaries",
-                passed=result,
-                requires_manual=True,
-                details=f"Review images in {self.output_path}"
-            ))
-    
+
     def _test_identity_preservation(self):
         """Check identity is preserved outside mouth region."""
         print("\n[Test] Identity Preservation...")
-        
-        if not self.enable_visual:
-            self._add_result(TestResult(
-                name="Identity preservation",
-                passed=True,
-                skipped=True,
-                details="Visual tests disabled"
-            ))
+        if self._skip_visual("Identity preservation"):
             return
-        
-        result = self._ask_pass_fail(
-            "In cross-reconstruction, does the non-mouth region match the reference identity?"
-        )
-        
-        if result is None:
-            self._add_result(TestResult(name="Identity preservation", passed=True, skipped=True))
-        else:
-            self._add_result(TestResult(
-                name="Identity preservation",
-                passed=result,
-                requires_manual=True
-            ))
-    
+        self._add_manual_result("Identity preservation",
+                                "In cross-reconstruction, does the non-mouth region match the target's?")
+
     # -------------------------------------------------------------------------
     # Section 5: Quantitative Metrics
     # -------------------------------------------------------------------------
-    
-    def _test_psnr_metrics(self):
-        """Compute PSNR metrics for self-reconstruction."""
-        print("\n[Test] PSNR Metrics...")
-        
-        frames_dir = self.data_path / "frames"
-        frames = sorted(frames_dir.glob("*.png"))
-        
-        if len(frames) < 20:
-            self._add_result(TestResult(
-                name="PSNR metrics",
-                passed=False,
-                details="Not enough frames"
-            ))
-            return
-        
-        # Sample frames
-        np.random.seed(456)
-        sample_indices = np.random.choice(len(frames), size=20, replace=False)
-        
-        psnr_values = []
-        
-        with torch.no_grad():
-            for idx in sample_indices:
-                frame_path = frames[idx]
-                frame_idx = int(frame_path.stem)
-                
-                # Load and process
-                img = cv2.imread(str(frame_path))
-                img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB) / 255.0
-                img_tensor = torch.from_numpy(img_rgb).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
-                
-                # Extract z_lips and reconstruct
-                bs_tensor = torch.from_numpy(self._blendshapes[frame_idx]).float().unsqueeze(0).to(self.device)
-                mask = self.mask_generator.create_mouth_mask(frame_idx).unsqueeze(0).to(self.device)
-                z_lips = self.lips_encoder(bs_tensor, img_tensor, mask)
-                img_masked = img_tensor * (1 - mask)
-                output = self.visual_editor(img_masked, img_tensor, z_lips)
 
-                # Compute PSNR in mouth region
-                mouth_orig = img_tensor[:, :, 160:200, 100:156]
-                mouth_recon = output[:, :, 160:200, 100:156]
-                
-                mse = torch.mean((mouth_orig - mouth_recon) ** 2).item()
-                if mse > 0:
-                    psnr = 10 * np.log10(1.0 / mse)
-                    psnr_values.append(psnr)
-        
-        if psnr_values:
-            avg_psnr = np.mean(psnr_values)
-            min_psnr = np.min(psnr_values)
-            max_psnr = np.max(psnr_values)
-            
-            details = f"Average PSNR: {avg_psnr:.2f} dB\n"
-            details += f"Range: [{min_psnr:.2f}, {max_psnr:.2f}] dB\n"
-            details += f"Target: > 25 dB"
-            
-            passed = avg_psnr > 25.0
-            
-            self._add_result(TestResult(
-                name="PSNR metrics",
-                passed=passed,
-                details=details
-            ))
-        else:
-            self._add_result(TestResult(
-                name="PSNR metrics",
-                passed=False,
-                details="Failed to compute PSNR"
-            ))
-    
+    def _test_psnr_metrics(self):
+        """Self-reconstruction PSNR in the box around the lips (EX-01's psnr_mouth) of 20 frames."""
+        print("\n[Test] PSNR Metrics...")
+        n = 20
+        if len(self.frames) < n:
+            self._add_result(TestResult(name="PSNR metrics", passed=False, details="Not enough frames"))
+            return
+
+        sample = np.random.RandomState(456).choice(len(self.frames), size=n, replace=False)
+        values = []
+        with torch.no_grad():
+            for i in sample:
+                frame_path = self.frames[i]
+                frame_idx = int(frame_path.stem)
+                bgr, image = self._frame(frame_path)
+                _, reference = self._reference(frame_idx)
+                output = self._edit(frame_idx, image, reference, self._z_lips(frame_idx, image))
+                lips = self.mask_generator.create_lips_mask(frame_idx)[0].numpy()
+                values.append(mouth_psnr(self._rgb(output), cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), lips))
+
+        values = np.array(values)
+        details = (f"Average PSNR around the lips: {values.mean():.2f} dB\n"
+                   f"Range: [{values.min():.2f}, {values.max():.2f}] dB\n"
+                   f"Target: > {MOUTH_PSNR_TARGET_DB:g} dB")
+        self._add_result(TestResult(name="PSNR metrics", passed=bool(values.mean() > MOUTH_PSNR_TARGET_DB),
+                                    details=details))
+
     # -------------------------------------------------------------------------
     # Report
     # -------------------------------------------------------------------------
-    
+
     def _print_report(self):
-        """Print final test report."""
-        print("\n" + "="*60)
+        """Print the final report and save it as JSON."""
+        print("\n" + "=" * 60)
         print("FINAL TEST REPORT")
-        print("="*60)
+        print("=" * 60)
         print(f"Character: {self.report.character_name}")
         print(f"Timestamp: {self.report.timestamp}")
-        if self.report.checkpoint_path:
-            print(f"Checkpoint: {self.report.checkpoint_path}")
-        print("-"*60)
+        print(f"Checkpoint: {self.report.checkpoint_path}")
+        print("-" * 60)
         print(f"Passed:  {self.report.passed_count}")
         print(f"Failed:  {self.report.failed_count}")
         print(f"Skipped: {self.report.skipped_count}")
-        print("-"*60)
-        
+        print("-" * 60)
         if self.report.all_passed:
             print("[OK] ALL TESTS PASSED")
         else:
@@ -853,29 +592,11 @@ class Stage1ManualTestRunner:
             for r in self.report.results:
                 if not r.passed and not r.skipped:
                     print(f"  - {r.name}")
-        
-        print("="*60)
-        
-        # Save report
-        report_path = self.output_path / "test_report.json"
-        
-        # Convert numpy types to native Python types for JSON serialization
-        def to_json_safe(obj):
-            """Convert numpy types to Python native types."""
-            if isinstance(obj, (np.bool_, bool)):
-                return bool(obj)
-            elif isinstance(obj, (np.integer, int)):
-                return int(obj)
-            elif isinstance(obj, (np.floating, float)):
-                return float(obj)
-            elif isinstance(obj, str):
-                return str(obj)
-            elif obj is None:
-                return None
-            return obj
-        
+        print("=" * 60)
+
         report_data = {
             "character_name": self.report.character_name,
+            "references": self.references_path.name,
             "timestamp": self.report.timestamp,
             "checkpoint_path": self.report.checkpoint_path,
             "passed": int(self.report.passed_count),
@@ -883,69 +604,64 @@ class Stage1ManualTestRunner:
             "skipped": int(self.report.skipped_count),
             "all_passed": bool(self.report.all_passed),
             "results": [
-                {
-                    "name": str(r.name),
-                    "passed": bool(r.passed),
-                    "skipped": bool(r.skipped),
-                    "details": str(r.details)
-                }
+                {"name": r.name, "passed": bool(r.passed), "skipped": bool(r.skipped), "details": r.details}
                 for r in self.report.results
-            ]
+            ],
         }
-        
+        report_path = self.output_path / "test_report.json"
         with open(report_path, 'w') as f:
             json.dump(report_data, f, indent=2)
-        
         print(f"\nReport saved to: {report_path}")
         print(f"Visual outputs saved to: {self.output_path}")
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Interactive manual testing for C1-3 Visual Editor (Stage 1)"
-    )
-    parser.add_argument(
-        "--name", "-n",
-        required=True,
-        help="Character name (must have processed data)"
-    )
-    parser.add_argument(
-        "--checkpoint", "-c",
-        help="Path to checkpoint file or directory (default: flash_lips/checkpoints/{character_name})"
-    )
-    parser.add_argument(
-        "--no-visual",
-        action="store_true",
-        help="Disable visual tests (skip image display)"
-    )
-    parser.add_argument(
-        "--n-samples",
-        type=int,
-        default=10,
-        help="Number of samples for self-reconstruction (default: 10)"
-    )
-    
+    parser = argparse.ArgumentParser(description="Interactive manual checks of a Stage 1 visual editor")
+    parser.add_argument("--name", "-n", required=True,
+                        help="Character whose frames are edited (a held-out clip, or the trained character)")
+    parser.add_argument("--references", "-r", required=True,
+                        help="The trained character: its reference pool supplies the references")
+    parser.add_argument("--checkpoint", "-c", type=Path,
+                        help="Checkpoint directory; its best checkpoints are used, EMA first "
+                             "(default: checkpoints/<references>)")
+    parser.add_argument("--editor", type=Path, help="A visual editor checkpoint file (with --encoder)")
+    parser.add_argument("--encoder", type=Path, help="A lips encoder checkpoint file (with --editor)")
+    parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
+    parser.add_argument("--no-visual", action="store_true", help="Disable visual tests (skip image display)")
+    parser.add_argument("--n-samples", type=int, default=10,
+                        help="Frames for self-reconstruction (default: %(default)s)")
+    parser.add_argument("--n-transfers", type=int, default=8,
+                        help="Mouth sources for cross-reconstruction (default: %(default)s)")
     args = parser.parse_args()
-    
+
+    if (args.editor is None) != (args.encoder is None):
+        parser.error("give both --editor and --encoder, or neither")
+    if args.editor is not None and args.checkpoint is not None:
+        parser.error("give --checkpoint or --editor/--encoder, not both")
+    if args.checkpoint is not None and not args.checkpoint.is_dir():
+        parser.error(f"--checkpoint must be a directory, got {args.checkpoint}; "
+                     "name single files with --editor and --encoder")
     if not HAS_CV2 and not args.no_visual:
         print("Warning: OpenCV not available. Visual tests will be skipped.")
         print("Install with: pip install opencv-python")
-    
-    # Auto-detect checkpoint directory if not provided
-    checkpoint_path = args.checkpoint
-    if checkpoint_path is None:
-        checkpoint_path = _ROOT / "checkpoints" / args.name
-        print(f"\n[INFO] No checkpoint specified, using default: {checkpoint_path}")
-    
+
+    checkpoint_dir = args.checkpoint
+    if args.editor is None and checkpoint_dir is None:
+        checkpoint_dir = _ROOT / "checkpoints" / args.references
+        print(f"\n[INFO] No checkpoint specified, using default: {checkpoint_dir}")
+
     runner = Stage1ManualTestRunner(
         character_name=args.name,
-        checkpoint_path=checkpoint_path,
+        references_name=args.references,
+        checkpoint_dir=checkpoint_dir,
+        editor_path=args.editor,
+        encoder_path=args.encoder,
         enable_visual=not args.no_visual,
-        n_samples=args.n_samples
+        n_samples=args.n_samples,
+        n_transfers=args.n_transfers,
+        device=args.device,
     )
-    
     report = runner.run_all_tests()
-    
     sys.exit(0 if report.all_passed else 1)
 
 
