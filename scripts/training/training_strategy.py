@@ -1,6 +1,13 @@
 """
 Training strategy for Stage 1 (Visual Editor + Lips Encoder).
 
+Strategies (create_strategy):
+    self_recon   self-reconstruction, the paper's (SelfReconStrategy, below)
+    mixed        self- and cross-reconstruction batches, a set share of them cross
+                 (MixedStrategy); cross-reconstruction (CrossReconStrategy) paints the
+                 mouth of z_lips' frame onto the reference
+    alternating  mixed at a share of one half: strict 1:1 alternation
+
 Self-reconstruction with optional reference mouth corruption (paper §3.1.1 + Appendix A.1):
     z_lips is extracted from blendshapes + mouth crop, then the visual editor
     reconstructs the masked frame. Loss compares against the original unmasked frame.
@@ -19,7 +26,9 @@ them: the same model gives the same validation loss on every pass.
 
 import logging
 import math
+import numbers
 from abc import ABC, abstractmethod
+from fractions import Fraction
 from typing import Dict, Optional
 
 import torch
@@ -349,7 +358,7 @@ class SelfReconStrategy(TrainingStrategy):
 
 class CrossReconStrategy(TrainingStrategy):
     """
-    Cross-reconstruction training (ADR-006).
+    Cross-reconstruction training.
 
     Extracts z_lips from gt_frame, then asks the Visual Editor to paint that
     mouth shape onto ref_frame. Loss is region-specific:
@@ -437,42 +446,74 @@ class CrossReconStrategy(TrainingStrategy):
         )
 
     def get_description(self) -> str:
-        return "Cross-reconstruction (ADR-006)"
+        return "Cross-reconstruction"
 
 
-class AlternatingStrategy(TrainingStrategy):
+class MixedStrategy(TrainingStrategy):
     """
-    Alternates self-reconstruction and cross-reconstruction 1:1 per batch (ADR-006).
+    Self-reconstruction and cross-reconstruction batches in a fixed proportion.
 
-    Schedule:
-      - Epochs 0..warmup_epochs-1: self-recon only (reconstruction quality first)
-      - Epoch warmup_epochs onward: strict 1:1 self/cross alternation
+    Each training batch is wholly one kind. With cross fraction p:
+      - Epochs 0..warmup_epochs-1: self-reconstruction only.
+      - From epoch warmup_epochs on, the batch at index k = batch_idx + epoch is
+        cross-reconstruction when floor((k + 1) p) - floor(k p) == 1. The cross batches
+        are spread evenly: any n consecutive batches of an epoch, the whole epoch
+        included, hold floor(n p) or ceil(n p) of them (n p exactly when it is whole).
+        p is taken exactly as given (fractions.Fraction), so floating-point rounding
+        does not move a cross batch.
+      - The epoch in k shifts the pattern by one batch per epoch, so that every batch
+        position, and with an unshuffled loader every frame, gets both kinds over the
+        epochs: at p = a/b in lowest terms, cross in a of every b consecutive epochs.
 
-    Epoch rotation via (batch_idx + epoch) % cycle ensures every frame
-    participates in both strategies over two epochs regardless of dataset order.
+    p = 0 is self-reconstruction only, p = 1 cross-reconstruction only (after the warmup).
+    p = 0.5 is strict 1:1 alternation, cross when batch_idx + epoch is odd: the strategy
+    named "alternating" (ALTERNATING_CROSS_FRACTION).
 
-    Validation measures both halves on every batch and reports them apart
-    ('self_*', 'cross_*'); the unprefixed losses are their mean, the same 1:1 mix
-    in every epoch, warmup included.
+    At p = 0 a training batch is exactly a "self_recon" batch with the same blur settings
+    (the same calls and the same random draws); only the validation differs.
+
+    Validation does not depend on p, the epoch or the warmup: see compute_validation_losses.
 
     Args:
-        warmup_epochs:       epochs of pure self-recon before alternating starts (default 0)
-        sigma_max:           reference-blur sigma_max of the self-recon half
-        corrupt_probability: reference-blur probability of the self-recon half
+        cross_fraction:      p, the share of cross-reconstruction batches after the warmup,
+                             in [0, 1].
+        warmup_epochs:       epochs of self-reconstruction only before the mix starts (default 0)
+        sigma_max:           reference-blur sigma_max of the self-reconstruction batches
+        corrupt_probability: reference-blur probability of the self-reconstruction batches
+
+    Raises:
+        ValueError: cross_fraction is not a number in [0, 1].
     """
 
     def __init__(
         self,
+        cross_fraction: float,
         warmup_epochs: int = 0,
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
     ):
         super().__init__()
+        if (isinstance(cross_fraction, bool) or not isinstance(cross_fraction, numbers.Real)
+                or not 0 <= cross_fraction <= 1):
+            raise ValueError(
+                f"cross_fraction (training.cross_fraction) is the share of cross-reconstruction "
+                f"batches, a number in [0, 1]; got {cross_fraction!r}"
+            )
+        self.cross_fraction = cross_fraction
+        self._exact_fraction = Fraction(cross_fraction)
         self.self_strategy = SelfReconStrategy(
             sigma_max=sigma_max, corrupt_probability=corrupt_probability,
         )
         self.cross_strategy = CrossReconStrategy()
         self.warmup_epochs = warmup_epochs
+
+    def is_cross_batch(self, batch_idx: int, epoch: int) -> bool:
+        """Whether training batch batch_idx of the epoch is cross-reconstruction (class docstring)."""
+        if epoch < self.warmup_epochs:
+            return False
+        k = batch_idx + epoch
+        p = self._exact_fraction
+        return math.floor((k + 1) * p) - math.floor(k * p) == 1
 
     def compute_losses(
         self,
@@ -519,18 +560,21 @@ class AlternatingStrategy(TrainingStrategy):
             z_cross_input=z_cross_input,
             augment=augment,
         )
-
-        if epoch < self.warmup_epochs:
-            return self.self_strategy.compute_losses(**kwargs)
-
-        # 1:1 alternation: even → self-recon, odd → cross-recon
-        if (batch_idx + epoch) % 2 == 0:
-            return self.self_strategy.compute_losses(**kwargs)
-        return self.cross_strategy.compute_losses(**kwargs)
+        if self.is_cross_batch(batch_idx, epoch):
+            return self.cross_strategy.compute_losses(**kwargs)
+        return self.self_strategy.compute_losses(**kwargs)
 
     def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
-        """Both halves on every batch, without augmentation: 'self_*' and 'cross_*', and
-        their mean unprefixed."""
+        """Both halves on every batch, without augmentation, whatever p, the epoch and the
+        warmup: 'self_*' and 'cross_*', and unprefixed their 1:1 mean.
+
+        The trainer keeps the epoch of the lowest unprefixed 'total' as *_best.pt. The mean
+        is 1:1 rather than weighted by p so that every value of p picks its best checkpoint
+        by the same quantity, and runs at different p can be compared on it. A mean
+        weighted by p would follow each run's training mix, but would pick each run's
+        checkpoint by a different criterion, and at p = 0 or 1 would ignore one half
+        altogether. 1:1 is also the alternating strategy's own mix (p = 0.5).
+        """
         self_losses = self.self_strategy.compute_validation_losses(**kwargs)
         cross_losses = self.cross_strategy.compute_validation_losses(**kwargs)
         losses = {key: (self_losses[key] + cross_losses[key]) / 2 for key in self_losses}
@@ -540,9 +584,15 @@ class AlternatingStrategy(TrainingStrategy):
 
     def get_description(self) -> str:
         return (
-            f"Alternating 1:1 self/cross (warmup_epochs={self.warmup_epochs}; "
-            f"self half: {self.self_strategy.get_description()})"
+            f"Mixed self/cross, cross fraction {self.cross_fraction} "
+            f"(warmup_epochs={self.warmup_epochs}; self batches: {self.self_strategy.get_description()})"
         )
+
+
+# The strategy named "alternating": the mixed strategy at this cross fraction, strict 1:1
+ALTERNATING_CROSS_FRACTION = 0.5
+
+STRATEGY_NAMES = ("self_recon", "mixed", "alternating")
 
 
 def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStrategy:
@@ -550,23 +600,46 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
     Create a training strategy by name.
 
     Args:
-        strategy_name: One of "self_recon", "alternating".
+        strategy_name: One of STRATEGY_NAMES:
+            "self_recon"   SelfReconStrategy (the paper's §3.1.1)
+            "mixed"        MixedStrategy at cross_fraction
+            "alternating"  MixedStrategy at ALTERNATING_CROSS_FRACTION (strict 1:1)
         **kwargs:
             sigma_max (float):          Max blur sigma for reference corruption, in
-                                        "self_recon" and in the self-recon half of
-                                        "alternating". 0 = disabled (pure paper self-recon).
+                                        "self_recon" and in the self-recon batches of the
+                                        others. 0 = disabled (pure paper self-recon).
             corrupt_probability (float): Probability of applying corruption each batch
-                                        (both strategies). 0 = disabled.
-            warmup_epochs (int):        Epochs of pure self-recon before alternating
-                                        starts. Only used by "alternating" (default 0).
+                                        (every strategy). 0 = disabled.
+            warmup_epochs (int):        Epochs of pure self-recon before the mix starts.
+                                        "mixed" and "alternating" only (default 0).
+            cross_fraction (float or None): The share of cross-reconstruction batches
+                                        (training.cross_fraction): required by "mixed",
+                                        None for the others.
 
     Returns:
         Configured TrainingStrategy instance.
+
+    Raises:
+        ValueError: an unknown name; "mixed" without cross_fraction; cross_fraction given
+            to another strategy, or outside [0, 1].
     """
-    _valid = ("self_recon", "alternating")
-    if strategy_name not in _valid:
+    if strategy_name not in STRATEGY_NAMES:
         raise ValueError(
-            f"Unknown strategy: {strategy_name!r}. Choose from {_valid}"
+            f"Unknown strategy: {strategy_name!r}. Choose from {STRATEGY_NAMES}"
+        )
+
+    cross_fraction = kwargs.get("cross_fraction")
+    if strategy_name == "mixed" and cross_fraction is None:
+        raise ValueError(
+            "The mixed strategy needs its cross fraction: set training.cross_fraction "
+            "(the share of cross-reconstruction batches, in [0, 1])."
+        )
+    if strategy_name != "mixed" and cross_fraction is not None:
+        raise ValueError(
+            f"training.cross_fraction is {cross_fraction!r}, but the {strategy_name!r} strategy has "
+            f"no cross fraction to set ('alternating' is {ALTERNATING_CROSS_FRACTION}). Use "
+            "training.strategy=mixed with it, or leave it null. For self-reconstruction "
+            "batches only, validated as the mixed strategy validates, use mixed with 0."
         )
 
     corruption = dict(
@@ -575,13 +648,15 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
             "corrupt_probability", VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY
         ),
     )
-    if strategy_name == "alternating":
-        strategy: TrainingStrategy = AlternatingStrategy(
+    if strategy_name == "self_recon":
+        strategy: TrainingStrategy = SelfReconStrategy(**corruption)
+    else:
+        if strategy_name == "alternating":
+            cross_fraction = ALTERNATING_CROSS_FRACTION
+        strategy = MixedStrategy(
+            cross_fraction=cross_fraction,
             warmup_epochs=kwargs.get("warmup_epochs", 0),
             **corruption,
         )
-    else:
-        strategy = SelfReconStrategy(**corruption)
     logger.info(f"Training strategy: {strategy.get_description()}")
     return strategy
-

@@ -24,7 +24,7 @@ I don't need any of that. I'm building a real-time streaming avatar for **one fi
 Training on one identity also creates failure modes the paper doesn't have to worry about. I address them explicitly:
 
 - **Aggressive ColorJitter on the z_lips input.** With 100k+ identities the same mouth shape appears naturally with many skin tones, so the network can't shortcut z_lips → colour. With one identity it absolutely can. I apply ColorJitter (hue 0.4, saturation 3.2, p=0.9 — the values from the paper's Appendix A.1) *only* to the frame feeding the lips encoder, while comparing the output to the un-jittered target. Same shape, different colour every time, forcing z_lips to encode geometry only.
-- **Cross-reconstruction training.** Pure self-reconstruction on one identity lets the editor cheat by copying the reference frame's mouth wholesale, ignoring z_lips. I added a cross-recon strategy that extracts z_lips from frame A and paints it onto frame B, with a region-split loss (mouth region must match A, everything else must match B). An alternating strategy interleaves self-recon and cross-recon 1:1 per batch.
+- **Cross-reconstruction training.** Pure self-reconstruction on one identity lets the editor cheat by copying the reference frame's mouth wholesale, ignoring z_lips. I added a cross-recon strategy that extracts z_lips from frame A and paints it onto frame B, with a region-split loss (mouth region must match A, everything else must match B). A mixed strategy interleaves self-recon and cross-recon batches in a set share (`training.strategy=mixed training.cross_fraction=p`); the alternating strategy is its 1:1.
 
 ### Hardware & deployment
 

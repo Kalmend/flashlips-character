@@ -113,7 +113,8 @@ class Stage1Trainer:
         device: Device to train on
         output_dir: Directory for checkpoints
         log_dir: Directory for TensorBoard logs
-        training_strategy: Optional[str] = None  (default: "self_recon")
+        training_strategy: A strategy name for training_strategy.create_strategy, or a
+            TrainingStrategy (default: "self_recon")
         gradient_accumulation_steps: Number of steps to accumulate gradients (default: 1)
         use_amp: Whether to use automatic mixed precision (default: True if CUDA)
         use_ema: Whether to use exponential moving average (default: True)
@@ -136,6 +137,10 @@ class Stage1Trainer:
             lips_encoder_ema_epochNNN.pt and visual_editor_ema_epochNNN.pt (NNN the 0-based
             epoch, as in *_latest_epochNNN.pt), so that the epoch can be chosen afterwards
             with the evaluation harness. Needs use_ema. 0: off (default)
+        cross_fraction: The share of cross-reconstruction batches of the "mixed" strategy
+            (training_strategy.MixedStrategy), which requires it. None (default) for the
+            other strategy names and for a TrainingStrategy given built; set, it raises
+            ValueError there
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -172,6 +177,7 @@ class Stage1Trainer:
         val_every_n_epochs: int = 1,
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
         keep_ema_every_n_epochs: int = 0,
+        cross_fraction: Optional[float] = None,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -213,6 +219,12 @@ class Stage1Trainer:
                 training_strategy,
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
+                cross_fraction=cross_fraction,
+            )
+        elif cross_fraction is not None:
+            raise ValueError(
+                "cross_fraction sets the strategy create_strategy builds from a name; "
+                f"the strategy given is already built ({training_strategy.get_description()})"
             )
         else:
             self.strategy = training_strategy
@@ -1048,6 +1060,7 @@ class Stage1Trainer:
         val_every_n_epochs: int = 1,
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
         keep_ema_every_n_epochs: int = 0,
+        cross_fraction: Optional[float] = None,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training). The editor
         keeps the input mask its checkpoint records."""
@@ -1092,6 +1105,7 @@ class Stage1Trainer:
             val_every_n_epochs=val_every_n_epochs,
             sync_validation=sync_validation,
             keep_ema_every_n_epochs=keep_ema_every_n_epochs,
+            cross_fraction=cross_fraction,
         )
 
         # Restore training state

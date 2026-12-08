@@ -5,10 +5,10 @@
 | **Type** | Experiment (the existing strategies compared once their bugs are fixed; no new strategy) |
 | **Category** | Training recipe |
 | **Source** | README (cross-reconstruction and alternating are this repo's improvements); [AUDIT.md](../../../research/AUDIT.md) §3 E3 and §4 C3 |
-| **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) |
+| **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | Proposed (2026-12-07) |
+| **Status** | In progress (2026-12-08): the sweep over the share of cross-reconstruction batches is designed and implemented (`training.strategy=mixed`, `training.cross_fraction`); it waits for EX-22's outcome |
 
 ## Motivation
 
@@ -18,7 +18,7 @@ The paper trains Stage 1 by self-reconstruction only. This repo added cross-reco
 
 ## What to try
 
-Three Stage 1 runs on the same data, steps and seed, with the bugs fixed: self-reconstruction only, cross-reconstruction, alternating. The cross-only arm needs a small change first: `create_strategy` accepts only `self_recon` and `alternating` (`training_strategy.py:480-484`), so `CrossReconStrategy` runs today only as half of `alternating`. For the self-reconstruction arm, the literature's default form is a reference that cannot supply the mouth plus a shape term ([COHESION.md](../../../research/COHESION.md) §1.3, with EX-10 and EX-11).
+Three Stage 1 runs on the same data, steps and seed, with the bugs fixed: self-reconstruction only, cross-reconstruction, alternating. Since 2026-12-08 these are three points of one sweep over the share of cross-reconstruction batches (below): `create_strategy` accepts `self_recon`, `mixed` and `alternating`, and cross-reconstruction only is `mixed` with `training.cross_fraction=1`. For the self-reconstruction arm, the literature's default form is a reference that cannot supply the mouth plus a shape term ([COHESION.md](../../../research/COHESION.md) §1.3, with EX-10 and EX-11).
 
 ## How to measure
 
@@ -26,9 +26,62 @@ EX-01's mouth-opening ratio, Sync-C and seam ΔE; EX-10's reference-shortcut mea
 
 ## Out of scope
 
-- New strategies.
+- New strategies. The mixed strategy below is not one: its batches are the existing self- and cross-reconstruction ones, in other proportions.
 
 ## Done when
 
-- [ ] The three strategies against each other on the metrics above.
+- [ ] The arms of the sweep (cross fraction 0 to 1, below) against each other on the metrics above.
 - [ ] The outcome recorded here. A strategy is removed only if it is shown worse on these metrics.
+
+## Progress
+
+### 2026-12-08: from self-reconstruction only to cross-reconstruction only
+
+**Oliver's direction (2026-12-08):** sample the range from self-reconstruction only to cross-reconstruction only, rather than the three strategies alone, with runs in parallel on more hosts.
+
+**Hosts and arms (Oliver's decision, 2026-12-08):**
+
+- Both trainers become g6e.12xlarge (4× L40S, 48 vCPUs each; `ec2 set-type` while stopped). That gives 8 L40S GPUs, and the account's G/VT quota of 96 vCPUs is then fully used.
+- The sweep is 8 runs at once, one per GPU, 4 per host: cross fractions 0.25, 0.5, 0.75 and 1, at seeds 42 and 43.
+- Arm 0 (self-reconstruction only) reuses EX-22's two runs, which train exactly as cross fraction 0 does (below).
+- The arms are compared at the same epochs through the EMA models kept every 5 epochs. Each arm's `*_best.pt` is reported too, with a note that arm 0's is picked by the self-reconstruction validation only.
+- If a trainer cannot start as g6e.12xlarge (capacity in us-east-1b is scarce, [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md)), it goes back to g6e.2xlarge, and the arms run in two rounds.
+- Cost: about $10.5/h per host (a third-party price, not checked), about $250 for the night.
+- The sweep starts after EX-22's outcome, which sets the editor mask.
+
+**The design.**
+
+| | |
+|---|---|
+| Arms | Cross fraction p = 0, 0.25, 0.5, 0.75 and 1: the share of training batches that are cross-reconstruction (`training.strategy=mixed training.cross_fraction=p`; arm 0 is EX-22's `self_recon` runs, below). 0.5 is the alternating strategy, 1 is cross-reconstruction only |
+| Seeds | 42 and 43 |
+| Editor mask | EX-22's, whichever wins. A cross sample zeroes the reference's editor mask and judges the mouth inside it against the frame z_lips comes from, so the editor mask is the cross strategy's mouth region: the sweep waits for EX-22's outcome |
+| Recipe | EX-02's otherwise: `--config l40s` (100 epochs at batch 16, learning rate 1e-4 cosine, validation every epoch), the sync validation on `obama_bench_test`, `training.keep_ema_every_n_epochs=5` |
+| Measured | EX-01 on the held-out clip, cross- and self-driven, and EX-10's reference-shortcut measure, as under How to measure |
+| Checkpoints | EX-22's rule. `*_best.pt` (lowest validation loss) is picked by the same criterion in every arm of the mixed strategy (below); the kept EMA epochs are scored as curves over training; no checkpoint is picked by its cross-driven numbers on `obama_bench_test` and then reported on that clip |
+| Cost per run | About 12 h, as EX-02's: about $27 on a g6e.2xlarge, about $32 as a quarter of a g6e.12xlarge. A cross batch costs no more than a self batch; the mixed strategy's validation adds about 50 min (below) |
+
+**Why arm 0 can be EX-22's runs.** At cross fraction 0 every training batch is a self-reconstruction batch, made by the same code with the same calls and the same random draws as `training.strategy=self_recon` (tested), and that code is as it was at EX-22's runs' commit `46e3c31`: this change adds only the plumbing of the fraction around it. Only the validation differs: `self_recon` validates self-reconstruction only, so arm 0's `*_best.pt` and `val/` curves are not on the same scale as the other arms'. The EMA epochs are the comparison that holds across all five arms. This holds if the fixed mask wins: EX-22's runs have the fixed mask. If EX-22 keeps the landmark mask, the self-only runs with it are EX-02's, which kept no EMA epochs (the setting came after them), so arm 0 would have no curve at the sweep's epochs without new runs. Not decided.
+
+**The validation of the mixed strategy.** Every validation batch is measured both ways, self- and cross-reconstruction, without augmentation, and the losses are logged apart (`val/self_*`, `val/cross_*`). The unprefixed losses, `val/total` among them, from which the trainer picks `*_best.pt`, are their 1:1 mean whatever p is, in every epoch, warmup included. A mean weighted by p would follow each arm's training mix, but would pick each arm's checkpoint by a different criterion, and at p = 0 or 1 would ignore one kind altogether. 1:1 is the alternating strategy's own mix, so its validation is as it was.
+
+**An arm's command** (EX-22's mask in place of `<mask>`; `run.seed=43` added for the second seed; `--gpu auto`, the default, takes the first free GPU, so four commands fill a host):
+
+```
+python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40s run.character=obama_bench_train training.strategy=mixed training.cross_fraction=0.25 training.editor_mask=<mask> training.sync_val_clip={data}/characters/obama_bench_test training.keep_ema_every_n_epochs=5
+```
+
+**What a cross batch costs.** By the code, with the stored latents the trainers have: a cross batch makes no VAE encode (the latents of the target, the reference and the masked reference are all stored) and no reference blur. A self batch blurs the reference in 80% of batches (`ref_corrupt_probability` 0.8) and then encodes the blurred reference, since the stored latent is the clean one's. Both run the lips encoder, the editor (UNet, then the VAE decode), VGG19 and FaceNet once each, with the same backward. So a cross batch costs a little less than a self batch, never more; without stored latents both kinds would encode three images. Measured on the laptop's RTX 1000 Ada (6 GB) at batch 1, on `obama_bench_train` with its stored latents and the real models and losses, 24 batches each trained once as a self and once as a cross step, interleaved (a scratch script around `Stage1Trainer.train_epoch`, not committed; run from this change before its commit, on `f527456`): 1.51 s a self step, 1.48 s a cross step, a paired ratio of 0.98. `profile_training` puts the difference in the self step's VAE encode, 37 ms of its 1.48 s of GPU time; the VAE decoder, forward and backward, is 84-87% of either step. The card is at its memory limit at this batch (6.2 GiB reserved), so the absolute times do not carry over to the L40S; the ratio should. **A cross-only run is not slower than a self-only one**: about 2% faster here, and faster by at most 0.8 of a VAE encode per sample on any GPU.
+
+**The mixed strategy's validation costs more than `self_recon`'s, whatever p.** It runs every validation batch twice. In EX-02's `train.log` the loss validation takes 15 s for the live and 15 s for the EMA models each epoch on the L40S (of about 6 min an epoch), so a run of the mixed strategy validates about 30 s longer an epoch: about 50 min over 100 epochs, the same in every arm but arm 0.
+
+## What was done
+
+- **The mixed strategy** (`training_strategy.MixedStrategy`, `training.strategy=mixed`): self- and cross-reconstruction batches, a share p of them cross (`training.cross_fraction`, in [0, 1]). It replaces the alternating strategy's class; `alternating` stays as a name, the mixed strategy at 0.5. It adds no new kind of sample: the batches are the existing `SelfReconStrategy` and `CrossReconStrategy` ones, in other proportions.
+  - **The schedule** is fixed and exact. After the warmup, batch k = batch_idx + epoch is cross when floor((k + 1) p) − floor(k p) = 1. Each epoch of N batches has floor(N p) or ceil(N p) cross batches (N p when it is whole), spread evenly: any n consecutive batches hold floor(n p) or ceil(n p). The epoch in k shifts the pattern by one batch an epoch, so at p = a/b each batch position is cross in a of every b consecutive epochs (at 0.25, once every 4 epochs). p is taken exactly (`fractions.Fraction`), so rounding cannot move a cross batch. At 0.5 the schedule is the alternating strategy's, (batch_idx + epoch) odd.
+  - `warmup_epochs` (self-reconstruction only before the mix starts) is kept, as before not set from the config (0).
+  - **Refused** (`ValueError`): p outside [0, 1] or not a number; `mixed` without `training.cross_fraction`; `training.cross_fraction` set with `self_recon` or `alternating`, which have none to set; a cross fraction given to the trainer with a strategy already built.
+- **The config:** `training.cross_fraction` (`base.yaml`, default null) reaches the strategy through `train_stage1.build_trainer`, `Stage1Trainer` and `Stage1Trainer.from_checkpoints` (a fresh run, a resume from the latest checkpoint and from `run.resume`), and `create_strategy`. `self_recon`, the default, is unchanged in training and validation. `profile_training` reports the fraction.
+- **Both editor masks:** a self batch of the mixed strategy zeroes and scores the target's editor mask, a cross batch the reference's, with the landmark and the fixed mask; the lips encoder crops the landmark mask in both; both use the dataset's stored latents of the frames masked with that editor mask, with no VAE encode (tested on the synthetic character's batches).
+- **`CrossReconStrategy`** no longer cites "ADR-006", which does not exist ([BUG-15](../../../bugs/tickets/BUG-15-stale-tests-and-inaccurate-docs/README.md) item 5; the alternating strategy's two citations went with its class).
+- **Tests:** `test_training_strategy.py` (the mixed strategy's 104 cases and `create_strategy`'s 20): at 0.5 the alternating schedule, (batch_idx + epoch) odd, with and without warmup; each epoch's exact count of cross batches for nine fractions and seven epoch lengths; the even spread over every window of up to 24 batches; the rotation, a of every b epochs at every batch position; 1 cross only after the warmup, 0 self only; the warmup self only at every p; every batch routed where the schedule says; 0 trains as `self_recon` does, call for call and draw for draw, with ColorJitter and the blur on; the refusals; the stored masked latents of a cross batch; validation of both halves, unaugmented, identical for p = 0, 0.25, 0.5, 0.75 and 1, warmup 0 and 5, at any epoch and batch. `test_stage1_trainer.py` (12): the trainer's validation of every p holds both kinds on every batch and is the same in every epoch; with the real halves on the synthetic character's validation split, every p and warmup gives the same losses; a cross fraction with a built strategy is refused. `test_mixed_strategy.py` (15): the base config's default; the command line for each arm; `build_trainer` for a fresh run, a resume from the latest checkpoint and from `run.resume`, and `alternating`; its refusals; and a self and a cross batch of the synthetic character with the landmark and the fixed mask, as above. The whole suite: 870 passed, 28 skipped.

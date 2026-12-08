@@ -85,7 +85,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
-| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed | BUG-06, EX-02 | 1 day + training | Proposed |
+| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | In progress: `training.cross_fraction` implemented; the sweep waits for EX-22 |
 | [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Proposed |
 
 ### Temporal stability

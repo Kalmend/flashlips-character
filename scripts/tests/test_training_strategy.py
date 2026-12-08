@@ -1,6 +1,6 @@
 """
 Unit tests for SelfReconStrategy (with reference mouth corruption), CrossReconStrategy,
-AlternatingStrategy, and create_strategy().
+MixedStrategy, and create_strategy().
 
 Covers:
 - SelfReconStrategy with corruption disabled produces valid loss dict
@@ -9,22 +9,32 @@ Covers:
 - CrossReconStrategy calls compute_cross_recon_losses with correct arguments
 - CrossReconStrategy always encodes ref_frame and ref_frame_masked
 - CrossReconStrategy uses the stored B-masked reference latents instead of encoding
-- AlternatingStrategy routes to self-recon during warmup
-- AlternatingStrategy alternates 1:1 self/cross post-warmup via (batch_idx+epoch) % 2
-- AlternatingStrategy validates both halves on every batch
-- create_strategy() factory accepts "self_recon" / "alternating", rejects unknown names,
-  and gives the reference-blur settings (from a config) to alternating's self-recon half
+- MixedStrategy's schedule: at cross fraction 0.5 the alternation (batch_idx+epoch) % 2;
+  each epoch's exact share of cross batches, spread evenly; the epoch rotation; 1 is cross
+  only and 0 self only; the warmup is self only; each batch goes where the schedule says
+- MixedStrategy at 0 trains as SelfReconStrategy does, draw for draw
+- MixedStrategy refuses a cross fraction outside [0, 1]
+- MixedStrategy validates both halves on every batch, unaugmented, identically whatever the
+  cross fraction, warmup, epoch and batch
+- create_strategy() factory accepts "self_recon" / "mixed" / "alternating", rejects unknown
+  names, requires a cross fraction for "mixed" and refuses it for the others, and gives the
+  reference-blur settings (from a config) to the self-recon batches of the mixed strategy
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
+
+import math
+from fractions import Fraction
 
 import pytest
 import torch
 from unittest.mock import MagicMock
 
 from flash_lips.scripts.training.training_strategy import (
+    ALTERNATING_CROSS_FRACTION,
+    STRATEGY_NAMES,
     SelfReconStrategy,
     CrossReconStrategy,
-    AlternatingStrategy,
+    MixedStrategy,
     corrupt_reference_mouth,
     create_strategy,
 )
@@ -248,17 +258,45 @@ class TestCreateStrategy:
         with pytest.raises(ValueError, match="Unknown strategy"):
             create_strategy("cross_only")
 
-    def test_alternating(self):
-        s = create_strategy("alternating")
-        assert isinstance(s, AlternatingStrategy)
+    def test_the_names(self):
+        assert set(STRATEGY_NAMES) == {"self_recon", "mixed", "alternating"}
 
-    def test_alternating_warmup_kwarg(self):
-        s = create_strategy("alternating", warmup_epochs=3)
+    def test_alternating_is_mixed_at_one_half(self):
+        s = create_strategy("alternating")
+        assert isinstance(s, MixedStrategy)
+        assert s.cross_fraction == ALTERNATING_CROSS_FRACTION
+
+    def test_mixed(self):
+        s = create_strategy("mixed", cross_fraction=0.25, warmup_epochs=2)
+        assert isinstance(s, MixedStrategy)
+        assert (s.cross_fraction, s.warmup_epochs) == (0.25, 2)
+
+    @pytest.mark.parametrize("name", ["alternating", "mixed"])
+    def test_warmup_kwarg(self, name):
+        s = create_strategy(name, warmup_epochs=3, **({"cross_fraction": 1.0} if name == "mixed" else {}))
         assert s.warmup_epochs == 3
 
-    def test_alternating_gets_the_corruption_settings(self):
-        s = create_strategy("alternating", sigma_max=7.0, corrupt_probability=0.25)
+    @pytest.mark.parametrize("name", ["alternating", "mixed"])
+    def test_the_self_recon_batches_get_the_corruption_settings(self, name):
+        s = create_strategy(name, sigma_max=7.0, corrupt_probability=0.25,
+                            **({"cross_fraction": 0.75} if name == "mixed" else {}))
         assert (s.self_strategy.sigma_max, s.self_strategy.corrupt_probability) == (7.0, 0.25)
+
+    def test_mixed_needs_its_cross_fraction(self):
+        with pytest.raises(ValueError, match="training.cross_fraction"):
+            create_strategy("mixed")
+        with pytest.raises(ValueError, match="training.cross_fraction"):
+            create_strategy("mixed", cross_fraction=None)
+
+    @pytest.mark.parametrize("name", ["self_recon", "alternating"])
+    @pytest.mark.parametrize("p", [0.0, 0.5, 1.0])
+    def test_the_other_strategies_refuse_a_cross_fraction(self, name, p):
+        with pytest.raises(ValueError, match="cross_fraction"):
+            create_strategy(name, cross_fraction=p)
+
+    def test_a_cross_fraction_outside_zero_to_one_is_refused(self):
+        with pytest.raises(ValueError, match=r"in \[0, 1\]"):
+            create_strategy("mixed", cross_fraction=1.25)
 
     def test_config_without_blur_gives_alternating_no_blur(self, monkeypatch):
         """exp_c sets ref_corrupt_sigma_max: 0; its alternating self-recon half never blurs."""
@@ -276,7 +314,7 @@ class TestCreateStrategy:
         monkeypatch.setattr(training_strategy, "corrupt_reference_mouth",
                             lambda *args: blurs.append(args) or args[0])
         device = torch.device("cpu")
-        kwargs, _ = TestAlternatingStrategy()._make_common_kwargs(device)
+        kwargs, _ = TestMixedStrategy()._make_common_kwargs(device)
         for batch_idx in range(8):
             s.compute_losses(batch_idx=batch_idx, epoch=0, **kwargs)
         assert blurs == []
@@ -399,10 +437,20 @@ class TestCrossReconStrategy:
 
 
 # ---------------------------------------------------------------------------
-# AlternatingStrategy
+# MixedStrategy
 # ---------------------------------------------------------------------------
 
-class TestAlternatingStrategy:
+# The cross fractions of the sweep over the share of cross-reconstruction batches
+SWEEP_FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
+# Fractions whose float is the exact binary fraction, so their schedule is exactly a/b
+BINARY_FRACTIONS = (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0)
+
+
+def _cross_pattern(strategy, epoch, batches):
+    return [strategy.is_cross_batch(batch_idx, epoch) for batch_idx in range(batches)]
+
+
+class TestMixedStrategy:
     @pytest.fixture
     def device(self):
         return torch.device("cpu")
@@ -426,65 +474,123 @@ class TestAlternatingStrategy:
             blendshapes=_rand(device, B, 52),
         ), criterion
 
-    def test_warmup_always_self_recon(self, device):
-        """All batches during warmup must use self-recon (criterion(), not compute_cross_recon_losses)."""
-        strategy = AlternatingStrategy(warmup_epochs=5)
+    def _kinds(self, strategy, device, epoch, batches):
+        """The kind each training batch is routed to, read from the criterion it calls."""
         kwargs, criterion = self._make_common_kwargs(device)
-        for batch_idx in range(4):
+        kinds = []
+        for batch_idx in range(batches):
             criterion.reset_mock()
-            strategy.compute_losses(batch_idx=batch_idx, epoch=2, **kwargs)
-            criterion.assert_called_once()
-            criterion.compute_cross_recon_losses.assert_not_called()
+            strategy.compute_losses(batch_idx=batch_idx, epoch=epoch, **kwargs)
+            called = (criterion.call_count, criterion.compute_cross_recon_losses.call_count)
+            assert called in ((1, 0), (0, 1))
+            kinds.append(called == (0, 1))
+        return kinds
 
-    def test_post_warmup_even_is_self_recon(self, device):
-        """(batch_idx + epoch) % 2 == 0 → self-recon."""
-        strategy = AlternatingStrategy(warmup_epochs=0)
-        kwargs, criterion = self._make_common_kwargs(device)
-        # batch_idx=0, epoch=0 → 0 % 2 == 0 → self
-        strategy.compute_losses(batch_idx=0, epoch=0, **kwargs)
-        criterion.assert_called_once()
-        criterion.compute_cross_recon_losses.assert_not_called()
+    # --- the schedule ------------------------------------------------------
 
-    def test_post_warmup_odd_is_cross_recon(self, device):
-        """(batch_idx + epoch) % 2 == 1 → cross-recon."""
-        strategy = AlternatingStrategy(warmup_epochs=0)
-        kwargs, criterion = self._make_common_kwargs(device)
-        # batch_idx=1, epoch=0 → 1 % 2 == 1 → cross
-        strategy.compute_losses(batch_idx=1, epoch=0, **kwargs)
-        criterion.compute_cross_recon_losses.assert_called_once()
-        criterion.assert_not_called()
+    @pytest.mark.parametrize("warmup", [0, 3])
+    def test_one_half_is_the_alternating_schedule(self, warmup):
+        """At 0.5: self when (batch_idx + epoch) is even, cross when odd, after the warmup."""
+        strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, warmup_epochs=warmup)
+        for epoch in range(10):
+            for batch_idx in range(41):
+                expected = epoch >= warmup and (batch_idx + epoch) % 2 == 1
+                assert strategy.is_cross_batch(batch_idx, epoch) == expected, (epoch, batch_idx)
 
-    def test_alternation_pattern_over_batches(self, device):
-        """Verify strict alternation: self, cross, self, cross across 4 batches."""
-        strategy = AlternatingStrategy(warmup_epochs=0)
-        kwargs, criterion = self._make_common_kwargs(device)
-        expected = ["self", "cross", "self", "cross"]
-        for batch_idx, expected_type in enumerate(expected):
-            criterion.reset_mock()
-            strategy.compute_losses(batch_idx=batch_idx, epoch=0, **kwargs)
-            if expected_type == "self":
-                criterion.assert_called_once()
-                criterion.compute_cross_recon_losses.assert_not_called()
-            else:
-                criterion.compute_cross_recon_losses.assert_called_once()
-                criterion.assert_not_called()
+    @pytest.mark.parametrize("p", BINARY_FRACTIONS)
+    @pytest.mark.parametrize("batches", [1, 2, 7, 16, 100, 101, 357])
+    def test_each_epoch_has_its_exact_share(self, p, batches):
+        strategy = MixedStrategy(p)
+        exact = Fraction(p)
+        for epoch in range(9):
+            count = sum(_cross_pattern(strategy, epoch, batches))
+            assert count == math.floor((epoch + batches) * exact) - math.floor(epoch * exact)
+            assert count in (math.floor(batches * exact), math.ceil(batches * exact))
+            if (batches * exact).denominator == 1:
+                assert count == batches * exact
 
-    def test_epoch_rotation(self, device):
-        """Epoch parity shifts the alternation so batch_idx=0 flips between epochs."""
-        strategy = AlternatingStrategy(warmup_epochs=0)
-        kwargs, criterion = self._make_common_kwargs(device)
-        # epoch=1, batch_idx=0 → (0+1)%2 == 1 → cross
-        strategy.compute_losses(batch_idx=0, epoch=1, **kwargs)
-        criterion.compute_cross_recon_losses.assert_called_once()
+    @pytest.mark.parametrize("p", [0.1, 0.3, 0.25, 0.6, 0.75, 0.9])
+    def test_cross_batches_are_spread_evenly(self, p):
+        """Any n consecutive batches of an epoch hold floor(n p) or ceil(n p) cross batches."""
+        strategy = MixedStrategy(p)
+        exact = Fraction(p)
+        for epoch in (0, 3):
+            pattern = _cross_pattern(strategy, epoch, 200)
+            for n in range(1, 25):
+                for start in range(len(pattern) - n + 1):
+                    count = sum(pattern[start:start + n])
+                    assert count in (math.floor(n * exact), math.ceil(n * exact)), (epoch, start, n)
+
+    @pytest.mark.parametrize("p", [0.25, 0.375, 0.5, 0.75])
+    @pytest.mark.parametrize("warmup", [0, 2])
+    def test_every_batch_position_takes_both_kinds_over_the_epochs(self, p, warmup):
+        """At p = a/b each batch position is cross in a of every b consecutive epochs."""
+        strategy = MixedStrategy(p, warmup_epochs=warmup)
+        a, b = Fraction(p).numerator, Fraction(p).denominator
+        for first_epoch in range(warmup, warmup + 2 * b):
+            for batch_idx in range(3 * b):
+                count = sum(strategy.is_cross_batch(batch_idx, epoch)
+                            for epoch in range(first_epoch, first_epoch + b))
+                assert count == a, (first_epoch, batch_idx)
+
+    def test_one_is_cross_only_after_the_warmup(self, device):
+        strategy = MixedStrategy(1.0, warmup_epochs=2)
+        for epoch in range(6):
+            assert self._kinds(strategy, device, epoch, batches=5) == [epoch >= 2] * 5
+
+    def test_zero_is_self_only(self, device):
+        strategy = MixedStrategy(0.0)
+        for epoch in range(6):
+            assert self._kinds(strategy, device, epoch, batches=5) == [False] * 5
+
+    @pytest.mark.parametrize("p", SWEEP_FRACTIONS)
+    def test_the_warmup_is_self_only(self, device, p):
+        strategy = MixedStrategy(p, warmup_epochs=3)
+        for epoch in range(3):
+            assert self._kinds(strategy, device, epoch, batches=6) == [False] * 6
+
+    @pytest.mark.parametrize("p", SWEEP_FRACTIONS)
+    def test_batches_go_where_the_schedule_says(self, device, p):
+        strategy = MixedStrategy(p)
+        for epoch in (0, 1, 2, 5):
+            assert self._kinds(strategy, device, epoch, batches=8) == _cross_pattern(strategy, epoch, 8)
+
+    def test_zero_trains_as_self_recon_does(self, device):
+        """The same inputs and seed give the same calls, draw for draw (ColorJitter and the
+        reference blur both on)."""
+        def calls(strategy):
+            torch.manual_seed(0)
+            kwargs, criterion = self._make_common_kwargs(device)
+            for epoch in range(3):
+                for batch_idx in range(4):
+                    strategy.compute_losses(batch_idx=batch_idx, epoch=epoch, **kwargs)
+            return (kwargs["lips_encoder"].call_args_list, kwargs["visual_editor"].call_args_list,
+                    kwargs["visual_editor"].encode.call_args_list, criterion.call_args_list)
+
+        blur = dict(sigma_max=10.0, corrupt_probability=0.5)
+        expected, got = calls(SelfReconStrategy(**blur)), calls(MixedStrategy(0.0, **blur))
+        for expected_calls, got_calls in zip(expected, got):
+            assert len(expected_calls) == len(got_calls) > 0
+            for e, g in zip(expected_calls, got_calls):
+                assert len(e.args) == len(g.args) and e.kwargs.keys() == g.kwargs.keys()
+                for x, y in zip(list(e.args) + list(e.kwargs.values()), list(g.args) + list(g.kwargs.values())):
+                    assert torch.equal(x, y) if isinstance(x, torch.Tensor) else x == y
+
+    @pytest.mark.parametrize("p", [-0.25, 1.5, float("nan"), float("inf"), True, "0.5", None])
+    def test_a_fraction_outside_zero_to_one_is_refused(self, p):
+        with pytest.raises(ValueError, match="cross_fraction"):
+            MixedStrategy(p)
+
+    # --- the inputs of the two kinds ---------------------------------------
 
     def test_cross_batches_use_the_stored_masked_latents(self, device):
         """The stored B-masked reference latents reach CrossRecon: no encode."""
-        strategy = AlternatingStrategy(warmup_epochs=0)
+        strategy = MixedStrategy(1.0)
         kwargs, criterion = self._make_common_kwargs(device)
         B = kwargs["gt_frame"].shape[0]
         stored = _rand(device, B, 4, 32, 32)
         strategy.compute_losses(
-            batch_idx=1, epoch=0, **kwargs,
+            batch_idx=0, epoch=0, **kwargs,
             z_gt=_rand(device, B, 4, 32, 32), z_gt_masked=_rand(device, B, 4, 32, 32),
             z_ref=_rand(device, B, 4, 32, 32),
             z_cross_input=stored,
@@ -493,10 +599,13 @@ class TestAlternatingStrategy:
         kwargs["visual_editor"].encode.assert_not_called()
         assert kwargs["visual_editor"].call_args.kwargs["z_masked"] is stored
 
+    # --- validation ----------------------------------------------------------
+
     def test_validation_measures_both_halves(self, device):
         """Every validation batch is measured both ways; the losses are reported apart and
         averaged, the same in every epoch, warmup included."""
-        strategy = AlternatingStrategy(warmup_epochs=5, sigma_max=0.0, corrupt_probability=0.0)
+        strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, warmup_epochs=5,
+                                 sigma_max=0.0, corrupt_probability=0.0)
         kwargs, criterion = self._make_common_kwargs(device)
         criterion.return_value = {"total": torch.tensor(1.0)}
         criterion.compute_cross_recon_losses.return_value = {"total": torch.tensor(3.0)}
@@ -509,9 +618,34 @@ class TestAlternatingStrategy:
                 "total": 2.0, "self_total": 1.0, "cross_total": 3.0,
             }
 
-    def test_description(self, device):
-        s = AlternatingStrategy(warmup_epochs=3)
-        desc = s.get_description()
-        assert "Alternating" in desc
-        assert "3" in desc
+    def test_validation_is_the_same_for_every_fraction(self, device):
+        """Both halves on every batch and their 1:1 mean, whatever p, warmup, epoch and batch."""
+        kwargs, criterion = self._make_common_kwargs(device)
+        criterion.return_value = {"total": torch.tensor(1.0), "vgg": torch.tensor(0.5)}
+        criterion.compute_cross_recon_losses.return_value = {"total": torch.tensor(4.0), "vgg": torch.tensor(1.5)}
+        expected = {"total": 2.5, "vgg": 1.0, "self_total": 1.0, "self_vgg": 0.5,
+                    "cross_total": 4.0, "cross_vgg": 1.5}
+        for p in SWEEP_FRACTIONS:
+            for warmup in (0, 5):
+                strategy = MixedStrategy(p, warmup_epochs=warmup)
+                for epoch, batch_idx in ((0, 0), (0, 3), (7, 1), (8, 2)):
+                    criterion.reset_mock()
+                    losses = strategy.compute_validation_losses(batch_idx=batch_idx, epoch=epoch, **kwargs)
+                    assert (criterion.call_count, criterion.compute_cross_recon_losses.call_count) == (1, 1)
+                    assert {k: v.item() for k, v in losses.items()} == expected, (p, warmup, epoch)
 
+    def test_validation_is_not_augmented(self, device):
+        """Each half validates with augment=False, whatever p."""
+        for p in SWEEP_FRACTIONS:
+            strategy = MixedStrategy(p)
+            seen = []
+            for half in (strategy.self_strategy, strategy.cross_strategy):
+                half.compute_losses = MagicMock(side_effect=lambda **kw: seen.append(kw["augment"])
+                                                or {"total": torch.tensor(1.0)})
+            kwargs, _ = self._make_common_kwargs(device)
+            strategy.compute_validation_losses(batch_idx=0, epoch=0, **kwargs)
+            assert seen == [False, False]
+
+    def test_description(self, device):
+        desc = MixedStrategy(0.25, warmup_epochs=3).get_description()
+        assert "0.25" in desc and "warmup_epochs=3" in desc

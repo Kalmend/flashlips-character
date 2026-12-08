@@ -266,6 +266,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     result = {
         "config": {
             "strategy": cfg.training.strategy,
+            "cross_fraction": cfg.training.cross_fraction,
             "batch_size": batch_size,
             "gradient_accumulation_steps": cfg.training.gradient_accumulation_steps,
             "num_workers": cfg.dataloader.num_workers,
@@ -308,7 +309,8 @@ def _report(result: dict) -> None:
     c = result["config"]
     print()
     print("=" * 72)
-    print(f"  Stage 1 profile: {c['strategy']}, batch {c['batch_size']} (accum {c['gradient_accumulation_steps']}), "
+    strategy = c['strategy'] if c['cross_fraction'] is None else f"{c['strategy']} {c['cross_fraction']}"
+    print(f"  Stage 1 profile: {strategy}, batch {c['batch_size']} (accum {c['gradient_accumulation_steps']}), "
           f"latents={'yes' if c['precomputed_latents'] else 'no'}, {c['num_workers']} workers, {c['gpu']}")
     print("=" * 72)
     print(f"  samples/s           {result['samples_per_s']:8.2f}   "

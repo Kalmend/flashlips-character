@@ -14,6 +14,8 @@ Covers:
 - validation is fixed: the val split is not flipped and keeps one reference per frame, the
   strategies validate without their random augmentations, and two validation passes give
   the same losses whatever the number of workers or the rank
+- the mixed strategy validates both kinds on every batch and gives the same validation
+  losses whatever its cross fraction; a cross fraction cannot be set on a built strategy
 - every DataLoader worker (and rank) draws its own references and flips, reproducibly
 - a run stopped and resumed follows the learning-rate schedule of an uninterrupted run
 - two gloo ranks with batch b train to the parameters (and EMA, and logged losses) of one
@@ -44,7 +46,11 @@ from torch.utils.data.distributed import DistributedSampler
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG, VISUAL_EDITOR_CONFIG
 from flash_lips.scripts.training import stage1_trainer
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
-from flash_lips.scripts.training.training_strategy import AlternatingStrategy, TrainingStrategy
+from flash_lips.scripts.training.training_strategy import (
+    ALTERNATING_CROSS_FRACTION,
+    MixedStrategy,
+    TrainingStrategy,
+)
 
 M = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
 BS = FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM
@@ -375,11 +381,15 @@ class TestValidateEveryN:
 
 
 # ---------------------------------------------------------------------------
-# Validation of the alternating strategy
+# Validation of the mixed strategy
 # ---------------------------------------------------------------------------
 
+# The cross fractions of the sweep over the share of cross-reconstruction batches
+SWEEP_FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
 class _Labelled(TrainingStrategy):
-    """A stand-in half of the alternating strategy: a fixed loss, and a count of calls."""
+    """A stand-in half of the mixed strategy: a fixed loss, and a count of calls."""
 
     def __init__(self, value):
         self.value, self.calls = value, 0
@@ -392,31 +402,42 @@ class _Labelled(TrainingStrategy):
         return "labelled"
 
 
-class TestAlternatingValidation:
+class TestMixedValidation:
 
-    def _trainer(self, tmp_path):
-        from flash_lips.scripts.training.training_strategy import AlternatingStrategy
-
+    def _trainer(self, tmp_path, p, warmup_epochs=0):
         trainer = _trainer(tmp_path)
-        strategy = AlternatingStrategy(warmup_epochs=0, sigma_max=0.0, corrupt_probability=0.0)
+        strategy = MixedStrategy(p, warmup_epochs=warmup_epochs, sigma_max=0.0, corrupt_probability=0.0)
         strategy.self_strategy, strategy.cross_strategy = _Labelled(1.0), _Labelled(3.0)
         trainer.strategy = strategy
         return trainer, strategy
 
-    def test_one_validation_epoch_contains_both_kinds(self, tmp_path):
-        trainer, strategy = self._trainer(tmp_path)
+    @pytest.mark.parametrize("p", SWEEP_FRACTIONS)
+    def test_one_validation_epoch_contains_both_kinds(self, tmp_path, p):
+        trainer, strategy = self._trainer(tmp_path, p)
         losses = trainer.validate(DataLoader(_Frames(6), batch_size=2))
         assert (strategy.self_strategy.calls, strategy.cross_strategy.calls) == (3, 3)
         assert losses["self_total"] == 1.0 and losses["cross_total"] == 3.0
         assert losses["total"] == 2.0
         assert trainer.writer.scalars["val/cross_total"][0] == 3.0
 
-    def test_every_epoch_measures_the_same(self, tmp_path):
-        trainer, _ = self._trainer(tmp_path)
+    @pytest.mark.parametrize("p", SWEEP_FRACTIONS)
+    def test_every_epoch_measures_the_same(self, tmp_path, p):
+        trainer, _ = self._trainer(tmp_path, p, warmup_epochs=2)
         loader = DataLoader(_Frames(6), batch_size=2)
         first = trainer.validate(loader)
-        trainer.current_epoch = 1
-        assert trainer.validate(loader) == first
+        for epoch in (1, 2, 5):
+            trainer.current_epoch = epoch
+            assert trainer.validate(loader) == first
+
+    def test_a_cross_fraction_needs_a_strategy_name(self, tmp_path):
+        encoder, editor = _TinyLipsEncoder(), _TinyEditor()
+        with pytest.raises(ValueError, match="cross_fraction"):
+            Stage1Trainer(
+                encoder, editor, criterion=nn.Identity(),
+                optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters())),
+                device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
+                use_amp=False, use_ema=False, total_epochs=1, cross_fraction=0.5,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -650,8 +671,8 @@ class TestFixedValidation:
         loader = DataLoader(VisualEditorDataset("synth", root, split="val"), batch_size=2)
         torch.manual_seed(0)
         lips_encoder, editor = _ColourLipsEncoder(), _EditorStandIn()
-        # The alternating strategy: both halves, the reference blur and ColorJitter
-        strategy = AlternatingStrategy(sigma_max=15.0, corrupt_probability=1.0)
+        # The mixed strategy: both halves, the reference blur and ColorJitter
+        strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, sigma_max=15.0, corrupt_probability=1.0)
         trainer = Stage1Trainer(
             lips_encoder, editor, criterion=_L1(),
             optimizer=torch.optim.AdamW(list(lips_encoder.parameters()) + list(editor.parameters())),
@@ -676,6 +697,32 @@ class TestFixedValidation:
                 for _ in range(2)
             ]
         assert train_losses[0] != train_losses[1]
+
+    def test_every_cross_fraction_gives_the_same_validation(self, tmp_path):
+        """The real halves of the mixed strategy on the synthetic character's val split: the
+        same losses, both kinds and their 1:1 mean, whatever the cross fraction and warmup."""
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        loader = DataLoader(VisualEditorDataset("synth", _synthetic(tmp_path), split="val"), batch_size=2)
+        torch.manual_seed(0)
+        lips_encoder, editor = _ColourLipsEncoder(), _EditorStandIn()
+        trainer = Stage1Trainer(
+            lips_encoder, editor, criterion=_L1(),
+            optimizer=torch.optim.AdamW(list(lips_encoder.parameters()) + list(editor.parameters())),
+            device=torch.device("cpu"), output_dir=tmp_path / "out", use_amp=False, use_ema=False,
+            total_epochs=1,
+        )
+        trainer.writer = _Recorder()
+        results = []
+        for p in SWEEP_FRACTIONS:
+            for warmup_epochs in (0, 3):
+                trainer.strategy = MixedStrategy(p, warmup_epochs=warmup_epochs,
+                                                 sigma_max=15.0, corrupt_probability=1.0)
+                results.append(trainer.validate(loader))
+        assert all(result == results[0] for result in results)
+        first = results[0]
+        assert first["total"] == pytest.approx((first["self_total"] + first["cross_total"]) / 2)
+        assert first["self_total"] != first["cross_total"]
 
 
 class TestWorkerDraws:
