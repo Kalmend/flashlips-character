@@ -44,11 +44,12 @@ Committed to `dev` on top of `075d71f` (bug group 3, whose `inference/audio_to_v
 
 - `scripts/evaluation/` (new):
   - `score.py`: the core. It scores output frames (one 256-px aligned crop per clip frame) against a held-out clip and does not care what made them: this repo's editor, the audio path, or another editor's video (EX-03).
-  - `stage1.py`: the editor driven by held-out frames with training's validation inputs (the frame with its mouth mask zeroed, a reference from the trained character's pool drawn with the dataset's seed, z_lips from the lips encoder on the driving frame's blendshapes, unmasked frame and mouth mask). Self-driven, and cross-driven by the clip shifted by half its length (frames, landmarks, blendshapes and audio together) or by another prepared clip. Also the speed measurement.
+  - `stage1.py`: the editor driven by held-out frames with training's validation inputs (the frame with its mouth mask zeroed, a reference from the trained character's pool drawn with the dataset's seed, z_lips from the lips encoder on the driving frame's blendshapes, unmasked frame and mouth mask). A LipsChange editor (Stage 1.5, `lipschange_*.pt`) gets the whole frame instead of the masked one, as at inference; `run_editor` and `measure_speed` take the kind (`editor_type`). Self-driven, and cross-driven by the clip shifted by half its length (frames, landmarks, blendshapes and audio together) or by another prepared clip. Also the speed measurement.
   - `audio_driven.py`: a thin adapter to BUG-13's `inference/audio_to_video.py` (`load_models`, `render`); it hands `render` the clip's frame numbers and audio and scores what comes back.
   - `validation.py`: `Stage1SyncValidation`, the trainer's hook (below).
   - `syncnet/`: a port of joonson/syncnet_python (MIT, licence copied in): the SyncNet model, its S3FD detector, face tracking, cropping and the LSE computation.
   - `metrics.py`, `landmarks.py` (FAN), `clip.py` (loads a prepared clip and its audio), `media.py` (PyAV video and audio; lossless `.mkv` output), `weights.py` (download with SHA-256 check), `config.py` (every constant, with its source), `cli.py`.
+- `scripts/models/character_loader.py`: `EDITOR_TYPES`, the two kinds of editor, and `editor_type_of`, the kind from a checkpoint's file name (also used by `inference/audio_to_video.py`).
 - `scripts/training/stage1_trainer.py`: the validation hook. `train_stage1.py` and `configs/base.yaml`: its two settings, `training.sync_val_clip` (null = off) and `training.sync_val_frames` (250).
 - `requirements.txt`: `lpips==0.1.4`, `python_speech_features==0.6`, `face-alignment==1.4.1`, `scikit-image==0.26.0`. `pyproject.toml`: the two new packages.
 - `scripts/deployment/ec2_transfer.py`: `ec2 fetch`'s best selections also take the best-Sync-C checkpoints (`*_best_sync.pt`).
@@ -57,9 +58,12 @@ Committed to `dev` on top of `075d71f` (bug group 3, whose `inference/audio_to_v
 ### Command line
 
 ```
-# The editor alone (Stage 1), self- and cross-driven, every metric, the ground truth's row and the speed
+# The editor alone (Stage 1 or LipsChange), self- and cross-driven, every metric, the ground truth's row and the speed
 python -m flash_lips.scripts.evaluation stage1 --checkpoint-dir checkpoints/<character> \
     --clip data/characters/obama_bench_test --references data/characters/<character> --out stage1.json
+# Two given files instead of the best of a directory; the editor's kind comes from its name
+python -m flash_lips.scripts.evaluation stage1 --editor lipschange_best.pt --encoder lips_encoder_best.pt \
+    --clip data/characters/obama_bench_test --references data/characters/<character>
 
 # The whole pipeline from audio (BUG-13's entry point); cross-driven with --driving-audio
 python -m flash_lips.scripts.evaluation audio --checkpoint-dir checkpoints/<character> \
@@ -112,24 +116,32 @@ No model trained on Obama exists yet, so the Stage 1 path was run end to end wit
 
 ### The training hook
 
-With `training.sync_val_clip` set, rank 0 runs `Stage1SyncValidation` on the validation epochs (`_is_validation_epoch`, the same as the loss validation), for the live and the EMA models: the clip's first `sync_val_frames` frames edited self-driven, Sync-C, Sync-D and offset with the clip's audio, and the mouth-opening ratio, spread ratio and correlation against the ground truth. The numbers go to TensorBoard under `sync/` and `sync_ema/` (with the ground truth's Sync-C as `gt_sync_c`), and the models of the highest Sync-C are saved as `lips_encoder_best_sync.pt` / `visual_editor_best_sync.pt` (`*_ema_best_sync.pt` for EMA), next to the loss-based ones. `best_sync_c` is kept in the checkpoint for resume. SyncNet and FAN use the ground truth's face boxes for the output (the same aligned crop), so an early, blurred output is measured rather than failing face detection. The references come from the trained character's pool.
+With `training.sync_val_clip` set, rank 0 runs `Stage1SyncValidation` on the validation epochs (`_is_validation_epoch`, the same as the loss validation), for the live and the EMA models: the clip's first `sync_val_frames` frames edited twice:
+
+- self-driven, each frame with its own z_lips: Sync-C, Sync-D and offset with the clip's audio, and the mouth-opening ratio, spread ratio and correlation against the ground truth;
+- cross-driven, each frame with the z_lips and audio of the frame half the scored frames later, wrapping round (`shifted_driver`, as the `stage1` command drives the whole clip): the same numbers against the driver, prefixed `cross_`, and `cross_opening_corr_edited`, the correlation of the output's opening with the edited frame's own.
+
+Self-driven, what the mask leaves of the frame agrees with z_lips, so a model that reads the mouth from the frame scores well; only the cross-driven numbers show whether the mouth follows z_lips. [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) found that gap: its Stage 1 editors score Sync-C 7.9 and opening ratio 0.99 self-driven, but 4.2-4.5 and a range of motion about 22% smaller cross-driven, with the output's opening partly following the edited frame (correlation 0.28-0.35). The cross-driven pass doubles the hook's editing and scoring time.
+
+The numbers go to TensorBoard under `sync/` and `sync_ema/` (with the ground truth's Sync-C as `gt_sync_c`), the log prints both passes' main numbers, and the models of the highest self-driven Sync-C are saved as `lips_encoder_best_sync.pt` / `visual_editor_best_sync.pt` (`*_ema_best_sync.pt` for EMA), next to the loss-based ones; selection does not use the cross-driven numbers. `best_sync_c` is kept in the checkpoint for resume. SyncNet and FAN use the ground truth's face boxes for the output (the same aligned crop), so an early, blurred output is measured rather than failing face detection. The references come from the trained character's pool.
 
 ### Tests
 
-`scripts/tests/test_evaluation.py`: 36 fast tests on synthetic inputs, no download, and 2 slow ones. The fast ones:
+`scripts/tests/test_evaluation.py`: 43 fast tests on synthetic inputs, no download, and 2 slow ones. The fast ones:
 
 - identical frames give PSNR inf and SSIM 1, a known error gives its PSNR; mouth boxes follow the lips;
 - the opening is the gap over the eye distance; identical mouths give ratio 1, correlation 1 and LMD 0; a mouth half shut gives ratio 0.5; LMD ignores where the mouth is but not its shape;
 - seam ΔE: 0 for identical frames, the expected ΔE for a colour shift outside the mask (and 0 inside), the expected shift for a changed generated region, 0 when only the mouth changes; the bands lie in the face on each side of the edge; non-skin raises;
 - sync scoring on synthetic embeddings: matching audio is confident at offset 0, a shift within ±15 is found, a shift beyond it lowers the confidence; the MFCC rate; one track bridges missed frames; small faces make no track; the crop is BGR with grey padding;
 - the lossless video round trip; a clip's audio follows its kept frames across a gap; other frame rates and missing blendshapes raise;
-- the editor gets training's inputs (masked frame, references by the dataset's seed, the driver's blendshapes, frame and mask); a shifted driver moves mouth and audio together;
+- the editor gets training's inputs (masked frame, references by the dataset's seed, the driver's blendshapes, frame and mask); a LipsChange editor gets the whole frame; an unknown editor kind is refused; a shifted driver moves mouth and audio together;
 - the audio adapter calls BUG-13's `render` with the clip's frames, in order;
-- the trainer hook: runs on the validation epochs for both models, `*_best_sync.pt` follows the highest Sync-C, the numbers reach TensorBoard, live only without EMA, off in the base config.
+- the trainer hook: runs on the validation epochs for both models, `*_best_sync.pt` follows the highest Sync-C, the numbers reach TensorBoard (the cross-driven ones too), live only without EMA, off in the base config;
+- the cross-driven opening tells the driver from the edited frame: an output that copies the edited frame's opening correlates with it and not with the driver.
 
-Slow (`--slow`, with downloads; both pass locally in 4 min): the command line on 100 frames of the benchmark clip prepared from scratch (ground truth against itself: PSNR inf, ΔE 0, ratio 1, LMD 0, its own Sync; audio 2 s late loses more than 3 Sync-C, 4 frames late moves the offset by 4), and the training validation on the prepared clip (the ground truth scores its own Sync-C and ratio 1; a still mouth loses Sync-C and correlation).
+Slow (`--slow`, with downloads; both pass locally in 4 min): the command line on 100 frames of the benchmark clip prepared from scratch (ground truth against itself: PSNR inf, ΔE 0, ratio 1, LMD 0, its own Sync; audio 2 s late loses more than 3 Sync-C, 4 frames late moves the offset by 4), and the training validation on the prepared clip (the ground truth scores its own Sync-C and ratio 1; a still mouth loses Sync-C and correlation; cross-driven, the driver's own frames score its Sync-C and ratio 1, and the unchanged edited frames correlate with themselves, not the driver, and lose more than 2 Sync-C).
 
-The whole suite: 552 passed, 27 skipped.
+The whole suite (2026-12-08, with the cross-driven pass): 665 passed, 28 skipped.
 
 ### Left
 

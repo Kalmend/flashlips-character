@@ -161,6 +161,7 @@ def make_sync_validation(cfg: DictConfig, device: torch.device):
     return Stage1SyncValidation(
         clip_dir=_resolve_path(cfg.training.sync_val_clip),
         reference_dir=_resolve_path(cfg.run.data_root) / cfg.run.character,
+        editor_type="stage1",
         max_frames=cfg.training.sync_val_frames,
         device=device,
         amp=cfg.performance.amp,

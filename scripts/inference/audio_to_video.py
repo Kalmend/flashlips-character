@@ -42,7 +42,7 @@ from ..data.character_metadata import character_frame_rate
 from ..data.config import CONFIG, FILES
 from ..models.audio_encoder import AudioEncoder
 from ..models.audio_predictor import AudioPipeline
-from ..models.character_loader import pick_visual_editor
+from ..models.character_loader import EDITOR_TYPES, pick_visual_editor
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 from ..models.visual_editor import VisualEditor, load_checkpoint as load_visual_editor_checkpoint
 from ..preprocessing.audio_features import load_audio
@@ -54,7 +54,6 @@ logger = logging.getLogger(__name__)
 AUDIO_PIPELINE_BEST = "audio_pipeline_best.pt"
 FPS = AUDIO_PREDICTOR_CONFIG.VIDEO_FPS
 SAMPLE_RATE = AUDIO_PREDICTOR_CONFIG.SAMPLE_RATE
-EDITOR_TYPES = ("stage1", "lipschange")
 
 
 @dataclass

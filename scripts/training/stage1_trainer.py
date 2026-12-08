@@ -79,6 +79,17 @@ from .training_strategy import TrainingStrategy, create_strategy
 logger = logging.getLogger(__name__)
 
 
+def _sync_summary(metrics: Dict[str, float]) -> str:
+    """One log line of a sync validation: self-driven Sync-C and opening ratio, then the
+    cross-driven Sync-C, spread ratio and the opening's correlation with the driver and
+    with the edited frame."""
+    return (
+        f"Sync-C={metrics['sync_c']:.3f}, opening ratio={metrics['opening_ratio']:.3f}; "
+        f"cross: Sync-C={metrics['cross_sync_c']:.3f}, spread ratio={metrics['cross_opening_std_ratio']:.3f}, "
+        f"r={metrics['cross_opening_corr']:.3f}, r with edited frame={metrics['cross_opening_corr_edited']:.3f}"
+    )
+
+
 class Stage1Trainer:
     """
     Trainer for Stage 1: Joint training of Lips Encoder and Visual Editor.
@@ -112,12 +123,15 @@ class Stage1Trainer:
         val_every_n_epochs: Validate every N epochs; the last epoch is always validated.
             The best and EMA-best checkpoints are chosen among the validated epochs only
             (default: 1, every epoch)
-        sync_validation: Lip sync and mouth opening on a held-out clip, called as
-            sync_validation(lips_encoder, visual_editor) -> {'sync_c': ..., ...}
+        sync_validation: Lip sync and mouth opening on a held-out clip, self- and
+            cross-driven, called as sync_validation(lips_encoder, visual_editor) ->
+            {'sync_c': ..., 'opening_ratio': ..., 'cross_sync_c': ...,
+            'cross_opening_std_ratio': ..., 'cross_opening_corr': ...,
+            'cross_opening_corr_edited': ..., ...}
             (evaluation.validation.Stage1SyncValidation). Rank 0 runs it on the
             validation epochs, for the live and the EMA models, logs it under 'sync/' and
-            'sync_ema/', and saves the models of the highest Sync-C as *_best_sync.pt and
-            *_ema_best_sync.pt. None: off (default)
+            'sync_ema/', and saves the models of the highest self-driven Sync-C as
+            *_best_sync.pt and *_ema_best_sync.pt. None: off (default)
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -931,19 +945,13 @@ class Stage1Trainer:
 
                     if self.sync_validation is not None:
                         sync_metrics = self.validate_sync()
-                        logger.info(
-                            f"Sync: Sync-C={sync_metrics['sync_c']:.3f}, "
-                            f"opening ratio={sync_metrics['opening_ratio']:.3f}"
-                        )
+                        logger.info(f"Sync: {_sync_summary(sync_metrics)}")
                         is_best_sync = sync_metrics['sync_c'] > self.best_sync_c
                         if is_best_sync:
                             self.best_sync_c = sync_metrics['sync_c']
                         if self.use_ema:
                             ema_sync_metrics = self.validate_sync_ema()
-                            logger.info(
-                                f"EMA sync: Sync-C={ema_sync_metrics['sync_c']:.3f}, "
-                                f"opening ratio={ema_sync_metrics['opening_ratio']:.3f}"
-                            )
+                            logger.info(f"EMA sync: {_sync_summary(ema_sync_metrics)}")
                             is_ema_best_sync = ema_sync_metrics['sync_c'] > self.best_ema_sync_c
                             if is_ema_best_sync:
                                 self.best_ema_sync_c = ema_sync_metrics['sync_c']

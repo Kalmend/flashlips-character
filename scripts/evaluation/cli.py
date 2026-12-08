@@ -100,7 +100,7 @@ def summary(report: Dict[str, object]) -> str:
 
 
 def cmd_stage1(args) -> Dict[str, object]:
-    from ..models.character_loader import load_character_models
+    from ..models.character_loader import editor_type_of, load_character_models
     from ..models.flashlips_encoder import load_flashlips_encoder
     from ..models.visual_editor import load_checkpoint
     from .stage1 import (measure_speed, other_clip_driver, reference_pool, run_editor,
@@ -112,11 +112,12 @@ def cmd_stage1(args) -> Dict[str, object]:
     if args.editor is not None:
         editor = load_checkpoint(args.editor, device=device, load_optimizer=False).model
         encoder = load_flashlips_encoder(args.encoder, device=device, load_optimizer=False).model
-        checkpoint = {"editor": str(args.editor), "encoder": str(args.encoder)}
+        editor_type = editor_type_of(args.editor)
     else:
         models = load_character_models(args.checkpoint_dir, device=device)
         editor, encoder = models.visual_editor, models.lips_encoder
-        checkpoint = {"editor": str(models.editor_path), "encoder": str(models.encoder_path)}
+        args.editor, args.encoder, editor_type = models.editor_path, models.encoder_path, models.editor_type
+    checkpoint = {"editor": str(args.editor), "encoder": str(args.encoder), "editor_type": editor_type}
 
     clip = load_clip(args.clip, args.audio, args.max_frames, with_blendshapes=True)
     references = reference_pool(args.references)
@@ -131,7 +132,7 @@ def cmd_stage1(args) -> Dict[str, object]:
 
     save_dir = args.save_dir
     driver = self_driver(clip)
-    frames = run_editor(encoder, editor, clip, driver, references, args.batch_size, args.amp)
+    frames = run_editor(encoder, editor, clip, driver, references, editor_type, args.batch_size, args.amp)
     report["self"] = score_output(frames, driver.audio, clip, reference, scorers, self_driven=True)
     if save_dir is not None:
         write_video(save_dir / "stage1_self.mkv", frames, 25.0, driver.audio)
@@ -141,7 +142,7 @@ def cmd_stage1(args) -> Dict[str, object]:
             driver = other_clip_driver(clip, load_clip(args.driver, args.driver_audio, with_blendshapes=True))
         else:
             driver = shifted_driver(clip, len(clip) // 2)
-        frames = run_editor(encoder, editor, clip, driver, references, args.batch_size, args.amp)
+        frames = run_editor(encoder, editor, clip, driver, references, editor_type, args.batch_size, args.amp)
         cross = score_output(frames, driver.audio, clip, reference, scorers, self_driven=False,
                              driver_fan=scorers.fan(driver.frames))
         cross["driver"] = driver.description
@@ -150,7 +151,7 @@ def cmd_stage1(args) -> Dict[str, object]:
             write_video(save_dir / "stage1_cross.mkv", frames, 25.0, driver.audio)
 
     if not args.no_speed:
-        report["speed"] = measure_speed(encoder, editor, clip, references, amp=args.amp)
+        report["speed"] = measure_speed(encoder, editor, clip, references, editor_type, amp=args.amp)
     return report
 
 
@@ -286,8 +287,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("stage1", help="The editor driven by the held-out frames (no audio model)")
     common(p)
-    p.add_argument("--checkpoint-dir", type=Path, help="Stage 1 checkpoints; the best are picked (character_loader)")
-    p.add_argument("--editor", type=Path, help="A visual editor checkpoint file (with --encoder)")
+    p.add_argument("--checkpoint-dir", type=Path, help="A character's checkpoints; the best are picked, LipsChange before Stage 1 (character_loader)")
+    p.add_argument("--editor", type=Path,
+                   help="A visual editor checkpoint file (with --encoder): visual_editor_*.pt (Stage 1, "
+                        "given the masked frame) or lipschange_*.pt (LipsChange, given the whole frame)")
     p.add_argument("--encoder", type=Path, help="A lips encoder checkpoint file (with --editor)")
     p.add_argument("--references", type=Path, required=True,
                    help="Character directory whose reference pool supplies the references (the trained character)")

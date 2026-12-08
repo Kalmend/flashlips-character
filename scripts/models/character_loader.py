@@ -56,6 +56,11 @@ class CharacterModels:
     encoder_path: Path
 
 
+# The kinds of visual editor: a Stage 1 editor takes the frame with its mouth mask zeroed,
+# a LipsChange editor the whole frame.
+EDITOR_TYPES = ("stage1", "lipschange")
+
+
 def editor_type_of(path: Path) -> str:
     """"lipschange" or "stage1": the kind of a visual editor checkpoint, from its file name
     as the trainers write it (lipschange_*.pt or visual_editor_*.pt). The kind decides the

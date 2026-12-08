@@ -411,7 +411,7 @@ class TestStage1Inputs:
         mouth, _ = M.masks_of(clip.landmarks, (256, 256))
         pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
         encoder, editor = _RecordingEncoder(), _MaskedPassThrough()
-        out = run_editor(encoder, editor, clip, self_driver(clip), pool, batch_size=2)
+        out = run_editor(encoder, editor, clip, self_driver(clip), pool, "stage1", batch_size=2)
 
         # The masked frame: the clip frame times (1 - mouth mask)
         expected = np.round(clip.frames * (1.0 - mouth[..., None]))
@@ -427,6 +427,23 @@ class TestStage1Inputs:
         # One reference per frame from the pool, drawn with the dataset's seed
         refs = torch.cat(editor.references)[:, 0, 0, 0].numpy()
         np.testing.assert_allclose(refs * 255, 200 + reference_choice(5, 3), atol=1e-3)
+
+    def test_a_lipschange_editor_gets_the_whole_frame(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3, 4], 5), with_blendshapes=True)
+        pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
+        out = run_editor(_RecordingEncoder(), _MaskedPassThrough(), clip, self_driver(clip), pool,
+                         "lipschange", batch_size=2)
+        np.testing.assert_allclose(out, clip.frames, atol=1)
+
+    def test_an_unknown_editor_type_is_refused(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2], 3), with_blendshapes=True)
+        pool = np.zeros((1, 256, 256, 3), dtype=np.uint8)
+        with pytest.raises(ValueError, match="editor_type"):
+            run_editor(_RecordingEncoder(), _MaskedPassThrough(), clip, self_driver(clip), pool, "masked")
 
     def test_a_shifted_driver_moves_mouth_and_audio_together(self, tmp_path):
         from flash_lips.scripts.evaluation.stage1 import shifted_driver
@@ -518,7 +535,9 @@ class TestTrainerSyncHook:
             def __call__(self, lips_encoder, visual_editor):
                 ema = visual_editor is not trainer.visual_editor
                 calls.append((trainer.current_epoch, "ema" if ema else "live"))
-                return {"sync_c": next(ema_sync if ema else live_sync), "opening_ratio": 0.5}
+                return {"sync_c": next(ema_sync if ema else live_sync), "opening_ratio": 0.5,
+                        "cross_sync_c": 4.0, "cross_opening_std_ratio": 0.7, "cross_opening_corr": 0.6,
+                        "cross_opening_corr_edited": 0.3}
 
         encoder, editor = _TinyEncoder(), _TinyEditor()
         trainer = Stage1Trainer(
@@ -575,6 +594,28 @@ class TestTrainerSyncHook:
         assert scalars["sync_ema/sync_c"] == {0: 1.0, 1: 4.0}
         assert scalars["sync/opening_ratio"] == {0: 0.5, 1: 0.5}
         assert scalars["sync/gt_sync_c"] == {0: 8.0, 1: 8.0}
+        assert scalars["sync/cross_sync_c"] == {0: 4.0, 1: 4.0}
+        assert scalars["sync_ema/cross_opening_corr_edited"] == {0: 0.3, 1: 0.3}
+
+
+def test_cross_opening_tells_the_driver_from_the_edited_frame():
+    """A cross-driven output scored against the driver (the edited frames' opening rolled
+    by the shift), with its correlation with the edited frames' own opening beside it."""
+    from flash_lips.scripts.evaluation.validation import cross_opening
+
+    rng = np.random.RandomState(0)
+    edited = 0.1 + 0.05 * rng.rand(40)
+    follows_driver = cross_opening(np.roll(edited, -20), edited, 20)
+    assert follows_driver["opening_ratio"] == pytest.approx(1.0)
+    assert follows_driver["opening_std_ratio"] == pytest.approx(1.0)
+    assert follows_driver["opening_corr"] == pytest.approx(1.0)
+    assert abs(follows_driver["opening_corr_edited"]) < 0.5
+    copies_edited = cross_opening(edited, edited, 20)
+    assert copies_edited["opening_corr_edited"] == pytest.approx(1.0)
+    assert abs(copies_edited["opening_corr"]) < 0.5
+    halfway = cross_opening(0.5 * edited + 0.5 * np.roll(edited, -20), edited, 20)
+    assert halfway["opening_std_ratio"] < 0.9
+    assert 0.4 < halfway["opening_corr"] < 0.9 and 0.4 < halfway["opening_corr_edited"] < 0.9
 
     def test_without_ema_only_the_live_models_are_scored(self, tmp_path, monkeypatch):
         _, calls, saves = self._run(
@@ -661,7 +702,7 @@ def test_the_training_validation_scores_the_ground_truth_as_its_own_bar():
     and a mouth opening equal to the ground truth's, frame by frame."""
     from flash_lips.scripts.evaluation.validation import Stage1SyncValidation
 
-    validation = Stage1SyncValidation(LOCAL_PREPARED_CLIP, LOCAL_PREPARED_CLIP, max_frames=100)
+    validation = Stage1SyncValidation(LOCAL_PREPARED_CLIP, LOCAL_PREPARED_CLIP, "stage1", max_frames=100)
     scores = validation.score(validation.clip.frames)
     assert scores["sync_c"] == pytest.approx(validation.ground_truth["sync_c"])
     assert scores["sync_c"] > 5.0
@@ -679,3 +720,14 @@ def test_the_training_validation_scores_the_ground_truth_as_its_own_bar():
     held = validation.score(still)
     assert held["sync_c"] < scores["sync_c"] - 2.0
     assert held["opening_corr"] < 0.5
+    # Cross-driven: the driver's own frames are a mouth that follows z_lips perfectly; the
+    # edited frames, unchanged, a mouth that ignores z_lips and keeps the edited frame's
+    driver_frames = validation.cross_driver.frames
+    follows = validation.score_cross(driver_frames)
+    assert follows["cross_sync_c"] > 5.0
+    assert follows["cross_opening_ratio"] == pytest.approx(1.0, abs=0.05)
+    assert follows["cross_opening_corr"] > 0.9
+    ignores = validation.score_cross(frames)
+    assert ignores["cross_opening_corr_edited"] == pytest.approx(1.0)
+    assert ignores["cross_opening_corr"] < 0.5
+    assert ignores["cross_sync_c"] < follows["cross_sync_c"] - 2.0

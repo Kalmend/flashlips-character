@@ -2,7 +2,8 @@
 Stage 1 driven by held-out frames: the editor alone, without Stage 2.
 
 Each clip frame is edited with the inputs training validates on (SelfReconStrategy with
-augment=False): the frame with its mouth mask zeroed, an unmasked reference from the
+augment=False): the frame with its mouth mask zeroed (a Stage 1 editor) or the whole frame
+(a LipsChange editor, which is fine-tuned without masks), an unmasked reference from the
 character's reference pool, and z_lips from the lips encoder on the driving frame's
 blendshapes and mouth crop (no colour jitter). Self-driven, the driving frame is the frame
 itself; cross-driven, it is another frame, so the output should take the other frame's
@@ -20,6 +21,7 @@ from PIL import Image
 
 from ..data.config import FILES
 from ..data.visual_editor_dataset import DEFAULT_RNG_SEED
+from ..models.character_loader import EDITOR_TYPES
 from ..preprocessing.face_extraction import FaceExtractor
 from ..training.mask_generator import MaskGenerator
 from .clip import HeldOutClip
@@ -96,6 +98,12 @@ def _to_tensor(frames: np.ndarray, device: torch.device) -> torch.Tensor:
     return torch.from_numpy(frames).to(device).permute(0, 3, 1, 2).float() / 255.0
 
 
+def check_editor_type(editor_type: str) -> None:
+    """Raises ValueError unless editor_type is one of EDITOR_TYPES."""
+    if editor_type not in EDITOR_TYPES:
+        raise ValueError(f"editor_type must be one of {EDITOR_TYPES}, got {editor_type!r}")
+
+
 def _masks(landmarks: np.ndarray, indices) -> torch.Tensor:
     generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
     return torch.stack([generator.create_mouth_mask(int(i)) for i in indices])
@@ -108,16 +116,25 @@ def run_editor(
     clip: HeldOutClip,
     driver: Driver,
     references: np.ndarray,
+    editor_type: str,
     batch_size: int = 8,
     amp: bool = False,
 ) -> np.ndarray:
     """(T, 256, 256, 3) RGB uint8: every clip frame edited to the driver's mouth.
 
     Args:
-        lips_encoder, visual_editor: the Stage 1 models, put in eval mode here.
+        lips_encoder, visual_editor: the lips encoder and the visual editor, put in eval
+            mode here.
         references: the character's reference pool (reference_pool).
+        editor_type: "stage1" (the editor gets the frame with its mouth mask zeroed) or
+            "lipschange" (the whole frame); character_loader.editor_type_of tells which a
+            checkpoint is.
         amp: run the editor under fp16 autocast, as training does (the VAE stays fp32).
+
+    Raises:
+        ValueError: editor_type is neither.
     """
+    check_editor_type(editor_type)
     lips_encoder.eval()
     visual_editor.eval()
     device = next(visual_editor.parameters()).device
@@ -133,7 +150,8 @@ def run_editor(
         reference = _to_tensor(references[choice[idx]], device)
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
             z_lips = lips_encoder(blendshapes, drive, drive_mask)
-            image = visual_editor(target * (1.0 - mask), reference, z_lips.float())
+            source = target * (1.0 - mask) if editor_type == "stage1" else target
+            image = visual_editor(source, reference, z_lips.float())
         out[idx] = (image.float().clamp(0, 1) * 255.0).round().byte().permute(0, 2, 3, 1).cpu().numpy()
     return out
 
@@ -158,6 +176,7 @@ def measure_speed(
     visual_editor: torch.nn.Module,
     clip: HeldOutClip,
     references: np.ndarray,
+    editor_type: str,
     repeats: int = 50,
     amp: bool = False,
 ) -> Dict[str, object]:
@@ -165,9 +184,11 @@ def measure_speed(
 
     crop_ms: face detection, landmarks and the aligned 256-px crop of a source frame
         (InsightFace, as preprocessing does), on the clip's source video.
-    mask_ms: the mouth mask from the landmarks.
-    edit_ms: encode the masked frame, the UNet and decode, with the reference latent
-        cached (a character's reference is fixed at inference).
+    mask_ms: the mouth mask from the landmarks; 0 for a LipsChange editor (editor_type
+        "lipschange"), which takes the whole frame.
+    edit_ms: encode the editor's input (the masked frame, or the whole frame), the UNet
+        and decode, with the reference latent cached (a character's reference is fixed
+        at inference).
     lips_encoder_ms: z_lips from blendshapes and a mouth crop (the Stage 1 driver;
         audio-driven inference gets z_lips from Stage 2 instead).
     fps: 1000 / (crop_ms + mask_ms + edit_ms). Pasting the crop back into the full
@@ -176,6 +197,7 @@ def measure_speed(
         latency from audio to the first frame adds Stage 2 and its look-ahead, which
         this does not measure.
     """
+    check_editor_type(editor_type)
     device = next(visual_editor.parameters()).device
     lips_encoder.eval()
     visual_editor.eval()
@@ -187,18 +209,21 @@ def measure_speed(
     crop_ms = _timed(lambda: extractor.extract(bgr[next(position) % len(bgr)]), repeats, device)
 
     generator = MaskGenerator(image_size=(256, 256), landmarks=clip.landmarks)
-    mask_ms = _timed(lambda: generator.create_mouth_mask(0), repeats, device)
-
     target = _to_tensor(clip.frames[:1], device)
+    # The lips encoder takes the mouth mask whichever editor follows it.
     mask = generator.create_mouth_mask(0)[None].to(device)
-    masked = target * (1.0 - mask)
+    if editor_type == "stage1":
+        mask_ms = _timed(lambda: generator.create_mouth_mask(0), repeats, device)
+        source = target * (1.0 - mask)
+    else:
+        mask_ms, source = 0.0, target
     blendshapes = torch.from_numpy(clip.blendshapes[:1]).to(device) if clip.blendshapes is not None else None
     z_ref = visual_editor.encode(_to_tensor(references[:1], device), deterministic=True)
     z_lips = torch.zeros(1, visual_editor.z_lips_dim, device=device)
 
     def edit():
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
-            return visual_editor(masked, target, z_lips, z_ref=z_ref)
+            return visual_editor(source, target, z_lips, z_ref=z_ref)
 
     for _ in range(5):
         edit()
@@ -206,6 +231,7 @@ def measure_speed(
     report: Dict[str, object] = {
         "device": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         "amp": amp,
+        "editor_type": editor_type,
         "crop_ms": crop_ms,
         "mask_ms": mask_ms,
         "edit_ms": edit_ms,
