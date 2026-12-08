@@ -231,7 +231,7 @@ The figures show three frames per change. To watch and hear every version agains
 python -m flash_lips.scripts.evaluation validity-preview --out-dir output/evaluation/ex21
 ```
 
-It writes `output/evaluation/ex21/preview/index.html` (gitignored), a page a browser opens from the disk. The versions are made again with the run's own `apply_change`, and the page is written only if they are the versions the run scored: the contact frames of every change to the frames must equal the crops in `arrays.npz` bit for bit, and the realised amounts (the colour shift on the pixels, the delay in samples, the replaced fraction) must equal `matrix.json`'s. The page also lists whether each source the versions are made with still hashes as the run recorded it. The audio changes have no stored copy, so for them the page rests on the realised amounts and the unchanged sources.
+It writes `output/evaluation/ex21/preview/index.html` (gitignored), a page a browser opens from the disk; [docs/dev/tools/validity-preview.md](../../../../dev/tools/validity-preview.md) explains it. The versions are made again with the run's own `apply_change`, and the page is written only if they are the versions the run scored: the contact frames of every change to the frames must equal the crops in `arrays.npz` bit for bit, and the realised amounts (the colour shift on the pixels, the delay in samples, the replaced fraction) must equal `matrix.json`'s. The page also lists whether each source the versions are made with still hashes as the run recorded it. The audio changes have no stored copy, so for them the page rests on the realised amounts and the unchanged sources.
 
 For each version the page has:
 
@@ -255,7 +255,7 @@ The whole suite: 640 passed, 28 skipped (2026-12-08, after the final run).
 - `scripts/evaluation/perturbations.py` (new): the changes, and `warp_points`.
 - `scripts/evaluation/validity.py` (new): the runner, the bootstrap, the noise floor, the criteria, the verdicts and the summary.
 - `scripts/evaluation/validity_figures.py` (new): the figures.
-- `scripts/evaluation/validity_preview.py` and `validity_preview.html` (new): the page that shows every version, checked against the run.
+- `scripts/evaluation/tools/validity_preview/` (new): `build.py` and the template `page.html`, the page that shows every version, checked against the run ([docs/dev/tools/validity-preview.md](../../../../dev/tools/validity-preview.md)).
 - `scripts/evaluation/cli.py`: the `validity`, `validity-figures` and `validity-preview` commands.
 - `scripts/evaluation/config.py`: `VALIDITY_CONFIG` (levels, tolerances, bootstrap) and `MEDIAPIPE_MOUTH_CONFIG`.
 - `scripts/evaluation/landmarks.py`: `MediaPipeLandmarks`, with preprocessing's options.

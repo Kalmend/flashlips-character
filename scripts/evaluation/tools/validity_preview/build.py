@@ -45,18 +45,18 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from ..data.config import CONFIG as PIPELINE_CONFIG
-from . import perturbations as P
-from . import validity as V
-from .clip import HeldOutClip, load_clip
-from .config import SYNC_CONFIG, VALIDITY_CONFIG
-from .media import read_audio
-from .metrics import masks_of, mouth_opening
+from ....data.config import CONFIG as PIPELINE_CONFIG
+from ... import perturbations as P
+from ... import validity as V
+from ...clip import HeldOutClip, load_clip
+from ...config import SYNC_CONFIG, VALIDITY_CONFIG
+from ...media import read_audio
+from ...metrics import masks_of, mouth_opening
 
 logger = logging.getLogger(__name__)
 
-_REPO_ROOT = Path(__file__).parents[2]
-_TEMPLATE = Path(__file__).with_name("validity_preview.html")
+_REPO_ROOT = Path(__file__).parents[4]
+_TEMPLATE = Path(__file__).with_name("page.html")
 
 
 @dataclass(frozen=True)

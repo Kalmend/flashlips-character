@@ -264,7 +264,7 @@ def cmd_validity_figures(args) -> Dict[str, object]:
 
 
 def cmd_validity_preview(args) -> Dict[str, object]:
-    from .validity_preview import build_preview
+    from .tools.validity_preview import build_preview
 
     return build_preview(args.out_dir, args.preview_dir, args.changes)
 

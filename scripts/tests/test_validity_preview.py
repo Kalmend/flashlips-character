@@ -1,6 +1,6 @@
 """
-Tests of EX-21's preview (scripts/evaluation/validity_preview.py): the checks that tie the page
-to the run, the per-frame traces and the files it writes. Synthetic inputs; no model download.
+Tests of EX-21's preview (scripts/evaluation/tools/validity_preview/): the checks that tie the
+page to the run, the per-frame traces and the files it writes. Synthetic inputs; no model download.
 
     .venv\\Scripts\\python.exe -m pytest scripts/tests/test_validity_preview.py -q --tb=short
 """
@@ -15,7 +15,7 @@ import pytest
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
 from flash_lips.scripts.evaluation import metrics as M
 from flash_lips.scripts.evaluation import validity as V
-from flash_lips.scripts.evaluation import validity_preview as VP
+from flash_lips.scripts.evaluation.tools.validity_preview import build as VP
 from flash_lips.scripts.evaluation.clip import HeldOutClip
 from flash_lips.scripts.evaluation.config import SYNC_CONFIG, VALIDITY_CONFIG
 from flash_lips.scripts.tests.test_evaluation import SKIN_LAB, _face_landmarks, _lab_to_rgb8
