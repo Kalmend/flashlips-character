@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds); the pilot for Stage 2's data is running |
+| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds); Stage 2's data (310 addresses) is being prepared |
 
 ## Motivation
 
@@ -121,7 +121,19 @@ python -m scripts.deployment.ec2 job <host> --name addr-pilot --gpu auto -- bash
 
 where the script picks the three videos from `{data}/obama/manifest.json` and `{data}/obama/25fps/`, then runs `prepare_character --videos ... --name obama_addr_pilot --output-dir {data}/characters --clean` and `extract_blendshapes --name obama_addr_pilot --data-root {data}/characters`, printing each step's seconds, the frame count and `du` of the result.
 
-Started on Trainer-1 on 2026-12-08 at 11:05 UTC, from commit `ae7fee8`, once both Stage 1 runs had finished. The three addresses are `010111_WeeklyAddress` (180 s), `073110_WeeklyAddress` (331 s) and `20170114_Weekly_Address_HD` (224 s).
+Run `addr-pilot` on Trainer-1, 2026-12-08 from 11:05 UTC, commit `ae7fee8`, after both Stage 1 runs had finished. It exited 0:
+
+| Address | Length | Frames kept | Offset (confident windows) |
+|---|---|---|---|
+| `010111_WeeklyAddress` (720p) | 180 s | 3,820 of 4,489 (85%) | −1 (22 of 22) |
+| `073110_WeeklyAddress` (720p) | 331 s | 6,112 of 8,272 (74%) | −1 (16 of 26) |
+| `20170114_Weekly_Address_HD` (1080p) | 224 s | 4,990 of 5,597 (89%) | −2 (22 of 22) |
+
+The dropped frames are those without a detected face. `prepare_character` took 541 s for the 735 s of video: first the offsets of all videos (45 s for each 720p address, 2 min for the 1080p one), then the faces (314 s), then the audio, references and splits. `extract_blendshapes` took 161 s. The character takes 1.6 GB, 1.5 GB of it frames (about 100 KB a frame).
+
+Scaled to the 310 training addresses (about 15 h of video): about 15 h on one L40S and about 117 GB, which only Trainer-1 has room for (471 GB free; Trainer-2 has 104 GB and not the addresses). Every offset is measured before any face is extracted, so an address whose offset cannot be trusted stops the job within its first hours, not at the end.
+
+Run `addr-train` on Trainer-1, from 11:20 UTC, commit `cbb6a53`: the same steps for all 310 training addresses, as the character `obama_addr_train`.
 
 ### Before Stage 2
 
