@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds); Stage 2's data (310 addresses) is being prepared |
+| **Status** | In progress (2026-12-08): Stage 1 trained (two seeds) and measured; Stage 1.5 is training; Stage 2's data (310 addresses) is being prepared |
 
 ## Motivation
 
@@ -103,9 +103,50 @@ Read against EX-21's floors on these frames (Sync-C 0.18, opening ratio 0.0064):
 - **The seeds agree.** Every Sync-C and opening ratio above differs between them by less than its floor.
 - **The validation loss turns after about epoch 30; the metrics do not.** The total is lowest at epochs 33 and 34 (EMA 24 and 26) and rises by 1.8 to epoch 100, while training loss falls from 48.5 to 40.1: the editor fits its training frames better than held-out ones. Its pixel L1 term (`l1_pix`) is lowest at epochs 48 and 44 (0.1735 and 0.1727) and ends less than 1% above that, so the rise is in the other terms, which the log does not break out. The metrics do not suffer: Sync-C's 25-epoch means move by at most 0.1, inside its floor, and the opening ratio rises by about 0.015 after epoch 35. The highest single-epoch Sync-Cs are the best of 100 noisy scorings, not a better model. Changing the schedule is out of scope here; the configs stay as they are.
 - **Sync-C stays about 0.5 below the ground truth's**, roughly three floors.
-- **The editor barely mutes the mouth.** An opening ratio of 0.96 means, by EX-21's reading rule, a mouth about 2% less open than the truth if the output is as sharp; if it is softer, part of the reading is softness, and the mouth is closer still. Driven by z_lips from the held-out frames, Stage 1 alone does not show the muted mouth; step 3 measures whether it appears when Stage 2 drives the editor.
+- **Self-driven, the editor barely mutes the mouth.** An opening ratio of 0.96 means, by EX-21's reading rule, a mouth about 2% less open than the truth if the output is as sharp; if it is softer, part of the reading is softness, and the mouth is closer still. The trainer validates self-driven only: every frame gets its own z_lips. Driven by other frames' z_lips, the mouth is muted (step 3 below).
 
 The trainer keeps, per run, the lowest-validation-loss models (`*_best.pt`, epochs 33 and 34), the highest-Sync-C ones (`*_best_sync.pt`, epochs 17 and 14), their EMA counterparts, `*_final.pt` and the latest epoch's. Stage 1.5 (`train_lipschange --reconstruction-checkpoint`) and Stage 2 (`train_stage2`'s default) take `*_best.pt`.
+
+### Step 3, Stage 1: EX-01 on the held-out clip
+
+Each seed's `visual_editor_best.pt` and `lips_encoder_best.pt`, fetched to `output/ec2/<host>/<run>/` (gitignored), scored on all 698 frames of the held-out clip (`output/evaluation/characters/obama_bench_test`, offset −6 recorded), on the local GPU at commit `11d63e9`:
+
+```
+python -m scripts.evaluation stage1 --clip output/evaluation/characters/obama_bench_test --editor <run>/visual_editor_best.pt --encoder <run>/lips_encoder_best.pt --references data/characters/obama_bench_train --amp --batch-size 4 --no-speed --out output/evaluation/ex02/stage1_seed<N>_best.json --save-dir output/evaluation/ex02/stage1_seed<N>_best
+```
+
+Self-driven, every frame gets its own z_lips; cross-driven, every frame gets the z_lips and audio of the clip 349 frames later (EX-01's default driver), as in use. The floors are EX-21's on the full clip:
+
+| Metric | Ground truth | Self, seed 42 | Self, seed 43 | Cross, seed 42 | Cross, seed 43 | Floor |
+|---|---|---|---|---|---|---|
+| Sync-C | 8.38 | 7.88 | 7.89 | 4.24 | 4.52 | 0.10 |
+| Sync-D | 6.61 | 7.18 | 7.10 | 10.76 | 10.47 | 0.07 |
+| Opening ratio (FAN) | 1 | 0.985 | 0.990 | 0.896 | 0.910 | 0.0034 |
+| Spread ratio (FAN) | 1 | 0.964 | 0.956 | 0.740 | 0.709 | 0.0094 |
+| Opening r | 1 | 0.955 | 0.959 | 0.690 | 0.670 | 0.010 |
+| LMD (px) | 0 | 1.85 | 1.87 | 3.23 | 3.22 | 0.74 |
+| Seam ΔE inside | 0 | 1.38 | 1.07 | 1.42 | 1.14 | 0.020 |
+| Seam ΔE outside | 0 | 1.13 | 0.90 | 1.14 | 0.95 | 0.019 |
+| PSNR (dB) | | 33.85 | 33.92 | | | |
+| SSIM | 1 | 0.954 | 0.954 | | | 0.007 |
+| LPIPS | 0 | 0.025 | 0.025 | | | 0.0016 |
+
+- **Self-driven, the mouth is nearly right**, as the trainer's validation showed: by EX-21's reading rule an opening ratio of 0.985-0.990 is a mouth within 1% of the truth's.
+- **Cross-driven, the muted mouth appears in Stage 1 alone.** An opening ratio of 0.90-0.91 is a mouth about 5% less open on average; a spread ratio of 0.71-0.74 is about a fifth less range of motion (EX-21's warp reads 0.83 for a mouth at 0.85 of its opening and 0.61 at 0.70); the opening follows the driver loosely (r 0.67-0.69, where EX-21's warp keeps r at 0.90 or above down to 0.70), and Sync-C is 4.2-4.5 against the truth's 8.38. The average opening suffers less than its range: the mouth does not open as wide or close as far as the driver's.
+- **The seeds differ cross-driven.** Cross-driven Sync-C differs by 0.27 (about 3 floors), the opening ratio by 0.014 and the spread ratio by 0.031 (each about 3-4 floors). An experiment's cross-driven gain smaller than these is within seed noise.
+- **The colour mismatch does not show at this stage.** The seam ΔE is near 1 inside and outside the mask, in both modes (a slight darkening and loss of saturation: Lab shift about −0.6, −0.8, −0.9 inside for seed 42, cross-driven); seed 43 is 0.2-0.3 lower, 12-15 floors.
+
+Seed 42's outputs are in `output/evaluation/ex02/stage1_seed42_best/`, and side-by-side videos in `output/evaluation/ex02/compare/` (ground truth beside self-driven, with the clip's audio; the driver's frames beside cross-driven, with the driver's audio). LipsChange (Stage 1.5) fine-tunes the editor on pseudo-pairs whose z_lips are permuted within the batch: it is aimed at this self/cross gap.
+
+### Step 2: Stage 1.5 (LipsChange)
+
+Run `ex02-lipschange` on Trainer-2, from 2026-12-08 11:46 UTC, commit `11d63e9`, from seed 42's line (the line Stage 2 continues, since its data is on Trainer-1). `train_lipschange` as it is (10 epochs, batch 4, learning rate 5e-5, cosine, EMA 0.999, about 9 minutes an epoch):
+
+```
+python -m scripts.deployment.ec2 train trainer-2 --run ex02-lipschange --module flash_lips.scripts.training.train_lipschange -- --character obama_bench_train --data-root {data}/characters --reconstruction-checkpoint {data}/checkpoints/ex02-stage1/visual_editor_best.pt --lips-encoder-checkpoint {data}/checkpoints/ex02-stage1/lips_encoder_best.pt --output-dir {out} --log-dir {out}/logs
+```
+
+The two checkpoints were copied to Trainer-2's `data/checkpoints/ex02-stage1/` (MD5 equal to the fetched files). The lips encoder is given explicitly, and the Stage 1 dataset always supplies blendshapes, so neither of [BUG-14](../../../bugs/tickets/BUG-14-silent-fallbacks-against-agents-md/README.md)'s LipsChange fallbacks (a random-weight encoder, zero blendshapes) can fire. The trainer takes no seed, and validates by loss only; EX-01 scores its checkpoints afterwards, self- and cross-driven.
 
 ### Stage 2's data
 

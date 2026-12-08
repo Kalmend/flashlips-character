@@ -45,4 +45,4 @@ EX-01's mouth-opening ratio, Sync-C and LPIPS on held-out frames, against steps.
 - the opening ratio reaches about 0.963 by epoch 35 and stays there to epoch 100;
 - Sync-C's 25-epoch means stay within [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md)'s floor from epoch 10 on.
 
-So under this schedule the Stage 1 editor is not stopped before the mouth learns to open: driven by the held-out frames' own z_lips it reaches a mouth at most about 2% less open than the truth. This does not test the paper's OneCycle schedule, nor LipsChange's or Stage 2's length.
+So under this schedule the Stage 1 editor is not stopped before the mouth learns to open: driven by the held-out frames' own z_lips it reaches a mouth at most about 2% less open than the truth. This does not test the paper's OneCycle schedule, nor LipsChange's or Stage 2's length. And these are self-driven numbers, the only ones the trainer validates: cross-driven, the Stage 1 mouth is muted (EX-02, step 3: opening ratio 0.90, spread 0.72, Sync-C 4.4), and how that changes with training steps is not measured.
