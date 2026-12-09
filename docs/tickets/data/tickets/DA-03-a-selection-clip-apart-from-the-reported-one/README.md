@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | Open (2026-12-09) |
+| **Status** | In progress (2026-12-09): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on both trainers and the laptop; the rule is EX-23's. EX-22's checkpoints are scored on it once EX-23's metrics are validated and a GPU is free |
 
 ## Motivation
 
@@ -41,12 +41,128 @@ Oliver watched the cross-driven videos side by side (2026-12-09, EX-22's visual 
    - Runs from here on set `training.sync_val_clip` to the selection clip, so `*_best_sync.pt` is picked on it too.
    - EX-22's kept checkpoints (six per seed, and the EMA of every 5th epoch) are scored on it first, then EX-18's arms as they finish. The score jobs run on the trainers: no EMA epochs come to the laptop.
 
-**The selection rule** (a proposal; Oliver sets it before any pick is made). The metrics are the cross-driven ones against the driver's mouth. EX-21's floors were measured on the 698-frame clip, and the longer clip's are lower; until they are re-measured, the 698-frame floors are used.
-- First, LMD against the driver, lower being better. Two checkpoints within LMD's floor (0.74 px) are tied.
-- Then the FAN spread ratio, nearest 1 being best: the stiffness Oliver sees.
-- Then the opening's correlation with the driver.
-- A checkpoint whose correlation with the edited frame is above the best's by more than its floor is not picked.
-- Sync-C is reported beside these but does not pick.
+**The selection rule** (set by Oliver on 2026-12-09, before any pick: "the more metrics the better"; the rule is [EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)'s).
+- **The metrics.** The cross-driven readings against the driver's mouth: EX-01's (the opening's ratio, spread ratio and correlation, LMD) and EX-23's. Only the metrics that pass EX-21's criteria in EX-21 or EX-23 count.
+- **Four families:**
+  - shape;
+  - motion;
+  - appearance;
+  - leakage, the readings against the edited frame.
+- **Each metric ranks the checkpoints.**
+  - A ratio ranks nearest 1 best, a correlation highest, a distance lowest, a leak reading lowest.
+  - Two checkpoints within the metric's floor are tied. The floors are the ones measured on `obama_bench_test` until they are re-measured on this clip.
+- **The pick.**
+  - A family's score is its metrics' mean rank.
+  - The pick is the checkpoint with the best mean of the four families' scores.
+  - A tie at the end is reported, and Oliver picks.
+- **Reported beside it:** Sync-C, Sync-D and the image metrics, read against this clip's own ground truth (Sync-C 7.95, Progress below), not against `obama_bench_test`'s.
+
+## Progress
+
+Steps 1-3, 2026-12-09, from `dev` @ `efd2877`. The cut ran on Trainer-1 as a CPU-only job. The preparation and the checks ran on the laptop's RTX 1000 Ada, with `flash_lips` pointed at a clean worktree of `efd2877`: the shared tree held uncommitted harness changes at the time.
+
+### The minute
+
+**Source times: 365.60-425.60 s**, frames 9,140-10,639 of the address at 25 fps.
+- The first sentence that starts at least 10 s after 345.9 s is "Beyond compensating the people of the Gulf in the short term, it's also clear we need a long-term plan...". Its speech starts at 366.50 s, after a pause of 1.65 s (from 364.85 s). The cut starts inside that pause.
+- The minute ends inside the pause after "...and other Gulf residents." (425.26-426.19 s), so it ends at a sentence boundary too.
+- The boundaries come from the audio. Pauses are stretches of 200 ms or more at least 30 dB below the 95th percentile of the RMS (10 ms hops). Whisper `small.en` transcribed each stretch of speech between two pauses. This ran on a local copy of the archive file, whose MD5 equals Trainer-1's (`02d991c309a5184951267b4eb4dbdcd7`).
+- **One shot, frontal.** Over 362-429 s there is no cut: the largest mean frame-to-frame difference of 64×36 grey thumbnails is 1.9 grey levels, against a median of 0.46. InsightFace found the face in every second of the minute (60 of 60): yaw from −1° to 13°, pitch from −13° to 11°, roll from −6° to 8°. The contact sheet of every 25th frame (60 frames) shows the same framing and a frontal face throughout. It is kept on the laptop as `output/evaluation/da03/Obama_select_every25th.jpg` (gitignored).
+
+### The cut
+
+Job `da03-cut` on Trainer-1, no GPU, 51 s:
+
+```bash
+E="python -m scripts.deployment.ec2"
+$E job trainer-1 --name da03-cut -- bash -c 'set -euo pipefail
+F={root}/tools/ffmpeg/bin
+SRC={data}/obama/benchmark/source/061510_OvalOfficeAddress_720p.mp4
+DST={data}/obama/benchmark/25fps/Obama_select.mp4
+VF="fps=25,trim=start_frame=9140:end_frame=10640,setpts=PTS-STARTPTS"
+test ! -e $DST
+nice -n 10 $F/ffmpeg -nostdin -y -v error -threads 8 -i $SRC -map 0:v:0 -map 0:a:0 -vf "$VF" -fps_mode cfr -af "atrim=start=365.6:end=425.6,asetpts=PTS-STARTPTS" -c:v libx264 -qp 0 -preset medium -pix_fmt yuv420p -threads 8 -c:a aac -b:a 192k -movflags +faststart -f mp4 {out}/Obama_select.mp4
+$F/ffprobe -v error -count_frames -show_entries stream=... {out}/Obama_select.mp4
+nice -n 10 $F/ffmpeg -nostdin -v error -threads 8 -i $SRC -map 0:v:0 -vf "$VF" -pix_fmt yuv420p -f md5 -
+nice -n 10 $F/ffmpeg -nostdin -v error -threads 8 -i {out}/Obama_select.mp4 -map 0:v:0 -pix_fmt yuv420p -f md5 -
+cp {out}/Obama_select.mp4 $DST'
+$E fetch trainer-1 da03-cut --checkpoints none
+```
+
+The `fps=25` filter runs over the whole address before the trim, so the frames are those of a 25 fps copy of the address, as DA-01 made them. The rest is DA-01's `cut_command`.
+
+`data/obama/benchmark/25fps/Obama_select.mp4` on Trainer-1:
+- 1,500 frames, 1280×720, H.264 qp 0 (High 4:4:4 Predictive, yuv420p), `r_frame_rate` and `avg_frame_rate` 25/1.
+- Video and audio both start at 0 and last 60.000 s. The audio is AAC, 192 kb/s, 48 kHz, stereo.
+- The decoded frames are MD5-identical to frames 9,140-10,639 of the source through `fps=25` (`2fa2d6b0dc670ced9850121019b019a7`).
+- 170,430,076 bytes, MD5 `8623e50c8ff748d91382f9f3867bb97f`. The laptop's fetched copy and Trainer-2's uploaded copy have the same MD5.
+
+### The preparation
+
+As `obama_bench_test`'s evaluation copy was made: `prepare_character` on the video, then `extract_blendshapes`, into the evaluation folder. No latents: neither the score jobs nor the trainer's sync validation read them.
+
+```bash
+python -m flash_lips.scripts.preprocessing.prepare_character --video output/ec2/trainer-1/da03-cut/output/Obama_select.mp4 --name obama_bench_select --output-dir output/evaluation/characters
+MEDIAPIPE_FACE_LANDMARKER_PATH=output/evaluation/models/face_landmarker.task python -m flash_lips.scripts.preprocessing.extract_blendshapes --name obama_bench_select --data-root output/evaluation/characters
+python -m flash_lips.scripts.preprocessing.prepare_character --name obama_bench_select --output-dir output/evaluation/characters --validate-only
+```
+
+- **Faces:** 1,488 of 1,500 frames, in 139 s. 12 frames have no face, in 6 gaps (at kept frames 21, 118, 441, 752, 1,216 and 1,304). Mean detection confidence 0.877.
+- **Offset: −3**, measured by SyncNet: 11 spans of 5 s, 11 confident windows, all at −3, median Sync-C 8.71. 3 frames have no audio, so 1,485 frames have audio.
+- Blendshapes for 1,488 of 1,488 frames.
+- Stage 1 splits 1,166 / 125 / 125, 200 references. Stage 2: 77.6% of frames have speech, 6 sequences, split 8 / 1 / 1 chunks.
+- `--validate-only`: PASSED.
+
+A first run stopped after the Stage 2 splits: rich could not print "✓" to a log file in cp1252. It was deleted and run again with `PYTHONUTF8=1`.
+
+### The copies
+
+| Where | Path | metadata.json records the video as |
+|---|---|---|
+| Laptop | `output/evaluation/characters/obama_bench_select` | `output\ec2\trainer-1\da03-cut\output\Obama_select.mp4` |
+| Laptop | `data/characters/obama_bench_select` | `/home/ubuntu/flash_lips/data/obama/benchmark/25fps/Obama_select.mp4` |
+| Trainer-1 and Trainer-2 | `{data}/evaluation/obama_bench_select` (from the first) | the laptop's path |
+| Trainer-1 and Trainer-2 | `{data}/characters/obama_bench_select` (from the second) | the hosts' path |
+| Trainer-1 and Trainer-2 | `{data}/obama/benchmark/25fps/Obama_select.mp4` | |
+
+The two copies hold the same files; only the path in `metadata.json` differs. `load_clip` reads a clip's audio from the video its `metadata.json` records, and the trainer's sync validation (`training.sync_val_clip`) gives no other. So `characters/obama_bench_select` records the hosts' path, as `characters/obama_bench_test` does, and works as `training.sync_val_clip={data}/characters/obama_bench_select`. The score jobs read `evaluation/obama_bench_select` with `--audio {data}/obama/benchmark/25fps/Obama_select.mp4`, as they read `obama_bench_test` with `Obama_test.mp4`. The video is on Trainer-2 for that reason.
+
+```bash
+$E push-data trainer-1 output/evaluation/characters/obama_bench_select --name evaluation/obama_bench_select
+$E push-data trainer-1 data/characters/obama_bench_select --name characters/obama_bench_select
+# Trainer-2: the same two, and the video
+$E push-data trainer-2 output/ec2/trainer-1/da03-cut/output/Obama_select.mp4 --name obama/benchmark/25fps/Obama_select.mp4
+```
+
+Checked on both hosts:
+- Each copy has 1,706 files, 1,488 of them frames, and the same bytes as the laptop's: 164,700,165 for the evaluation copy, 164,700,183 for the characters copy. The MD5 of every file, listed in order, gives the laptop's digest on both hosts.
+- The video's MD5 is `8623e50c8ff748d91382f9f3867bb97f` on both.
+- On Trainer-1, `load_clip` (CPU, the job's code snapshot) loads `characters/obama_bench_select` from its recorded path, and `evaluation/obama_bench_select` with the video given: 1,485 frames each, with blendshapes, and the same audio.
+
+The laptop keeps no copy of the video. To score there, fetch it again (`ec2 fetch trainer-1 da03-cut --checkpoints none`), to the path the evaluation copy records.
+
+### The checks against obama_bench_test
+
+Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's `export` (the prepared crops with the audio moved by the recorded offset) and then `sync`, with the codec round trip. The face scale and the sharpness come from a scratch script (not committed) that calls the harness's `FanLandmarks`, `masks_of`, `full_blur_region`, `mouth_sharpness` and `blur_calibration`.
+
+| | `obama_bench_test` | `obama_bench_select` |
+|---|---|---|
+| Source | AD-NeRF's 450 px clip, its last 728 frames | the archive's 720p address, 365.60-425.60 s |
+| Frames: cut / with a face / with audio | 728 / 706 / 698 | 1,500 / 1,488 / 1,485 |
+| Gaps where no face was found | 8 | 6 |
+| Offset measured by preprocessing | −6 | −3 |
+| `sync` on the cut file: offset / Sync-C / Sync-D | −6 / 8.539 / 6.793 | −3 / 8.364 / 7.027 |
+| **`sync` on the prepared ground truth: offset / Sync-C / Sync-D** | **0** / 8.378 / 6.605 | **0** / 7.948 / 7.298 |
+| The same, first 250 frames (`training.sync_val_frames`) | 0 / 8.433 / 6.627 | 0 / 7.683 / 7.239 |
+| **FAN outer-eye-corner distance in the 256 px crop**, 40 frames: median (range) | 125.1 (121.0-132.1) | 126.0 (115.0-132.0) |
+| The same in the source frame, frame px per crop px: median of 40 | 0.930 | 0.930 |
+| FAN opening, mean / std, all frames | 0.103 / 0.053 | 0.100 / 0.053 |
+| **Lips sharpness** (EX-01's measure, all frames pooled) | 1,156 | 2,287 |
+
+- **Offset.** The ground truth reads offset 0 after the correction, on both clips. The test clip reproduces DA-02's numbers (698 frames, 8.378, 6.605).
+- **Sync-C is lower on the selection clip**: 7.95 against 8.38 on the prepared crops, 7.68 against 8.43 on the first 250 frames. The cut file itself scores 0.18 lower than `Obama_test.mp4`. Preparing costs 0.42 on the selection clip and 0.16 on the test clip; why is not measured here. A model's Sync-C on the selection clip is to be read against 7.95, not against 8.38.
+- **Scale.** The face is the same size: 116 px between the outer eye corners in both source frames (median of 40), 125-126 px in both crops. AD-NeRF's 450 px frame is the 720p frame cropped, not resized.
+- **Sharpness.** The selection clip's lips are 1.98 times as sharp. On the selection clip's own blur curve, the test clip's lips are as soft as the selection clip's blurred by σ 0.64 px. It is not the scale: the faces are the same size in both frames. The harness measures an output's blur σ against the clip it edits, so σ and the blur-matched readings on the two clips do not compare with each other.
 
 ## Out of scope
 
@@ -55,7 +171,7 @@ Oliver watched the cross-driven videos side by side (2026-12-09, EX-22's visual 
 
 ## Done when
 
-- [ ] `obama_bench_select` is cut, prepared and validated. It is on both trainers and the laptop, with its times in the source recorded here.
-- [ ] Its checks are recorded against `obama_bench_test`.
-- [ ] The selection rule is set by Oliver.
+- [x] `obama_bench_select` is cut, prepared and validated. It is on both trainers and the laptop, with its times in the source recorded here.
+- [x] Its checks are recorded against `obama_bench_test`.
+- [x] The selection rule is set by Oliver (EX-23's, 2026-12-09).
 - [ ] EX-22's checkpoints are scored on it, and the pick is recorded in EX-22.
