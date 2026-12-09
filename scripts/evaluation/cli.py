@@ -53,6 +53,7 @@ import torch
 
 from .clip import HeldOutClip, load_clip
 from .media import read_audio, read_video, write_video
+from .mouth_metrics import LEAK, METRICS, REPORTED
 from .score import (MouthTarget, Scorers, clip_reference, ground_truth_report, mouth_target, score_output,
                     score_video_file)
 
@@ -117,7 +118,9 @@ def summary(report: Dict[str, object]) -> str:
     """Tables of the numbers of each scored output in a report: the headline numbers, one
     row per output (and the ground truth's); then the mouth's other readings, one column
     per output: FAN against the target blurred to the output's mouth sharpness, MediaPipe's
-    reading, and cross-driven the correlation with the edited frame's own opening."""
+    reading, and cross-driven the correlation with the edited frame's own opening; then the
+    mouth beyond its opening (mouth_metrics.py), one column per output, cross-driven with
+    the readings against the edited frame, the output's and the driver's."""
     rows, outputs = [], []
     for name, part in report.items():
         if not isinstance(part, dict) or "sync" not in part:
@@ -143,7 +146,31 @@ def summary(report: Dict[str, object]) -> str:
                 for _, part in outputs
             ])
         text += "\n\n" + _table(mouth_table)
+    detailed = [(name, part) for name, part in report.items()
+                if isinstance(part, dict) and "sync" in part and "mouth_shape" in part]
+    if detailed:
+        text += "\n\n" + _table(_detail_table(detailed))
     return text
+
+
+_PLACES = {key: (block, name) for key, block, name in REPORTED}
+
+
+def _detail_table(outputs) -> list:
+    """The rows of the mouth's metrics beyond its opening: each metric, then each LEAK
+    reading against the edited frame (the output's, then the driver's) where reported."""
+    table = [["mouth, beyond the opening"] + [name for name, _ in outputs]]
+    for key, label, _ in METRICS:
+        block, name = _PLACES[key]
+        rows = [(label, name)]
+        if key in LEAK:
+            rows += [(label + " vs edited", name + "_edited"),
+                     (label + " driver vs edited", name + "_driver_edited")]
+        for row_label, entry in rows:
+            cells = [part.get(block, {}).get(entry) for _, part in outputs]
+            if any(c is not None for c in cells):
+                table.append([row_label] + [_fmt(c) for c in cells])
+    return table
 
 
 def cmd_stage1(args) -> Dict[str, object]:
@@ -194,7 +221,7 @@ def cmd_stage1(args) -> Dict[str, object]:
             driver = shifted_driver(clip, len(clip) // 2)
         frames = run_editor(encoder, editor, clip, driver, references, editor_type, args.batch_size, args.amp)
         cross = score_output(frames, driver.audio, clip, reference, scorers, self_driven=False,
-                             driver=mouth_target(driver.frames, driver.landmarks, scorers))
+                             driver=mouth_target(driver.frames, driver.landmarks, scorers, reference.sealed))
         cross["driver"] = driver.description
         report["cross"] = cross
         if save_dir is not None:
@@ -231,10 +258,12 @@ def cmd_audio(args) -> Dict[str, object]:
     return report
 
 
-def video_driver(args, clip: HeldOutClip, scorers: Scorers) -> Tuple[Optional[MouthTarget], Optional[str]]:
+def video_driver(args, clip: HeldOutClip, scorers: Scorers,
+                 sealed: Dict[str, float]) -> Tuple[Optional[MouthTarget], Optional[str]]:
     """The driving frames of the video command's output and their description: another
     prepared clip's (--driver), the clip's own half its length later (--shifted-driver), or
-    none (the mouth is compared with the clip's opening statistics)."""
+    none (the mouth is compared with the clip's opening statistics). sealed: the clip's
+    closure thresholds (ClipReference.sealed)."""
     if args.driver is None and not args.shifted_driver:
         return None, None
     if args.mode != "cross":
@@ -243,20 +272,20 @@ def video_driver(args, clip: HeldOutClip, scorers: Scorers) -> Tuple[Optional[Mo
         raise SystemExit("Give --driver or --shifted-driver, not both")
     if args.driver is not None:
         other = load_clip(args.driver, args.driver_audio, len(clip))
-        return mouth_target(other.frames, other.landmarks, scorers), f"cross ({other.name})"
+        return mouth_target(other.frames, other.landmarks, scorers, sealed), f"cross ({other.name})"
     # stage1.shifted_driver's frames and landmarks (the stage1 command's default driver),
     # without the blendshapes that only the editor needs
     shift = len(clip) // 2
     frames, landmarks = np.roll(clip.frames, -shift, axis=0), np.roll(clip.landmarks, -shift, axis=0)
-    return mouth_target(frames, landmarks, scorers), f"cross ({clip.name} shifted by {shift} frames)"
+    return mouth_target(frames, landmarks, scorers, sealed), f"cross ({clip.name} shifted by {shift} frames)"
 
 
 def cmd_video(args) -> Dict[str, object]:
     device = _device(args.device)
     scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
     clip = load_clip(args.clip, args.audio, args.max_frames)
-    driver, description = video_driver(args, clip, scorers)
     reference = clip_reference(clip, scorers)
+    driver, description = video_driver(args, clip, scorers, reference.sealed)
     report: Dict[str, object] = {
         "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
         "ground_truth": ground_truth_report(clip, reference),

@@ -14,6 +14,7 @@ mono int16 at 16 kHz with 640 samples per frame.
 - delay_audio, replace_audio: the audio k frames late; other speech in random 1-s blocks.
 - blur_mouth: a Gaussian blur feathered into the mouth mask. jpeg: JPEG of the whole crop.
 - freeze_mouth: the mouth region of every n-th frame held for n frames.
+- lag_mouth: the mouth region of frame t taken from frame t - k (EX-23).
 - dither: ±1 grey level of noise on every channel, the noise floor's second capture of the
   same frames.
 """
@@ -285,6 +286,21 @@ def _translate(frame: np.ndarray, dx: int, dy: int) -> np.ndarray:
                           flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)
 
 
+def _mouths_from(frames: np.ndarray, landmarks: np.ndarray, mouth_masks: np.ndarray, sources: np.ndarray,
+                 feather_px: int) -> np.ndarray:
+    """Frame t shows, inside its own mouth mask (feathered, feather_weight), frame
+    sources[t], moved by whole pixels so that the two mouth centres coincide; a frame that
+    is its own source is left as it is."""
+    out = frames.copy()
+    centres = mouth_centres(landmarks)
+    for t, source in enumerate(sources):
+        if source == t:
+            continue
+        dx, dy = np.round(centres[t] - centres[source]).astype(int)
+        out[t] = _blend(_translate(frames[source], int(dx), int(dy)), frames[t], feather_weight(mouth_masks[t], feather_px))
+    return out
+
+
 def freeze_mouth(frames: np.ndarray, landmarks: np.ndarray, mouth_masks: np.ndarray, period: int,
                  feather_px: int = VALIDITY_CONFIG.FEATHER_PX) -> np.ndarray:
     """The mouth region of every period-th frame held for period frames: frame t shows,
@@ -292,15 +308,23 @@ def freeze_mouth(frames: np.ndarray, landmarks: np.ndarray, mouth_masks: np.ndar
     moved by whole pixels so that the two mouth centres coincide."""
     if period < 1:
         raise ValueError(f"The freeze period must be at least 1, got {period}")
-    out = frames.copy()
-    centres = mouth_centres(landmarks)
-    for t in range(len(frames)):
-        held = (t // period) * period
-        if held == t:
-            continue
-        dx, dy = np.round(centres[t] - centres[held]).astype(int)
-        out[t] = _blend(_translate(frames[held], int(dx), int(dy)), frames[t], feather_weight(mouth_masks[t], feather_px))
-    return out
+    t = np.arange(len(frames))
+    return _mouths_from(frames, landmarks, mouth_masks, (t // period) * period, feather_px)
+
+
+def lag_mouth(frames: np.ndarray, landmarks: np.ndarray, mouth_masks: np.ndarray, lag: int,
+              feather_px: int = VALIDITY_CONFIG.FEATHER_PX) -> np.ndarray:
+    """The mouth lagging by *lag* frames: frame t shows, inside its own mouth mask
+    (feathered, feather_weight), frame t - lag, moved by whole pixels so that the two mouth
+    centres coincide, as the freeze places its held mouth. The first *lag* frames, which
+    have no frame that far back, show frame 0's mouth.
+
+    Raises:
+        ValueError: lag is negative or not shorter than the clip.
+    """
+    if not 0 <= lag < len(frames):
+        raise ValueError(f"Cannot lag {len(frames)} frames by {lag}")
+    return _mouths_from(frames, landmarks, mouth_masks, np.maximum(np.arange(len(frames)) - lag, 0), feather_px)
 
 
 # --------------------------------------------------------------------------- noise floor

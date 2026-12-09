@@ -131,6 +131,7 @@ function levelText(change, level) {
     blur: () => `σ ${v} px`,
     jpeg: () => `quality ${v}`,
     freeze: () => v === 1 ? "every frame" : `every ${v}th frame held`,
+    lag: () => v === 0 ? "in step" : `mouth ${v} frame${v === 1 ? "" : "s"} late`,
   }[change.key];
   return (text ? text() : `${v} ${change.unit}`) + (level.identity ? " (= clip)" : "");
 }
@@ -179,7 +180,7 @@ function renderControls() {
   $("version-label").textContent = `${c.label}: ${levelText(c, v)}`;
   $("diff-label").textContent = `Difference ×${S.diff_gain}`;
   $("stage-note").textContent = c.on_frames
-    ? `Right: each pixel's largest channel difference ×${S.diff_gain}; blue: the edge of the mouth mask, outside which the warp, colour, blur and freeze may not change anything (JPEG changes the whole crop). Below: the lower face enlarged. Sound: the clip's audio.`
+    ? `Right: each pixel's largest channel difference ×${S.diff_gain}; blue: the edge of the mouth mask, outside which the warp, colour, blur, freeze and lag may not change anything (JPEG changes the whole crop). Below: the lower face enlarged. Sound: the clip's audio.`
     : `The frames are the clip's (the difference is black); the sound is the version's audio. Switch to "(= clip)" at the same moment to hear the difference.`;
 }
 function defaultLevel(ci) {
@@ -309,7 +310,7 @@ function drawStrip() {
   ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(fx, 2); ctx.lineTo(fx, y); ctx.stroke();
   $("clock").textContent = `frame ${frameNow()} (0–${N - 1}) · ${(video.currentTime || 0).toFixed(2)} s`;
-  $("strip-note").innerHTML = `${2 * half} s around the playhead (white line). Grey: the clip; <span style="color: var(--version)">blue</span>: the version, where it differs. Lip gap: the gap between the inner edges of the lips' centres, from the clip's InsightFace landmarks${c.key === "warp" ? ", moved as the warp moves the pixels" : c.key === "freeze" ? ", held as the freeze holds the mouth" : ""}. A tick per frame (${1000 / FPS} ms).`;
+  $("strip-note").innerHTML = `${2 * half} s around the playhead (white line). Grey: the clip; <span style="color: var(--version)">blue</span>: the version, where it differs. Lip gap: the gap between the inner edges of the lips' centres, from the clip's InsightFace landmarks${c.key === "warp" ? ", moved as the warp moves the pixels" : c.key === "freeze" ? ", held as the freeze holds the mouth" : c.key === "lag" ? ", from the frame the lag shows" : ""}. A tick per frame (${1000 / FPS} ms).`;
 }
 let lastTime = -1;
 (function loop() {

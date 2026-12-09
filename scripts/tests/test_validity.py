@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from flash_lips.scripts.evaluation import metrics as M
+from flash_lips.scripts.evaluation import mouth_metrics as MM
 from flash_lips.scripts.evaluation import perturbations as P
 from flash_lips.scripts.evaluation import validity as V
 from flash_lips.scripts.evaluation.config import (MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SYNC_CONFIG,
@@ -218,6 +219,41 @@ class TestBlurJpegFreeze:
             assert np.all(out[t][deep] == 10 * held)
             assert np.all(out[t][outside] == 10 * t)
 
+    def test_the_lag_shows_the_mouth_of_k_frames_before(self, face):
+        _, lm, mouth, _ = face
+        frames = np.stack([np.full((256, 256, 3), 10 * t, dtype=np.uint8) for t in range(7)])
+        lms, masks = np.tile(lm[:1], (7, 1, 1)), np.tile(mouth[:1], (7, 1, 1))
+        np.testing.assert_array_equal(P.lag_mouth(frames, lms, masks, 0), frames)
+        deep = P.feather_weight(masks[0]) >= 1.0
+        outside = masks[0] <= 0.5
+        for k in CFG.LAG_FRAMES[1:]:
+            out = P.lag_mouth(frames, lms, masks, k)
+            for t in range(7):
+                assert np.all(out[t][deep] == 10 * max(t - k, 0))  # the first k frames show frame 0's
+                assert np.all(out[t][outside] == 10 * t)
+
+    def test_the_lagged_mouth_is_placed_on_the_frames_own(self, face):
+        """A head that moves: the mouth taken from the frame before is moved so that its
+        centre lies on this frame's mouth centre, as the freeze places it."""
+        _, lm, mouth, _ = face
+        lms = np.stack([lm[0], lm[0] + np.float32([4.0, 2.0])])
+        masks = M.masks_of(lms, (256, 256))[0]
+        frames = _ramp(2)
+        frames[1] = 0
+        out = P.lag_mouth(frames, lms, masks, 1)
+        np.testing.assert_array_equal(out, P.freeze_mouth(frames, lms, masks, 2))
+        deep = P.feather_weight(masks[1]) >= 1.0
+        rows = np.nonzero(deep)[0]
+        np.testing.assert_array_equal(out[1][deep][:, 0], rows - 2)  # the ramp's rows, moved down 2 px
+
+    def test_a_lag_outside_the_clip_raises(self, face):
+        _, lm, mouth, _ = face
+        frames = np.zeros((3, 256, 256, 3), dtype=np.uint8)
+        lms, masks = np.tile(lm[:1], (3, 1, 1)), np.tile(mouth[:1], (3, 1, 1))
+        for lag in (-1, 3):
+            with pytest.raises(ValueError, match="lag"):
+                P.lag_mouth(frames, lms, masks, lag)
+
     def test_dither_moves_each_value_by_at_most_one_level(self):
         frames = np.random.RandomState(3).randint(0, 256, (2, 32, 32, 3)).astype(np.uint8)
         frames[0, 0, 0] = (0, 255, 0)
@@ -260,21 +296,42 @@ class TestBootstrap:
         assert lo == pytest.approx(25.0) and hi == pytest.approx(975.0)
 
 
+def _series(opening: np.ndarray) -> dict:
+    """mouth_metrics.frame_series of a mouth whose every reading follows its opening."""
+    n = len(opening)
+    series = {}
+    for prefix in ("fan_", "mp_"):
+        series.update({prefix + "opening": opening, prefix + "width": 0.7 + 0.3 * opening,
+                       prefix + "aspect": 3.0 - 6.0 * opening, prefix + "area": 0.5 * opening})
+    series["blendshapes"] = np.stack([2 * opening, 0.6 - opening] + [np.full(n, 0.1)] * 18, 1)
+    series["teeth"], series["cavity"] = 2 * opening, opening
+    series["lip_lab"] = np.tile([50.0, 20.0, 10.0], (n, 1))
+    series["flicker"] = np.concatenate([[np.nan], 10 * np.abs(np.diff(opening))])
+    return series
+
+
 def _reader(truth_fan_opening, truth_mp_opening):
     reader = V.Reader.__new__(V.Reader)
     reader.truth_fan_opening = np.asarray(truth_fan_opening, dtype=np.float64)
     reader.truth_mp_opening = np.asarray(truth_mp_opening, dtype=np.float64)
+    reader.truth_series = _series(reader.truth_fan_opening)
+    reader.sealed = MM.sealed_below(reader.truth_series)
     return reader
 
 
 def _reading(n=60, scale=1.0, seed=0):
     rng = np.random.RandomState(seed)
     opening = rng.uniform(0.02, 0.2, n)
-    distances = rng.uniform(9, 11, (n - SYNC_CONFIG.WINDOW_FRAMES, 2 * SYNC_CONFIG.VSHIFT + 1))
+    windows = n - SYNC_CONFIG.WINDOW_FRAMES
+    distances = rng.uniform(9, 11, (windows, 2 * SYNC_CONFIG.VSHIFT + 1))
     distances[:, SYNC_CONFIG.VSHIFT] -= 3  # in sync at offset 0
     per_frame = {k: rng.uniform(0, 1, n) for k in ("lmd", "de_inside", "de_outside") + V._IMAGE}
     per_frame["fan_opening"] = scale * opening
     per_frame["mp_opening"] = scale * opening
+    per_frame.update({f"out/{k}": v for k, v in _series(scale * opening).items()})
+    per_frame.update({"pair/contour": rng.uniform(0, 2, n), "pair/mp_contour": rng.uniform(0, 2, n),
+                      "pair/sync_visual": rng.uniform(0, 5, windows), "pair/lip_de": rng.uniform(0, 1, n),
+                      "pair/lip_shift": rng.uniform(-1, 1, (n, 3)), "pair/ssim_mask": rng.uniform(0.9, 1, n)})
     return V.Reading({}, distances, np.zeros((n, 68, 2), np.float32), np.zeros((n, 8, 2), np.float32),
                      per_frame, 0.0), opening
 
@@ -288,16 +345,44 @@ class TestReader:
         assert values["mp_opening_ratio"] == pytest.approx(0.8)
         assert values["opening_corr"] == pytest.approx(1.0)
         assert values["offset"] == 0.0 and values["sync_c"] > 2.0
+        # The mouth's other metrics: every reading follows the opening, scaled by 0.8
+        assert values["area_ratio"] == pytest.approx(0.8) and values["mp_peak_ratio"] == pytest.approx(0.8)
+        assert values["velocity_std_ratio"] == pytest.approx(0.8) and values["bs_std_ratio"] == pytest.approx(0.8)
+        assert values["width_corr"] == pytest.approx(1.0) and values["lag"] == 0.0
+        assert values["teeth_ratio"] == pytest.approx(0.8) and values["flicker_ratio"] == pytest.approx(0.8)
         reading.report = {
             "sync": {"lse_c": values["sync_c"], "lse_d": values["sync_d"], "offset": 0},
             "mouth": {k: values[k] for k in ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")},
             "seam": {"de_inside": values["de_inside"], "de_outside": values["de_outside"]},
             "image": {k: values[k] for k in V._IMAGE},
         }
+        for key, block, name in MM.REPORTED:
+            reading.report.setdefault(block, {})[name] = values[key]
         reader.check(reading)
         reading.report["mouth"]["opening_ratio"] = 0.9
         with pytest.raises(RuntimeError, match="reproduce"):
             reader.check(reading)
+        reading.report["mouth"]["opening_ratio"] = values["opening_ratio"]
+        reading.report["mouth_motion_mediapipe"]["lag"] = 1.0
+        with pytest.raises(RuntimeError, match="mp_lag"):
+            reader.check(reading)
+
+    def test_a_reading_cached_before_the_mouths_other_metrics_is_refused(self):
+        reading, opening = _reading()
+        reading.per_frame = {k: v for k, v in reading.per_frame.items() if "/" not in k}
+        with pytest.raises(RuntimeError, match="--fresh"):
+            _reader(opening, opening).check(reading)
+
+    def test_a_resample_reads_frame_to_frame_changes_at_its_own_frames(self):
+        """A resampled frame f is compared with f - 1, as in the clip, wherever the block
+        lands: a resample of the clip in order reads as the clip."""
+        reading, opening = _reading(scale=0.8)
+        reader = _reader(opening, opening)
+        whole = reader.summarise(reading)
+        frames = np.concatenate([np.arange(30, 60), np.arange(0, 30)])
+        again = reader.summarise(reading, frames, np.arange(len(reading.distances)))
+        for key in ("velocity_std_ratio", "mp_velocity_corr", "flicker_ratio", "area_ratio", "lag"):
+            assert again[key] == pytest.approx(whole[key], rel=1e-6), key
 
     def test_a_reading_survives_the_cache(self, tmp_path):
         reading, _ = _reading()
@@ -307,6 +392,7 @@ class TestReader:
         assert back.report == reading.report
         np.testing.assert_array_equal(back.distances, reading.distances)
         assert set(back.per_frame) == set(reading.per_frame)
+        np.testing.assert_array_equal(back.per_frame["out/blendshapes"], reading.per_frame["out/blendshapes"])
 
     def test_the_noise_floor_is_at_least_one_frame_for_the_offset(self):
         reading, opening = _reading()
@@ -318,26 +404,37 @@ class TestReader:
         assert floor["opening_ratio"]["second_delta"] == pytest.approx(0.01)
         assert floor["opening_ratio"]["half_width"] >= 0.01
         assert arrays["clean"].shape == (50, len(V.KEYS))
+        assert floor["lag"]["half_width"] == floor["mp_lag"]["half_width"] == 1.0
 
 
 # --------------------------------------------------------------------------- criteria
 
+# The mouth's other metrics that read 1 on the unchanged clip (correlations, ratios, SSIM)
+_DETAIL_AT_ONE = tuple(k for k, _, _ in MM.METRICS if k.endswith(("_corr", "_ratio", "closure_recall", "ssim_mask")))
+
+
 def _ideal_cells():
-    """Readings that pass every criterion: each metric moves as the ticket expects and
+    """Readings that pass every criterion: each metric moves as the tickets expect and
     stays put otherwise."""
     clean = {k: 0.0 for k in V.KEYS}
     clean.update(sync_c=8.0, sync_d=6.6, opening_ratio=1.0, opening_std_ratio=1.0, opening_corr=1.0,
                  mp_opening_ratio=1.0, mp_opening_std_ratio=1.0, mp_opening_corr=1.0,
                  psnr=np.inf, ssim=1.0, lpips=0.0, psnr_mouth=np.inf, ssim_mouth=1.0, lpips_mouth=0.0)
+    clean.update({k: 1.0 for k in _DETAIL_AT_ONE})
     cells = {}
     for change in V.CHANGES:
         for i, level in enumerate(change.levels):
             v = dict(clean)
+            away = 0.0
             if level != change.identity:
                 away = (i + 1) / len(change.levels) if change.identity is None else abs(level - change.identity) + 0.1
                 if change.on_frames:
                     v.update(psnr=40 - 5 * away, psnr_mouth=40 - 5 * away, ssim=1 - 0.05 * away,
                              ssim_mouth=1 - 0.05 * away, lpips=0.05 * away, lpips_mouth=0.05 * away)
+                    if change.key in ("warp", "colour", "blur", "jpeg"):
+                        v.update(ssim_mask=1 - 0.05 * away)
+                if change.key in ("warp", "freeze", "lag"):
+                    v.update({k: 0.5 * away for k in ("contour", "mp_contour", "sync_visual")})
             if change.key == "warp":
                 v.update(opening_ratio=level, mp_opening_ratio=level, opening_std_ratio=level, lmd=3 * abs(level - 1))
             elif change.key == "colour":
@@ -351,6 +448,24 @@ def _ideal_cells():
             elif change.key == "freeze":
                 v.update(opening_corr=1.0 - 0.05 * (level - 1), opening_std_ratio=1.0 - 0.02 * (level - 1),
                          sync_c=8.0 - 0.4 * (level - 1))
+            # The mouth's other metrics (EX-23)
+            if change.key == "warp":
+                v.update({k: level for k in V._both("area_ratio", "area_std_ratio", "velocity_std_ratio", "peak_ratio")
+                          + ("bs_std_ratio",)})
+                v.update({k: 2.0 - level for k in V._both("aspect_std_ratio")})
+            elif change.key == "colour":
+                v.update(lip_de=level)
+            elif change.key == "blur":
+                v.update(flicker_ratio=1 - 0.05 * away, teeth_ratio=1 - 0.05 * away)
+            elif change.key == "freeze":
+                v.update({k: 1 - 0.05 * away for k in V._both("width_corr", "aspect_corr", "area_corr",
+                                                              "velocity_corr", "closure_recall")
+                          + ("bs_corr", "flicker_ratio", "teeth_corr", "cavity_corr")})
+            elif change.key == "lag":
+                v.update({k: 1 - 0.05 * away for k in V._both("width_corr", "aspect_corr", "area_corr",
+                                                              "closure_recall")
+                          + ("bs_corr", "teeth_corr", "cavity_corr")})
+                v.update(lag=level, mp_lag=level)
             cells[(change.key, level)] = v
     floor = {k: {"half_width": 0.01} for k in V.KEYS}
     floor["offset"]["half_width"] = 1.0
@@ -370,6 +485,44 @@ class TestCriteria:
         heat = V.cross_sensitivity(cells, clean, floor)
         assert heat["blur"]["opening_ratio"]["role"] == "flat" and heat["blur"]["opening_ratio"]["ratio"] == 0
         assert heat["warp"]["opening_ratio"]["role"] == "move"
+        assert heat["lag"]["opening_ratio"]["role"] == "free"
+        assert verdicts["lag"]["calibration_tested"] and verdicts["lip_de"]["calibration_tested"]
+
+    def test_every_metric_a_change_should_move_has_a_direction(self):
+        moves = {(change, metric) for change, metrics in V.SHOULD_MOVE.items() for metric in metrics}
+        assert {(spec.change, spec.metric) for spec in V.monotone_checks()} == moves
+        for change in V.CHANGES:
+            assert not set(V.SHOULD_MOVE[change.key]) & set(V.SHOULD_STAY_FLAT[change.key]), change.key
+            assert set(V.SHOULD_MOVE[change.key]) | set(V.SHOULD_STAY_FLAT[change.key]) <= set(V.JUDGED)
+
+    def test_every_judged_metric_of_the_mouth_is_expected_somewhere(self):
+        for key, _, family in MM.METRICS:
+            roles = {V.role(change.key, key) for change in V.CHANGES}
+            assert (family != "") == (key in V.JUDGED), key
+            if family:
+                assert "flat" in roles, key  # criterion 3 at least
+
+    def test_a_lag_read_off_by_more_than_a_frame_fails(self):
+        cells, clean, floor = _ideal_cells()
+        cells[("lag", 4.0)]["mp_lag"] = 2.0
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["mp_lag"]["verdict"] == "fails" and verdicts["lag"]["verdict"] == "passes"
+        (failure,) = verdicts["mp_lag"]["failures"]
+        assert failure["criterion"] == 2
+
+    def test_lip_colour_must_read_the_injected_shift(self):
+        cells, clean, floor = _ideal_cells()
+        for level in V.CHANGE_BY_KEY["colour"].levels:
+            cells[("colour", level)]["lip_de"] = 0.5 * level  # moves, but half as far
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["lip_de"]["verdict"] == "fails"
+
+    def test_a_shape_metric_the_colour_moves_carries_a_stated_bias(self):
+        cells, clean, floor = _ideal_cells()
+        for level in V.CHANGE_BY_KEY["colour"].levels:
+            cells[("colour", level)]["mp_area_ratio"] = 1.0 + 0.01 * level
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["mp_area_ratio"]["verdict"] == "passes with a stated bias"
 
     def test_a_blur_bias_is_stated_not_failed(self):
         cells, clean, floor = _ideal_cells()

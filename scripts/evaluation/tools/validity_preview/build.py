@@ -147,11 +147,17 @@ def load_run(out_dir: Path) -> RunInputs:
     if len(stretch) != len(clip.audio):
         raise ValueError(f"{other['path']} from {other['start_seconds']} s holds {len(stretch)} samples; "
                          f"the clip's audio has {len(clip.audio)}")
-    for change in V.CHANGES:
+    for change in run_changes(report):
         if list(report["settings"]["levels"][change.key]) != list(change.levels):
             raise ValueError(f"The run's {change.key} levels {report['settings']['levels'][change.key]} differ "
                              f"from validity.CHANGES' {list(change.levels)}: the code changed since the run")
     return RunInputs(out_dir, report, arrays, clip, masks, stretch)
+
+
+def run_changes(report: Dict[str, object]) -> List[V.Change]:
+    """The changes of validity.CHANGES the run made: a run from before a change was added
+    has no levels of it."""
+    return [change for change in V.CHANGES if change.key in report["settings"]["levels"]]
 
 
 def source_status(report: Dict[str, object]) -> List[Dict[str, object]]:
@@ -222,7 +228,8 @@ def lip_gap(landmarks: np.ndarray) -> np.ndarray:
 
 def version_lip_gap(change: V.Change, level: float, clip: HeldOutClip, masks: np.ndarray) -> np.ndarray:
     """The lip gap the version shows: the clip's, moved by the warp (perturbations.warp_points),
-    or held by the freeze (the gap is the same after its shift)."""
+    or held by the freeze, or taken from the frame the lag shows (the gap is the same after
+    their shift)."""
     gap = lip_gap(clip.landmarks)
     if change.key == "warp" and level != 1.0:
         pair = [PIPELINE_CONFIG.UPPER_LIP_CENTER_IDX, PIPELINE_CONFIG.LOWER_LIP_CENTER_IDX]
@@ -231,6 +238,8 @@ def version_lip_gap(change: V.Change, level: float, clip: HeldOutClip, masks: np
     if change.key == "freeze":
         period = int(level)
         return gap[(np.arange(len(gap)) // period) * period]
+    if change.key == "lag":
+        return gap[np.maximum(np.arange(len(gap)) - int(level), 0)]
     return gap
 
 
@@ -458,7 +467,7 @@ def build_preview(out_dir: Path, preview_dir: Optional[Path] = None,
         "changes": [],
     }
     checked = []
-    for change in V.CHANGES:
+    for change in run_changes(report):
         if changes and change.key not in changes:
             continue
         entry = {"key": change.key, "label": change.label, "unit": change.unit, "identity": change.identity,

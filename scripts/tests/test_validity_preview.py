@@ -118,6 +118,19 @@ class TestLipGap:
         base = VP.lip_gap(clip.landmarks)
         np.testing.assert_array_equal(gap, base[[0, 0, 0, 3, 3, 3, 6]])
 
+    def test_the_lag_shows_the_gap_of_k_frames_before(self):
+        clip = _clip(n=7)
+        clip.landmarks[:, PIPELINE_CONFIG.LOWER_LIP_CENTER_IDX, 1] += np.arange(7, dtype=np.float32)
+        gap = VP.version_lip_gap(V.CHANGE_BY_KEY["lag"], 2.0, clip, None)
+        base = VP.lip_gap(clip.landmarks)
+        np.testing.assert_array_equal(gap, base[[0, 0, 0, 1, 2, 3, 4]])
+        np.testing.assert_array_equal(VP.version_lip_gap(V.CHANGE_BY_KEY["lag"], 0.0, clip, None), base)
+
+
+def test_a_run_from_before_a_change_existed_shows_the_changes_it_made():
+    levels = {c.key: list(c.levels) for c in V.CHANGES if c.key != "lag"}
+    assert [c.key for c in VP.run_changes({"settings": {"levels": levels}})] == list(levels)
+
 
 def test_frame_level_of_a_full_scale_sine_and_of_silence():
     t = np.arange(4 * SPF) / SYNC_CONFIG.SAMPLE_RATE

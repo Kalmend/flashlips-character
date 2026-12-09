@@ -1,11 +1,13 @@
 """
-The figures of EX-21, drawn from a validity run's matrix.json and arrays.npz:
+The figures of EX-21 and EX-23, drawn from a validity run's matrix.json and arrays.npz:
 
 - calibration.png: each metric against the level of each change, with the ideal line where
   the value is known, the pass tolerance as a band, and the noise floor around the
-  unchanged clip's reading;
+  unchanged clip's reading; calibration_mouth.png the same for the mouth's metrics beyond
+  its opening (mouth_metrics.py);
 - cross_sensitivity.png: the largest movement of each metric under each change, over its
-  noise floor;
+  noise floor; cross_sensitivity_<family>.png the same for the mouth's shape, motion and
+  appearance metrics;
 - contact_<change>.png: what each level of a change looks like on three frames (closed,
   half open, wide open), with FAN's and MediaPipe's inner-lip points on the warp;
 - noise_floor.png: each metric's no-change intervals on the full clip and on the trainer's
@@ -16,12 +18,12 @@ aqua in that order, a single-hue blue ramp for magnitude, grey ink for text and 
 """
 
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
 from .config import MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SYNC_CONFIG, VALIDITY_CONFIG
-from .validity import CHANGE_BY_KEY, CHANGES, JUDGED, LABELS, WITHIN_SEARCH
+from .validity import CHANGE_BY_KEY, CHANGES, FAMILY, JUDGED, LABELS, WITHIN_SEARCH
 
 SERIES = ("#257de0", "#f47230", "#00b894")
 INK, INK_2 = "#191919", "#666666"
@@ -60,6 +62,18 @@ def _clean(report, metric: str) -> float:
     return report["noise_floor"]["full"]["metrics"][metric]["value"]
 
 
+def _judged(report, family: Optional[str] = None) -> List[str]:
+    """The judged metrics the run read (of *family*, if given): a run from before a metric
+    was added has no floor for it."""
+    return [m for m in JUDGED if m in report["noise_floor"]["full"]["metrics"]
+            and (family is None or FAMILY[m] == family)]
+
+
+def _changes(report) -> List:
+    """The changes the run made."""
+    return [c for c in CHANGES if c.key in report["cross_sensitivity"]]
+
+
 # --------------------------------------------------------------------------- calibration
 
 # (change, [metrics drawn as series], role shown in the title, ideal)
@@ -92,6 +106,29 @@ _PANELS = [
      ("freeze", ["sync_c"], "move", None),
      ("freeze", ["de_inside", "de_outside"], "flat", None)],
 ]
+# The mouth's metrics beyond its opening (EX-23), drawn the same way
+_MOUTH_PANELS = [
+    [("warp", ["area_ratio", "mp_area_ratio"], "move", None),
+     ("warp", ["contour", "mp_contour"], "move", None),
+     ("warp", ["bs_std_ratio"], "move", None),
+     ("warp", ["width_corr", "mp_width_corr"], "flat", None)],
+    [("colour", ["lip_de"], "move", "identity"),
+     ("colour", ["ssim_mask"], "move", None),
+     ("colour", ["aspect_corr", "mp_aspect_corr"], "flat", None),
+     ("colour", ["sync_visual"], "flat", None)],
+    [("blur", ["flicker_ratio"], "move", None),
+     ("blur", ["teeth_ratio", "cavity_ratio"], "move", None),
+     ("blur", ["ssim_mask"], "move", None),
+     ("blur", ["area_ratio", "mp_area_ratio"], "flat", None)],
+    [("freeze", ["width_corr", "mp_width_corr"], "move", None),
+     ("freeze", ["closure_recall", "mp_closure_recall"], "move", None),
+     ("freeze", ["teeth_corr", "cavity_corr"], "move", None),
+     ("freeze", ["lip_de"], "flat", None)],
+    [("lag", ["lag", "mp_lag"], "move", "k"),
+     ("lag", ["contour", "mp_contour"], "move", None),
+     ("lag", ["sync_visual"], "move", None),
+     ("lag", ["area_ratio", "mp_area_ratio"], "flat", None)],
+]
 _MARKERS = ("o", "s", "^")
 
 
@@ -100,12 +137,17 @@ def _x(change: str, levels: Sequence[float]) -> np.ndarray:
     return np.arange(len(levels)) if change == "jpeg" else np.asarray(levels, dtype=float)
 
 
-def draw_calibration(report, path: Path) -> Path:
+def draw_calibration(report, path: Path, panels=None, title: str = "EX-21 calibration") -> Path:
+    """Each panel of *panels* (default _PANELS) whose change and metrics the run has."""
     plt = _style()
-    rows, cols = len(_PANELS), max(len(r) for r in _PANELS)
-    fig, axes = plt.subplots(rows, cols, figsize=(3.1 * cols, 2.35 * rows))
+    made, judged = {c.key for c in _changes(report)}, set(_judged(report))
+    panels = [[p if p is not None and p[0] in made and set(p[1]) <= judged else None for p in row]
+              for row in (_PANELS if panels is None else panels)]
+    panels = [row for row in panels if any(p is not None for p in row)]
+    rows, cols = len(panels), max(len(r) for r in panels)
+    fig, axes = plt.subplots(rows, cols, figsize=(3.1 * cols, 2.35 * rows), squeeze=False)
     tol = report["settings"]["tolerances"]
-    for r, row in enumerate(_PANELS):
+    for r, row in enumerate(panels):
         for c in range(cols):
             ax = axes[r, c]
             panel = row[c] if c < len(row) else None
@@ -134,6 +176,9 @@ def draw_calibration(report, path: Path) -> Path:
                 ax.fill_between(within, -within - tol["offset_frames"], -within + tol["offset_frames"],
                                 color=SERIES[0], alpha=0.15, lw=0)
                 ax.plot(within, -within, color=AXIS, lw=1, zorder=1, label="-k")
+            elif ideal == "k":
+                ax.fill_between(x, x - tol["lag_frames"], x + tol["lag_frames"], color=SERIES[0], alpha=0.15, lw=0)
+                ax.plot(x, x, color=AXIS, lw=1, zorder=1, label="k")
             if change == "delay":
                 ax.axvspan(SYNC_CONFIG.VSHIFT, max(levels) + 1, color=BAND, lw=0, zorder=0)
                 ax.text(SYNC_CONFIG.VSHIFT + 0.5, 0.97, f"beyond ±{SYNC_CONFIG.VSHIFT}", va="top", fontsize=6.5,
@@ -149,7 +194,7 @@ def draw_calibration(report, path: Path) -> Path:
             wording = {"move": "should move", "flat": "should stay flat"}.get(role, f"should stay {role}")
             ax.set_title(f"{CHANGE_BY_KEY[change].label}: {LABELS[main]} ({wording})", loc="left", fontsize=7.5)
             ax.legend(loc="best")
-    fig.suptitle("EX-21 calibration: each metric against each change's level. Grey band: the noise floor "
+    fig.suptitle(f"{title}: each metric against each change's level. Grey band: the noise floor "
                  "around the unchanged clip; tinted band: the pass tolerance.", x=0.01, ha="left", fontsize=9, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.985))
     fig.savefig(path, dpi=80)
@@ -183,14 +228,14 @@ def _ratio_text(ratio: float) -> str:
     return f"{ratio:.0f}"
 
 
-def draw_cross_sensitivity(report, path: Path) -> Path:
+def draw_cross_sensitivity(report, path: Path, metrics: Sequence[str], title: str) -> Path:
     plt = _style()
     from matplotlib.patches import Patch, Rectangle
 
-    metrics = [m for m in JUDGED]
-    fig, ax = plt.subplots(figsize=(0.62 * len(metrics) + 2.2, 0.5 * len(CHANGES) + 1.9))
+    changes = _changes(report)
+    fig, ax = plt.subplots(figsize=(0.62 * len(metrics) + 2.2, 0.5 * len(changes) + 1.9))
     ax.grid(False)
-    for r, change in enumerate(CHANGES):
+    for r, change in enumerate(changes):
         row = report["cross_sensitivity"][change.key]
         for c, metric in enumerate(metrics):
             cell = row[metric]
@@ -207,9 +252,9 @@ def draw_cross_sensitivity(report, path: Path) -> Path:
             text = _ratio_text(ratio) if role != "free" else f"({_ratio_text(ratio)})"
             ax.text(c + 0.5, r + 0.5, text, ha="center", va="center", fontsize=6.5, color=colour)
     ax.set_xlim(0, len(metrics))
-    ax.set_ylim(len(CHANGES), 0)
+    ax.set_ylim(len(changes), 0)
     ax.set_xticks(np.arange(len(metrics)) + 0.5, [LABELS[m] for m in metrics], rotation=45, ha="right")
-    ax.set_yticks(np.arange(len(CHANGES)) + 0.5, [c.label for c in CHANGES])
+    ax.set_yticks(np.arange(len(changes)) + 0.5, [c.label for c in changes])
     ax.tick_params(length=0)
     for side in ("left", "bottom"):
         ax.spines[side].set_visible(False)
@@ -219,7 +264,7 @@ def draw_cross_sensitivity(report, path: Path) -> Path:
     handles += [Patch(facecolor=BAND, hatch="////", edgecolor=INK_2, label="should move"),
                 Patch(facecolor=SURFACE, edgecolor=AXIS, label="no expectation: (grey number in brackets)")]
     ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=6.5)
-    ax.set_title("EX-21 cross-sensitivity: largest movement over the levels / the metric's noise floor "
+    ax.set_title(f"{title}: largest movement over the levels / the metric's noise floor "
                  "(1 = at the floor)", loc="left", fontsize=8.5)
     fig.tight_layout()
     fig.savefig(path, dpi=100)
@@ -284,7 +329,7 @@ def draw_noise_floor(report, arrays: Dict[str, np.ndarray], path: Path) -> Path:
     full_n = report["noise_floor"]["full"]["frames"]
     head_n = report["noise_floor"]["head"]["frames"]
     absolute = list(_ABSOLUTE)
-    paired = [m for m in JUDGED]
+    paired = _judged(report)
     cols = 5
     rows = 1 + int(np.ceil(len(paired) / cols))
     fig, axes = plt.subplots(rows, cols, figsize=(3.0 * cols, 2.0 * rows))
@@ -321,7 +366,7 @@ def draw_noise_floor(report, arrays: Dict[str, np.ndarray], path: Path) -> Path:
         ax.set_title(f"{LABELS[metric]}: second capture - clip", loc="left", fontsize=7.5)
     for k in range(len(paired), (rows - 1) * cols):
         axes[1 + k // cols, k % cols].axis("off")
-    fig.suptitle("EX-21 noise floor. Top: bootstrap distributions of the unchanged clip's absolute readings. "
+    fig.suptitle(f"{report['ticket']} noise floor. Top: bootstrap distributions of the unchanged clip's absolute readings. "
                  "Below: 95% paired interval of (second capture - clip) and its difference (dot), "
                  f"blue the full clip ({full_n} frames), orange the first {head_n}.",
                  x=0.01, ha="left", fontsize=8.5)
@@ -337,10 +382,18 @@ def draw_all(report, arrays: Dict[str, np.ndarray], out_dir: Path) -> List[Path]
     out_dir.mkdir(parents=True, exist_ok=True)
     written = [
         draw_calibration(report, out_dir / "calibration.png"),
-        draw_cross_sensitivity(report, out_dir / "cross_sensitivity.png"),
+        draw_cross_sensitivity(report, out_dir / "cross_sensitivity.png", _judged(report, ""), "EX-21 cross-sensitivity"),
         draw_noise_floor(report, arrays, out_dir / "noise_floor.png"),
     ]
-    for change in CHANGES:
+    if _judged(report, "shape"):
+        written.append(draw_calibration(report, out_dir / "calibration_mouth.png", _MOUTH_PANELS,
+                                        "EX-23 calibration of the mouth beyond its opening"))
+    for family in ("shape", "motion", "appearance"):
+        metrics = _judged(report, family)
+        if metrics:
+            written.append(draw_cross_sensitivity(report, out_dir / f"cross_sensitivity_{family}.png", metrics,
+                                                  f"EX-23 cross-sensitivity, mouth {family}"))
+    for change in _changes(report):
         if change.on_frames:
             written.append(draw_contact_sheet(report, arrays, change.key, out_dir / f"contact_{change.key}.png"))
     return written

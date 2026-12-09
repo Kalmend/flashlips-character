@@ -137,6 +137,80 @@ class BlurMatchConfig:
 
 
 @dataclass(frozen=True)
+class MouthPoints:
+    """One landmarker's points for the mouth's shape (scripts/evaluation/mouth_metrics.py).
+
+    INNER_UPPER, INNER_LOWER, EYE_OUTER_LEFT, EYE_OUTER_RIGHT: the opening's points
+        (MOUTH_CONFIG's or MEDIAPIPE_MOUTH_CONFIG's).
+    CORNERS: the outer mouth corners, whose distance is the width.
+    OUTER_TOP_BOTTOM: the outer lip's top and bottom midpoints, whose distance is the
+        height in the width over height: it never closes, unlike the inner gap.
+    INNER_CONTOUR, OUTER_CONTOUR: the inner and outer lip contours, each in order round
+        its polygon.
+    STABLE: the eye corners and the nose bridge, which the mouth does not move: the
+        similarity transform that carries one face onto another is fitted on them. The
+        nose tip and nostrils are left out, because a fixed editor mask (the union of a
+        character's mouth masks, EX-22) can reach them.
+    """
+    INNER_UPPER: Tuple[int, ...]
+    INNER_LOWER: Tuple[int, ...]
+    EYE_OUTER_LEFT: int
+    EYE_OUTER_RIGHT: int
+    CORNERS: Tuple[int, int]
+    OUTER_TOP_BOTTOM: Tuple[int, int]
+    INNER_CONTOUR: Tuple[int, ...]
+    OUTER_CONTOUR: Tuple[int, ...]
+    STABLE: Tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class MouthDetailConfig:
+    """The mouth against its target by more than its opening: shape, motion, appearance and
+    SyncNet's view of it (docs/tickets/experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening;
+    scripts/evaluation/mouth_metrics.py)."""
+
+    # MediaPipe's mouth blendshapes (names as the model reports them, its category_name)
+    BLENDSHAPES: Tuple[str, ...] = (
+        "jawOpen", "mouthClose", "mouthFunnel", "mouthPucker",
+        "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight",
+        "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper",
+        "mouthPressLeft", "mouthPressRight", "mouthLowerDownLeft", "mouthLowerDownRight",
+        "mouthUpperUpLeft", "mouthUpperUpRight", "mouthLeft", "mouthRight",
+    )
+    # A coefficient whose spread over the target's frames is under this (standard deviation
+    # on the coefficient's 0-1 scale) is left out of the means: its correlation and spread
+    # ratio would be MediaPipe's noise. On obama_bench_test 6 of the 20 are under it
+    # (mouthClose 0.0075, mouthShrugUpper 0.0056, mouthRollLower 0.0047, mouthLeft 0.0032,
+    # mouthShrugLower 0.0021, mouthRight 0.0011); the next is mouthPressRight at 0.017
+    BLENDSHAPE_MIN_STD: float = 0.01
+
+    # Lag: the shifts searched, in frames either way
+    LAG_MAX_FRAMES: int = 10
+    # Peaks: this percentile of the opening, output over target
+    PEAK_PERCENTILE: float = 95.0
+    # Closures: lips count as sealed when the opening is under CLOSURE_FRACTION of the
+    # clip's own PEAK_PERCENTILE opening, by the same landmarker: set on the clip, so that
+    # it follows the landmarker's scale and the speaker's. A frame whose lips MediaPipe
+    # reads as sealed shows no teeth and no cavity: its inner contour still encloses the
+    # lip seam (27-140 px² on obama_bench_test's sealed frames, median 66; an open mouth's
+    # 76-650), whose dark pixels would count as cavity
+    CLOSURE_FRACTION: float = 0.1
+
+    # Inside MediaPipe's inner-lip contour, in CIE L*a*b* (D65): teeth are bright and
+    # unsaturated, the cavity dark. On obama_bench_test the inner-mouth pixels' L* runs from
+    # 4 to 66 (5th to 95th percentile) with the lips' mode near 31 and chroma 12-25; 12% of
+    # them are teeth by this rule and 25% cavity
+    TEETH_L_MIN: float = 50.0
+    TEETH_CHROMA_MAX: float = 20.0
+    CAVITY_L_MAX: float = 15.0
+    # The polygons are drawn with sub-pixel vertices (cv2.fillPoly's shift)
+    POLYGON_SHIFT_BITS: int = 4
+    # SSIM in the mask: the map is computed on the mask's bounding box grown by this, more
+    # than the Gaussian window's reach (3.5 σ), so every pixel inside reads as on the frame
+    SSIM_BOX_MARGIN_PX: int = 8
+
+
+@dataclass(frozen=True)
 class ValidityConfig:
     """EX-21: the perturbation matrix that checks each metric on real footage, and its pass
     criteria (docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim)."""
@@ -149,6 +223,8 @@ class ValidityConfig:
     BLUR_SIGMAS: Tuple[float, ...] = (0.0, 0.5, 1.0, 2.0, 4.0)
     JPEG_QUALITIES: Tuple[int, ...] = (95, 75, 50, 30, 15)
     FREEZE_PERIODS: Tuple[int, ...] = (1, 2, 3, 5, 10)
+    # EX-23's change: the mouth region of frame t taken from frame t - k
+    LAG_FRAMES: Tuple[int, ...] = (0, 1, 2, 4)
 
     # The colour shift's direction in L*a*b* (unit length): darker, redder and yellower, the
     # direction of the generated skin's error in EX-01's smoke run (L* down)
@@ -174,8 +250,12 @@ class ValidityConfig:
     SEAM_RELATIVE_TOLERANCE: float = 0.15  # seam ΔE against the injected shift ...
     SEAM_ABSOLUTE_TOLERANCE: float = 0.3   # ... or this, whichever is larger
     OFFSET_TOLERANCE_FRAMES: int = 1
-    # The offset is an integer: a noise floor narrower than one frame is read as one frame
+    # The offset and the lag are integers: a noise floor narrower than one frame is read as
+    # one frame
     OFFSET_RESOLUTION_FRAMES: int = 1
+    # EX-23, written before its matrix ran: the lag metric within this of the injected lag,
+    # and the lips' ΔE within the seam's tolerances of the injected colour shift
+    LAG_TOLERANCE_FRAMES: int = 1
 
     # Contact sheets: frames at these percentiles of the clip's FAN opening (closed, half
     # open, wide open), cropped to the lower face (rows, columns of the 256-px crop)
@@ -190,4 +270,29 @@ SEAM_CONFIG = SeamConfig()
 IMAGE_CONFIG = ImageQualityConfig()
 MEDIAPIPE_MOUTH_CONFIG = MediaPipeMouthConfig()
 BLUR_MATCH_CONFIG = BlurMatchConfig()
+
+# FAN's 68 points in the iBUG 300-W order: outer lip 48-59 (corners 48 and 54, midpoints 51
+# and 57), inner lip 60-67, eye corners 36, 39, 42, 45, nose bridge 27-29
+FAN_MOUTH_POINTS = MouthPoints(
+    INNER_UPPER=MOUTH_CONFIG.INNER_UPPER, INNER_LOWER=MOUTH_CONFIG.INNER_LOWER,
+    EYE_OUTER_LEFT=MOUTH_CONFIG.EYE_OUTER_LEFT, EYE_OUTER_RIGHT=MOUTH_CONFIG.EYE_OUTER_RIGHT,
+    CORNERS=(48, 54), OUTER_TOP_BOTTOM=(51, 57),
+    INNER_CONTOUR=tuple(range(60, 68)), OUTER_CONTOUR=tuple(range(48, 60)),
+    STABLE=(36, 39, 42, 45, 27, 28, 29),
+)
+
+# MediaPipe's canonical face mesh (FaceLandmarksConnections.FACE_LANDMARKS_LIPS and _NOSE of
+# mediapipe.tasks.python.vision.face_landmarker): outer lip from corner 61 over the top (0)
+# to corner 291 and back under the bottom (17); inner lip from 78 over 13 to 308 and back
+# under 14; eye corners 33, 133, 362, 263; nose bridge 168, 6, 197, 195
+MEDIAPIPE_MOUTH_POINTS = MouthPoints(
+    INNER_UPPER=MEDIAPIPE_MOUTH_CONFIG.INNER_UPPER, INNER_LOWER=MEDIAPIPE_MOUTH_CONFIG.INNER_LOWER,
+    EYE_OUTER_LEFT=MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT, EYE_OUTER_RIGHT=MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_RIGHT,
+    CORNERS=(61, 291), OUTER_TOP_BOTTOM=(0, 17),
+    INNER_CONTOUR=(78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95),
+    OUTER_CONTOUR=(61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146),
+    STABLE=(33, 133, 362, 263, 168, 6, 197, 195),
+)
+
+MOUTH_DETAIL_CONFIG = MouthDetailConfig()
 VALIDITY_CONFIG = ValidityConfig()

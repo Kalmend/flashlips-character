@@ -26,8 +26,9 @@ from PIL import Image
 from flash_lips.scripts.data.config import CONFIG, FILES
 from flash_lips.scripts.evaluation import metrics as M
 from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, HeldOutClip, load_clip
-from flash_lips.scripts.evaluation.config import (BLUR_MATCH_CONFIG, MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SEAM_CONFIG,
-                                                  SYNC_CONFIG)
+from flash_lips.scripts.evaluation.config import (BLUR_MATCH_CONFIG, FAN_MOUTH_POINTS, MEDIAPIPE_MOUTH_CONFIG,
+                                                  MEDIAPIPE_MOUTH_POINTS, MOUTH_CONFIG, MOUTH_DETAIL_CONFIG,
+                                                  SEAM_CONFIG, SYNC_CONFIG, MouthPoints)
 from flash_lips.scripts.evaluation.media import read_audio, read_video, write_video
 from flash_lips.scripts.evaluation.syncnet.scorer import (
     confidence_from_features, crop_track, mfcc, track_faces,
@@ -79,19 +80,41 @@ class TestImageQuality:
 
 # --------------------------------------------------------------------------- mouth
 
-def _fan_face(gap: float, mouth_scale: float = 1.0, shift=(0.0, 0.0)) -> np.ndarray:
-    """68 FAN-ordered landmarks: eyes 60 px apart, inner lips `gap` px apart."""
-    lm = np.zeros((68, 2), dtype=np.float32)
-    lm[MOUTH_CONFIG.EYE_OUTER_LEFT] = (100, 100)
-    lm[MOUTH_CONFIG.EYE_OUTER_RIGHT] = (160, 100)
-    mouth = np.stack([np.linspace(110, 150, 20), np.full(20, 180.0)], 1)
-    mouth = (mouth - mouth.mean(0)) * mouth_scale + mouth.mean(0)
-    lm[MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END] = mouth
-    for k, (up, low) in enumerate(zip(MOUTH_CONFIG.INNER_UPPER, MOUTH_CONFIG.INNER_LOWER)):
-        lm[up] = (120 + 10 * k, 180 - gap / 2)
-        lm[low] = (120 + 10 * k, 180 + gap / 2)
-    lm[MOUTH_CONFIG.MOUTH_START:MOUTH_CONFIG.MOUTH_END] += np.asarray(shift, dtype=np.float32)
+MOUTH_CENTRE = np.array([130.0, 180.0])
+
+
+def _lip_ring(n: int, rx: float, ry: float, flat: bool) -> np.ndarray:
+    """(n, 2) a lip contour about MOUTH_CENTRE in the landmarkers' order: the left corner,
+    the upper lip left to right, the right corner, the lower lip right to left; an ellipse,
+    or with flat a hexagon whose upper and lower points all lie ry from the centre line."""
+    theta = 2 * np.pi * np.arange(n) / n
+    up = np.round(np.sin(theta), 9)
+    rise = np.sign(up) if flat else up
+    return np.stack([MOUTH_CENTRE[0] - rx * np.cos(theta), MOUTH_CENTRE[1] - ry * rise], 1)
+
+
+def _face(size: int, points: MouthPoints, gap: float, mouth_scale: float = 1.0, shift=(0.0, 0.0),
+          width: float = 0.0) -> np.ndarray:
+    """(size, 2) landmarks of a face: the eye corners at x 100, 120, 140, 160 (the outer ones
+    60 px apart) and the nose bridge below them (points.STABLE); an elliptic outer lip and a
+    flat inner lip `gap` px open, both `width` px wider than at rest; the mouth scaled about
+    its centre and shifted."""
+    lm = np.zeros((size, 2), dtype=np.float32)
+    stable = list(points.STABLE)
+    lm[stable[:4]] = [(100, 100), (120, 100), (140, 100), (160, 100)]
+    lm[stable[4:]] = [(130, 105 + 10 * j) for j in range(len(stable) - 4)]
+    lm[points.EYE_OUTER_LEFT], lm[points.EYE_OUTER_RIGHT] = (100, 100), (160, 100)
+    outer = _lip_ring(len(points.OUTER_CONTOUR), 20 + gap / 4 + width / 2, 8 + gap / 2, flat=False)
+    inner = _lip_ring(len(points.INNER_CONTOUR), 14 + gap / 4 + width / 2, gap / 2, flat=True)
+    mouth = np.concatenate([outer, inner])
+    mouth = (mouth - MOUTH_CENTRE) * mouth_scale + MOUTH_CENTRE + np.asarray(shift)
+    lm[list(points.OUTER_CONTOUR + points.INNER_CONTOUR)] = mouth
     return lm
+
+
+def _fan_face(gap: float, mouth_scale: float = 1.0, shift=(0.0, 0.0), width: float = 0.0) -> np.ndarray:
+    """68 FAN-ordered landmarks: eyes 60 px apart, inner lips `gap` px apart."""
+    return _face(68, FAN_MOUTH_POINTS, gap, mouth_scale, shift, width)
 
 
 class TestMouth:
@@ -654,15 +677,19 @@ def _textured_clip(n: int, seed: int = 0) -> HeldOutClip:
     )
 
 
-def _mp_face(gap: float) -> np.ndarray:
+def _mp_face(gap: float, mouth_scale: float = 1.0, shift=(0.0, 0.0), width: float = 0.0) -> np.ndarray:
     """478 MediaPipe-ordered points: eyes 60 px apart, inner lips `gap` px apart."""
-    points = np.zeros((478, 2), dtype=np.float32)
-    points[MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT] = (100, 100)
-    points[MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_RIGHT] = (160, 100)
-    for k, (up, low) in enumerate(zip(MEDIAPIPE_MOUTH_CONFIG.INNER_UPPER, MEDIAPIPE_MOUTH_CONFIG.INNER_LOWER)):
-        points[up] = (120 + 10 * k, 180 - gap / 2)
-        points[low] = (120 + 10 * k, 180 + gap / 2)
-    return points
+    return _face(478, MEDIAPIPE_MOUTH_POINTS, gap, mouth_scale, shift, width)
+
+
+def _blendshapes(gaps: np.ndarray) -> np.ndarray:
+    """(T, len(BLENDSHAPES)) mouth blendshapes that follow the inner-lip gap: jawOpen rises
+    with it, mouthFunnel falls, the others hold still."""
+    names = MOUTH_DETAIL_CONFIG.BLENDSHAPES
+    scores = np.full((len(gaps), len(names)), 0.1, dtype=np.float32)
+    scores[:, names.index("jawOpen")] = np.asarray(gaps) / 30.0
+    scores[:, names.index("mouthFunnel")] = 0.6 - np.asarray(gaps) / 60.0
+    return scores
 
 
 def _with_codes(frames: np.ndarray, fan_codes, mp_codes) -> np.ndarray:
@@ -699,11 +726,45 @@ class _SharpnessFan(_CodedFan):
         return np.stack([_fan_face(M.mouth_sharpness(f[None], self.region[None]) / 50000.0) for f in frames])
 
 
+class _CodedMediaPipe:
+    """A MediaPipe that reads the inner-lip gap (code / 10 px) from each frame's corner
+    pixel's green channel, with blendshapes that follow it (_blendshapes)."""
+
+    def read(self, frames):
+        from flash_lips.scripts.evaluation.landmarks import MediaPipeReading
+
+        gaps = frames[:, 0, 0, 1] / 10.0
+        return MediaPipeReading(np.stack([_mp_face(g) for g in gaps]), _blendshapes(gaps),
+                                MOUTH_DETAIL_CONFIG.BLENDSHAPES)
+
+    def __call__(self, frames):
+        return self.read(frames).points
+
+
 class _StubSync:
-    def score(self, frames, audio):
+    """SyncNet with fixed scores, whose face crops are the frames and whose visual embedding
+    of a 5-frame window is the five frames' FAN codes (the corner pixel's red channel)."""
+
+    def face_crops(self, frames):
+        return frames
+
+    def score_crops(self, crops, audio):
         from flash_lips.scripts.evaluation.syncnet import SyncScore
 
-        return SyncScore(lse_c=8.0, lse_d=6.0, offset=0, windows=len(frames) - SYNC_CONFIG.WINDOW_FRAMES + 1)
+        return SyncScore(lse_c=8.0, lse_d=6.0, offset=0, windows=len(crops) - SYNC_CONFIG.WINDOW_FRAMES + 1)
+
+    def score(self, frames, audio):
+        return self.score_crops(self.face_crops(frames), audio)
+
+    def lip_features(self, crops):
+        codes = crops[:, 0, 0, 0].astype(np.float32)
+        w = SYNC_CONFIG.WINDOW_FRAMES
+        if len(crops) <= w:
+            raise ValueError(f"{len(crops)} frames have no {w}-frame window")
+        return np.stack([codes[i:i + w] for i in range(len(crops) - w)])
+
+    def visual_features(self, frames):
+        return self.lip_features(self.face_crops(frames))
 
 
 class _StubScorers:
@@ -711,7 +772,7 @@ class _StubScorers:
 
     def __init__(self, fan):
         self.fan = fan
-        self.mediapipe = lambda frames: np.stack([_mp_face(f[0, 0, 1] / 10.0) for f in frames])
+        self.mediapipe = _CodedMediaPipe()
         self.sync = _StubSync()
         self.lpips = lambda output, target: np.zeros(len(output), dtype=np.float32)
 
@@ -762,7 +823,7 @@ class TestBlurCalibration:
     def test_the_clips_sharpness_is_read_on_its_lips(self):
         from flash_lips.scripts.evaluation.score import clip_reference
 
-        clip = _textured_clip(3)
+        clip = _textured_clip(7)
         reference = clip_reference(clip, _StubScorers(_CodedFan()))
         mouth, lips = M.masks_of(clip.landmarks, clip.frames.shape[1:3])
         np.testing.assert_array_equal(reference.sharpness_masks, (lips > 0.5) & M.full_blur_region(mouth))
@@ -774,7 +835,7 @@ class TestBlurCalibration:
         frames' landmark masks, so its readings compare across editors."""
         from flash_lips.scripts.evaluation.score import clip_reference
 
-        clip = _textured_clip(3)
+        clip = _textured_clip(7)
         landmark = clip_reference(clip, _StubScorers(_CodedFan()))
         region = np.zeros(clip.frames.shape[1:3], dtype=bool)
         region[140:, 20:236] = True
@@ -833,6 +894,18 @@ class TestMouthReadings:
         truth = ground_truth_report(clip, reference)
         assert truth["mouth_mediapipe"]["opening_mean"] == pytest.approx(mediapipe["opening_mean"])
         assert truth["blur_calibration"]["sigmas"] == list(BLUR_MATCH_CONFIG.SIGMAS)
+        # The mouth beyond its opening reads its identity values
+        from flash_lips.scripts.evaluation.mouth_metrics import reported
+
+        for key, expected in (("width_corr", 1.0), ("mp_aspect_corr", 1.0), ("area_ratio", 1.0), ("contour", 0.0),
+                              ("mp_contour", 0.0), ("lag", 0.0), ("velocity_std_ratio", 1.0), ("bs_corr", 1.0),
+                              ("bs_std_ratio", 1.0), ("flicker_ratio", 1.0), ("lip_de", 0.0), ("ssim_mask", 1.0),
+                              ("sync_visual", 0.0)):
+            assert reported(report, key) == pytest.approx(expected, abs=1e-9), key
+        assert "width_corr_edited" not in report["mouth_shape"]
+        assert truth["mouth_detail"]["blendshapes_left_out"] == [
+            n for n in MOUTH_DETAIL_CONFIG.BLENDSHAPES if n not in ("jawOpen", "mouthFunnel")]
+        assert truth["mouth_detail"]["closure_threshold"]["fan"] == report["mouth_motion"]["closure_threshold"]
 
     def test_cross_driven_against_the_driver_and_the_edited_frame(self):
         """The output's opening is 0.7 driver + 0.3 edited frame by FAN, and 0.4 driver +
@@ -848,7 +921,8 @@ class TestMouthReadings:
         clip.frames = _with_codes(clip.frames, edited, edited)
         scorers = _StubScorers(_CodedFan())
         reference = clip_reference(clip, scorers)
-        driver = mouth_target(_with_codes(_textured_clip(n, seed=3).frames, driven, driven), clip.landmarks, scorers)
+        driver = mouth_target(_with_codes(_textured_clip(n, seed=3).frames, driven, driven), clip.landmarks, scorers,
+                              reference.sealed)
         output = _with_codes(clip.frames, fan_out, mp_out)
         report = score_output(output, clip.audio, clip, reference, scorers, self_driven=False, driver=driver)
 
@@ -878,6 +952,79 @@ class TestMouthReadings:
         assert "opening_corr_driver_edited" not in unpaired["mouth"]
         assert unpaired["mouth_mediapipe"]["opening_corr_edited"] == r(mp_out, edited)
 
+    def test_sealed_lips_show_no_teeth_in_any_reading(self):
+        """Bright pixels inside the inner contour of every frame, the lips sealed on every
+        other frame by MediaPipe's reading: those frames show no teeth in the clip's series,
+        the output's, the driver's and the means reported."""
+        from flash_lips.scripts.evaluation import mouth_metrics as MM
+        from flash_lips.scripts.evaluation.score import clip_reference, ground_truth_report, mouth_target, score_output
+
+        n = 8
+        apart = np.arange(n) % 2 == 0
+        clip = _textured_clip(n)
+        # MediaPipe reads the lips 15 px apart or shut
+        clip.frames = _with_codes(clip.frames, 100 + 10 * np.arange(n), np.where(apart, 150, 0))
+        inner = _mp_face(15.0)[list(MEDIAPIPE_MOUTH_POINTS.INNER_CONTOUR)].astype(np.float64)
+        clip.frames[:, MM._polygon_mask((256, 256), inner)] = 255
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        assert reference.sealed["mp_"] > 0.0
+        np.testing.assert_array_equal(reference.series["teeth"], apart.astype(float))
+        np.testing.assert_array_equal(reference.series["cavity"], 0.0)
+        details = {}
+        report = score_output(clip.frames, clip.audio, clip, reference, scorers, self_driven=True, details=details)
+        np.testing.assert_array_equal(details["series"]["teeth"], apart.astype(float))
+        assert report["mouth_appearance"]["teeth_mean"] == ground_truth_report(clip, reference)["mouth_detail"][
+            "teeth_mean"] == 0.5
+        driver = mouth_target(clip.frames, clip.landmarks, scorers, reference.sealed)
+        np.testing.assert_array_equal(driver.series["teeth"], apart.astype(float))
+
+    def test_the_mouth_beyond_its_opening_against_the_driver_and_the_edited_frame(self):
+        """The output's mouth is 0.7 driver + 0.3 edited frame by FAN and 0.4 driver + 0.6
+        edited frame by MediaPipe; the stubs' mouth width follows the gap, and SyncNet's
+        visual embedding of a window is its five FAN codes."""
+        from flash_lips.scripts.evaluation.cli import summary
+        from flash_lips.scripts.evaluation.score import clip_reference, mouth_target, score_output
+
+        n, rng = 12, np.random.RandomState(2)
+        edited, driven = rng.randint(20, 200, n), rng.randint(20, 200, n)
+        fan_out = np.round(0.7 * driven + 0.3 * edited).astype(int)
+        mp_out = np.round(0.4 * driven + 0.6 * edited).astype(int)
+        clip = _textured_clip(n)
+        clip.frames = _with_codes(clip.frames, edited, edited)
+        scorers = _StubScorers(_CodedFan())
+        reference = clip_reference(clip, scorers)
+        driver = mouth_target(_with_codes(_textured_clip(n, seed=3).frames, driven, driven), clip.landmarks, scorers,
+                              reference.sealed)
+        output = _with_codes(clip.frames, fan_out, mp_out)
+        report = score_output(output, clip.audio, clip, reference, scorers, self_driven=False, driver=driver)
+
+        def r(a, b):
+            return pytest.approx(np.corrcoef(a, b)[0, 1], rel=1e-4)
+
+        def windows(a, b):
+            w = SYNC_CONFIG.WINDOW_FRAMES
+            return pytest.approx(np.mean([np.linalg.norm(a[i:i + w] - b[i:i + w]) for i in range(n - w)]))
+
+        shape, mp_shape = report["mouth_shape"], report["mouth_shape_mediapipe"]
+        assert shape["width_corr"] == r(fan_out, driven)
+        assert shape["width_corr_edited"] == r(fan_out, edited)
+        assert shape["width_corr_driver_edited"] == r(driven, edited)
+        assert mp_shape["width_corr"] == r(mp_out, driven) and mp_shape["width_corr_edited"] == r(mp_out, edited)
+        assert report["mouth_blendshapes"]["corr_mean"] == r(mp_out, driven)
+        assert report["sync_visual"]["distance"] == windows(fan_out, driven)
+        assert report["sync_visual"]["distance_edited"] == windows(fan_out, edited)
+        assert report["sync_visual"]["distance_driver_edited"] == windows(driven, edited)
+        assert "area_ratio_edited" not in shape and "ssim_mask" not in report["mouth_appearance"]
+        table = summary({"cross": report})
+        assert "mouth, beyond the opening" in table and "width r driver vs edited" in table
+
+        # Driven by audio alone: the clip's statistics, and the readings against the edited frame
+        unpaired = score_output(output, clip.audio, clip, reference, scorers, self_driven=False)
+        assert "width_corr" not in unpaired["mouth_shape"] and "distance" not in unpaired["sync_visual"]
+        assert unpaired["mouth_shape"]["width_corr_edited"] == r(fan_out, edited)
+        assert "width_corr_driver_edited" not in unpaired["mouth_shape"]
+
     def test_a_mouth_softer_than_the_calibration_gets_no_matched_numbers(self):
         from flash_lips.scripts.evaluation.cli import summary
         from flash_lips.scripts.evaluation.score import clip_reference, score_output
@@ -901,7 +1048,7 @@ class TestMouthReadings:
         clip = _textured_clip(6)
         scorers = _StubScorers(_CodedFan())
         reference = clip_reference(clip, scorers)
-        driver = mouth_target(clip.frames, clip.landmarks, scorers)
+        driver = mouth_target(clip.frames, clip.landmarks, scorers, reference.sealed)
         with pytest.raises(ValueError, match="self-driven"):
             score_output(clip.frames, clip.audio, clip, reference, scorers, self_driven=True, driver=driver)
 
@@ -926,7 +1073,9 @@ class TestMediaPipeModel:
             def detect(self, image):
                 found = int(image.numpy_view()[0, 0, 0]) % 2 == 0
                 points = [type("P", (), {"x": 0.5, "y": 0.5})()] * 478
-                return type("Result", (), {"face_landmarks": [points] if found else []})()
+                scores = [type("C", (), {"category_name": f"shape{i}", "score": 0.1})() for i in range(52)]
+                return type("Result", (), {"face_landmarks": [points] if found else [],
+                                           "face_blendshapes": [scores] if found else []})()
 
         reader = object.__new__(MediaPipeLandmarks)
         reader._landmarker = Detector()
@@ -946,16 +1095,17 @@ def test_the_video_commands_shifted_driver_is_the_stage1_commands(tmp_path):
     clip = load_clip(_fake_clip(tmp_path / "c", list(range(7)), 7), with_blendshapes=True)
     scorers = _StubScorers(_CodedFan())
     args = argparse.Namespace(mode="cross", driver=None, driver_audio=None, shifted_driver=True)
-    target, description = video_driver(args, clip, scorers)
+    sealed = {"fan_": 0.01, "mp_": 0.01}
+    target, description = video_driver(args, clip, scorers, sealed)
     expected = shifted_driver(clip, len(clip) // 2)
     np.testing.assert_array_equal(target.frames, expected.frames)
     np.testing.assert_array_equal(target.mouth_masks, M.masks_of(expected.landmarks, (256, 256))[0])
     assert description == expected.description
     with pytest.raises(SystemExit, match="--mode cross"):
         video_driver(argparse.Namespace(mode="self", driver=None, driver_audio=None, shifted_driver=True),
-                     clip, scorers)
+                     clip, scorers, sealed)
     assert video_driver(argparse.Namespace(mode="cross", driver=None, driver_audio=None, shifted_driver=False),
-                        clip, scorers) == (None, None)
+                        clip, scorers, sealed) == (None, None)
 
 
 # --------------------------------------------------------------------------- the real clip
@@ -1016,6 +1166,16 @@ def test_cli_scores_the_ground_truth_against_itself(tmp_path):
     assert mediapipe["opening_ratio"] == pytest.approx(1.0) and mediapipe["opening_std_ratio"] == pytest.approx(1.0)
     assert mediapipe["opening_corr"] == pytest.approx(1.0)
     assert truth["mouth_mediapipe"]["opening_mean"] == pytest.approx(mediapipe["opening_mean"])
+    # The mouth beyond its opening, by the real landmarkers and SyncNet
+    from flash_lips.scripts.evaluation.mouth_metrics import reported
+
+    for key, expected in (("width_corr", 1.0), ("mp_aspect_corr", 1.0), ("area_ratio", 1.0), ("contour", 0.0),
+                          ("mp_contour", 0.0), ("lag", 0.0), ("mp_lag", 0.0), ("velocity_corr", 1.0),
+                          ("peak_ratio", 1.0), ("bs_corr", 1.0), ("bs_std_ratio", 1.0), ("flicker_ratio", 1.0),
+                          ("teeth_ratio", 1.0), ("cavity_ratio", 1.0), ("lip_de", 0.0), ("ssim_mask", 1.0),
+                          ("sync_visual", 0.0)):
+        assert reported(scored, key) == pytest.approx(expected, abs=1e-6), key
+    assert len(truth["mouth_detail"]["blendshapes_left_out"]) < len(MOUTH_DETAIL_CONFIG.BLENDSHAPES)
     calibration = truth["blur_calibration"]
     assert calibration["sigmas"] == list(BLUR_MATCH_CONFIG.SIGMAS) and calibration["sharpness_ratios"][0] == 1.0
     assert scored["sync"] == truth["sync"]

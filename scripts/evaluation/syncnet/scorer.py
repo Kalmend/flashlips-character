@@ -341,6 +341,27 @@ class SyncNetScorer:
             feats.append(self.net.forward_aud(cc_in.to(self.device)).cpu())
         return torch.cat(feats, 0)
 
+    def lip_features(self, crops_bgr: np.ndarray) -> np.ndarray:
+        """(T - 5, 1024) SyncNet's visual embedding of every 5-frame window of (T, 224, 224, 3)
+        BGR crops, window i starting at crop i: the windows score_crops compares with the
+        audio, batched as it batches them.
+
+        Raises:
+            ValueError: T holds no 5-frame window.
+        """
+        n_windows = len(crops_bgr) - SYNC_CONFIG.WINDOW_FRAMES
+        if n_windows <= 0:
+            raise ValueError(f"{len(crops_bgr)} frames have no {SYNC_CONFIG.WINDOW_FRAMES}-frame window")
+        return self._lip_features(crops_bgr, n_windows).numpy()
+
+    def visual_features(self, frames_rgb: np.ndarray) -> np.ndarray:
+        """lip_features of (T, H, W, 3) RGB uint8 frames' own face crops (face_crops).
+
+        Raises:
+            ValueError: no face track spans the whole clip, or T holds no window.
+        """
+        return self.lip_features(self.face_crops(frames_rgb))
+
     def score_crops(self, crops_bgr: np.ndarray, audio: np.ndarray) -> SyncScore:
         """Scores of (T, 224, 224, 3) BGR crops and their 16 kHz mono int16 audio."""
         return confidence_from_distances(self.window_distances(crops_bgr, audio), SYNC_CONFIG.VSHIFT)

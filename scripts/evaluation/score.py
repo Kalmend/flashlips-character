@@ -35,6 +35,11 @@ what the mask leaves of the edited frame rather than from the driver. It separat
 only when the edited frame and its driver are different moments; with driving frames,
 opening_corr_driver_edited (the driver's opening against the edited frame's) shows whether
 they are.
+
+Beyond the opening, the mouth's shape, motion and appearance and SyncNet's view of it
+(mouth_metrics.py; EX-23) fill the blocks mouth_shape, mouth_shape_mediapipe,
+mouth_blendshapes, mouth_motion, mouth_motion_mediapipe, mouth_appearance and sync_visual,
+cross-driven with the same readings against the edited frame.
 """
 
 import logging
@@ -47,10 +52,13 @@ import torch
 
 from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from .clip import HeldOutClip
+from .config import MOUTH_DETAIL_CONFIG
 from .landmarks import FanLandmarks, MediaPipeLandmarks, face_landmarker_path
 from .media import read_audio, read_video
 from .metrics import (BlurCalibration, Lpips, blur_calibration, full_blur_region, image_quality, lmd, masks_of,
                       mediapipe_mouth_opening, mouth_opening, mouth_sharpness, opening_summary, seam_colour)
+from .mouth_metrics import (LANDMARKERS, edited_values, frame_series, kept_blendshapes, openings, pair_values,
+                            report_blocks, sealed_below, summarise)
 from .perturbations import blur_mouth
 from .syncnet import SyncNetScorer, SyncScore
 
@@ -112,21 +120,34 @@ class MouthTarget:
         (MaskGenerator.create_mouth_mask), where a blur-matched target is blurred.
     fan: (T, 68, 2) FAN landmarks.
     mediapipe: (T, 478, 2) MediaPipe FaceLandmarker landmarks.
+    visual: (T - 5, 1024) SyncNet's visual embedding of each 5-frame window of the frames'
+        own face track (SyncNetScorer.visual_features).
+    series: the per-frame readings the mouth's other metrics compare
+        (mouth_metrics.frame_series).
     """
     frames: np.ndarray
     mouth_masks: np.ndarray
     fan: np.ndarray
     mediapipe: np.ndarray
+    visual: np.ndarray
+    series: Dict[str, np.ndarray]
 
 
-def mouth_target(frames: np.ndarray, landmarks_106: np.ndarray, scorers: Scorers) -> MouthTarget:
+def mouth_target(frames: np.ndarray, landmarks_106: np.ndarray, scorers: Scorers,
+                 sealed: Dict[str, float]) -> MouthTarget:
     """The MouthTarget of driving frames, with their (T, 106, 2) InsightFace landmarks.
+    sealed: the edited clip's closure thresholds (ClipReference.sealed), which gate the
+    driver's teeth and cavity as they gate the output's.
 
     Raises:
-        ValueError: FAN or MediaPipe finds no face in some frames.
+        ValueError: FAN, MediaPipe or SyncNet's face tracking finds no face in some frames,
+            or sealed holds no MediaPipe threshold.
     """
     mouth, _ = masks_of(landmarks_106, frames.shape[1:3])
-    return MouthTarget(frames, mouth, scorers.fan(frames), scorers.mediapipe(frames))
+    fan, mediapipe = scorers.fan(frames), scorers.mediapipe.read(frames)
+    series = frame_series(frames, fan, mediapipe.points, mediapipe.select(MOUTH_DETAIL_CONFIG.BLENDSHAPES), mouth,
+                          sealed)
+    return MouthTarget(frames, mouth, fan, mediapipe.points, scorers.sync.visual_features(frames), series)
 
 
 @dataclass
@@ -144,6 +165,13 @@ class ClipReference:
         of the mouth masks; BLUR_MATCH_CONFIG says why the lips).
     blur: the clip's mouth sharpness under blur, which places an output's sharpness.
     sync: the clip's own Sync scores (its frames with its audio): the ground-truth row.
+    visual: (T - 5, 1024) SyncNet's visual embedding of each 5-frame window of the clip.
+    series: the clip's per-frame readings for the mouth's other metrics
+        (mouth_metrics.frame_series).
+    sealed: the opening under which lips count as sealed, by series prefix of each
+        landmarker (mouth_metrics.sealed_below), set on the clip: the closures' threshold,
+        and MediaPipe's gates the teeth and the cavity of every set of frames scored
+        against the clip.
     """
     fan: np.ndarray
     mediapipe: np.ndarray
@@ -153,6 +181,9 @@ class ClipReference:
     sharpness_masks: np.ndarray
     blur: BlurCalibration
     sync: SyncScore
+    visual: np.ndarray
+    series: Dict[str, np.ndarray]
+    sealed: Dict[str, float]
 
     @property
     def opening(self) -> np.ndarray:
@@ -164,7 +195,7 @@ class ClipReference:
 
     def target(self, clip: HeldOutClip) -> MouthTarget:
         """The clip's own frames as a MouthTarget."""
-        return MouthTarget(clip.frames, self.mouth_masks, self.fan, self.mediapipe)
+        return MouthTarget(clip.frames, self.mouth_masks, self.fan, self.mediapipe, self.visual, self.series)
 
 
 def clip_reference(clip: HeldOutClip, scorers: Scorers,
@@ -181,15 +212,23 @@ def clip_reference(clip: HeldOutClip, scorers: Scorers,
     mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3])
     editor_masks, _ = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask)
     sharpness_masks = (lips > 0.5) & full_blur_region(mouth)
+    fan, mediapipe = scorers.fan(clip.frames), scorers.mediapipe.read(clip.frames)
+    sealed = sealed_below(openings(fan, mediapipe.points))
+    series = frame_series(clip.frames, fan, mediapipe.points, mediapipe.select(MOUTH_DETAIL_CONFIG.BLENDSHAPES), mouth,
+                          sealed)
+    crops = scorers.sync.face_crops(clip.frames)
     return ClipReference(
-        fan=scorers.fan(clip.frames),
-        mediapipe=scorers.mediapipe(clip.frames),
+        fan=fan,
+        mediapipe=mediapipe.points,
         mouth_masks=mouth,
         editor_masks=editor_masks,
         lips_masks=lips,
         sharpness_masks=sharpness_masks,
         blur=blur_calibration(clip.frames, mouth, sharpness_masks),
-        sync=scorers.sync.score(clip.frames, clip.audio),
+        sync=scorers.sync.score_crops(crops, clip.audio),
+        visual=scorers.sync.lip_features(crops),
+        series=series,
+        sealed=sealed,
     )
 
 
@@ -208,6 +247,26 @@ def ground_truth_report(clip: HeldOutClip, reference: ClipReference) -> Dict[str
             "sigmas": list(reference.blur.sigmas),
             "sharpness_ratios": list(reference.blur.ratios),
         },
+        "mouth_detail": mouth_detail_report(reference),
+    }
+
+
+def mouth_detail_report(reference: ClipReference) -> Dict[str, object]:
+    """The clip's own readings behind the mouth's other metrics: where lips count as sealed,
+    the blendshapes it barely moves, and the means of its teeth, cavity (0 on its sealed
+    frames), lip colour and flicker."""
+    series = reference.series
+    kept = set(kept_blendshapes(series["blendshapes"]).tolist())
+    readers = {"fan_": "fan", "mp_": "mediapipe"}
+    return {
+        "closure_threshold": {readers[prefix]: reference.sealed[prefix] for prefix, *_ in LANDMARKERS},
+        "closure_frames": {readers[prefix]: int(np.sum(series[prefix + "opening"] < reference.sealed[prefix]))
+                           for prefix, *_ in LANDMARKERS},
+        "blendshapes_left_out": [n for i, n in enumerate(MOUTH_DETAIL_CONFIG.BLENDSHAPES) if i not in kept],
+        "teeth_mean": float(series["teeth"].mean()),
+        "cavity_mean": float(series["cavity"].mean()),
+        "lip_lab_mean": [float(v) for v in series["lip_lab"].mean(0)],
+        "flicker_mean": float(np.nanmean(series["flicker"])),
     }
 
 
@@ -267,6 +326,7 @@ def score_output(
     scorers: Scorers,
     self_driven: bool,
     driver: Optional[MouthTarget] = None,
+    details: Optional[Dict[str, Dict[str, np.ndarray]]] = None,
 ) -> Dict[str, object]:
     """Every metric of one output.
 
@@ -279,6 +339,9 @@ def score_output(
         driver: cross-driven by another video's mouth (or the clip's own at other
             moments): those frames, one per clip frame (mouth_target), for the paired
             mouth metrics.
+        details: given, it receives the per-frame values the mouth's other metrics are
+            summarised from: "series" (the output's mouth_metrics.frame_series) and
+            "pairs" (its pair_values against the target and edited_values against the clip).
 
     Raises:
         ValueError: the output does not match the clip frame for frame, or a metric
@@ -292,15 +355,17 @@ def score_output(
     if self_driven and driver is not None:
         raise ValueError("A self-driven output follows the clip's own mouth: no driver frames")
 
+    crops = scorers.sync.face_crops(output)
     report: Dict[str, object] = {
         "mode": "self" if self_driven else "cross",
         "frames": len(output),
-        "sync": scorers.sync.score(output, audio).as_dict(),
+        "sync": scorers.sync.score_crops(crops, audio).as_dict(),
     }
 
     fan = scorers.fan(output)
+    mp_reading = scorers.mediapipe.read(output)
     opening = mouth_opening(fan)
-    mp_opening = mediapipe_mouth_opening(scorers.mediapipe(output))
+    mp_opening = mediapipe_mouth_opening(mp_reading.points)
     target = reference.target(clip) if self_driven else driver
     paired = target is not None
     if target is None:
@@ -318,11 +383,41 @@ def score_output(
     report["mouth"] = mouth
     report["mouth_blur_matched"] = blur_matched(output, fan, target, paired, reference, scorers)
     report["mouth_mediapipe"] = mediapipe
+    report.update(_mouth_detail(output, fan, mp_reading.points, mp_reading.select(MOUTH_DETAIL_CONFIG.BLENDSHAPES),
+                                scorers.sync.lip_features(crops), clip, reference, target, paired, self_driven,
+                                driver, details))
 
     report["seam"] = seam_colour(output, clip.frames, reference.editor_masks, reference.lips_masks, clip.landmarks)
     if self_driven:
         report["image"] = image_quality(output, clip.frames, reference.lips_masks, scorers.lpips)
     return report
+
+
+def _mouth_detail(output: np.ndarray, fan: np.ndarray, mediapipe: np.ndarray, blendshapes: np.ndarray,
+                  visual: np.ndarray, clip: HeldOutClip, reference: ClipReference, target: MouthTarget,
+                  paired: bool, self_driven: bool, driver: Optional[MouthTarget],
+                  details: Optional[Dict[str, Dict[str, np.ndarray]]]) -> Dict[str, Dict[str, object]]:
+    """The blocks of the mouth's other metrics (mouth_metrics.py): the output against its
+    target, and cross-driven against the edited frame (and the driver against it)."""
+    series = frame_series(output, fan, mediapipe, blendshapes, reference.mouth_masks, reference.sealed)
+    pairs = edited_values(output, series, clip.frames, reference.series, reference.mouth_masks, self_driven)
+    if paired:
+        pairs.update(pair_values(fan, mediapipe, visual, target.fan, target.mediapipe, target.visual))
+    values = summarise(series, target.series, pairs, reference.sealed, paired)
+    edited = driver_edited = None
+    if not self_driven:
+        against_clip = {**pairs, **pair_values(fan, mediapipe, visual, reference.fan, reference.mediapipe,
+                                               reference.visual)}
+        edited = summarise(series, reference.series, against_clip, reference.sealed, paired=True)
+        if driver is not None:
+            driver_pairs = edited_values(driver.frames, driver.series, clip.frames, reference.series,
+                                         reference.mouth_masks, self_driven=False)
+            driver_pairs.update(pair_values(driver.fan, driver.mediapipe, driver.visual, reference.fan,
+                                            reference.mediapipe, reference.visual))
+            driver_edited = summarise(driver.series, reference.series, driver_pairs, reference.sealed, paired=True)
+    if details is not None:
+        details.update(series=series, pairs=pairs)
+    return report_blocks(values, series, target.series, pairs, reference.sealed, paired, edited, driver_edited)
 
 
 def score_video_file(

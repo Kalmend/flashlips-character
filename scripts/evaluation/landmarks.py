@@ -5,13 +5,15 @@ Face landmarks of the evaluation.
   `face_alignment` package), the landmark model of the LMD in RAD-NeRF, ER-NeRF and
   TalkingGaussian (`LMDMeter(backend='fan')`). Its S3FD detector finds the face; the
   weights download into torch's hub cache on first use.
-- MediaPipeLandmarks: MediaPipe FaceLandmarker's 478-point mesh, the landmarker
-  preprocessing runs for the blendshapes: the second reader of the mouth opening (EX-21's
-  matrix, and the scorer's secondary reading).
+- MediaPipeLandmarks: MediaPipe FaceLandmarker's 478-point mesh and its 52 blendshapes,
+  the landmarker preprocessing runs for the blendshapes: the second reader of the mouth
+  opening (EX-21's matrix, and the scorer's secondary reading), and the reader of the
+  mouth's blendshapes (EX-23).
 """
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 import numpy as np
 import torch
@@ -97,9 +99,34 @@ def face_landmarker_path(path: Optional[Path] = None) -> Path:
     return path
 
 
+@dataclass(frozen=True)
+class MediaPipeReading:
+    """MediaPipe FaceLandmarker's reading of T frames.
+
+    points: (T, 478, 2) landmarks in pixels.
+    blendshapes: (T, 52) blendshape scores in the model's order.
+    names: the blendshapes' names in that order (the model's category_name).
+    """
+    points: np.ndarray
+    blendshapes: np.ndarray
+    names: Tuple[str, ...]
+
+    def select(self, names: Tuple[str, ...]) -> np.ndarray:
+        """(T, len(names)) the named blendshapes' scores, in the order given.
+
+        Raises:
+            ValueError: the model reports no blendshape of some name.
+        """
+        missing = [n for n in names if n not in self.names]
+        if missing:
+            raise ValueError(f"MediaPipe reports no blendshapes named {missing}; it reports {list(self.names)}")
+        return self.blendshapes[:, [self.names.index(n) for n in names]]
+
+
 class MediaPipeLandmarks:
-    """MediaPipe FaceLandmarker landmarks of every frame, each frame on its own (IMAGE mode,
-    preprocessing's options), on the CPU.
+    """MediaPipe FaceLandmarker landmarks and blendshapes of every frame, each frame on its
+    own (IMAGE mode, preprocessing's options, the blendshapes on, which leaves the landmarks
+    as they are), on the CPU.
 
     Args:
         model_path: face_landmarker.task; by default preprocessing's (face_landmarker_path).
@@ -116,11 +143,19 @@ class MediaPipeLandmarks:
 
         self.model_path = face_landmarker_path(model_path)
         self._landmarker = mp_vision.FaceLandmarker.create_from_options(
-            face_landmarker_options(mp_python, mp_vision, self.model_path, output_face_blendshapes=False)
+            face_landmarker_options(mp_python, mp_vision, self.model_path, output_face_blendshapes=True)
         )
 
     def __call__(self, frames_rgb: np.ndarray) -> np.ndarray:
-        """(T, 478, 2) landmarks in pixels of (T, H, W, 3) RGB uint8 frames.
+        """(T, 478, 2) landmarks in pixels of (T, H, W, 3) RGB uint8 frames (read's points).
+
+        Raises:
+            ValueError: as read.
+        """
+        return self.read(frames_rgb).points
+
+    def read(self, frames_rgb: np.ndarray) -> MediaPipeReading:
+        """The landmarks and blendshapes of (T, H, W, 3) RGB uint8 frames.
 
         Raises:
             ValueError: MediaPipe finds no face in some frames; their indices are listed. No
@@ -129,7 +164,7 @@ class MediaPipeLandmarks:
         import mediapipe as mp
 
         height, width = frames_rgb.shape[1:3]
-        out, missing = [], []
+        points, scores, names, missing = [], [], None, []
         for t, frame in enumerate(frames_rgb):
             found = self._landmarker.detect(
                 mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(frame))
@@ -137,13 +172,17 @@ class MediaPipeLandmarks:
             if not found.face_landmarks:
                 missing.append(t)
                 continue
-            out.append(np.array([[p.x * width, p.y * height] for p in found.face_landmarks[0]], dtype=np.float32))
+            if not found.face_blendshapes:
+                raise ValueError(f"MediaPipe finds a face in frame {t} but gives no blendshapes for it")
+            points.append(np.array([[p.x * width, p.y * height] for p in found.face_landmarks[0]], dtype=np.float32))
+            scores.append(np.array([c.score for c in found.face_blendshapes[0]], dtype=np.float32))
+            names = names or tuple(c.category_name for c in found.face_blendshapes[0])
         if missing:
             raise ValueError(
                 f"MediaPipe finds no face in {len(missing)} of {len(frames_rgb)} frames "
                 f"({missing[:20]}{' ...' if len(missing) > 20 else ''})"
             )
-        return np.stack(out)
+        return MediaPipeReading(np.stack(points), np.stack(scores), names)
 
     def close(self) -> None:
         self._landmarker.close()

@@ -26,6 +26,13 @@ Then the ticket's pass criteria are checked and each metric gets a verdict:
    ±0.3 at the small levels), the offset of -k (±1 frame);
 3. its movement under every change it should ignore stays within its noise floor.
 
+The mouth's other metrics (mouth_metrics.py) are judged the same way, with EX-21's criteria
+and one more change, the mouth lagging by k frames (perturbations.lag_mouth), under which EX-21's
+own metrics have no expectation. Their expectations were written in EX-23 before the matrix
+ran (docs/tickets/experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening):
+the lag metric within ±1 frame of k and the lips' ΔE within the seam's tolerances of the
+injected colour shift are their calibrations.
+
 A metric that fails 1 or 2 fails; one that passes them but moves beyond its noise floor
 under a change it should ignore passes with a stated bias; otherwise it passes.
 
@@ -50,6 +57,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import torch
 
+from . import mouth_metrics as MM
 from . import perturbations as P
 from .clip import HeldOutClip
 from .config import MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SYNC_CONFIG, VALIDITY_CONFIG
@@ -70,10 +78,13 @@ _REPO_ROOT = Path(__file__).parents[2]
 @dataclass(frozen=True)
 class Metric:
     """A reading of the matrix. judged: a harness metric that gets a verdict; the others are
-    MediaPipe's independent reading and the absolute opening levels, reported alongside."""
+    MediaPipe's independent reading, the absolute opening levels and the lag's best
+    correlation, reported alongside. family: for the mouth's other metrics (mouth_metrics.py),
+    the family EX-23's pick ranks it in (shape, motion, appearance)."""
     key: str
     label: str
     judged: bool = True
+    family: str = ""
 
 
 METRICS: Tuple[Metric, ...] = (
@@ -97,12 +108,19 @@ METRICS: Tuple[Metric, ...] = (
     Metric("mp_opening_std_ratio", "MP spread ratio", judged=False),
     Metric("mp_opening_corr", "MP opening r", judged=False),
     Metric("mp_opening_mean", "opening (MP)", judged=False),
+    # The mouth's other metrics (mouth_metrics.py); the lag's best correlation is unjudged
+    *(Metric(key, label, judged=bool(family), family=family) for key, label, family in MM.METRICS),
 )
 KEYS: Tuple[str, ...] = tuple(m.key for m in METRICS)
 LABELS: Dict[str, str] = {m.key: m.label for m in METRICS}
 JUDGED: Tuple[str, ...] = tuple(m.key for m in METRICS if m.judged)
+FAMILY: Dict[str, str] = {m.key: m.family for m in METRICS}
 _IMAGE = ("psnr", "ssim", "lpips", "psnr_mouth", "ssim_mouth", "lpips_mouth")
 _PER_FRAME_MEANS = ("lmd", "de_inside", "de_outside") + _IMAGE
+# The mouth's other metrics, summarised by mouth_metrics.summarise
+DETAIL: Tuple[str, ...] = tuple(k for k, _, _ in MM.REPORTED)
+# Integer readings: a noise floor narrower than one frame is read as one frame
+_INTEGER = ("offset", "lag", "mp_lag")
 # Higher is better for these image metrics; lower for LPIPS
 _IMAGE_UP = {"psnr": 1, "ssim": 1, "psnr_mouth": 1, "ssim_mouth": 1, "lpips": -1, "lpips_mouth": -1}
 
@@ -137,7 +155,10 @@ class Reading:
     fan: (T, 68, 2) FAN landmarks.
     mp_points: (T, 8, 2) MediaPipe's inner-lip points (INNER_UPPER, then INNER_LOWER) and
         outer eye corners.
-    per_frame: (T,) values: FAN and MediaPipe opening, LMD, seam ΔE and image quality.
+    per_frame: (T,) values: FAN and MediaPipe opening, LMD, seam ΔE and image quality; and
+        the per-frame values the mouth's other metrics are summarised from, as score_output
+        gives them (its details): out/<key> the output's mouth_metrics.frame_series,
+        pair/<key> its pair_values and edited_values against the clip.
     seconds: how long the scoring took.
     """
     report: Dict[str, object]
@@ -193,6 +214,8 @@ class Reader:
         self.truth_fan_opening = mouth_opening(self.reference.fan)
         self.truth_mp_points = mediapipe(clip.frames)[:, list(_MP_POINTS)]
         self.truth_mp_opening = _mp_opening(self.truth_mp_points)
+        self.truth_series = self.reference.series
+        self.sealed = self.reference.sealed
 
     def read(self, frames: np.ndarray, audio: np.ndarray) -> Reading:
         """Score a version of the clip (frames and audio of the clip's length).
@@ -202,7 +225,8 @@ class Reader:
         """
         start = time.time()
         clip, reference, scorers = self.clip, self.reference, self.scorers
-        report = score_output(frames, audio, clip, reference, scorers, self_driven=True)
+        details: Dict[str, Dict[str, np.ndarray]] = {}
+        report = score_output(frames, audio, clip, reference, scorers, self_driven=True, details=details)
         distances = scorers.sync.window_distances(scorers.sync.face_crops(frames), audio).numpy()
         fan = scorers.fan(frames)
         mp_points = self.mediapipe(frames)[:, list(_MP_POINTS)]
@@ -216,6 +240,8 @@ class Reader:
         values["lmd"] = lmd(fan, reference.fan).astype(np.float64)
         values["fan_opening"] = mouth_opening(fan).astype(np.float64)
         values["mp_opening"] = _mp_opening(mp_points).astype(np.float64)
+        values.update({f"out/{k}": v for k, v in details["series"].items()})
+        values.update({f"pair/{k}": v for k, v in details["pairs"].items()})
         reading = Reading(report, distances, fan, mp_points, values, time.time() - start)
         self.check(reading)
         return reading
@@ -241,11 +267,23 @@ class Reader:
         }
         for key in _PER_FRAME_MEANS:
             out[key] = float(np.mean(pf[key][frames]))
+        series = {k[len("out/"):]: v for k, v in pf.items() if k.startswith("out/")}
+        pairs = {k[len("pair/"):]: v for k, v in pf.items() if k.startswith("pair/")}
+        out.update(MM.summarise(series, self.truth_series, pairs, self.sealed, paired=True, frames=frames,
+                                windows=windows))
         return out
 
     def check(self, reading: Reading) -> None:
         """The per-frame values must give score_output's numbers, to float rounding (the
-        report averages LPIPS in float32, the summaries in float64)."""
+        report averages LPIPS in float32, the summaries in float64).
+
+        Raises:
+            RuntimeError: they do not, or the reading has no per-frame values of the mouth's
+                other metrics (a reading cached before they existed: score again, --fresh).
+        """
+        if not any(k.startswith("out/") for k in reading.per_frame):
+            raise RuntimeError("The reading has no per-frame values of the mouth's other metrics (mouth_metrics.py): "
+                               "it was cached before they existed. Score again with --fresh.")
         mine = self.summarise(reading)
         report = reading.report
         theirs = {
@@ -254,9 +292,10 @@ class Reader:
             **{k: report["mouth"][k] for k in ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")},
             "de_inside": report["seam"]["de_inside"], "de_outside": report["seam"]["de_outside"],
             **{k: report["image"][k] for k in _IMAGE},
+            **{k: MM.reported(report, k) for k in DETAIL},
         }
         wrong = {k: (mine[k], v) for k, v in theirs.items()
-                 if not (mine[k] == v or np.isclose(mine[k], v, rtol=1e-5, atol=1e-7))}
+                 if not (mine[k] == v or np.isclose(mine[k], v, rtol=1e-5, atol=1e-7, equal_nan=True))}
         if wrong:
             raise RuntimeError(f"The per-frame values do not reproduce score_output's report: {wrong}")
 
@@ -318,6 +357,7 @@ CHANGES: Tuple[Change, ...] = (
     Change("blur", "Gaussian blur in the mouth mask", "sigma px", CFG.BLUR_SIGMAS, 0.0, True),
     Change("jpeg", "JPEG of the whole crop", "quality", tuple(float(q) for q in CFG.JPEG_QUALITIES), None, True),
     Change("freeze", "Mouth frozen", "period", tuple(float(n) for n in CFG.FREEZE_PERIODS), 1.0, True),
+    Change("lag", "Mouth lagging", "frames", tuple(float(k) for k in CFG.LAG_FRAMES), 0.0, True),
 )
 CHANGE_BY_KEY = {c.key: c for c in CHANGES}
 
@@ -329,26 +369,53 @@ _MOUTH = ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")
 _SEAM = ("de_inside", "de_outside")
 _SYNC = ("sync_c", "sync_d", "offset")
 
-# Which metrics each change should move and which it should leave flat, as the ticket's
-# matrix states them; any other judged metric is free (no expectation).
+
+def _both(*keys: str) -> Tuple[str, ...]:
+    """FAN's readings of the mouth's other metrics and MediaPipe's (mp_)."""
+    return keys + tuple("mp_" + k for k in keys)
+
+
+# The mouth's other metrics (EX-23), grouped as their expectations treat them
+_SHAPE_LANDMARKS = _both("width_corr", "width_std_ratio", "aspect_corr", "aspect_std_ratio",
+                         "area_ratio", "area_std_ratio", "area_corr", "contour")
+_MOTION_LANDMARKS = _both("velocity_std_ratio", "velocity_corr", "lag", "peak_ratio", "closure_recall")
+_GEOMETRY = _SHAPE_LANDMARKS + ("bs_corr", "bs_std_ratio") + _MOTION_LANDMARKS
+_DETAIL_JUDGED = _GEOMETRY + ("flicker_ratio", "teeth_corr", "teeth_ratio", "cavity_corr", "cavity_ratio",
+                              "lip_de", "ssim_mask", "sync_visual")
+
+# Which metrics each change should move and which it should leave flat: EX-21's matrix as
+# its ticket states it, then EX-23's expectations for the mouth's other metrics, written
+# before their matrix ran. Any other judged metric is free (no expectation); EX-21's own
+# metrics are free under the lag.
 SHOULD_MOVE: Dict[str, Tuple[str, ...]] = {
-    "warp": ("opening_ratio", "opening_std_ratio", "lmd") + _IMAGE,
-    "colour": ("de_inside",) + _IMAGE,
+    "warp": ("opening_ratio", "opening_std_ratio", "lmd") + _IMAGE
+            + _both("aspect_std_ratio", "area_ratio", "area_std_ratio", "contour", "velocity_std_ratio", "peak_ratio")
+            + ("bs_std_ratio", "ssim_mask", "sync_visual"),
+    "colour": ("de_inside",) + _IMAGE + ("lip_de", "ssim_mask"),
     "delay": ("offset",),
     "replace": ("sync_c", "sync_d"),
-    "blur": _IMAGE,
-    "jpeg": _IMAGE,
-    "freeze": ("opening_corr", "opening_std_ratio", "sync_c"),
+    "blur": _IMAGE + ("flicker_ratio", "teeth_ratio", "ssim_mask"),
+    "jpeg": _IMAGE + ("ssim_mask",),
+    "freeze": ("opening_corr", "opening_std_ratio", "sync_c")
+              + _both("width_corr", "aspect_corr", "area_corr", "contour", "velocity_corr", "closure_recall")
+              + ("bs_corr", "flicker_ratio", "teeth_corr", "cavity_corr", "sync_visual"),
+    "lag": _both("width_corr", "aspect_corr", "area_corr", "contour", "lag", "closure_recall")
+           + ("bs_corr", "teeth_corr", "cavity_corr", "sync_visual"),
 }
 SHOULD_STAY_FLAT: Dict[str, Tuple[str, ...]] = {
-    "warp": _SEAM + ("offset",),
-    "colour": _MOUTH + _SYNC + ("de_outside",),
+    "warp": _SEAM + ("offset",)
+            + _both("width_corr", "width_std_ratio", "lag")
+            + ("teeth_corr", "teeth_ratio", "cavity_corr", "cavity_ratio", "lip_de"),
+    "colour": _MOUTH + _SYNC + ("de_outside",) + _GEOMETRY + ("flicker_ratio", "sync_visual"),
     # Sync-C and Sync-D only at the delays within the search (WITHIN_SEARCH)
-    "delay": _MOUTH + _SEAM + _IMAGE + ("sync_c", "sync_d"),
-    "replace": _MOUTH + _SEAM + _IMAGE,
-    "blur": _MOUTH + _SYNC + _SEAM,
-    "jpeg": _MOUTH + _SYNC,
-    "freeze": _SEAM,
+    "delay": _MOUTH + _SEAM + _IMAGE + ("sync_c", "sync_d") + _DETAIL_JUDGED,
+    "replace": _MOUTH + _SEAM + _IMAGE + _DETAIL_JUDGED,
+    "blur": _MOUTH + _SYNC + _SEAM + _GEOMETRY + ("lip_de", "sync_visual"),
+    "jpeg": _MOUTH + _SYNC + _GEOMETRY + ("sync_visual",),
+    "freeze": _SEAM + ("lip_de",),
+    "lag": _both("width_std_ratio", "aspect_std_ratio", "area_ratio", "area_std_ratio", "velocity_std_ratio",
+                 "peak_ratio")
+           + ("bs_std_ratio", "teeth_ratio", "cavity_ratio", "lip_de"),
 }
 
 
@@ -384,8 +451,9 @@ def _v_shape(change: Change, metric: str, up_to_identity: int) -> List[Monotone]
 
 
 def monotone_checks() -> List[Monotone]:
-    """Criterion 1 of every (change, metric) the ticket expects to move."""
+    """Criterion 1 of every (change, metric) the tickets expect to move."""
     warp, colour, delay = CHANGE_BY_KEY["warp"], CHANGE_BY_KEY["colour"], CHANGE_BY_KEY["delay"]
+    freeze, lag = CHANGE_BY_KEY["freeze"], CHANGE_BY_KEY["lag"]
     checks = [
         Monotone("warp", "opening_ratio", warp.levels, 1),
         Monotone("warp", "opening_std_ratio", warp.levels, 1),
@@ -400,6 +468,25 @@ def monotone_checks() -> List[Monotone]:
         Monotone("freeze", "opening_corr", CHANGE_BY_KEY["freeze"].levels, -1),
         Monotone("freeze", "opening_std_ratio", CHANGE_BY_KEY["freeze"].levels, -1),
         Monotone("freeze", "sync_c", CHANGE_BY_KEY["freeze"].levels, -1),
+        # The mouth's other metrics (EX-23)
+        *[Monotone("warp", m, warp.levels, 1)
+          for m in _both("area_ratio", "area_std_ratio", "velocity_std_ratio", "peak_ratio") + ("bs_std_ratio",)],
+        *[Monotone("warp", m, warp.levels, -1) for m in _both("aspect_std_ratio")],
+        *[c for m in _both("contour") + ("sync_visual",) for c in _v_shape(warp, m, -1)],
+        *_v_shape(warp, "ssim_mask", 1),
+        Monotone("colour", "lip_de", colour.levels, 1),
+        Monotone("colour", "ssim_mask", colour.levels, -1),
+        *[Monotone(k, m, CHANGE_BY_KEY[k].levels, -1)
+          for k, metrics in (("blur", ("flicker_ratio", "teeth_ratio", "ssim_mask")), ("jpeg", ("ssim_mask",)))
+          for m in metrics],
+        *[Monotone("freeze", m, freeze.levels, -1)
+          for m in _both("width_corr", "aspect_corr", "area_corr", "velocity_corr", "closure_recall")
+          + ("bs_corr", "flicker_ratio", "teeth_corr", "cavity_corr")],
+        *[Monotone("freeze", m, freeze.levels, 1) for m in _both("contour") + ("sync_visual",)],
+        *[Monotone("lag", m, lag.levels, -1)
+          for m in _both("width_corr", "aspect_corr", "area_corr", "closure_recall")
+          + ("bs_corr", "teeth_corr", "cavity_corr")],
+        *[Monotone("lag", m, lag.levels, 1) for m in _both("contour", "lag") + ("sync_visual",)],
     ]
     assert all(c.levels for c in checks) and delay.identity == 0.0
     return checks
@@ -427,6 +514,8 @@ def apply_change(change: Change, level: float, clip: HeldOutClip, mouth_masks: n
         frames = P.jpeg(clip.frames, int(level))
     elif change.key == "freeze":
         frames = P.freeze_mouth(clip.frames, clip.landmarks, mouth_masks, int(level))
+    elif change.key == "lag":
+        frames = P.lag_mouth(clip.frames, clip.landmarks, mouth_masks, int(level))
     else:
         raise ValueError(f"Unknown change {change.key}")
     return frames, audio, realised
@@ -489,7 +578,7 @@ def noise_floor(reader: Reader, clean: Reading, repeat: Reading, second: Reading
         second_delta = float(diff(captured[key], values[key]))
         lo, hi = interval(deltas[:, j])
         half = max(abs(lo), abs(hi), abs(repeat_delta), abs(second_delta))
-        if key == "offset":
+        if key in _INTEGER:
             half = max(half, float(CFG.OFFSET_RESOLUTION_FRAMES))
         clean_lo, clean_hi = interval(boot_clean[:, j])
         second_lo, second_hi = interval(boot_second[:, j])
@@ -579,6 +668,20 @@ def criteria(cells: Dict[Tuple[str, float], Dict[str, float]], clean: Dict[str, 
         error = cell["offset"] - (-level)
         checks.append(Check(2, "delay", "offset", abs(error) <= CFG.OFFSET_TOLERANCE_FRAMES,
                             f"delay {level:g}: offset {cell['offset']:g}", [level], error, CFG.OFFSET_TOLERANCE_FRAMES))
+    # The mouth's other metrics (EX-23): the lag found, and the lips' colour shift
+    for level in CHANGE_BY_KEY["lag"].levels:
+        cell = cells[("lag", level)]
+        for metric in _both("lag"):
+            error = cell[metric] - level
+            checks.append(Check(2, "lag", metric, abs(error) <= CFG.LAG_TOLERANCE_FRAMES,
+                                f"lag {level:g}: {LABELS[metric]} {cell[metric]:g}", [level], error,
+                                CFG.LAG_TOLERANCE_FRAMES))
+    for level in CHANGE_BY_KEY["colour"].levels:
+        cell = cells[("colour", level)]
+        tolerance = max(CFG.SEAM_RELATIVE_TOLERANCE * level, CFG.SEAM_ABSOLUTE_TOLERANCE)
+        error = cell["lip_de"] - level
+        checks.append(Check(2, "colour", "lip_de", abs(error) <= tolerance,
+                            f"shift {level:g}: lip dE {cell['lip_de']:.3f}", [level], error, tolerance))
 
     for change in CHANGES:
         for metric in SHOULD_STAY_FLAT[change.key]:
@@ -773,7 +876,7 @@ class MatrixRun:
 
         checks = criteria(cells, clean_values, floor)
         report = {
-            "ticket": "EX-21",
+            "ticket": "EX-21, EX-23",
             "revision": _revision(),
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "minutes": (time.time() - started) / 60.0,
@@ -789,10 +892,11 @@ class MatrixRun:
                               "interval": list(CFG.INTERVAL), "seed": CFG.SEED},
                 "validation_frames": self.validation_frames,
                 "tolerances": {"opening": CFG.OPENING_TOLERANCE, "seam_relative": CFG.SEAM_RELATIVE_TOLERANCE,
-                               "seam_absolute": CFG.SEAM_ABSOLUTE_TOLERANCE, "offset_frames": CFG.OFFSET_TOLERANCE_FRAMES},
+                               "seam_absolute": CFG.SEAM_ABSOLUTE_TOLERANCE, "offset_frames": CFG.OFFSET_TOLERANCE_FRAMES,
+                               "lag_frames": CFG.LAG_TOLERANCE_FRAMES},
                 "contact_frames": picks,
             },
-            "metrics": {m.key: {"label": m.label, "judged": m.judged} for m in METRICS},
+            "metrics": {m.key: {"label": m.label, "judged": m.judged, "family": m.family} for m in METRICS},
             "noise_floor": {"full": {"frames": len(clip), "metrics": floor},
                             "head": {"frames": len(head), "metrics": head_floor}},
             "cells": cell_reports,
@@ -839,9 +943,17 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
     return "\n".join(lines)
 
 
+# Columns of one table in the summary: a table per this many metrics
+_COLUMNS = 12
+
+
+def _chunks(keys: Sequence[str]) -> List[List[str]]:
+    return [list(keys[i:i + _COLUMNS]) for i in range(0, len(keys), _COLUMNS)]
+
+
 def summary(report: Dict[str, object]) -> str:
     """The report as Markdown tables: noise floors, the matrix, the checks and the verdicts."""
-    out = [f"# EX-21 perturbation matrix: {report['clip']['directory']}", "",
+    out = [f"# {report['ticket']} perturbation matrix: {report['clip']['directory']}", "",
            f"{report['clip']['frames']} frames; commit {report['revision']['commit'][:7]}"
            f"{' (evaluation code changed)' if report['revision']['evaluation_code_changed'] else ''}; "
            f"{report['minutes']:.0f} min; other speech: {report['other_speech']['description']}.", ""]
@@ -869,8 +981,10 @@ def summary(report: Dict[str, object]) -> str:
             "MediaPipe's opening ratio; the mouth-box image metrics are in matrix.json).", ""]
     for change in CHANGES:
         cells = [c for c in report["cells"] if c["change"] == change.key]
-        rows = [[f"{c['level']:g}"] + [_f(c["values"][k]) for k in shown] for c in cells]
-        out += [f"### {change.label} ({change.unit})", "", _table(["level"] + [LABELS[k] for k in shown], rows), ""]
+        out += [f"### {change.label} ({change.unit})", ""]
+        for keys in _chunks(shown):
+            rows = [[f"{c['level']:g}"] + [_f(c["values"][k]) for k in keys] for c in cells]
+            out += [_table(["level"] + [LABELS[k] for k in keys], rows), ""]
         extra = [c for c in cells if c["realised"]]
         if extra:
             out += ["Realised: " + "; ".join(f"{c['level']:g}: " + ", ".join(
@@ -884,12 +998,13 @@ def summary(report: Dict[str, object]) -> str:
     out += ["## Cross-sensitivity", "", "Largest movement over the levels / noise floor; "
             "M = should move, F = should stay flat, - = no expectation.", ""]
     judged = list(report["verdicts"])
-    rows = []
-    for change in CHANGES:
-        row = report["cross_sensitivity"][change.key]
-        rows.append([change.key] + [
-            f"{_f(row[k]['ratio'], 1)} {dict(move='M', flat='F', free='-')[row[k]['role']]}" for k in judged])
-    out += [_table(["change"] + [LABELS[k] for k in judged], rows), ""]
+    for keys in _chunks(judged):
+        rows = []
+        for change in CHANGES:
+            row = report["cross_sensitivity"][change.key]
+            rows.append([change.key] + [
+                f"{_f(row[k]['ratio'], 1)} {dict(move='M', flat='F', free='-')[row[k]['role']]}" for k in keys])
+        out += [_table(["change"] + [LABELS[k] for k in keys], rows), ""]
 
     out += ["## Verdicts", ""]
     rows = []
