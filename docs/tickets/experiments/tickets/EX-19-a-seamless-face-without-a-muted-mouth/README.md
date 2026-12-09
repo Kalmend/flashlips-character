@@ -122,3 +122,13 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --con
 ```
 
 **The limits of this diagnostic.** At p = 1 the editor never sees an unmasked reference in training, but always does at inference and in the sync check, so a weak sync check at p = 1 can come from that shift as well. At p = 0.5 it sees both: unmasked in the self samples, blanked in the cross samples. It could learn "a hole in the reference: follow z_lips; no hole: copy". So p = 1 is the clean test of the cause: does the cross sample teach the mouth to follow z_lips once B's mouth cannot be copied? The form kept for production is a later choice. The alternatives are B's mouth blurred as the self samples blur it (`corrupt_reference_mouth`, listed with this form under variant 1), and another frame of the pool as the reference, which would match inference best.
+
+### 2026-12-09: variant 1's arms
+
+| Run | Host | Seed | Cross fraction | Cross reference | Mask | Commit | Started (UTC) | Ended (UTC) |
+|---|---|---|---|---|---|---|---|---|
+| `ex19-v1-p100-s42` | Trainer-1 | 42 | 1 | blanked | fixed | `a5a8cde` | 2026-12-09 18:33 | |
+
+The commands are the two above. The 1 arm went to Trainer-1, the first GPU free: EX-18's 0.25 arm was stopped there once it levelled off. The 0.5 arm follows on Trainer-2 when EX-18's 0.75 arm ends. `a5a8cde` includes the sync check's reading of the reference (`e032267`), so both arms log the output's opening against its reference's from the first epoch, as `r with reference=` in the `Sync:` lines. On `obama_bench_test`, a mouth that follows its driver reads 0.125 self-driven and 0.005 cross-driven. A mouth copied from the reference reads 1.
+
+The early-stop alert of EX-18 watches the arms from epoch 20, not 10, as this variant may start slowly. It only alerts.

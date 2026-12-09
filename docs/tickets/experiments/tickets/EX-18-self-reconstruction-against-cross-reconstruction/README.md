@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | In progress (2026-12-09): seed 42's 0.5 and 1 arms are done, the 1 arm without lip sync (below); its 0.25 and 0.75 arms are training, one on each trainer; no g6e.12xlarge capacity, so the other arms wait for a GPU |
+| **Status** | In progress (2026-12-09): seed 42's 0.5 and 1 arms are done, the 1 arm without lip sync; its 0.25 arm was stopped at epoch 38 once level (below); its 0.75 arm is training. Seed 42 already puts every arm with cross samples far below self-only, beyond the seed difference; seed 43's arms are on hold |
 
 ## Motivation
 
@@ -89,7 +89,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40
 | `ex22-stage1-fixed-seed43` (arm 0) | Trainer-1 | 43 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:46 | 2026-12-09 01:54 |
 | `ex18-p050-s42` | Trainer-1 | 42 | 0.5 | fixed | `bed983f` | 2026-12-09 03:03 | 2026-12-09 13:56 (exit 0) |
 | `ex18-p100-s42` | Trainer-2 | 42 | 1 | fixed | `bed983f` | 2026-12-09 04:06 | 2026-12-09 14:15 (exit 0) |
-| `ex18-p025-s42` | Trainer-1 | 42 | 0.25 | fixed | `bed983f` | 2026-12-09 14:02 | |
+| `ex18-p025-s42` | Trainer-1 | 42 | 0.25 | fixed | `bed983f` | 2026-12-09 14:02 | 2026-12-09 18:32 (stopped at epoch 38, level) |
 | `ex18-p075-s42` | Trainer-2 | 42 | 0.75 | fixed | `bed983f` | 2026-12-09 14:20 | |
 
 Every arm runs from `bed983f`, the commit the first arms ran from, with the trainer's sync validation on `obama_bench_test`, so that every arm of the sweep trains and logs alike; later commits change the default mask (which the arms set explicitly) and the evaluation harness. The 0.5 arm took 10 h 52 min, 6.5 min an epoch.
@@ -158,6 +158,27 @@ The 1 arm's sync check had settled at its final level by epoch 10, and the arm t
 **Calibrated on the finished runs.** The 1 arm trips it at epoch 10. The 0.5 arm and both runs of arm 0 never do. The 0.75 arm shows why it only alerts: its first two epochs read self-driven Sync-C 3.55 and 4.00, near the floor, and by epoch 18 it read 7.2, with cross-driven r 0.76.
 
 **What it can miss or misread.** It reads only the live model, on one 250-frame clip. One epoch's reading varies: the 0.25 arm's cross-driven r read 0.47, 0.32 and 0.59 in three consecutive epochs. Hence three epochs in a row. A run that learns sync late would trip it, which is why the alert leaves the stop to a person.
+
+### 2026-12-09: the 0.25 arm, stopped once level
+
+**Seed 42 is enough to tell.** At the same epoch, every arm with cross samples is far below self-only on the cross-driven readings, well beyond the seed difference. The two seeds of arm 0 differ by 0.14 Sync-C and 0.01 r. Cross-driven, EMA, epoch 20:
+
+| Arm | Sync-C | Spread ratio | r with the driver | r with the edited frame |
+|---|---|---|---|---|
+| 0, seed 42 | 6.59 | 0.776 | 0.896 | 0.154 |
+| 0, seed 43 | 6.73 | 0.788 | 0.888 | 0.142 |
+| 0.25 | 4.97 | 0.536 | 0.453 | 0.546 |
+| 0.5 | 5.04 | 0.555 | 0.632 | 0.358 |
+| 0.75 | 5.70 | 0.587 | 0.777 | 0.255 |
+| 1 | 2.26 | 0.965 | 0.107 | 0.112 |
+
+The order of the 0.25, 0.5 and 0.75 arms is not settled by one seed: their curves cross over the epochs. Seed 43's arms of this cross sample are on hold. If EX-19 fixes the cross sample, the sweep is rerun with the fix, with two seeds where arms come out close.
+
+**Slower, but also lower (Oliver asked whether the mixed arms only learn more slowly).** They do learn more slowly: the 0.5 arm's cross-driven Sync-C peaked between epochs 40 and 60 (5.61), arm 0's at about 25 (6.61 and 6.74). But the 0.5 arm then stayed between 5.3 and 5.6 to epoch 100, with no upward trend and the learning rate still at half its peak at epoch 50. Its r with the edited frame stayed at 0.22, against arm 0's 0.15. The share does not set the speed simply: the 0.75 arm learns fastest of the mixed arms (6.13 at epoch 26, where the 0.5 arm read 5.21), and the 1 arm not at all.
+
+**The level-off rule.** Oliver's compromise: run the 0.25 arm until it levels off, then give its GPU to EX-19. The arm counts as level at epoch e when the means of the last 10 epochs and of the 10 before differ by less than 0.15 in cross-driven Sync-C, and by less than 0.02 in both cross-driven r readings (EMA). On the finished runs it fires close to where each run ended: arm 0 at epochs 29 and 32, then drifting about 0.3 lower by epoch 100; the 0.5 arm at 64 (mean 5.54; it ended at 5.35); the 1 arm at 35. A rule on new highs does not fit this arm, which peaked early and then fell.
+
+**The 0.25 arm levelled off at epoch 38** and was stopped at 18:32 UTC. Over its last 10 epochs, cross-driven Sync-C averaged 5.05, r with the driver 0.47 and r with the edited frame 0.58. It reached its best early, at epoch 12 (Sync-C 5.27, r 0.77). Its mouth then turned to the edited frame, which it follows more than the driver, the strongest leak of any arm. Two readings still moved slowly when it stopped: the spread ratio (0.54 to 0.61 over epochs 20 to 38) and Sync-C (about 0.2 over the last five epochs). Both are small against its gaps to arm 0 (1.5 Sync-C, 0.4 r). Its EMA checkpoints every 5 epochs, to epoch 35, are kept on Trainer-1. The GPU went to EX-19's cross-only arm with B's mouth blanked.
 
 ## What was done
 
