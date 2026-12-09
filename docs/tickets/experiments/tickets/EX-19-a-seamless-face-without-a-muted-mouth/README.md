@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | Proposed (2026-12-07). Incumbent: the whole-image perceptual term |
+| **Status** | Running (2026-12-09: variant 1's arms). Incumbent: the whole-image perceptual term |
 
 ## Motivation
 
@@ -132,3 +132,18 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --con
 The commands are the two above. The 1 arm went to Trainer-1, the first GPU free: EX-18's 0.25 arm was stopped there once it levelled off. The 0.5 arm follows on Trainer-2 when EX-18's 0.75 arm ends. `a5a8cde` includes the sync check's reading of the reference (`e032267`), so both arms log the output's opening against its reference's from the first epoch, as `r with reference=` in the `Sync:` lines. On `obama_bench_test`, a mouth that follows its driver reads 0.125 self-driven and 0.005 cross-driven. A mouth copied from the reference reads 1.
 
 The early-stop alert of EX-18 watches the arms from epoch 20, not 10, as this variant may start slowly. It only alerts.
+
+### 2026-12-09: the 1 arm's alert at epoch 20, and the check with the reference blanked
+
+**The alert fired** at epoch 20 (20:45 UTC). The last three live readings were self Sync-C 2.23, 2.15, 2.03 and cross r 0.00, 0.05, −0.01. The EMA readings at epoch 20, beside EX-18's 1 arm at the same epoch, which trains on the cross sample with B unmasked as the reference:
+
+| Epoch 20, EMA | Self Sync-C | Cross Sync-C | Spread ratio | r | r with edited frame | r with reference (self / cross) |
+|---|---|---|---|---|---|---|
+| EX-18, 1 arm (reference visible) | 2.985 | 2.26 | 0.965 | 0.107 | 0.112 | not logged |
+| `ex19-v1-p100-s42` (reference blanked) | 2.41 | 1.00 | 0.740 | −0.020 | 0.114 | 0.280 / 0.312 |
+
+The EMA cross r has stayed between −0.10 and 0.16 since epoch 1. The EMA output's opening against its reference's was at or below 0 for the first seven epochs and rose to 0.28 self-driven and 0.31 cross-driven by epoch 20. A mouth that follows its driver reads 0.125 and 0.005; a copied one reads 1. The arm never sees a reference with a mouth in training, and the sync check always gives it one.
+
+**Not stopped.** The readings that trip the alert are taken with the pool's reference, the shift named under "The limits of this diagnostic": they cannot tell whether the cross sample teaches the mouth to follow z_lips. Trainer-1 has no other job waiting. The arm runs its 100 epochs, to about 05:00 UTC on 2026-12-10.
+
+**The check with the reference blanked** (`ea7f530`). The sync check takes the editor's reference as an option: the pool's, as at inference and in the trainer's check, or blanked, the editor's input itself with its editor mask zeroed, as this arm's cross samples take it. With the blanked reference the readings against the reference's opening are left out. The command builds the check once and scores many checkpoint pairs with one or both references (`--encoder` and `--editor` paired in order, `--reference pool blanked`). The trainer's check is unchanged. When the arm ends, every kept EMA checkpoint (epochs 5 to 100, every 5; files `*_ema_epoch004.pt` to `*_ema_epoch099.pt`) is scored on Trainer-1 with both references. The blanked readings answer this arm's question; the pool's readings at the same epochs tie them to the trainer's log.
