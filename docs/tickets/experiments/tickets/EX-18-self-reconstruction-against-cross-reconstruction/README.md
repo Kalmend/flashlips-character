@@ -149,6 +149,16 @@ python -m scripts.deployment.ec2 job trainer-2 --name ex18-p100-s42-sync --gpu a
 
 The launcher refuses `--gpu auto` while an arm holds the host's only GPU.
 
+### 2026-12-09: an early-stop alert
+
+The 1 arm's sync check had settled at its final level by epoch 10, and the arm trained on to epoch 100: about 10 h of a GPU that showed nothing new. A watcher run from the laptop (a script outside the repository) now reads each arm's `Sync:` lines every 5 minutes. It raises an alert when three epochs in a row read live self-driven Sync-C below 4.0 and live cross-driven r with the driver below 0.3, from epoch 10 on. Epochs before epoch 10 count towards the three.
+
+**It only alerts.** Whoever watches the runs decides whether to stop one, case by case (Oliver, 2026-12-09), so no threshold kills a slow starter. For a variant that may start slowly, such as EX-19's, the alert starts at epoch 20.
+
+**Calibrated on the finished runs.** The 1 arm trips it at epoch 10. The 0.5 arm and both runs of arm 0 never do. The 0.75 arm shows why it only alerts: its first two epochs read self-driven Sync-C 3.55 and 4.00, near the floor, and by epoch 18 it read 7.2, with cross-driven r 0.76.
+
+**What it can miss or misread.** It reads only the live model, on one 250-frame clip. One epoch's reading varies: the 0.25 arm's cross-driven r read 0.47, 0.32 and 0.59 in three consecutive epochs. Hence three epochs in a row. A run that learns sync late would trip it, which is why the alert leaves the stop to a person.
+
 ## What was done
 
 - **The mixed strategy** (`training_strategy.MixedStrategy`, `training.strategy=mixed`): self- and cross-reconstruction batches, a share p of them cross (`training.cross_fraction`, in [0, 1]). It replaces the alternating strategy's class; `alternating` stays as a name, the mixed strategy at 0.5. It adds no new kind of sample: the batches are the existing `SelfReconStrategy` and `CrossReconStrategy` ones, in other proportions.
