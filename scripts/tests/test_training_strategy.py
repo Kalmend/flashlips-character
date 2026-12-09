@@ -9,6 +9,9 @@ Covers:
 - CrossReconStrategy calls compute_cross_recon_losses with correct arguments
 - CrossReconStrategy always encodes ref_frame and ref_frame_masked
 - CrossReconStrategy uses the stored B-masked reference latents instead of encoding
+- CrossReconStrategy's reference: visible by default, B and its latent as given; blanked,
+  B with its editor mask zeroed and the stored latent of that (the encode of it without
+  one), the same encodes, loss targets and random draws as visible; unknown forms refused
 - MixedStrategy's schedule: at cross fraction 0.5 the alternation (batch_idx+epoch) % 2;
   each epoch's exact share of cross batches, spread evenly; the epoch rotation; 1 is cross
   only and 0 self only; the warmup is self only; each batch goes where the schedule says
@@ -16,9 +19,13 @@ Covers:
 - MixedStrategy refuses a cross fraction outside [0, 1]
 - MixedStrategy validates both halves on every batch, unaugmented, identically whatever the
   cross fraction, warmup, epoch and batch
+- MixedStrategy gives its cross reference to the cross batches of training and to the cross
+  half of validation, and refuses a blanked one at 0
 - create_strategy() factory accepts "self_recon" / "mixed" / "alternating", rejects unknown
   names, requires a cross fraction for "mixed" and refuses it for the others, and gives the
-  reference-blur settings (from a config) to the self-recon batches of the mixed strategy
+  reference-blur settings (from a config) to the self-recon batches of the mixed strategy;
+  it gives the cross reference to the cross batches, refuses a blanked one where there are
+  none ("self_recon", "mixed" at 0), and refuses an unknown one
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
 
@@ -27,10 +34,13 @@ from fractions import Fraction
 
 import pytest
 import torch
+import torch.nn.functional as F
 from unittest.mock import MagicMock
 
 from flash_lips.scripts.training.training_strategy import (
     ALTERNATING_CROSS_FRACTION,
+    CROSS_REFERENCE_BLANKED,
+    CROSS_REFERENCE_VISIBLE,
     STRATEGY_NAMES,
     SelfReconStrategy,
     CrossReconStrategy,
@@ -69,6 +79,17 @@ def _mock_visual_editor(device):
         z_out=_rand(device, 2, 4, 32, 32),
     )
     return ve
+
+
+def _same(a, b):
+    """Equal values, tensors compared element for element, in nested lists, tuples and dicts."""
+    if isinstance(a, torch.Tensor):
+        return isinstance(b, torch.Tensor) and torch.equal(a, b)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same(a[key], b[key]) for key in a)
+    return a == b
 
 
 # ---------------------------------------------------------------------------
@@ -298,6 +319,32 @@ class TestCreateStrategy:
         with pytest.raises(ValueError, match=r"in \[0, 1\]"):
             create_strategy("mixed", cross_fraction=1.25)
 
+    @pytest.mark.parametrize("name,kwargs", [
+        ("mixed", {"cross_fraction": 0.25}), ("mixed", {"cross_fraction": 1.0}), ("alternating", {}),
+    ])
+    def test_the_cross_reference_reaches_the_cross_batches(self, name, kwargs):
+        assert create_strategy(name, **kwargs).cross_strategy.reference == CROSS_REFERENCE_VISIBLE
+        s = create_strategy(name, cross_reference=CROSS_REFERENCE_BLANKED, **kwargs)
+        assert s.cross_strategy.reference == CROSS_REFERENCE_BLANKED
+        assert CROSS_REFERENCE_BLANKED in s.get_description()
+
+    def test_self_recon_takes_the_visible_cross_reference(self):
+        assert isinstance(create_strategy("self_recon", cross_reference=CROSS_REFERENCE_VISIBLE), SelfReconStrategy)
+
+    @pytest.mark.parametrize("name,kwargs", [
+        ("self_recon", {}), ("mixed", {"cross_fraction": 0.0}), ("mixed", {"cross_fraction": 0}),
+    ])
+    def test_blanked_is_refused_without_cross_batches(self, name, kwargs):
+        with pytest.raises(ValueError, match="cross_reference"):
+            create_strategy(name, cross_reference=CROSS_REFERENCE_BLANKED, **kwargs)
+
+    @pytest.mark.parametrize("name", STRATEGY_NAMES)
+    @pytest.mark.parametrize("value", ["masked", "Blanked", "", None])
+    def test_an_unknown_cross_reference_is_refused(self, name, value):
+        kwargs = {"cross_fraction": 0.5} if name == "mixed" else {}
+        with pytest.raises(ValueError, match="cross_reference"):
+            create_strategy(name, cross_reference=value, **kwargs)
+
     def test_config_without_blur_gives_alternating_no_blur(self, monkeypatch):
         """exp_c sets ref_corrupt_sigma_max: 0; its alternating self-recon half never blurs."""
         from flash_lips.scripts.training import training_strategy
@@ -434,6 +481,101 @@ class TestCrossReconStrategy:
         ve, stored = self._run_with_stored(device)
         ve.encode.assert_not_called()
         assert ve.call_args.kwargs["z_masked"] is stored
+
+    # --- the reference: visible or blanked -------------------------------------
+
+    def _sample(self, device, stored, **strategy_kwargs):
+        """One cross sample of fixed inputs under seed 0: the inputs, the lips encoder, the
+        visual editor (each encode a new tensor computed from its images) and the criterion,
+        and the next random draw."""
+        B = 2
+        g = torch.Generator().manual_seed(1)
+        r = lambda *shape: torch.rand(*shape, generator=g)
+        mask = lambda: r(B, 1, 256, 256).gt(0.5).float()
+        inputs = dict(
+            gt_frame=r(B, 3, 256, 256), gt_frame_masked=r(B, 3, 256, 256), ref_frame=r(B, 3, 256, 256),
+            gt_mask=mask(), ref_mask=mask(), gt_editor_mask=mask(), ref_editor_mask=mask(),
+            lips_mask=mask(), blendshapes=r(B, 52),
+        )
+        if stored:
+            inputs.update(z_gt=r(B, 4, 32, 32), z_gt_masked=r(B, 4, 32, 32), z_ref=r(B, 4, 32, 32),
+                          z_cross_input=r(B, 4, 32, 32))
+        torch.manual_seed(0)
+        enc, ve = _mock_encoder(device), _mock_visual_editor(device)
+        ve.encode.side_effect = lambda images, deterministic=True: F.avg_pool2d(images, 8)[:, :1].repeat(1, 4, 1, 1)
+        criterion = MagicMock()
+        criterion.compute_cross_recon_losses.return_value = _cross_recon_losses()
+        CrossReconStrategy(**strategy_kwargs).compute_losses(
+            batch_idx=0, epoch=0, lips_encoder=enc, visual_editor=ve, criterion=criterion,
+            device=device, **inputs,
+        )
+        return inputs, enc, ve, criterion, torch.rand(4)
+
+    def test_the_default_reference_is_b_unmasked(self, device):
+        assert CrossReconStrategy().reference == CROSS_REFERENCE_VISIBLE
+        inputs, _, ve, _, _ = self._sample(device, stored=True)
+        assert ve.call_args.args[1] is inputs["ref_frame"]
+        assert ve.call_args.kwargs["z_ref"] is inputs["z_ref"]
+        assert ve.call_args.kwargs["z_masked"] is inputs["z_cross_input"]
+
+    @pytest.mark.parametrize("stored", [True, False])
+    def test_visible_is_the_default(self, device, stored):
+        def calls(sample):
+            _, enc, ve, criterion, draw = sample
+            return [enc.call_args_list, ve.call_args_list, ve.encode.call_args_list,
+                    criterion.compute_cross_recon_losses.call_args_list, draw]
+
+        default = calls(self._sample(device, stored))
+        assert _same(default, calls(self._sample(device, stored, reference=CROSS_REFERENCE_VISIBLE)))
+        assert all(len(c) > 0 for c in default[:2] + default[3:4])
+
+    @pytest.mark.parametrize("stored", [True, False])
+    def test_blanked_passes_the_editor_input_as_the_reference(self, device, stored):
+        inputs, _, ve, _, _ = self._sample(device, stored, reference=CROSS_REFERENCE_BLANKED)
+        (masked, reference, _), kwargs = ve.call_args
+        assert torch.equal(reference, inputs["ref_frame"] * (1.0 - inputs["ref_editor_mask"]))
+        assert reference is masked
+        assert kwargs["z_ref"] is kwargs["z_masked"]
+        if stored:  # the stored latent of the editor input: no encode
+            assert kwargs["z_ref"] is inputs["z_cross_input"]
+            ve.encode.assert_not_called()
+        else:  # the encode of the editor input
+            assert torch.equal(kwargs["z_ref"], ve.encode(reference))
+
+    @pytest.mark.parametrize("stored", [True, False])
+    def test_blanked_changes_only_the_editors_reference(self, device, stored):
+        """The same lips encoder calls, encodes, loss targets and random draws as visible;
+        the editor call differs in its reference and z_ref alone."""
+        visible = self._sample(device, stored)
+        inputs, enc, ve, criterion, draw = self._sample(device, stored, reference=CROSS_REFERENCE_BLANKED)
+        assert _same(enc.call_args_list, visible[1].call_args_list)
+        assert _same(ve.encode.call_args_list, visible[2].encode.call_args_list)
+        assert torch.equal(draw, visible[4])
+
+        targets = criterion.compute_cross_recon_losses.call_args.kwargs
+        assert _same(targets, visible[3].compute_cross_recon_losses.call_args.kwargs)
+        assert targets["identity_source"] is inputs["ref_frame"]
+        assert targets["mouth_source"] is inputs["gt_frame"]
+        assert targets["mouth_mask"] is inputs["ref_editor_mask"]
+        if stored:
+            assert targets["z_identity_source"] is inputs["z_ref"]
+            assert targets["z_mouth_source"] is inputs["z_gt"]
+
+        (call,), (visible_call,) = ve.call_args_list, visible[2].call_args_list
+        assert not _same(call.args[1], visible_call.args[1])
+        assert not _same(call.kwargs["z_ref"], visible_call.kwargs["z_ref"])
+        assert _same([call.args[0], call.args[2]], [visible_call.args[0], visible_call.args[2]])
+        assert _same({k: v for k, v in call.kwargs.items() if k != "z_ref"},
+                     {k: v for k, v in visible_call.kwargs.items() if k != "z_ref"})
+
+    @pytest.mark.parametrize("value", ["masked", "Blanked", "", None])
+    def test_an_unknown_reference_is_refused(self, value):
+        with pytest.raises(ValueError, match="cross_reference"):
+            CrossReconStrategy(reference=value)
+
+    def test_the_description_names_the_reference(self):
+        for reference in (CROSS_REFERENCE_VISIBLE, CROSS_REFERENCE_BLANKED):
+            assert reference in CrossReconStrategy(reference).get_description()
 
 
 # ---------------------------------------------------------------------------
@@ -599,6 +741,42 @@ class TestMixedStrategy:
         kwargs["visual_editor"].encode.assert_not_called()
         assert kwargs["visual_editor"].call_args.kwargs["z_masked"] is stored
 
+    @pytest.mark.parametrize("p", [0.25, 0.5, 1.0])
+    def test_the_cross_reference_reaches_training_and_validation(self, device, p):
+        """Blanked: the cross batches of training and the cross half of validation take B with
+        its editor mask zeroed, and its stored latent; the self batches keep their reference."""
+        strategy = MixedStrategy(p, sigma_max=0.0, cross_reference=CROSS_REFERENCE_BLANKED)
+        kwargs, _ = self._make_common_kwargs(device)
+        B = kwargs["gt_frame"].shape[0]
+        latents = {key: _rand(device, B, 4, 32, 32) for key in ("z_gt", "z_gt_masked", "z_ref", "z_cross_input")}
+        ve = kwargs["visual_editor"]
+
+        def check(call, cross):
+            reference, z_ref = call.args[1], call.kwargs["z_ref"]
+            if cross:
+                assert torch.equal(reference, kwargs["ref_frame"] * (1.0 - kwargs["ref_editor_mask"]))
+                assert z_ref is latents["z_cross_input"]
+            else:
+                assert reference is kwargs["ref_frame"] and z_ref is latents["z_ref"]
+
+        strategy.compute_validation_losses(batch_idx=0, epoch=0, **kwargs, **latents)
+        self_call, cross_call = ve.call_args_list
+        check(self_call, cross=False)
+        check(cross_call, cross=True)
+
+        kinds = []
+        for batch_idx in range(4):
+            ve.reset_mock()
+            strategy.compute_losses(batch_idx=batch_idx, epoch=0, **kwargs, **latents)
+            kinds.append(strategy.is_cross_batch(batch_idx, 0))
+            check(ve.call_args, cross=kinds[-1])
+        assert any(kinds)
+
+    def test_blanked_is_refused_at_zero(self):
+        with pytest.raises(ValueError, match="cross_reference"):
+            MixedStrategy(0.0, cross_reference=CROSS_REFERENCE_BLANKED)
+        assert MixedStrategy(0.0).cross_strategy.reference == CROSS_REFERENCE_VISIBLE
+
     # --- validation ----------------------------------------------------------
 
     def test_validation_measures_both_halves(self, device):
@@ -648,4 +826,5 @@ class TestMixedStrategy:
 
     def test_description(self, device):
         desc = MixedStrategy(0.25, warmup_epochs=3).get_description()
-        assert "0.25" in desc and "warmup_epochs=3" in desc
+        assert "0.25" in desc and "warmup_epochs=3" in desc and CROSS_REFERENCE_VISIBLE in desc
+        assert CROSS_REFERENCE_BLANKED in MixedStrategy(1.0, cross_reference=CROSS_REFERENCE_BLANKED).get_description()

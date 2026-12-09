@@ -16,6 +16,8 @@ Covers:
   the same losses whatever the number of workers or the rank
 - the mixed strategy validates both kinds on every batch and gives the same validation
   losses whatever its cross fraction; a cross fraction cannot be set on a built strategy
+- the trainer builds the mixed strategy with its cross reference, whose blanked form changes
+  the cross half of validation alone; a cross reference cannot be set on a built strategy
 - every DataLoader worker (and rank) draws its own references and flips, reproducibly
 - a run stopped and resumed follows the learning-rate schedule of an uninterrupted run
 - two gloo ranks with batch b train to the parameters (and EMA, and logged losses) of one
@@ -48,6 +50,9 @@ from flash_lips.scripts.training import stage1_trainer
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 from flash_lips.scripts.training.training_strategy import (
     ALTERNATING_CROSS_FRACTION,
+    CROSS_REFERENCE_BLANKED,
+    CROSS_REFERENCE_VISIBLE,
+    CROSS_REFERENCES,
     MixedStrategy,
     TrainingStrategy,
 )
@@ -439,6 +444,16 @@ class TestMixedValidation:
                 use_amp=False, use_ema=False, total_epochs=1, cross_fraction=0.5,
             )
 
+    def test_a_cross_reference_needs_a_strategy_name(self, tmp_path):
+        encoder, editor = _TinyLipsEncoder(), _TinyEditor()
+        with pytest.raises(ValueError, match="cross_reference"):
+            Stage1Trainer(
+                encoder, editor, criterion=nn.Identity(),
+                optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters())),
+                device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
+                use_amp=False, use_ema=False, total_epochs=1, cross_reference=CROSS_REFERENCE_BLANKED,
+            )
+
 
 # ---------------------------------------------------------------------------
 # Stored latents and the flip (dataset)
@@ -723,6 +738,32 @@ class TestFixedValidation:
         first = results[0]
         assert first["total"] == pytest.approx((first["self_total"] + first["cross_total"]) / 2)
         assert first["self_total"] != first["cross_total"]
+
+    def test_the_blanked_cross_reference_changes_only_the_cross_half(self, tmp_path):
+        """The trainer builds the mixed strategy with the cross reference it is given. On the
+        synthetic character's val split, without stored latents, the blanked reference
+        changes the cross half of validation and leaves the self half."""
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        loader = DataLoader(VisualEditorDataset("synth", _synthetic(tmp_path), split="val"), batch_size=2)
+        results = {}
+        for cross_reference in CROSS_REFERENCES:
+            torch.manual_seed(0)
+            lips_encoder, editor = _ColourLipsEncoder(), _EditorStandIn()
+            trainer = Stage1Trainer(
+                lips_encoder, editor, criterion=_L1(),
+                optimizer=torch.optim.AdamW(list(lips_encoder.parameters()) + list(editor.parameters())),
+                device=torch.device("cpu"), output_dir=tmp_path / cross_reference, use_amp=False,
+                use_ema=False, total_epochs=1, training_strategy="mixed", cross_fraction=1.0,
+                cross_reference=cross_reference,
+            )
+            trainer.writer.close()
+            trainer.writer = _Recorder()
+            assert trainer.strategy.cross_strategy.reference == cross_reference
+            results[cross_reference] = trainer.validate(loader)
+        visible, blanked = results[CROSS_REFERENCE_VISIBLE], results[CROSS_REFERENCE_BLANKED]
+        assert blanked["self_total"] == visible["self_total"]
+        assert blanked["cross_total"] != visible["cross_total"]
 
 
 class TestWorkerDraws:

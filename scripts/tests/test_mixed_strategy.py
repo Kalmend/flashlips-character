@@ -1,19 +1,24 @@
 """
-The mixed strategy (training_strategy.MixedStrategy) in a Stage 1 run: its config key
-training.cross_fraction through train_stage1.build_trainer, and its steps on the dataset's
-batches with either editor mask.
+The mixed strategy (training_strategy.MixedStrategy) in a Stage 1 run: its config keys
+training.cross_fraction and training.cross_reference through train_stage1.build_trainer, and
+its steps on the dataset's batches with either editor mask.
 
 Covers:
-- the base config keeps self_recon and no cross fraction; a command line sets the strategy
-  and the fraction, and create_strategy builds the mixed strategy from them
-- build_trainer gives the trainer the mixed strategy at training.cross_fraction, when it
-  builds fresh models, when it resumes from the latest checkpoint and from run.resume
+- the base config keeps self_recon, no cross fraction and the visible cross reference; a
+  command line sets the strategy, the fraction and the cross reference, create_strategy
+  builds the mixed strategy from them, and the resolved config records the cross reference
+- build_trainer gives the trainer the mixed strategy at training.cross_fraction, with
+  training.cross_reference, when it builds fresh models, when it resumes from the latest
+  checkpoint and from run.resume
 - build_trainer refuses mixed without a cross fraction, and a cross fraction with
-  self_recon or alternating
+  self_recon or alternating; a blanked cross reference with self_recon or mixed at 0, and
+  an unknown one
 - with the landmark and the fixed editor mask, a self batch and a cross batch of the mixed
   strategy zero and score the editor masks (the target's in a self batch, the reference's
   in a cross batch), crop the lips from the landmark mask, and use the stored latents of
-  the frames masked with the same editor mask (no VAE encode)
+  the frames masked with the same editor mask (no VAE encode); with the blanked cross
+  reference, a cross batch's reference is its input and the reference's latent the stored
+  latent of that input, and its loss targets are unchanged
 """
 
 from types import SimpleNamespace
@@ -38,9 +43,11 @@ from flash_lips.scripts.tools.make_synthetic_character import make_character
 from flash_lips.scripts.training import stage1_trainer, train_stage1
 from flash_lips.scripts.training.losses import VisualEditorLoss
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
-from flash_lips.scripts.training.train_config import load_config, parse_args_and_load
+from flash_lips.scripts.training.train_config import dump_config, load_config, parse_args_and_load
 from flash_lips.scripts.training.training_strategy import (
     ALTERNATING_CROSS_FRACTION,
+    CROSS_REFERENCE_BLANKED,
+    CROSS_REFERENCE_VISIBLE,
     MixedStrategy,
     SelfReconStrategy,
     create_strategy,
@@ -75,6 +82,25 @@ class TestConfig:
         )
         assert isinstance(strategy, MixedStrategy)
         assert strategy.cross_fraction == expected
+
+    def test_the_base_config_keeps_the_visible_cross_reference(self):
+        assert load_config().training.cross_reference == CROSS_REFERENCE_VISIBLE
+
+    @pytest.mark.parametrize("value,expected", [("1", 1.0), ("0.5", 0.5)])
+    def test_a_command_line_sets_the_blanked_cross_reference(self, value, expected):
+        """The arms of EX-19's variant 1."""
+        cfg = parse_args_and_load([
+            "--config", "l40s", "run.character=x", "training.strategy=mixed",
+            f"training.cross_fraction={value}", f"training.cross_reference={CROSS_REFERENCE_BLANKED}",
+            "training.editor_mask=fixed",
+        ])
+        assert f"cross_reference: {CROSS_REFERENCE_BLANKED}" in dump_config(cfg)
+        strategy = create_strategy(
+            cfg.training.strategy, cross_fraction=cfg.training.cross_fraction,
+            cross_reference=cfg.training.cross_reference,
+        )
+        assert strategy.cross_fraction == expected
+        assert strategy.cross_strategy.reference == CROSS_REFERENCE_BLANKED
 
 
 @pytest.fixture
@@ -146,6 +172,35 @@ class TestBuildTrainer:
     ])
     def test_a_strategy_and_fraction_that_do_not_go_together_are_refused(self, tmp_path, small_models, overrides):
         with pytest.raises(ValueError, match="cross_fraction"):
+            _build(_cfg(*overrides), tmp_path)
+
+    def test_a_fresh_run_gets_the_cross_reference(self, tmp_path, small_models):
+        trainer, _ = _build(_cfg("training.strategy=mixed", "training.cross_fraction=1",
+                                 f"training.cross_reference={CROSS_REFERENCE_BLANKED}"), tmp_path)
+        assert trainer.strategy.cross_strategy.reference == CROSS_REFERENCE_BLANKED
+        default, _ = _build(_cfg("training.strategy=alternating"), tmp_path / "default")
+        assert default.strategy.cross_strategy.reference == CROSS_REFERENCE_VISIBLE
+
+    @pytest.mark.parametrize("explicit", [False, True])
+    def test_a_resumed_run_gets_the_cross_reference(self, tmp_path, small_models, explicit):
+        overrides = ["training.strategy=mixed", "training.cross_fraction=0.5",
+                     f"training.cross_reference={CROSS_REFERENCE_BLANKED}"]
+        trainer, _ = _build(_cfg(*overrides), tmp_path)
+        trainer.save_checkpoint(0, None)
+        resume = [f"run.resume={(tmp_path / 'visual_editor_latest_epoch000.pt').as_posix()}"] if explicit else []
+        resumed, start_epoch = _build(_cfg(*overrides, *resume), tmp_path)
+        assert start_epoch == 1
+        assert resumed.strategy.cross_fraction == 0.5
+        assert resumed.strategy.cross_strategy.reference == CROSS_REFERENCE_BLANKED
+
+    @pytest.mark.parametrize("overrides", [
+        ["training.strategy=self_recon", f"training.cross_reference={CROSS_REFERENCE_BLANKED}"],
+        ["training.strategy=mixed", "training.cross_fraction=0", f"training.cross_reference={CROSS_REFERENCE_BLANKED}"],
+        ["training.strategy=mixed", "training.cross_fraction=1", "training.cross_reference=masked"],
+        ["training.strategy=alternating", "training.cross_reference=null"],
+    ])
+    def test_a_cross_reference_without_cross_batches_or_unknown_is_refused(self, tmp_path, small_models, overrides):
+        with pytest.raises(ValueError, match="cross_reference"):
             _build(_cfg(*overrides), tmp_path)
 
 
@@ -223,4 +278,32 @@ def test_a_mixed_step_uses_the_editor_masks(tmp_path, mirror_blind_vae, kind):
             assert call["z_masked"] is inputs["z_cross_input"]
             torch.testing.assert_close(call["z_masked"], stored(call["masked"]))
             assert call["reference"] is inputs["ref_frame"]
+            assert call["z_ref"] is inputs["z_ref"]
             assert criterion.compute_cross_recon_losses.call_args.kwargs["mouth_mask"] is inputs["ref_editor_mask"]
+
+
+@pytest.mark.parametrize("kind", EDITOR_MASK_KINDS)
+def test_a_blanked_cross_step_takes_its_input_as_the_reference(tmp_path, mirror_blind_vae, kind):
+    """The reference is the reference frame with its editor mask zeroed, and its latent the
+    stored latent of that image (no VAE encode); the loss targets are those of visible."""
+    inputs, _ = _batch(tmp_path, kind)
+    stored = lambda images: mirror_blind_vae.encode(images).half().float()  # the fp16 files
+
+    strategy = MixedStrategy(1.0, cross_reference=CROSS_REFERENCE_BLANKED)
+    strategy.cross_strategy.color_jitter = None
+    encoder, editor, criterion = MagicMock(return_value=torch.zeros(4, 4)), _StandInEditor(), MagicMock()
+    strategy.compute_losses(batch_idx=0, epoch=0, lips_encoder=encoder, visual_editor=editor,
+                            criterion=criterion, device=CPU, **inputs)
+    (call,) = editor.calls
+    assert editor.encodes == 0
+    blanked = inputs["ref_frame"] * (1.0 - inputs["ref_editor_mask"])
+    assert torch.equal(call["masked"], blanked) and torch.equal(call["reference"], blanked)
+    assert call["z_ref"] is inputs["z_cross_input"] and call["z_masked"] is inputs["z_cross_input"]
+    torch.testing.assert_close(call["z_ref"], stored(call["reference"]))
+
+    targets = criterion.compute_cross_recon_losses.call_args.kwargs
+    assert targets["identity_source"] is inputs["ref_frame"]
+    assert targets["z_identity_source"] is inputs["z_ref"]
+    assert targets["mouth_source"] is inputs["gt_frame"]
+    assert targets["z_mouth_source"] is inputs["z_gt"]
+    assert targets["mouth_mask"] is inputs["ref_editor_mask"]

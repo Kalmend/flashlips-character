@@ -101,3 +101,24 @@ EX-01's mouth-opening ratio (output against the frame z_lips came from), seam Δ
 ### 2026-12-09: evidence from EX-18's cross-only arm
 
 EX-18's arm at cross fraction 1 trains on the incumbent cross sample (variant 0) alone, with EX-22's fixed mask. It learned no lip sync in 100 epochs. Its sync-check numbers match a mouth copied from the reference: the mouth moves as much as a real one and follows neither the driver nor the edited frame. Its cross samples' in-hole loss against A is no higher than that of the 0.5 arm, which does follow z_lips. The numbers are in [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md#progress) ("The 1 arm learned no lip sync"). This is evidence for variant 1 (B's mouth out of the reference), not a test of it.
+
+### 2026-12-09: variant 1, implemented
+
+**The switch** is `training.cross_reference` (`base.yaml`). It sets the editor's reference in the cross samples of `mixed` and `alternating`, in training and in validation's cross half:
+- `visible`, the default: B unmasked, the incumbent. Its calls and random draws are unchanged.
+- `blanked`: B with its editor mask zeroed, B·(1 − mask), ADR-002's January form. The editor gets it as the reference image, and its latent as `z_ref`.
+
+The blanked reference is the cross sample's editor input itself. Its latent is the input's stored latent (`z_reference_masked`, from the masked latent files of the run's editor mask), so it costs no VAE encode. The loss targets are unchanged: the hole against A, the rest and the whole image against B unmasked. Self samples are unchanged.
+
+`blanked` is refused with `self_recon` and with `mixed` at cross fraction 0. Neither trains on a cross sample: at 0 the switch would change only validation's cross half, and with it which epoch is kept as `*_best.pt`. An unknown value is refused too.
+
+Validation's cross half of a blanked run scores the blanked sample, so its validation losses do not compare with EX-18's arms. The sync check is the same for every run, so it does.
+
+**The arms**, the second on trainer-1:
+
+```
+python -m scripts.deployment.ec2 train trainer-2 --run ex19-v1-p100-s42 -- --config l40s run.character=obama_bench_train training.strategy=mixed training.cross_fraction=1 training.cross_reference=blanked training.editor_mask=fixed "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
+python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --config l40s run.character=obama_bench_train training.strategy=mixed training.cross_fraction=0.5 training.cross_reference=blanked training.editor_mask=fixed "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
+```
+
+**The limits of this diagnostic.** At p = 1 the editor never sees an unmasked reference in training, but always does at inference and in the sync check, so a weak sync check at p = 1 can come from that shift as well. At p = 0.5 it sees both: unmasked in the self samples, blanked in the cross samples. It could learn "a hole in the reference: follow z_lips; no hole: copy". So p = 1 is the clean test of the cause: does the cross sample teach the mouth to follow z_lips once B's mouth cannot be copied? The form kept for production is a later choice. The alternatives are B's mouth blurred as the self samples blur it (`corrupt_reference_mouth`, listed with this form under variant 1), and another frame of the pool as the reference, which would match inference best.

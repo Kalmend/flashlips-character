@@ -39,6 +39,14 @@ training:
   # The share of cross-reconstruction batches of mixed, in [0, 1]: required there, and
   # null for the other strategies (set, it is refused). 0 trains as self_recon does.
   cross_fraction: null
+  # The editor's reference in the cross-reconstruction batches of mixed and alternating,
+  # in training and validation; the edited frame is the reference frame B:
+  #   visible  B unmasked
+  #   blanked  B with its editor mask zeroed: the editor's input itself, so it costs no encode
+  # blanked is refused with self_recon and with mixed at cross_fraction 0, which train on no
+  # cross batch (docs/tickets/experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth,
+  # variant 1).
+  cross_reference: visible
 
   # LR schedule: warmup then cosine decay
   lr_schedule_pct: 0.05  # fraction of total epochs used for warmup

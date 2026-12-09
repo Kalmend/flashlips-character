@@ -74,7 +74,7 @@ from ..models import (
 )
 from ..models.config import VISUAL_EDITOR_CONFIG
 from .losses import VisualEditorLoss
-from .training_strategy import TrainingStrategy, create_strategy
+from .training_strategy import CROSS_REFERENCE_VISIBLE, TrainingStrategy, create_strategy
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +141,11 @@ class Stage1Trainer:
             (training_strategy.MixedStrategy), which requires it. None (default) for the
             other strategy names and for a TrainingStrategy given built; set, it raises
             ValueError there
+        cross_reference: The reference of the cross-reconstruction batches, one of
+            training_strategy.CROSS_REFERENCES (default CROSS_REFERENCE_VISIBLE), for the
+            strategy create_strategy builds from a name, which refuses an unknown one and a
+            blanked one without cross batches. Another value with a TrainingStrategy given
+            built raises ValueError
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -178,6 +183,7 @@ class Stage1Trainer:
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
         keep_ema_every_n_epochs: int = 0,
         cross_fraction: Optional[float] = None,
+        cross_reference: str = CROSS_REFERENCE_VISIBLE,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -220,11 +226,12 @@ class Stage1Trainer:
                 sigma_max=sigma_max,
                 corrupt_probability=corrupt_probability,
                 cross_fraction=cross_fraction,
+                cross_reference=cross_reference,
             )
-        elif cross_fraction is not None:
+        elif cross_fraction is not None or cross_reference != CROSS_REFERENCE_VISIBLE:
             raise ValueError(
-                "cross_fraction sets the strategy create_strategy builds from a name; "
-                f"the strategy given is already built ({training_strategy.get_description()})"
+                "cross_fraction and cross_reference set the strategy create_strategy builds "
+                f"from a name; the strategy given is already built ({training_strategy.get_description()})"
             )
         else:
             self.strategy = training_strategy
@@ -1061,6 +1068,7 @@ class Stage1Trainer:
         sync_validation: Optional[Callable[[nn.Module, nn.Module], Dict[str, float]]] = None,
         keep_ema_every_n_epochs: int = 0,
         cross_fraction: Optional[float] = None,
+        cross_reference: str = CROSS_REFERENCE_VISIBLE,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training). The editor
         keeps the input mask its checkpoint records."""
@@ -1106,6 +1114,7 @@ class Stage1Trainer:
             sync_validation=sync_validation,
             keep_ema_every_n_epochs=keep_ema_every_n_epochs,
             cross_fraction=cross_fraction,
+            cross_reference=cross_reference,
         )
 
         # Restore training state
