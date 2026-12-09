@@ -468,3 +468,62 @@ class TestMediaPipeBlendshapes:
     def test_a_face_without_blendshapes_raises(self):
         with pytest.raises(ValueError, match="no blendshapes"):
             self._reader(with_blendshapes=False).read(np.zeros((1, 8, 8, 3), dtype=np.uint8))
+
+
+# --------------------------------------------------------------------------- one landmarker alone
+
+class TestOneLandmarker:
+    """The readings of one landmarker alone (the trainer's sync check reads FAN's) are
+    frame_series', summarise()'s, sealed_below's and pair_values' own."""
+
+    def test_the_series_are_frame_series(self):
+        gaps = np.array([2.0, 6.0, 10.0, 14.0])
+        frames = np.zeros((len(gaps), 256, 256, 3), dtype=np.uint8)
+        fan = np.stack([_fan_face(g, width=g / 3) for g in gaps])
+        mp = np.stack([_mp_face(g, mouth_scale=1.1) for g in gaps])
+        full = MM.frame_series(frames, fan, mp, np.zeros((len(gaps), len(CFG.BLENDSHAPES))),
+                               np.ones(frames.shape[:3]), {"fan_": 0.01, "mp_": SEALED_MP})
+        for series, points in (("fan_", fan), ("mp_", mp)):
+            alone = MM.landmark_series(points, series)
+            assert set(alone) == {series + k for k in ("opening", "width", "aspect", "area")}
+            for key, values in alone.items():
+                np.testing.assert_array_equal(values, full[key])
+
+    @pytest.mark.parametrize("paired", [True, False])
+    def test_the_summary_is_summarises(self, paired):
+        target = _series(_opening())
+        output = _series(0.8 * _opening(seed=1) + 0.01)
+        output["fan_width"] = output["fan_width"] + 0.01 * np.sin(np.arange(len(_opening())))
+        pairs = _pairs(len(_opening()), contour=1.5)
+        pairs["contour"] = pairs["contour"] + np.linspace(0.0, 1.0, len(_opening()))
+        sealed = MM.sealed_below(target)
+        frames = np.arange(5, 100, 2)
+        for chosen in (None, frames):
+            full = MM.summarise(output, target, pairs, sealed, paired, frames=chosen)
+            for series, key, _, _ in MM.LANDMARKERS:
+                alone = MM.landmark_summary(output, target, pairs[key + "contour"], sealed[series], series, paired,
+                                            frames=chosen)
+                keys = {key + k for k in MM._LANDMARK_LABELS}
+                if not paired:
+                    keys = {k for k in keys if not k.endswith(("_corr", "contour", "lag", "closure_recall"))}
+                assert set(alone) == keys
+                np.testing.assert_equal(alone, {k: full[k] for k in alone})
+
+    def test_the_closure_threshold_is_sealed_belows(self):
+        series = _series(_opening())
+        assert MM.closure_threshold(series["fan_opening"]) == MM.sealed_below(series)["fan_"]
+
+    def test_the_visual_distance_is_pair_values(self):
+        rng = np.random.RandomState(2)
+        fan, mp = np.stack([_fan_face(5.0)] * 3), np.stack([_mp_face(5.0)] * 3)
+        a, b = rng.randn(3, 1024), rng.randn(3, 1024)
+        np.testing.assert_array_equal(MM.visual_distance(a, b), MM.pair_values(fan, mp, a, fan, mp, b)["sync_visual"])
+        with pytest.raises(ValueError, match="window"):
+            MM.visual_distance(a, b[:2])
+
+    def test_an_unknown_landmarker_or_a_paired_summary_without_contour_is_refused(self):
+        series = _series(_opening())
+        with pytest.raises(ValueError, match="series prefix"):
+            MM.landmark_series(np.stack([_fan_face(5.0)]), "dlib_")
+        with pytest.raises(ValueError, match="contour"):
+            MM.landmark_summary(series, series, None, 0.01, "fan_", paired=True)

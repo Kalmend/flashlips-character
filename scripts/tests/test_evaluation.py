@@ -563,8 +563,9 @@ class TestTrainerSyncHook:
                 ema = visual_editor is not trainer.visual_editor
                 calls.append((trainer.current_epoch, "ema" if ema else "live"))
                 return {"sync_c": next(ema_sync if ema else live_sync), "opening_ratio": 0.5,
-                        "cross_sync_c": 4.0, "cross_opening_std_ratio": 0.7, "cross_opening_corr": 0.6,
-                        "cross_opening_corr_edited": 0.3}
+                        "opening_corr_reference": 0.1, "cross_sync_c": 4.0, "cross_opening_std_ratio": 0.7,
+                        "cross_opening_corr": 0.6, "cross_opening_corr_edited": 0.3,
+                        "cross_opening_corr_reference": 0.2, "cross_width_corr": 0.5}
 
         encoder, editor = _TinyEncoder(), _TinyEditor()
         trainer = Stage1Trainer(
@@ -623,6 +624,19 @@ class TestTrainerSyncHook:
         assert scalars["sync/gt_sync_c"] == {0: 8.0, 1: 8.0}
         assert scalars["sync/cross_sync_c"] == {0: 4.0, 1: 4.0}
         assert scalars["sync_ema/cross_opening_corr_edited"] == {0: 0.3, 1: 0.3}
+        assert scalars["sync/opening_corr_reference"] == {0: 0.1, 1: 0.1}
+        assert scalars["sync_ema/cross_opening_corr_reference"] == {0: 0.2, 1: 0.2}
+        assert scalars["sync/cross_width_corr"] == {0: 0.5, 1: 0.5}
+
+    def test_the_log_line_reads_the_reference_in_both_halves(self, tmp_path, monkeypatch, caplog):
+        with caplog.at_level("INFO", logger="flash_lips.scripts.training.stage1_trainer"):
+            self._run(tmp_path, monkeypatch, n=1, epochs=1, live_sync=[2.0], ema_sync=[1.0])
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith(("Sync:", "EMA sync:"))]
+        assert len(lines) == 2
+        for line in lines:
+            assert "Sync-C=" in line and "r with edited frame=0.300" in line
+            assert line.count("r with reference=") == 2
+            assert "r with reference=0.100; cross:" in line and line.endswith("r with reference=0.200")
 
     def test_without_ema_only_the_live_models_are_scored(self, tmp_path, monkeypatch):
         _, calls, saves = self._run(
@@ -659,6 +673,280 @@ def test_cross_opening_tells_the_driver_from_the_edited_frame():
     halfway = cross_opening(0.5 * edited + 0.5 * np.roll(edited, -20), edited, 20)
     assert halfway["opening_std_ratio"] < 0.9
     assert 0.4 < halfway["opening_corr"] < 0.9 and 0.4 < halfway["opening_corr_edited"] < 0.9
+
+
+# The sync check on a synthetic clip and pool: each frame's mouth is a code in its corner
+# pixel's red channel, far outside the mouth mask, which the stub FAN reads as the inner-lip
+# gap (code / 10 px) and the stub SyncNet as the frame's visual embedding.
+
+SYNC_CHECK_FRAMES = 20  # _fake_clip's grey levels stay within uint8 up to 20 frames
+
+
+class _CheckFan:
+    """FanLandmarks with a face box per frame and the gap read off the corner pixel; a
+    frame coded 0 has no face. Records every call."""
+
+    def __init__(self, device=None):
+        self.calls = []
+
+    def faces(self, frames):
+        missing = [t for t, f in enumerate(frames) if f[0, 0, 0] == 0]
+        if missing:
+            raise ValueError(f"FAN finds no face in {len(missing)} of {len(frames)} frames ({missing})")
+        return np.tile([0.0, 0.0, 256.0, 256.0, 1.0], (len(frames), 1))
+
+    def __call__(self, frames, faces=None):
+        self.calls.append((frames, faces))
+        return np.stack([_fan_face(f[0, 0, 0] / 10.0) for f in frames])
+
+
+class _CheckSync:
+    """SyncNetScorer whose crops are the frames, whose visual embedding of a 5-frame window
+    is its five corner codes, and whose audio embedding is zero."""
+
+    def __init__(self, device=None):
+        pass
+
+    def face_track(self, frames):
+        return np.zeros((len(frames), 4))
+
+    def track_crops(self, frames, boxes):
+        return frames
+
+    def lip_features(self, crops):
+        w = SYNC_CONFIG.WINDOW_FRAMES
+        codes = crops[:, 0, 0, 0].astype(np.float32)
+        return np.stack([codes[i:i + w] for i in range(len(crops) - w)])
+
+    def audio_features(self, audio, n_windows):
+        return np.zeros((n_windows, SYNC_CONFIG.WINDOW_FRAMES), dtype=np.float32)
+
+
+class _CornerEncoder(torch.nn.Module):
+    """A lips encoder whose z_lips is the driving frame's corner pixel."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+
+    def forward(self, blendshapes, frames, mask):
+        return frames[:, :, 0, 0]
+
+
+class _CornerEditor(torch.nn.Module):
+    """An editor that returns its masked input with the corner pixel's code taken from the
+    reference (copy="reference") or from z_lips, the driver's (copy="driver"), and records
+    the references it gets."""
+    z_lips_dim = 3
+    editor_mask = EditorMask.landmarks()
+
+    def __init__(self, copy: str):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+        self.copy = copy
+        self.references = []
+
+    def forward(self, source, reference, z_lips):
+        self.references.append(reference.clone())
+        out = source.clone()
+        out[:, 0, 0, 0] = reference[:, 0, 0, 0] if self.copy == "reference" else z_lips[:, 0]
+        return out
+
+
+def _coded_frames(directory: Path, stems, codes) -> None:
+    for stem, code in zip(stems, codes):
+        frame = np.full((256, 256, 3), 128, dtype=np.uint8)
+        frame[0, 0, 0] = code
+        Image.fromarray(frame).save(directory / FILES.FRAMES_DIR / FILES.FRAME_PATTERN.format(stem))
+
+
+def _sync_check_dirs(tmp_path, monkeypatch, pool_codes):
+    """A coded clip (random codes) and a character whose reference pool holds frames coded
+    pool_codes; the sync check gets the stub FAN and SyncNet. Returns (clip, character)."""
+    from flash_lips.scripts.evaluation import validation
+
+    monkeypatch.setattr(validation, "FanLandmarks", _CheckFan)
+    monkeypatch.setattr(validation, "SyncNetScorer", _CheckSync)
+    n = SYNC_CHECK_FRAMES
+    clip_dir = _fake_clip(tmp_path / "clip", list(range(n)), n)
+    _coded_frames(clip_dir, range(n), np.random.RandomState(1).randint(20, 120, n))
+    character = tmp_path / "character"
+    (character / FILES.FRAMES_DIR).mkdir(parents=True)
+    stems = [100 + 7 * i for i in range(len(pool_codes))]
+    _coded_frames(character, stems, pool_codes)
+    pool_file = character / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
+    pool_file.parent.mkdir(parents=True)
+    pool_file.write_text("\n".join(str(s) for s in stems))
+    return clip_dir, character
+
+
+def _sync_check(tmp_path, monkeypatch, pool_codes):
+    """The Stage1SyncValidation of _sync_check_dirs' clip and character."""
+    from flash_lips.scripts.evaluation import validation
+
+    return validation.Stage1SyncValidation(*_sync_check_dirs(tmp_path, monkeypatch, pool_codes), "stage1")
+
+
+POOL_CODES = (30, 95, 50, 110, 40, 75, 60)
+
+
+def _gap_opening(codes) -> np.ndarray:
+    """The opening the stub FAN reads of frames with these codes."""
+    return M.mouth_opening(np.stack([_fan_face(c / 10.0) for c in codes]))
+
+
+class TestSyncCheckReference:
+    def test_a_mouth_pasted_from_the_reference_follows_it(self, tmp_path, monkeypatch):
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        metrics = check(_CornerEncoder(), _CornerEditor("reference"))
+        assert metrics["opening_corr_reference"] == pytest.approx(1.0)
+        assert metrics["cross_opening_corr_reference"] == pytest.approx(1.0)
+        assert abs(metrics["cross_opening_corr"]) < 0.9
+
+    def test_a_mouth_that_follows_the_driver_reads_the_drivers_r_with_the_reference(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation.stage1 import reference_choice
+
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        metrics = check(_CornerEncoder(), _CornerEditor("driver"))
+        assert metrics["opening_corr"] == pytest.approx(1.0) and metrics["cross_opening_corr"] == pytest.approx(1.0)
+        # The driver's own r with the references, computed here from the codes
+        clip_codes = check.clip.frames[:, 0, 0, 0]
+        references = _gap_opening(np.array(POOL_CODES)[reference_choice(SYNC_CHECK_FRAMES, len(POOL_CODES))])
+        self_r = np.corrcoef(_gap_opening(clip_codes), references)[0, 1]
+        cross_r = np.corrcoef(_gap_opening(np.roll(clip_codes, -check.cross_shift)), references)[0, 1]
+        assert abs(self_r) < 0.9 and abs(cross_r) < 0.9
+        assert metrics["opening_corr_reference"] == pytest.approx(self_r)
+        assert metrics["cross_opening_corr_reference"] == pytest.approx(cross_r)
+        assert check.ground_truth["opening_corr_reference"] == pytest.approx(self_r)
+        assert check.ground_truth["cross_opening_corr_reference"] == pytest.approx(cross_r)
+
+    def test_the_references_are_those_run_editor_gives_the_editor(self, tmp_path, monkeypatch):
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        editor = _CornerEditor("driver")
+        check(_CornerEncoder(), editor)
+        given = (torch.cat(editor.references)[:, 0, 0, 0] * 255).round().numpy()
+        assert len(given) == 2 * SYNC_CHECK_FRAMES  # self-driven, then cross-driven
+        for half in (given[:SYNC_CHECK_FRAMES], given[SYNC_CHECK_FRAMES:]):
+            np.testing.assert_allclose(check.reference_opening, _gap_opening(half))
+
+    def test_the_pool_is_read_once_in_its_own_face_boxes(self, tmp_path, monkeypatch):
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        pool_calls = [faces for frames, faces in check.fan.calls if frames is check.references]
+        assert len(pool_calls) == 1 and len(pool_calls[0]) == len(POOL_CODES)
+        np.testing.assert_allclose(check.reference_pool_opening, _gap_opening(POOL_CODES))
+        before = len(check.fan.calls)
+        check(_CornerEncoder(), _CornerEditor("driver"))
+        assert len(check.fan.calls) == before + 2  # the two outputs only
+        assert all(faces is check.fan_faces for _, faces in check.fan.calls[before:])
+
+    def test_a_pool_frame_without_a_face_fails_the_check(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="reference pool.*no face"):
+            _sync_check(tmp_path, monkeypatch, (30, 0, 50))
+
+    def test_references_of_one_opening_fail_the_check(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="same mouth opening"):
+            _sync_check(tmp_path, monkeypatch, (60, 60, 60))
+
+
+class TestSyncCheckShapeAndMotion:
+    def test_a_mouth_that_follows_the_driver_matches_it_and_not_the_edited_frame(self, tmp_path, monkeypatch):
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        metrics = check(_CornerEncoder(), _CornerEditor("driver"))
+        for prefix in ("", "cross_"):
+            for key, expected in (("width_corr", 1.0), ("width_std_ratio", 1.0), ("aspect_corr", 1.0),
+                                  ("area_ratio", 1.0), ("area_corr", 1.0), ("contour", 0.0),
+                                  ("velocity_std_ratio", 1.0), ("velocity_corr", 1.0), ("lag", 0.0),
+                                  ("peak_ratio", 1.0), ("sync_visual", 0.0)):
+                assert metrics[prefix + key] == pytest.approx(expected, abs=1e-9), prefix + key
+        # Against the edited frame, a different moment, the cross-driven mouth reads apart
+        assert metrics["cross_width_corr_edited"] < 0.9 and metrics["cross_contour_edited"] > 0.1
+        assert metrics["cross_sync_visual_edited"] > 1.0
+
+    def test_the_keys_are_the_harness_metrics_of_fan_and_syncnet(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation.mouth_metrics import LEAK, METRICS
+
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        metrics = check(_CornerEncoder(), _CornerEditor("driver"))
+        fan_and_sync = {k for k, _, _ in METRICS if not k.startswith("mp_")} - {
+            "bs_corr", "bs_std_ratio", "flicker_ratio", "teeth_corr", "teeth_ratio", "cavity_corr",
+            "cavity_ratio", "lip_de", "ssim_mask"}
+        opening = {"sync_c", "sync_d", "sync_offset", "opening_ratio", "opening_std_ratio", "opening_corr",
+                   "opening_corr_reference"}
+        self_keys = opening | fan_and_sync
+        edited = {f"cross_{k}_edited" for k in LEAK if k in fan_and_sync} | {"cross_opening_corr_edited"}
+        assert set(metrics) == self_keys | {"cross_" + k for k in self_keys} | edited
+
+
+def test_the_command_runs_the_check_on_saved_checkpoints(tmp_path, monkeypatch, capsys):
+    """python -m flash_lips.scripts.evaluation.validation: the trainer's log line, every
+    reading and the JSON, from a lips encoder and a visual editor checkpoint."""
+    from types import SimpleNamespace
+
+    from flash_lips.scripts.evaluation import validation
+    from flash_lips.scripts.models import flashlips_encoder, visual_editor
+
+    clip_dir, character = _sync_check_dirs(tmp_path, monkeypatch, POOL_CODES)
+    loaded = []
+
+    def load(model):
+        def loader(path, device=None, load_optimizer=True):
+            loaded.append((Path(path).name, str(device), load_optimizer))
+            return SimpleNamespace(model=model)
+        return loader
+
+    monkeypatch.setattr(visual_editor, "load_checkpoint", load(_CornerEditor("reference")))
+    monkeypatch.setattr(flashlips_encoder, "load_flashlips_encoder", load(_CornerEncoder()))
+    out = tmp_path / "readings.json"
+    validation.main(["--encoder", str(tmp_path / "lips_encoder_ema_best_sync.pt"),
+                     "--editor", str(tmp_path / "visual_editor_ema_best_sync.pt"),
+                     "--clip", str(clip_dir), "--references", str(character), "--device", "cpu",
+                     "--no-amp", "--out", str(out)])
+    assert loaded == [("visual_editor_ema_best_sync.pt", "cpu", False), ("lips_encoder_ema_best_sync.pt", "cpu", False)]
+    report = json.loads(out.read_text())
+    assert report["editor_type"] == "stage1" and report["frames"] == SYNC_CHECK_FRAMES and report["amp"] is False
+    printed = capsys.readouterr().out
+    assert f"Sync: {validation.sync_summary(report['metrics'])}" in printed
+    assert printed.count("r with reference=1.000") == 2  # the editor pastes the reference's mouth
+    assert all(key in printed for key in report["metrics"])
+
+
+def test_the_command_defaults_to_the_trainers_settings():
+    from flash_lips.scripts.evaluation.validation import build_parser
+    from flash_lips.scripts.training.train_config import load_config
+
+    cfg = load_config()
+    required = ["--encoder", "e.pt", "--editor", "v.pt", "--clip", "c", "--references", "r"]
+    args = build_parser().parse_args(required)
+    assert args.max_frames == cfg.training.sync_val_frames and args.amp == cfg.performance.amp
+    args = build_parser().parse_args(required + ["--max-frames", "100", "--no-amp"])
+    assert args.max_frames == 100 and args.amp is False
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(required[:2])  # the editor, the clip and the references are required
+
+
+def test_the_check_scores_sync_as_the_harness_does():
+    """The check's Sync-C from SyncNet's visual and audio embeddings, each taken apart,
+    equals score_crops' of the same crops and audio."""
+    from flash_lips.scripts.evaluation.syncnet.scorer import SyncNetScorer, confidence_from_features
+
+    class Net:
+        def forward_lip(self, x):  # (B, 3, 5, H, W) -> the five frames' blue values at (0, 0)
+            return x[:, 0, :, 0, 0]
+
+        def forward_aud(self, x):  # (B, 1, 13, 20) -> five of its MFCCs
+            return x[:, 0, :5, 0]
+
+    scorer = object.__new__(SyncNetScorer)
+    scorer.net, scorer.device = Net(), torch.device("cpu")
+    rng = np.random.RandomState(3)
+    n = 40
+    crops = rng.randint(0, 256, (n, 4, 4, 3)).astype(np.uint8)
+    audio = (rng.randn(n * SAMPLES_PER_FRAME) * 3000).astype(np.int16)
+    visual = scorer.lip_features(crops)
+    taken_apart = confidence_from_features(torch.from_numpy(visual),
+                                           torch.from_numpy(scorer.audio_features(audio, len(visual))),
+                                           SYNC_CONFIG.VSHIFT)
+    assert taken_apart == scorer.score_crops(crops, audio)
 
 
 # --------------------------------------------------------------------------- the mouth's other readings
@@ -1217,6 +1505,12 @@ def test_the_training_validation_scores_the_ground_truth_as_its_own_bar():
     assert scores["sync_c"] > 5.0
     assert scores["opening_ratio"] == pytest.approx(1.0)
     assert scores["opening_corr"] == pytest.approx(1.0)
+    for key, expected in (("width_corr", 1.0), ("area_ratio", 1.0), ("contour", 0.0), ("lag", 0.0),
+                          ("velocity_corr", 1.0), ("peak_ratio", 1.0), ("sync_visual", 0.0)):
+        assert scores[key] == pytest.approx(expected, abs=1e-4), key
+    # The references: the pool's frames, each read once in its own face box
+    assert len(validation.reference_pool_opening) == len(validation.references)
+    assert scores["opening_corr_reference"] == pytest.approx(validation.ground_truth["opening_corr_reference"])
     # A still mouth: every frame gets the first frame's mouth region (a box around all the
     # frames' lips in the aligned crops)
     frames = validation.clip.frames
@@ -1236,7 +1530,19 @@ def test_the_training_validation_scores_the_ground_truth_as_its_own_bar():
     assert follows["cross_sync_c"] > 5.0
     assert follows["cross_opening_ratio"] == pytest.approx(1.0, abs=0.05)
     assert follows["cross_opening_corr"] > 0.9
+    assert follows["cross_lag"] == 0.0
+    assert follows["cross_opening_corr_reference"] == pytest.approx(
+        validation.ground_truth["cross_opening_corr_reference"], abs=0.1)
     ignores = validation.score_cross(frames)
     assert ignores["cross_opening_corr_edited"] == pytest.approx(1.0)
     assert ignores["cross_opening_corr"] < 0.5
     assert ignores["cross_sync_c"] < follows["cross_sync_c"] - 2.0
+    # The driver's frames are read in the edited frames' face boxes, so their shape
+    # readings fall a little short of 1; ignoring the driver falls far shorter
+    for key in ("cross_width_corr", "cross_area_corr", "cross_velocity_corr"):
+        assert follows[key] > ignores[key] + 0.4, key
+    assert follows["cross_contour"] < ignores["cross_contour"]
+    assert ignores["cross_width_corr_edited"] == pytest.approx(1.0)
+    assert ignores["cross_contour_edited"] == pytest.approx(0.0, abs=1e-4)
+    assert ignores["cross_sync_visual_edited"] == pytest.approx(0.0, abs=1e-4)
+    assert ignores["cross_sync_visual"] > follows["cross_sync_visual"]

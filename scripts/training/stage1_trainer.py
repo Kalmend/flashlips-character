@@ -80,14 +80,14 @@ logger = logging.getLogger(__name__)
 
 
 def _sync_summary(metrics: Dict[str, float]) -> str:
-    """One log line of a sync validation: self-driven Sync-C and opening ratio, then the
-    cross-driven Sync-C, spread ratio and the opening's correlation with the driver and
-    with the edited frame."""
-    return (
-        f"Sync-C={metrics['sync_c']:.3f}, opening ratio={metrics['opening_ratio']:.3f}; "
-        f"cross: Sync-C={metrics['cross_sync_c']:.3f}, spread ratio={metrics['cross_opening_std_ratio']:.3f}, "
-        f"r={metrics['cross_opening_corr']:.3f}, r with edited frame={metrics['cross_opening_corr_edited']:.3f}"
-    )
+    """One log line of a sync validation (evaluation.validation.sync_summary): self-driven
+    Sync-C, opening ratio and the opening's correlation with the reference's, then the
+    cross-driven Sync-C, spread ratio and the opening's correlation with the driver, the
+    edited frame and the reference. Imported here, as train_stage1 imports the check,
+    only when a sync validation runs."""
+    from ..evaluation.validation import sync_summary
+
+    return sync_summary(metrics)
 
 
 class Stage1Trainer:

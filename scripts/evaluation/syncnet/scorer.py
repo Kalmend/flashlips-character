@@ -354,6 +354,13 @@ class SyncNetScorer:
             raise ValueError(f"{len(crops_bgr)} frames have no {SYNC_CONFIG.WINDOW_FRAMES}-frame window")
         return self._lip_features(crops_bgr, n_windows).numpy()
 
+    def audio_features(self, audio: np.ndarray, n_windows: int) -> np.ndarray:
+        """(n_windows, 1024) SyncNet's audio embedding of the 5-frame windows starting at
+        frames 0..n_windows-1 of 16 kHz mono int16 audio: what score_crops compares each
+        window of lip_features with, at every offset (confidence_from_features of the two
+        gives score_crops' scores of crops with as many frames as the audio)."""
+        return self._audio_features(audio, n_windows).numpy()
+
     def visual_features(self, frames_rgb: np.ndarray) -> np.ndarray:
         """lip_features of (T, H, W, 3) RGB uint8 frames' own face crops (face_crops).
 

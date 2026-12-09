@@ -545,3 +545,96 @@ def report_blocks(values: Dict[str, float], output: Dict[str, np.ndarray], targe
         appearance[name + "_mean_target"] = float(target[name].mean())
     appearance["lip_shift_lab"] = [float(v) for v in pairs["lip_shift"].mean(0)]
     return {block: entries for block, entries in blocks.items() if entries}
+
+
+# --------------------------------------------------------------------------- one landmarker alone
+# The shape and motion metrics of one landmarker's reading, without the other landmarker or
+# the frames: the trainer's sync check (evaluation/validation.py) reads FAN's on every
+# validation epoch from the landmarks it already takes. Same definitions and keys as
+# summarise() and pair_values().
+
+def _landmarker(series: str):
+    """The LANDMARKERS entry of a series prefix ("fan_" or "mp_")."""
+    for entry in LANDMARKERS:
+        if entry[0] == series:
+            return entry
+    raise ValueError(f"No landmarker has the series prefix {series!r}; they are {[e[0] for e in LANDMARKERS]}")
+
+
+def landmark_series(points: np.ndarray, series: str) -> Dict[str, np.ndarray]:
+    """frame_series' readings of one landmarker's (T, N, 2) points alone: opening, width,
+    aspect and area (T,), keyed as frame_series keys them (series "fan_": fan_opening, ...).
+
+    Raises:
+        ValueError: an unknown series prefix, or as mouth_aspect.
+    """
+    _, _, mp, opening = _landmarker(series)
+    points = np.asarray(points, dtype=np.float64)
+    return {series + "opening": opening(points), series + "width": mouth_width(points, mp),
+            series + "aspect": mouth_aspect(points, mp), series + "area": inner_area(points, mp)}
+
+
+def closure_threshold(opening: np.ndarray) -> float:
+    """sealed_below's threshold for one landmarker: CLOSURE_FRACTION of the clip's own
+    PEAK_PERCENTILE-th percentile opening by that landmarker."""
+    return float(CFG.CLOSURE_FRACTION * np.percentile(opening, CFG.PEAK_PERCENTILE))
+
+
+def visual_distance(output_visual: np.ndarray, target_visual: np.ndarray) -> np.ndarray:
+    """pair_values' sync_visual alone: (W,) the Euclidean distance between the output's and
+    the target's SyncNet visual embeddings of each window.
+
+    Raises:
+        ValueError: the two have different numbers of windows.
+    """
+    if output_visual.shape != target_visual.shape:
+        raise ValueError(f"SyncNet embeddings of {output_visual.shape} and {target_visual.shape}: one per window of each")
+    return np.linalg.norm(np.asarray(output_visual, np.float64) - np.asarray(target_visual, np.float64), axis=1)
+
+
+def landmark_summary(output: Dict[str, np.ndarray], target: Dict[str, np.ndarray], contour: Optional[np.ndarray],
+                     sealed: float, series: str, paired: bool,
+                     frames: Optional[np.ndarray] = None) -> Dict[str, float]:
+    """summarise()'s shape and motion metrics of one landmarker alone, under summarise()'s
+    keys (width_std_ratio, ..., closure_recall; mp_-prefixed for MediaPipe).
+
+    Args:
+        output, target: landmark_series (or frame_series) of the output and of the target.
+        contour: (T,) contour_distance of the output against the target; paired only.
+        sealed: the clip's closure threshold by this landmarker (closure_threshold).
+        series: the landmarker's series prefix, "fan_" or "mp_".
+        paired: as summarise(): the correlations, the contour distance, the lag and the
+            closures; otherwise the target's statistics only.
+        frames: the frames to summarise (all by default).
+
+    Raises:
+        ValueError: an unknown series prefix, or paired without a contour.
+    """
+    _, key, _, _ = _landmarker(series)
+    if paired and contour is None:
+        raise ValueError("A paired summary needs the contour distance of the output against the target")
+    n = len(output[series + "opening"])
+    frames = np.arange(n) if frames is None else np.asarray(frames)
+    moved = frames[frames >= 1]  # frame-to-frame changes, from the frame before
+    o = {k: output[series + k] for k in ("opening", "width", "aspect", "area")}
+    g = {k: target[series + k] for k in ("opening", "width", "aspect", "area")}
+    out: Dict[str, float] = {}
+    out[key + "width_std_ratio"] = _ratio(o["width"][frames].std(), g["width"][frames].std())
+    out[key + "aspect_std_ratio"] = _ratio(o["aspect"][frames].std(), g["aspect"][frames].std())
+    out[key + "area_ratio"] = _ratio(o["area"][frames].mean(), g["area"][frames].mean())
+    out[key + "area_std_ratio"] = _ratio(o["area"][frames].std(), g["area"][frames].std())
+    velocity_o = o["opening"][moved] - o["opening"][moved - 1]
+    velocity_g = g["opening"][moved] - g["opening"][moved - 1]
+    out[key + "velocity_std_ratio"] = _ratio(velocity_o.std(), velocity_g.std())
+    out[key + "peak_ratio"] = _ratio(np.percentile(o["opening"][frames], CFG.PEAK_PERCENTILE),
+                                     np.percentile(g["opening"][frames], CFG.PEAK_PERCENTILE))
+    if paired:
+        for name in ("width", "aspect", "area"):
+            out[f"{key}{name}_corr"] = _corr(o[name][frames], g[name][frames])
+        out[key + "velocity_corr"] = _corr(velocity_o, velocity_g)
+        out[key + "contour"] = float(np.asarray(contour)[frames].mean())
+        out[key + "lag"], out[key + "lag_corr"] = best_lag(o["opening"], g["opening"], frames)
+        sealed_target = g["opening"][frames] < sealed
+        out[key + "closure_recall"] = (float(np.mean(o["opening"][frames][sealed_target] < sealed))
+                                       if sealed_target.any() else float("nan"))
+    return out

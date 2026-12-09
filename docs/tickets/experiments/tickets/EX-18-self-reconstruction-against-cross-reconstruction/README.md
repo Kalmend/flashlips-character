@@ -117,6 +117,38 @@ The sync check gives each frame a reference drawn at random from the pool (`eval
 
 This reading is indirect: no metric yet measures the output's opening against the reference's (EX-10's step 1). It is the shortcut that [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)'s variant 1 (B's mouth out of the reference) removes. Cross-reconstruction exists to stop the editor copying the reference's mouth, and in this form, alone, it teaches the copy.
 
+### 2026-12-09: the sync check reads the reference
+
+The trainer's sync check (`evaluation/validation.py`) now measures the copy directly. Runs started from this change log it from their first epoch. The arms already training run from `bed983f`, so they log as before.
+
+**The reading.** The check draws each frame's reference from the pool as `run_editor` does (`reference_choice`). When the check is built, FAN reads the mouth opening of every pool frame once, each in its own face box. Each epoch, the output's opening is correlated with its reference's, frame by frame:
+- `opening_corr_reference`, self-driven, and `cross_opening_corr_reference`, cross-driven;
+- in TensorBoard under `sync/` and `sync_ema/`, and as `r with reference=` in both halves of the `Sync:` and `EMA sync:` log lines.
+
+A mouth pasted from the reference reads 1. A mouth that follows its driver reads the driver's own r with the references. On `obama_bench_test`'s first 250 frames with `obama_bench_train`'s pool, that is 0.12 self-driven and 0.00 cross-driven. The check logs both when it is built.
+
+A hint, not a test: a copied mouth's r with the edited frame would be the edited frame's own r with the references, 0.12. The 1 arm read 0.117. With the driver it read 0.10, where a copy reads 0.00.
+
+**The pool frames** are 256-px aligned crops of `obama_bench_train`, made by the same preprocessing as the clip's. FAN's face boxes on them match the clip's: IoU with the clip's median box is 0.95 at the median, 0.76 at the lowest. FAN reads each pool frame in its own box, as it reads each output in the box of the frame it edits. In one common box, the pool's openings would move by up to 0.09 (r 0.965 with their own).
+
+**EX-23's free readings** are in the same check, as the harness defines them: FAN's mouth width, width over height, inner area, lip contour, and the opening's velocity, lag, peaks and closures, and SyncNet's visual distance. Keys as in EX-23 (`width_corr`, `contour`, `lag`, `sync_visual`, ...), with `cross_` for the cross-driven half. Cross-driven, those that compare frame with frame are also read against the edited frame (`cross_width_corr_edited`, ...).
+
+**What they cost.** The new readings are arithmetic on the FAN landmarks and SyncNet embeddings the check already takes. On the laptop's CPU they take 25 ms for both halves of one model, on arrays of the check's shapes (250 frames; median of 30 runs, 8 threads). That is about 50 ms an epoch for the live and EMA models, against the check's 46 s on the L40S. The audio embeddings of both drivers never change, so the check takes them once, when it is built: each half skips a pass of SyncNet's audio network. Building the check adds FAN on the 200 pool frames and SyncNet on the driver's frames, once. The cost on the L40S will show in the trainer's log once a run uses the check. The readings the check already had come out bit for bit the same, on EX-22's seed-42 `ema_best_sync`. Measured on this change before its commit, on top of `f667a61`.
+
+**On saved checkpoints**, the same check prints the log line and every reading:
+
+```
+python -m flash_lips.scripts.evaluation.validation --encoder <run>/lips_encoder_ema_best_sync.pt --editor <run>/visual_editor_ema_best_sync.pt --clip <data>/characters/obama_bench_test --references <data>/characters/obama_bench_train --out <file>.json
+```
+
+It defaults to the trainer's settings: the clip's first 250 frames (`training.sync_val_frames`) and fp16 autocast (`performance.amp`). On a trainer, for the 1 arm:
+
+```
+python -m scripts.deployment.ec2 job trainer-2 --name ex18-p100-s42-sync --gpu auto -- {python} -m flash_lips.scripts.evaluation.validation --encoder {root}/runs/ex18-p100-s42/output/obama_bench_train/lips_encoder_ema_best_sync.pt --editor {root}/runs/ex18-p100-s42/output/obama_bench_train/visual_editor_ema_best_sync.pt --clip {data}/characters/obama_bench_test --references {data}/characters/obama_bench_train --out {out}/sync_check.json
+```
+
+The launcher refuses `--gpu auto` while an arm holds the host's only GPU.
+
 ## What was done
 
 - **The mixed strategy** (`training_strategy.MixedStrategy`, `training.strategy=mixed`): self- and cross-reconstruction batches, a share p of them cross (`training.cross_fraction`, in [0, 1]). It replaces the alternating strategy's class; `alternating` stays as a name, the mixed strategy at 0.5. It adds no new kind of sample: the batches are the existing `SelfReconStrategy` and `CrossReconStrategy` ones, in other proportions.
