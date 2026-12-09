@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | In progress (2026-12-09): two arms (cross fractions 0.5 and 1, seed 42, EX-22's fixed mask) are training, one on each trainer; no g6e.12xlarge capacity, so the other arms wait for a GPU |
+| **Status** | In progress (2026-12-09): seed 42's 0.5 arm is done; its 1 and 0.25 arms are training, one on each trainer; no g6e.12xlarge capacity, so the other arms wait for a GPU |
 
 ## Motivation
 
@@ -83,12 +83,19 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40
 
 **The venvs** are unchanged: torch 2.9.1+cu128, diffusers 0.43.0, numpy 2.5.5 and transformers 5.26.0 on both hosts, as in EX-22's runs (arm 0). Trainer-1's was built before EX-21 added `matplotlib`, so `ec2 train` refused this checkout until `ec2 setup` installed it; that install (`uv pip install -r`, without `--upgrade`) leaves installed packages as they are, and torch, diffusers and numpy read the same before and after.
 
-| Run | Host | Seed | Cross fraction | Mask | Commit | Started (UTC) |
-|---|---|---|---|---|---|---|
-| `ex22-stage1-fixed` (arm 0) | Trainer-2 | 42 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:45 |
-| `ex22-stage1-fixed-seed43` (arm 0) | Trainer-1 | 43 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:46 |
-| `ex18-p050-s42` | Trainer-1 | 42 | 0.5 | fixed | `bed983f` | 2026-12-09 03:03 |
-| `ex18-p100-s42` | Trainer-2 | 42 | 1 | fixed | `bed983f` | 2026-12-09 04:06 |
+| Run | Host | Seed | Cross fraction | Mask | Commit | Started (UTC) | Ended (UTC) |
+|---|---|---|---|---|---|---|---|
+| `ex22-stage1-fixed` (arm 0) | Trainer-2 | 42 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:45 | 2026-12-09 01:44 |
+| `ex22-stage1-fixed-seed43` (arm 0) | Trainer-1 | 43 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:46 | 2026-12-09 01:54 |
+| `ex18-p050-s42` | Trainer-1 | 42 | 0.5 | fixed | `bed983f` | 2026-12-09 03:03 | 2026-12-09 13:56 (exit 0) |
+| `ex18-p100-s42` | Trainer-2 | 42 | 1 | fixed | `bed983f` | 2026-12-09 04:06 | |
+| `ex18-p025-s42` | Trainer-1 | 42 | 0.25 | fixed | `bed983f` | 2026-12-09 14:02 | |
+
+Every arm runs from `bed983f`, the commit the first arms ran from, with the trainer's sync validation on `obama_bench_test`, so that every arm of the sweep trains and logs alike; later commits change the default mask (which the arms set explicitly) and the evaluation harness. The 0.5 arm took 10 h 52 min, 6.5 min an epoch.
+
+**A third host (2026-12-09).** A g6e.12xlarge (4× L40S, 48 vCPUs, within the G and VT quota beside the two trainers) or else a g7e.12xlarge (2× RTX PRO 6000) is tried every 2 minutes in us-east-1a and us-east-1b, the VPC's two zones, from 12:06 UTC; it will be set up from an image of Trainer-2's disk. None had capacity up to the time of writing. AWS's error names us-east-1c and us-east-1d as having capacity, but the VPC has no subnet there (its whole address range is split between the two existing ones), and adding them is a network change: Oliver's decision, keep trying the two zones.
+
+**The 0.5 arm's last epoch** (the trainer's sync check, first 250 frames; one reading, not the comparison, which is made on the EMA curves): cross-driven Sync-C 5.46 / 5.38 (live / EMA), spread ratio 0.622 / 0.626, r with the driver 0.768 / 0.774, r with the edited frame 0.225 / 0.225. Arm 0's at seed 42 read 6.32 / 6.34, 0.733 / 0.737, 0.879 / 0.880 and 0.144 / 0.142: half cross batches follow the driver less and the edited frame more, the direction [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) names (a cross sample's whole image is judged against the edited frame B, its mouth included).
 
 ## What was done
 
