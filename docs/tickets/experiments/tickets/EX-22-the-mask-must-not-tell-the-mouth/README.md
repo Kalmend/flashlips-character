@@ -8,7 +8,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (the harness), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) (the Stage 1 it is compared with) |
 | **Related** | [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md) (the mask at full jaw-open, the jaw clipped by the crop), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same kind of shortcut, through the reference), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (cross-reconstruction, where the hole and z_lips disagree in training), [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md) (the floors the numbers are read against) |
 | **Estimate** | 1 day, plus a Stage 1 run (about 12 h) |
-| **Status** | In progress (2026-12-08): the diagnostic is done and the setting `training.editor_mask=fixed` is implemented; the Stage 1 run with the fixed mask is next |
+| **Status** | In progress (2026-12-09): both fixed-mask runs are done and seed 43's is scored (Step 3); seed 42's scoring waits for Trainer-2, which AWS cannot start for want of capacity. Not adopted as the default yet; used for EX-18's sweep, provisionally |
 
 ## Motivation
 
@@ -111,7 +111,58 @@ and the run takes `training.editor_mask=fixed`, optionally with `training.keep_e
 | `ex22-stage1-fixed` | Trainer-2 | 42 (base) | 2026-12-08 15:45 |
 | `ex22-stage1-fixed-seed43` | Trainer-1 | 43 | 2026-12-08 15:46 |
 
-Both hosts made the same region from the same split (`editor_mask_fixed.json`: region SHA-256 `fc25e226…`, split `7d724e5a…`, 28.2% of the crop) and encoded its latents in about 2 minutes. Trainer-1's offset pass (EX-02, Stage 2's data) was stopped for this run, at 70 of 310 records; it resumes after, skipping them. Each run takes about 12 h, as EX-02's did.
+Both hosts made the same region from the same split (`editor_mask_fixed.json`: region SHA-256 `fc25e226…`, split `7d724e5a…`, 28.2% of the crop) and encoded its latents in about 2 minutes. Trainer-1's offset pass (EX-02, Stage 2's data) was stopped for this run, at 70 of 310 records; it resumes after, skipping them. Both ended with exit code 0, seed 42 at 01:44 and seed 43 at 01:54 UTC on 2026-12-09: about 10 h, 5.75 min an epoch.
+
+At the last epoch the trainer's own sync validation (the first 250 frames of `obama_bench_test`) puts the two seeds in the same place, cross-driven:
+
+| Last epoch, live / EMA | Self Sync-C | Cross Sync-C | Cross spread ratio | Cross r with the driver | Cross r with the edited frame |
+|---|---|---|---|---|---|
+| Seed 42 | 7.74 / 7.77 | 6.32 / 6.34 | 0.733 / 0.737 | 0.879 / 0.880 | 0.144 / 0.142 |
+| Seed 43 | 7.92 / 7.86 | 6.18 / 6.25 | 0.714 / 0.716 | 0.871 / 0.870 | 0.147 / 0.149 |
+
+### Step 3: EX-01 on the held-out clip (seed 43; seed 42 pending)
+
+Seed 43's six kept checkpoints, scored with EX-01's `stage1` on Trainer-1 (job `ex22-score-s43`, commit `bed983f`, all 698 frames of `obama_bench_test`, `--face-landmarker` for MediaPipe's readings, `--amp --batch-size 4 --no-speed`; outputs fetched to `output/ec2/trainer-1/ex22-score-s43/`, gitignored). EX-02's scoring predates MediaPipe's, the blur-matched and the edited frame's readings in the harness, so EX-02's seed 42 `best` was rescored at the same commit (job `ex02-rescore-s42`); its other numbers reproduce EX-02's within the floors (cross Sync-C 4.25 against 4.28, spread ratio 0.739 against 0.739). EX-02's seed 43 `best` is on Trainer-2's disk and is not rescored yet; its edited-frame correlation below is EX-02 Step 3's, from the saved outputs.
+
+**The headline, `best` against `best`** (the lowest validation loss on both sides):
+
+| Metric | EX-02 seed 42 (rescored) | EX-02 seed 43 | **EX-22 seed 43** (epoch 33) | Floor or seed noise |
+|---|---|---|---|---|
+| Self Sync-C | 7.85 | 7.95 | 7.94 | 0.10 |
+| Self opening ratio (FAN / MediaPipe) | 0.983 / 1.037 | 0.989 / – | 0.938 / 1.019 | 0.0034 (FAN) |
+| Self spread ratio (FAN) | 0.969 | 0.955 | 0.958 | 0.0094 |
+| Self PSNR, whole crop / mouth (dB) | 33.85 / 31.09 | 33.92 / 31.10 | 32.31 / 30.89 | |
+| Self SSIM | 0.954 | 0.954 | 0.948 | 0.007 |
+| Self LPIPS, whole crop / mouth | 0.0248 / 0.0553 | 0.0253 / 0.0573 | 0.0300 / 0.0633 | 0.0016 (whole) |
+| Cross Sync-C | 4.25 | 4.47 | **6.59** | 0.27 between seeds |
+| Cross Sync-D | 10.74 | 10.48 | 8.40 | 0.07 |
+| Cross opening ratio (FAN / MediaPipe) | 0.897 / 1.018 | 0.912 / – | 0.901 / 1.001 | 0.014 between seeds |
+| Cross spread ratio (FAN / MediaPipe) | 0.739 / 0.748 | 0.712 / – | **0.791 / 0.814** | 0.031 between seeds |
+| Cross r with the driver | 0.690 | 0.671 | **0.871** | 0.010 |
+| Cross r with the edited frame (FAN / MediaPipe) | 0.284 / 0.554 | 0.35 / – | **0.176 / 0.215** | the two drivers correlate 0.004 |
+| Cross LMD (px) | 3.23 | 3.23 | 2.68 | 0.74 |
+| Cross seam ΔE inside / outside | 1.42 / 1.14 | 1.14 / 0.95 | 1.20 / 1.13 | 0.020 |
+
+**Seed 43's six checkpoints:**
+
+| Checkpoint (epoch) | Self Sync-C | Self opening | Self PSNR | Self LPIPS | Cross Sync-C | Cross opening | Cross spread | Cross r | r with the edited frame | Cross ΔE inside |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `best` (33) | 7.94 | 0.938 | 32.31 | 0.0300 | 6.59 | 0.901 | 0.791 | 0.871 | 0.176 | 1.20 |
+| `best_sync` (15) | 8.06 | 0.974 | 31.92 | 0.0325 | 6.79 | 0.929 | 0.888 | 0.882 | 0.166 | 1.44 |
+| `final` (100) | 7.79 | 0.971 | 32.35 | 0.0291 | 6.35 | 0.926 | 0.760 | 0.866 | 0.188 | 1.05 |
+| `ema_best` (26) | 7.99 | 0.971 | 32.58 | 0.0290 | 6.55 | 0.932 | 0.794 | 0.868 | 0.216 | 1.28 |
+| `ema_best_sync` (14) | 7.87 | 0.947 | 32.08 | 0.0313 | 6.64 | 0.914 | 0.808 | 0.867 | 0.224 | 1.45 |
+| `ema_latest_epoch099` (99) | 7.78 | 0.971 | 32.35 | 0.0291 | 6.31 | 0.927 | 0.758 | 0.863 | 0.192 | 1.05 |
+
+- **Cross-driven, the mouth follows the driver far better.** Every one of the six is above every one of EX-02's twelve checkpoints on Sync-C (6.31-6.79 against 3.69-4.67), on the opening's correlation with the driver (0.86-0.88 against 0.64-0.71) and on the spread ratio (0.76-0.89 against 0.67-0.75); LMD is 2.63-2.71 against 3.22-3.27 for EX-02's seed 43 checkpoints and 3.23 for seed 42's `best`. The headline gains are 2.1-2.3 Sync-C (8 times the seed difference) and 0.05-0.08 spread ratio (1.7-2.5 times).
+- **The edited frame's share halves, but does not fall to the floor.** FAN's correlation with the edited frame is 0.17-0.22 against 0.28-0.35, MediaPipe's 0.21-0.26 against 0.55; the trainer's reading on the first 250 frames is 0.14-0.15 for both seeds. With no outline of the edited frame's mouth left, something else still carries it: the crop's alignment, fitted on five points of which two are the mouth corners, is the suspect named under Out of scope.
+- **The range is still short of the truth's.** A spread ratio of 0.79 (MediaPipe 0.81) is a range about 18% smaller by EX-21's warp, against about 22% for EX-02's; Sync-C is 1.8 below the truth's 8.38.
+- **Self-driven, the mouth is as before; the larger hole costs image fidelity.** Sync-C and LMD are within their floors of EX-02's, the spread ratio within about one. Over the whole crop PSNR is 1.5-1.6 dB lower and LPIPS 0.005 higher (3 floors); in the mouth box the differences are 0.2 dB and 0.006-0.008, so most of the whole-crop loss is in the band the fixed region adds around the landmark mask (28.2% of the crop against 21.7% on average), which the editor now regenerates. FAN reads `best`'s self-driven mouth as less open (0.938), but the other five read 0.947-0.974, inside EX-02's spread over its checkpoints (0.931-0.989), and MediaPipe reads 1.02 against 1.04: no consistent closing.
+- **Training past the validation minimum costs less cross-driven sync than with the landmark mask**: the last epoch is 0.24-0.28 Sync-C below `best` (EX-02: about 0.5).
+
+**Outcome so far.** By this ticket's rule the fixed mask does not win outright: the cross-driven Sync-C and spread ratio rise beyond seed noise, but the edited frame's share is not at the floor, and the self-driven image metrics are worse beyond their floors. It is not adopted as the default; the landmark mask stays the incumbent ([D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse)) until seed 42 is scored and the image cost is weighed against the cross-driven gain.
+
+**For EX-18's sweep, the fixed mask (2026-12-09, provisional until Oliver confirms it).** The rule set for the sweep (its cross-driven Sync-C above EX-02's by more than seed noise, without a self-driven loss beyond the floors) is met on the mouth (Sync-C, spread ratio, LMD, SSIM) but not on whole-crop PSNR and LPIPS, a cost of the hole's size that the sweep does not change. With the fixed mask EX-22's runs are the sweep's arm 0; with the landmark mask arm 0 would need two new runs (EX-02's kept no EMA epochs), and every cross-reconstruction arm would be read through the outline's leak.
 
 ## What was done
 

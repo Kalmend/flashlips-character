@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | In progress (2026-12-08): the sweep over the share of cross-reconstruction batches is designed and implemented (`training.strategy=mixed`, `training.cross_fraction`); it waits for EX-22's outcome |
+| **Status** | In progress (2026-12-09): the first arm (cross fraction 0.5, seed 42, EX-22's fixed mask, provisionally) is training on Trainer-1; no g6e.12xlarge capacity, so the other arms wait for a GPU |
 
 ## Motivation
 
@@ -74,6 +74,20 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40
 **What a cross batch costs.** By the code, with the stored latents the trainers have: a cross batch makes no VAE encode (the latents of the target, the reference and the masked reference are all stored) and no reference blur. A self batch blurs the reference in 80% of batches (`ref_corrupt_probability` 0.8) and then encodes the blurred reference, since the stored latent is the clean one's. Both run the lips encoder, the editor (UNet, then the VAE decode), VGG19 and FaceNet once each, with the same backward. So a cross batch costs a little less than a self batch, never more; without stored latents both kinds would encode three images. Measured on the laptop's RTX 1000 Ada (6 GB) at batch 1, on `obama_bench_train` with its stored latents and the real models and losses, 24 batches each trained once as a self and once as a cross step, interleaved (a scratch script around `Stage1Trainer.train_epoch`, not committed; run from this change before its commit, on `f527456`): 1.51 s a self step, 1.48 s a cross step, a paired ratio of 0.98. `profile_training` puts the difference in the self step's VAE encode, 37 ms of its 1.48 s of GPU time; the VAE decoder, forward and backward, is 84-87% of either step. The card is at its memory limit at this batch (6.2 GiB reserved), so the absolute times do not carry over to the L40S; the ratio should. **A cross-only run is not slower than a self-only one**: about 2% faster here, and faster by at most 0.8 of a VAE encode per sample on any GPU.
 
 **The mixed strategy's validation costs more than `self_recon`'s, whatever p.** It runs every validation batch twice. In EX-02's `train.log` the loss validation takes 15 s for the live and 15 s for the EMA models each epoch on the L40S (of about 6 min an epoch), so a run of the mixed strategy validates about 30 s longer an epoch: about 50 min over 100 epochs, the same in every arm but arm 0.
+
+### 2026-12-09: the hosts, and the first arm
+
+**The mask is EX-22's fixed mask, provisionally** (see EX-22's Step 3: the cross-driven gain is well beyond seed noise, and the self-driven cost is in whole-crop image fidelity, which is the same in every arm). Oliver confirms or overrules it; if he overrules it, the arms started with it are stopped.
+
+**No g6e.12xlarge.** Trainer-2 was stopped after EX-22's run and changed to g6e.12xlarge, but AWS had no capacity for it in us-east-1b (`InsufficientInstanceCapacity`, 21 tries every 3 min from 01:55 to 02:57 UTC). Changed back to g6e.2xlarge, it could not start either: the capacity it had freed was taken. Trainer-2 retries, alternating the two types; EX-22's seed 42 checkpoints are on its disk. Trainer-1 stays at g6e.2xlarge and is not stopped, so as not to lose its capacity. The arms run one at a time on each host that has a GPU, seed 42's on Trainer-1 first, until more capacity is found (another zone needs a new instance from an image: Oliver's decision).
+
+**Trainer-1's venv** was built before EX-21 added `matplotlib`, so `ec2 train` refused this checkout until `ec2 setup` installed it. That install (`uv pip install -r`, without `--upgrade`) leaves installed packages as they are: torch 2.9.1+cu128, diffusers 0.43.0 and numpy 2.5.5 before and after, the venv Trainer-1's EX-22 run (arm 0, seed 43) trained with.
+
+| Run | Host | Seed | Cross fraction | Mask | Commit | Started (UTC) |
+|---|---|---|---|---|---|---|
+| `ex22-stage1-fixed` (arm 0) | Trainer-2 | 42 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:45 |
+| `ex22-stage1-fixed-seed43` (arm 0) | Trainer-1 | 43 | 0 (`self_recon`) | fixed | `46e3c31` | 2026-12-08 15:46 |
+| `ex18-p050-s42` | Trainer-1 | 42 | 0.5 | fixed | `bed983f` | 2026-12-09 03:03 |
 
 ## What was done
 
