@@ -50,7 +50,8 @@ Oliver watched the cross-driven videos side by side (2026-12-09, EX-22's visual 
   - leakage, the readings against the edited frame.
 - **Each metric ranks the checkpoints.**
   - A ratio ranks nearest 1 best, a correlation highest, a distance lowest, a leak reading lowest.
-  - Two checkpoints within the metric's floor are tied. The floors are the ones measured on `obama_bench_test` until they are re-measured on this clip.
+  - Two checkpoints within the metric's tie threshold are tied. The threshold is its floor plus the largest difference that separate scoring processes read on the same model: 1.3 times the floor or less for most metrics, and up to 1.65 times for MediaPipe's closures (EX-23's Between processes, 2026-12-09). Each checkpoint is scored in its own process, so a difference below that can come from the scoring alone.
+  - The floors and thresholds are the ones measured on `obama_bench_test` until they are re-measured on this clip.
 - **The pick.**
   - A family's score is its metrics' mean rank.
   - The pick is the checkpoint with the best mean of the four families' scores.
