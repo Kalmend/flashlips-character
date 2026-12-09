@@ -69,7 +69,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | [EX-09](tickets/EX-09-can-the-editor-open-the-mouth-wider/README.md) | Can the editor open the mouth wider? A gain on the mouth blendshapes, and the mask at full jaw-open (no retraining) | EX-02 | 1 day | Proposed |
 | [EX-10](tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) | The reference must not supply the mouth: one random or perturbed reference | EX-02 | 1 day + training | Proposed |
 | [EX-11](tickets/EX-11-a-sync-or-lip-reading-loss/README.md) | A sync or lip-reading loss on the editor's output | EX-01, EX-02 | 2-3 days + training | Proposed |
-| [EX-22](tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) | The mask must not tell the mouth: the landmark mask's outline follows the edited frame's jaw, and cross-driven the editor follows it; one fixed region for every frame instead | EX-01, EX-02 | 1 day + training | In progress: diagnostic done, `training.editor_mask=fixed` implemented; the Stage 1 run is next |
+| [EX-22](tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) | The mask must not tell the mouth: the landmark mask's outline follows the edited frame's jaw, and cross-driven the editor follows it; one fixed region for every frame instead | EX-01, EX-02 | 1 day + training | Done: the fixed mask is the default (cross-driven Sync-C +2.1 to 2.2 in both seeds); the landmark mask is closed |
 
 ### Audio (Stage 2)
 
@@ -85,7 +85,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
-| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | In progress: `training.cross_fraction` implemented; the sweep waits for EX-22 |
+| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | In progress: the sweep runs with EX-22's fixed mask, one arm per GPU; seed 42's 0.5 and 1 are training |
 | [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Proposed |
 
 ### Temporal stability

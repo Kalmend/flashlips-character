@@ -8,7 +8,7 @@
 | **Depends on** | [RS-04](../../../research/tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) and [DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md) (the dataset), [EX-01](../EX-01-an-evaluation-harness/README.md) (the metrics), [bugs](../../../bugs/README.md) groups 1 to 3 ([D2](../../../research/DECISIONS.md#d2-fix-the-bugs-before-any-architectural-experiment): the baseline measures the design, not the bugs) |
 | **Related** | [DP-01](../../../deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md) (where it trains), [DP-03](../../../deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md) (the GPU and its config; chosen before this runs), [SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md) (preprocessing on the hosts) |
 | **Estimate** | 2 days of work, plus the training time of Stages 1, 1.5 and 2 |
-| **Status** | In progress (2026-12-08): Stage 1 (two seeds) and Stage 1.5 trained and measured: cross-driven, both mute the mouth, and the mask's outline is a cause ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)); Stage 1 is retrained with a fixed mask; Stage 2's data (310 addresses) is being measured |
+| **Status** | In progress (2026-12-08): Stage 1 (two seeds) and Stage 1.5 trained and measured: cross-driven, both mute the mouth, and the mask's outline is a cause ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)); the fixed mask is the default since 2026-12-09, and this ticket's landmark-mask checkpoints are deleted (Step 4); Stage 2's data (310 addresses) is being measured |
 
 ## Motivation
 
@@ -215,6 +215,8 @@ With the driver's mask the output stops following the edited frame (0.27 → 0.0
 Video: `output/evaluation/ex02/mask_diag_seed42/side_by_side.mp4` (driver | edited frame | the output under the edited frame's mask, the driver's, the fixed one; the driver's audio).
 
 **Decided (Oliver, 2026-12-08): retrain Stage 1 with the fixed mask tonight**, seeds 42 and 43, one on each trainer (EX-22).
+
+**Closed (Oliver, 2026-12-09): the fixed mask is the default** (EX-22's Decision). This ticket's landmark-mask Stage 1 checkpoints (both seeds), its Stage 1.5 run built on them and the copy of seed 42's editor on Trainer-2 were deleted from the trainers and the laptop. The numbers above, the runs' logs and the score jobs' videos are kept. Stage 1.5 and Stage 2 build on a fixed-mask Stage 1.
 
 ### Stage 2's data
 

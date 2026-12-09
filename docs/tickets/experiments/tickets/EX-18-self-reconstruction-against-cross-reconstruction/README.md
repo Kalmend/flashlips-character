@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | In progress (2026-12-09): two arms (cross fractions 0.5 and 1, seed 42, EX-22's fixed mask, provisionally) are training, one on each trainer; no g6e.12xlarge capacity, so the other arms wait for a GPU |
+| **Status** | In progress (2026-12-09): two arms (cross fractions 0.5 and 1, seed 42, EX-22's fixed mask) are training, one on each trainer; no g6e.12xlarge capacity, so the other arms wait for a GPU |
 
 ## Motivation
 
@@ -77,7 +77,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40
 
 ### 2026-12-09: the hosts, and the first arms
 
-**The mask is EX-22's fixed mask, provisionally** (see EX-22's Step 3: the cross-driven gain is well beyond seed noise, and the self-driven cost is in whole-crop image fidelity, which is the same in every arm). Oliver confirms or overrules it; if he overrules it, the arms started with it are stopped.
+**The mask is EX-22's fixed mask** (see EX-22's Step 3: the cross-driven gain is well beyond seed noise, and the self-driven cost is in whole-crop image fidelity, which is the same in every arm). Chosen provisionally when the arms started; Oliver confirmed it on 2026-12-09, and it is the default since.
 
 **No g6e.12xlarge.** Trainer-2 was stopped after EX-22's run and changed to g6e.12xlarge, but AWS had no capacity for it in us-east-1b (`InsufficientInstanceCapacity`, 21 tries every 3 min from 01:55 to 02:57 UTC). Changed back to g6e.2xlarge, it could not start either: the capacity it had freed was taken. Retried every 2 min, alternating the two types, it started as g6e.2xlarge at 03:28 UTC (13th try). Trainer-1 stays at g6e.2xlarge and is not stopped, so as not to lose its capacity. So the sweep has two GPUs, and the arms run one at a time on each, seed 42's first (cross fractions 0.5 and 1, then 0.25 and 0.75), until more capacity is found (another zone needs a new instance from an image: Oliver's decision).
 

@@ -550,11 +550,11 @@ class TestEvaluation:
 
 class TestRunSettings:
 
-    def test_the_base_config_keeps_the_landmark_mask_and_no_ema_epochs(self):
+    def test_the_base_config_uses_the_fixed_mask_and_no_ema_epochs(self):
         from flash_lips.scripts.training.train_config import load_config
 
         cfg = load_config()
-        assert cfg.training.editor_mask == EDITOR_MASK_LANDMARKS
+        assert cfg.training.editor_mask == EDITOR_MASK_FIXED
         assert cfg.training.keep_ema_every_n_epochs == 0
 
     def test_the_ema_models_of_every_nth_epoch_are_kept(self, tmp_path, monkeypatch):

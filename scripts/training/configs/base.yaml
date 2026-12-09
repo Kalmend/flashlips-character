@@ -67,8 +67,10 @@ training:
   #   fixed      one region for every frame: the union of the training frames' mouth masks
   #              (and their mirror images). Needs its latents:
   #              python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask fixed
-  # The lips encoder crops the mouth from the landmark mask whichever is set.
-  editor_mask: landmarks
+  # The lips encoder crops the mouth from the landmark mask whichever is set. The fixed mask
+  # is the default: the landmark mask's outline tells the editor the edited frame's mouth
+  # (docs/tickets/experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth).
+  editor_mask: fixed
 
 # ---- Performance / hardware tuning ----
 performance:
