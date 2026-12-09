@@ -95,3 +95,9 @@ EX-01's mouth-opening ratio (output against the frame z_lips came from), seam Δ
 - [ ] Step 1's numbers on the RS-04 data are recorded here.
 - [ ] Each variant against the incumbent on the metrics above.
 - [ ] The outcome is recorded here and in D3. The incumbent stays unless a variant opens the mouth more without a worse seam or identity.
+
+## Progress
+
+### 2026-12-09: evidence from EX-18's cross-only arm
+
+EX-18's arm at cross fraction 1 trains on the incumbent cross sample (variant 0) alone, with EX-22's fixed mask. It learned no lip sync in 100 epochs. Its sync-check numbers match a mouth copied from the reference: the mouth moves as much as a real one and follows neither the driver nor the edited frame. Its cross samples' in-hole loss against A is no higher than that of the 0.5 arm, which does follow z_lips. The numbers are in [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md#progress) ("The 1 arm learned no lip sync"). This is evidence for variant 1 (B's mouth out of the reference), not a test of it.
