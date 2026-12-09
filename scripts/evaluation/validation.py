@@ -13,13 +13,21 @@ cross-driven numbers show whether the mouth follows z_lips. A model can score ne
 ground truth self-driven and still move the mouth through much less range cross-driven
 (EX-02 measures both).
 
-Each frame's reference is drawn at random from the trained character's reference pool
-(stage1.reference_choice, as run_editor draws it), so the output's opening is also
-correlated with its reference's (opening_corr_reference, cross_opening_corr_reference). A
-mouth copied from the reference moves as much as a real one but follows neither the driver
-nor the edited frame; this reading shows the copy directly (EX-18's cross-only arm). The
-pool's frames are aligned crops of the trained character, prepared as the clip's are; FAN
-reads each in its own S3FD face box, once, when the check is built.
+By default (stage1.REFERENCE_POOL) each frame's reference is drawn at random from the
+trained character's reference pool (stage1.reference_choice, as run_editor draws it), so
+the output's opening is also correlated with its reference's (opening_corr_reference,
+cross_opening_corr_reference). A mouth copied from the reference moves as much as a real
+one but follows neither the driver nor the edited frame; this reading shows the copy
+directly (EX-18's cross-only arm). The pool's frames are aligned crops of the trained
+character, prepared as the clip's are; FAN reads each in its own S3FD face box, once, when
+the check is built.
+
+With the blanked reference (stage1.REFERENCE_BLANKED) the editor's reference is its own
+input, the frame with its editor mask zeroed, as the cross-reconstruction samples of a run
+with training.cross_reference=blanked take it. A model trained only on those never sees a
+reference with a mouth, so with the pool's reference its readings mix how it follows z_lips
+with how it takes an input it was not trained on. The blanked reference has no mouth, so
+the readings against the reference's opening are left out.
 
 Beside the opening, the mouth's shape and motion as FAN reads them (width, width over
 height, inner area, the lip contour once the faces are aligned, and the opening's velocity,
@@ -35,17 +43,20 @@ output. The output is the same aligned crop as its ground truth, so the boxes ar
 for a good model; for an early, blurred one, detection could miss the face and the measure
 would fail or follow the detector rather than the mouth.
 
-The check on saved checkpoints, printing the trainer's log line and every reading:
+The check on saved checkpoints, built once: for each pair of checkpoints (--encoder and
+--editor, paired in order) and each reference, the trainer's log line and every reading:
 
     python -m flash_lips.scripts.evaluation.validation \\
-        --encoder <run>/lips_encoder_ema_best_sync.pt --editor <run>/visual_editor_ema_best_sync.pt \\
-        --clip data/characters/obama_bench_test --references data/characters/obama_bench_train
+        --encoder <run>/lips_encoder_ema_epoch004.pt <run>/lips_encoder_ema_epoch009.pt \\
+        --editor <run>/visual_editor_ema_epoch004.pt <run>/visual_editor_ema_epoch009.pt \\
+        --clip data/characters/obama_bench_test --references data/characters/obama_bench_train \\
+        --reference pool blanked
 """
 
 import argparse
 import logging
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -55,7 +66,8 @@ from .config import FAN_MOUTH_POINTS, SYNC_CONFIG
 from .landmarks import FanLandmarks
 from .metrics import mouth_opening, opening_summary
 from .mouth_metrics import LEAK, closure_threshold, contour_distance, landmark_series, landmark_summary, visual_distance
-from .stage1 import check_editor_type, reference_choice, reference_pool, run_editor, self_driver, shifted_driver
+from .stage1 import (REFERENCE_BLANKED, REFERENCE_MODES, REFERENCE_POOL, check_editor_type, check_reference_mode,
+                     reference_choice, reference_pool, run_editor, self_driver, shifted_driver)
 from .syncnet import SyncNetScorer, SyncScore
 from .syncnet.scorer import confidence_from_features
 
@@ -80,14 +92,20 @@ def cross_opening(opening: np.ndarray, edited: np.ndarray, shift: int) -> Dict[s
 def sync_summary(metrics: Dict[str, float]) -> str:
     """One log line of a sync validation: self-driven Sync-C, opening ratio and the
     opening's correlation with the reference's, then the cross-driven Sync-C, spread ratio
-    and the opening's correlation with the driver, the edited frame and the reference."""
-    return (
-        f"Sync-C={metrics['sync_c']:.3f}, opening ratio={metrics['opening_ratio']:.3f}, "
-        f"r with reference={metrics['opening_corr_reference']:.3f}; "
+    and the opening's correlation with the driver, the edited frame and the reference. A
+    correlation with the reference's opening (opening_corr_reference,
+    cross_opening_corr_reference) is left out when the metrics have none, as with the
+    blanked reference."""
+    own = f"Sync-C={metrics['sync_c']:.3f}, opening ratio={metrics['opening_ratio']:.3f}"
+    if "opening_corr_reference" in metrics:
+        own += f", r with reference={metrics['opening_corr_reference']:.3f}"
+    cross = (
         f"cross: Sync-C={metrics['cross_sync_c']:.3f}, spread ratio={metrics['cross_opening_std_ratio']:.3f}, "
-        f"r={metrics['cross_opening_corr']:.3f}, r with edited frame={metrics['cross_opening_corr_edited']:.3f}, "
-        f"r with reference={metrics['cross_opening_corr_reference']:.3f}"
+        f"r={metrics['cross_opening_corr']:.3f}, r with edited frame={metrics['cross_opening_corr_edited']:.3f}"
     )
+    if "cross_opening_corr_reference" in metrics:
+        cross += f", r with reference={metrics['cross_opening_corr_reference']:.3f}"
+    return f"{own}; {cross}"
 
 
 class Stage1SyncValidation:
@@ -105,20 +123,33 @@ class Stage1SyncValidation:
         device: where the scorers run.
         amp: run the editor under fp16 autocast, as training does.
         batch_size: frames per editor call.
+        reference_mode: the editor's reference (stage1.REFERENCE_MODES), the one __call__,
+            score and score_cross take unless given another. REFERENCE_POOL (default): a
+            frame of the reference pool, as at inference; the check reads the pool's
+            openings, scores the output's opening against its reference's, and can also
+            score the blanked reference. REFERENCE_BLANKED: the editor's input itself
+            (a "stage1" editor only); the check scores this reference only and leaves out
+            every reading against the reference's opening.
 
     Attributes:
-        ground_truth: the clip's own sync_c, sync_d and sync_offset, and the correlation of
-            the openings of the clip (opening_corr_reference) and of the cross-driven driver
+        reference_mode: the constructor's reference_mode.
+        ground_truth: the clip's own sync_c, sync_d and sync_offset and, built with the
+            pool's reference, the correlation of the openings of the clip
+            (opening_corr_reference) and of the cross-driven driver
             (cross_opening_corr_reference) with the references': the levels of a mouth that
             follows its driver exactly.
-        reference_pool_opening: (R,) FAN's opening of each frame of the reference pool.
-        reference_opening: (T,) the opening of each clip frame's reference.
+        reference_pool_opening: (R,) FAN's opening of each frame of the reference pool;
+            None built with the blanked reference.
+        reference_opening: (T,) the opening of each clip frame's reference; None built
+            with the blanked reference.
 
     Raises:
         FileNotFoundError, ValueError: the clip or the reference pool is missing or
-            unusable, no face track spans the clip's ground truth, FAN finds no face in
-            some clip or pool frames, or the references drawn for the clip all have the
-            same opening.
+            unusable, no face track spans the clip's ground truth, or FAN finds no face in
+            some clip frames; with the pool's reference, FAN finds no face in some pool
+            frames, or the references drawn for the clip all have the same opening.
+        ValueError: editor_type or reference_mode is unknown, or reference_mode is
+            REFERENCE_BLANKED with a "lipschange" editor.
     """
 
     def __init__(
@@ -130,9 +161,12 @@ class Stage1SyncValidation:
         device: Optional[torch.device] = None,
         amp: bool = False,
         batch_size: int = 8,
+        reference_mode: str = REFERENCE_POOL,
     ):
         check_editor_type(editor_type)
+        check_reference_mode(reference_mode, editor_type)
         self.editor_type = editor_type
+        self.reference_mode = reference_mode
         self.clip = load_clip(Path(clip_dir), max_frames=max_frames, with_blendshapes=True)
         self.driver = self_driver(self.clip)
         self.cross_shift = len(self.clip) // 2
@@ -166,29 +200,67 @@ class Stage1SyncValidation:
         self.cross_series = {k: np.roll(v, -self.cross_shift) for k, v in self.truth_series.items()}
         self.sealed = closure_threshold(self.truth_series["fan_opening"])
 
-        self.reference_pool_opening = self._pool_opening(Path(reference_dir))
+        self.ground_truth = {
+            "sync_c": truth_sync.lse_c,
+            "sync_d": truth_sync.lse_d,
+            "sync_offset": float(truth_sync.offset),
+        }
+        if reference_mode == REFERENCE_POOL:
+            self._read_references(Path(reference_dir))
+            logger.info(
+                "Sync validation on %s (%d frames, %d references): ground truth Sync-C %.3f, Sync-D %.3f, "
+                "offset %d; the openings' r with the references: %.3f self-driven, %.3f cross-driven",
+                self.clip.name, len(self.clip), len(self.references), truth_sync.lse_c, truth_sync.lse_d,
+                truth_sync.offset, self.ground_truth["opening_corr_reference"],
+                self.ground_truth["cross_opening_corr_reference"],
+            )
+        else:
+            self.reference_pool_opening = self.reference_opening = None
+            logger.info(
+                "Sync validation on %s (%d frames, the %s reference): ground truth Sync-C %.3f, Sync-D %.3f, "
+                "offset %d", self.clip.name, len(self.clip), reference_mode, truth_sync.lse_c, truth_sync.lse_d,
+                truth_sync.offset,
+            )
+
+    def _read_references(self, reference_dir: Path) -> None:
+        """The openings of the pool's reference: reference_pool_opening, reference_opening
+        (the references run_editor draws for the clip) and the ground truth's correlations
+        with them.
+
+        Raises:
+            ValueError: FAN finds no face in some pool frames or reads an opening that is
+                not finite (_pool_opening), or the references drawn for the clip all have
+                the same opening.
+        """
+        self.reference_pool_opening = self._pool_opening(reference_dir)
         self.reference_opening = self.reference_pool_opening[reference_choice(len(self.clip), len(self.references))]
         if np.ptp(self.reference_opening) == 0:
             raise ValueError(
                 f"The {len(self.clip)} references drawn from {reference_dir}'s pool of {len(self.references)} "
                 "frames all have the same mouth opening: no correlation with them can be read"
             )
+        self.ground_truth["opening_corr_reference"] = float(
+            np.corrcoef(self.truth_opening, self.reference_opening)[0, 1])
+        self.ground_truth["cross_opening_corr_reference"] = float(np.corrcoef(
+            np.roll(self.truth_opening, -self.cross_shift), self.reference_opening)[0, 1])
 
-        self.ground_truth = {
-            "sync_c": truth_sync.lse_c,
-            "sync_d": truth_sync.lse_d,
-            "sync_offset": float(truth_sync.offset),
-            "opening_corr_reference": float(np.corrcoef(self.truth_opening, self.reference_opening)[0, 1]),
-            "cross_opening_corr_reference": float(np.corrcoef(
-                np.roll(self.truth_opening, -self.cross_shift), self.reference_opening)[0, 1]),
-        }
-        logger.info(
-            "Sync validation on %s (%d frames, %d references): ground truth Sync-C %.3f, Sync-D %.3f, offset %d; "
-            "the openings' r with the references: %.3f self-driven, %.3f cross-driven",
-            self.clip.name, len(self.clip), len(self.references), truth_sync.lse_c, truth_sync.lse_d,
-            truth_sync.offset, self.ground_truth["opening_corr_reference"],
-            self.ground_truth["cross_opening_corr_reference"],
-        )
+    def _reference_mode(self, reference_mode: Optional[str]) -> str:
+        """reference_mode, or the check's (self.reference_mode) when None.
+
+        Raises:
+            ValueError: reference_mode is not one of REFERENCE_MODES, is REFERENCE_BLANKED
+                with a "lipschange" editor, or is REFERENCE_POOL on a check built with the
+                blanked reference, which has not read the pool's openings.
+        """
+        if reference_mode is None:
+            return self.reference_mode
+        check_reference_mode(reference_mode, self.editor_type)
+        if reference_mode == REFERENCE_POOL and self.reference_opening is None:
+            raise ValueError(
+                f"This check was built with the {REFERENCE_BLANKED!r} reference and has not read the pool's "
+                f"openings; build it with reference_mode={REFERENCE_POOL!r} to score the pool's reference"
+            )
+        return reference_mode
 
     def _pool_opening(self, reference_dir: Path) -> np.ndarray:
         """(R,) FAN's opening of each reference pool frame, read in its own face box.
@@ -227,13 +299,22 @@ class Stage1SyncValidation:
         values["sync_visual"] = float(visual_distance(visual, target_visual).mean())
         return values
 
-    def score(self, frames: np.ndarray) -> Dict[str, float]:
+    def score(self, frames: np.ndarray, reference_mode: Optional[str] = None) -> Dict[str, float]:
         """The numbers of a self-driven output of the clip: Sync-C, Sync-D, the AV offset in
         frames; the mouth opening against the ground truth (ratio of the means, ratio of
-        the spreads, per-frame correlation) and its correlation with the references'
-        (opening_corr_reference); FAN's shape and motion metrics against the ground truth
-        and SyncNet's visual distance from it (mouth_metrics.landmark_summary's keys and
-        sync_visual)."""
+        the spreads, per-frame correlation) and, with the pool's reference, its
+        correlation with the references' (opening_corr_reference); FAN's shape and motion
+        metrics against the ground truth and SyncNet's visual distance from it
+        (mouth_metrics.landmark_summary's keys and sync_visual).
+
+        Args:
+            reference_mode: the reference the output was edited with
+                (stage1.REFERENCE_MODES); None: the check's.
+
+        Raises:
+            ValueError: an unusable reference_mode (_reference_mode).
+        """
+        reference_mode = self._reference_mode(reference_mode)
         sync, visual = self.score_sync(frames, "self")
         fan = self.fan(frames, self.fan_faces)
         opening = mouth_opening(fan)
@@ -245,20 +326,30 @@ class Stage1SyncValidation:
             "opening_ratio": summary["opening_ratio"],
             "opening_std_ratio": summary["opening_std_ratio"],
             "opening_corr": summary["opening_corr"],
-            "opening_corr_reference": float(np.corrcoef(opening, self.reference_opening)[0, 1]),
         }
+        if reference_mode == REFERENCE_POOL:
+            out["opening_corr_reference"] = float(np.corrcoef(opening, self.reference_opening)[0, 1])
         out.update(self._shape_and_motion(fan, landmark_series(fan, "fan_"), visual,
                                           self.truth_fan, self.truth_series, self.truth_visual))
         return out
 
-    def score_cross(self, frames: np.ndarray) -> Dict[str, float]:
+    def score_cross(self, frames: np.ndarray, reference_mode: Optional[str] = None) -> Dict[str, float]:
         """The numbers of a cross-driven output (driven by self.cross_driver), prefixed
         cross_: Sync-C, Sync-D and the AV offset with the driver's audio; cross_opening
         (ratio, spread ratio and correlation against the driver's opening, and the
-        correlation with the edited frames' own) and the opening's correlation with the
-        references'; FAN's shape and motion metrics and SyncNet's visual distance against
-        the driver, and those that compare frame with frame (mouth_metrics.LEAK) against
-        the edited frame too, suffixed _edited."""
+        correlation with the edited frames' own) and, with the pool's reference, the
+        opening's correlation with the references'; FAN's shape and motion metrics and
+        SyncNet's visual distance against the driver, and those that compare frame with
+        frame (mouth_metrics.LEAK) against the edited frame too, suffixed _edited.
+
+        Args:
+            reference_mode: the reference the output was edited with
+                (stage1.REFERENCE_MODES); None: the check's.
+
+        Raises:
+            ValueError: an unusable reference_mode (_reference_mode).
+        """
+        reference_mode = self._reference_mode(reference_mode)
         sync, visual = self.score_sync(frames, "cross")
         fan = self.fan(frames, self.fan_faces)
         opening = mouth_opening(fan)
@@ -271,8 +362,9 @@ class Stage1SyncValidation:
             "cross_opening_std_ratio": summary["opening_std_ratio"],
             "cross_opening_corr": summary["opening_corr"],
             "cross_opening_corr_edited": summary["opening_corr_edited"],
-            "cross_opening_corr_reference": float(np.corrcoef(opening, self.reference_opening)[0, 1]),
         }
+        if reference_mode == REFERENCE_POOL:
+            out["cross_opening_corr_reference"] = float(np.corrcoef(opening, self.reference_opening)[0, 1])
         series = landmark_series(fan, "fan_")
         driver = self._shape_and_motion(fan, series, visual, self.cross_fan, self.cross_series, self.cross_visual)
         edited = self._shape_and_motion(fan, series, visual, self.truth_fan, self.truth_series, self.truth_visual)
@@ -280,16 +372,26 @@ class Stage1SyncValidation:
         out.update({f"cross_{key}_edited": edited[key] for key in LEAK if key in edited})
         return out
 
-    def __call__(self, lips_encoder: torch.nn.Module, visual_editor: torch.nn.Module) -> Dict[str, float]:
+    def __call__(self, lips_encoder: torch.nn.Module, visual_editor: torch.nn.Module,
+                 reference_mode: Optional[str] = None) -> Dict[str, float]:
         """Edit the clip self-driven and cross-driven with the models (left in eval mode)
-        and score both: score's keys and score_cross's."""
+        and score both: score's keys and score_cross's.
+
+        Args:
+            reference_mode: the editor's reference (stage1.REFERENCE_MODES), given to
+                run_editor for both edits; None: the check's (self.reference_mode).
+
+        Raises:
+            ValueError: an unusable reference_mode (_reference_mode).
+        """
+        reference_mode = self._reference_mode(reference_mode)
         metrics = {}
         for driver, scorer in ((self.driver, self.score), (self.cross_driver, self.score_cross)):
             frames = run_editor(
                 lips_encoder, visual_editor, self.clip, driver, self.references, self.editor_type,
-                batch_size=self.batch_size, amp=self.amp,
+                batch_size=self.batch_size, amp=self.amp, reference_mode=reference_mode,
             )
-            metrics.update(scorer(frames))
+            metrics.update(scorer(frames, reference_mode))
         return metrics
 
 
@@ -302,66 +404,139 @@ def build_parser() -> argparse.ArgumentParser:
     defaults = load_config()
     parser = argparse.ArgumentParser(
         prog="python -m flash_lips.scripts.evaluation.validation",
-        description="The Stage 1 trainer's per-epoch sync check (Stage1SyncValidation) on a saved lips "
-                    "encoder and visual editor: the trainer's 'Sync:' log line, then every reading.",
+        description="The Stage 1 trainer's per-epoch sync check (Stage1SyncValidation) on saved lips "
+                    "encoders and visual editors, built once: for each pair and each reference, the "
+                    "trainer's 'Sync:' log line, then every reading.",
     )
-    parser.add_argument("--encoder", type=Path, required=True, help="A lips encoder checkpoint (lips_encoder_*.pt)")
-    parser.add_argument("--editor", type=Path, required=True,
-                        help="A visual editor checkpoint (visual_editor_*.pt, or lipschange_*.pt)")
+    parser.add_argument("--encoder", type=Path, nargs="+", required=True,
+                        help="Lips encoder checkpoints (lips_encoder_*.pt), paired in order with --editor")
+    parser.add_argument("--editor", type=Path, nargs="+", required=True,
+                        help="Visual editor checkpoints (visual_editor_*.pt, or lipschange_*.pt; all of one "
+                             "kind), paired in order with --encoder")
     parser.add_argument("--clip", type=Path, required=True,
                         help="The held-out clip (training.sync_val_clip), prepared with its blendshapes")
     parser.add_argument("--references", type=Path, required=True,
                         help="The trained character's directory (run.data_root/run.character), whose "
                              "reference pool supplies the references")
+    parser.add_argument("--reference", nargs="+", choices=REFERENCE_MODES, default=[REFERENCE_POOL],
+                        help=f"The editor's reference, one or more of: {REFERENCE_POOL} (a frame of the reference "
+                             f"pool, as at inference and in the trainer's check), {REFERENCE_BLANKED} (the editor's "
+                             f"input itself, the frame with its editor mask zeroed, as the cross samples of "
+                             f"training.cross_reference={REFERENCE_BLANKED} take it; Stage 1 editors only). "
+                             f"Default: {REFERENCE_POOL}")
     parser.add_argument("--max-frames", type=int, default=defaults.training.sync_val_frames,
                         help="Score the clip's first N frames (default: training.sync_val_frames, %(default)s)")
     parser.add_argument("--amp", action=argparse.BooleanOptionalAction, default=defaults.performance.amp,
                         help="fp16 autocast of the editor, as training (default: performance.amp, %(default)s)")
     parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
-    parser.add_argument("--out", type=Path, help="Also write the readings here as JSON")
+    parser.add_argument("--out", type=Path,
+                        help="Also write the readings here as JSON: the shared fields once, then a record per "
+                             "pair and reference")
     return parser
 
 
+def parse_args(argv=None) -> argparse.Namespace:
+    """main()'s arguments (build_parser).
+
+    Raises:
+        SystemExit: a usage error, as argparse gives it, also when --encoder and --editor
+            differ in count (they are paired in order).
+    """
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if len(args.encoder) != len(args.editor):
+        parser.error(f"--encoder and --editor are paired in order, but there are {len(args.encoder)} encoders "
+                     f"and {len(args.editor)} editors")
+    return args
+
+
+def _editor_type(editors: List[Path]) -> str:
+    """The one editor type (character_loader.editor_type_of) of the editor checkpoints.
+
+    Raises:
+        ValueError: a name tells no type, or the editors are of different types (a check
+            gives every editor the input of one type).
+    """
+    from ..models.character_loader import editor_type_of
+
+    types = {editor: editor_type_of(editor) for editor in editors}
+    if len(set(types.values())) > 1:
+        raise ValueError(f"The editors are of different types, {types}; score each type in its own run")
+    return next(iter(types.values()))
+
+
 def main(argv=None) -> None:
-    """The trainer's sync check on saved checkpoints: the trainer's log line, then every
-    reading (python -m flash_lips.scripts.evaluation.validation --help)."""
+    """The trainer's sync check on saved checkpoints, built once: for each pair of
+    checkpoints and each reference, the trainer's log line, then every reading; each pair
+    is loaded, scored and freed before the next (python -m
+    flash_lips.scripts.evaluation.validation --help).
+
+    Raises:
+        FileNotFoundError: a checkpoint is missing (checked before the check is built).
+        ValueError: the editors are of different or unknown types, or a reference does not
+            suit them (stage1.check_reference_mode).
+    """
+    import gc
     import json
     import time
 
-    from ..models.character_loader import editor_type_of
     from ..models.flashlips_encoder import load_flashlips_encoder
     from ..models.visual_editor import load_checkpoint
 
-    args = build_parser().parse_args(argv)
+    args = parse_args(argv)
+    missing = [path for path in args.encoder + args.editor if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"Checkpoints not found: {', '.join(str(path) for path in missing)}")
+    editor_type = _editor_type(args.editor)
+    for reference_mode in args.reference:
+        check_reference_mode(reference_mode, editor_type)
     device = torch.device(args.device) if args.device else torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    editor = load_checkpoint(args.editor, device=device, load_optimizer=False).model
-    encoder = load_flashlips_encoder(args.encoder, device=device, load_optimizer=False).model
-    editor_type = editor_type_of(args.editor)
 
+    # Built with the pool's reference, the check scores both references
     start = time.perf_counter()
-    check = Stage1SyncValidation(args.clip, args.references, editor_type, max_frames=args.max_frames,
-                                 device=device, amp=args.amp)
+    check = Stage1SyncValidation(
+        args.clip, args.references, editor_type, max_frames=args.max_frames, device=device, amp=args.amp,
+        reference_mode=REFERENCE_POOL if REFERENCE_POOL in args.reference else REFERENCE_BLANKED,
+    )
     built = time.perf_counter() - start
-    start = time.perf_counter()
-    metrics = check(encoder, editor)
-    scored = time.perf_counter() - start
 
     truth = check.ground_truth
-    print(f"Ground truth: Sync-C={truth['sync_c']:.3f}; the opening's r with reference="
-          f"{truth['opening_corr_reference']:.3f}, cross: {truth['cross_opening_corr_reference']:.3f}")
-    print(f"Sync: {sync_summary(metrics)}")
-    for key in sorted(metrics):
-        print(f"  {key:<36} {metrics[key]: .4f}")
-    print(f"Built in {built:.1f} s; the check (self- and cross-driven) took {scored:.1f} s")
+    line = f"Ground truth: Sync-C={truth['sync_c']:.3f}"
+    if "opening_corr_reference" in truth:
+        line += (f"; the opening's r with reference={truth['opening_corr_reference']:.3f}, "
+                 f"cross: {truth['cross_opening_corr_reference']:.3f}")
+    print(line)
+    print(f"Built in {built:.1f} s")
+
+    report = {
+        "editor_type": editor_type, "clip": str(args.clip), "references": str(args.references),
+        "frames": len(check.clip), "pool": len(check.references), "amp": args.amp, "device": str(device),
+        "ground_truth": truth, "build_s": built, "records": [],
+    }
+    for encoder_path, editor_path in zip(args.encoder, args.editor):
+        editor = load_checkpoint(editor_path, device=device, load_optimizer=False).model
+        encoder = load_flashlips_encoder(encoder_path, device=device, load_optimizer=False).model
+        for reference_mode in args.reference:
+            start = time.perf_counter()
+            metrics = check(encoder, editor, reference_mode)
+            scored = time.perf_counter() - start
+            print(f"Sync ({editor_path.name}, reference {reference_mode}): {sync_summary(metrics)}")
+            for key in sorted(metrics):
+                print(f"  {key:<36} {metrics[key]: .4f}")
+            print(f"The check (self- and cross-driven) took {scored:.1f} s", flush=True)
+            report["records"].append({
+                "encoder": str(encoder_path), "editor": str(editor_path), "reference": reference_mode,
+                "metrics": metrics, "check_s": scored,
+            })
+            if args.out is not None:
+                # Written after every record, so an interrupted run keeps the records it has
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        del encoder, editor
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
     if args.out is not None:
-        report = {
-            "encoder": str(args.encoder), "editor": str(args.editor), "editor_type": editor_type,
-            "clip": str(args.clip), "references": str(args.references), "frames": len(check.clip),
-            "pool": len(check.references), "amp": args.amp, "device": str(device),
-            "ground_truth": truth, "metrics": metrics, "build_s": built, "check_s": scored,
-        }
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
         logger.info("Readings written to %s", args.out)
 
 

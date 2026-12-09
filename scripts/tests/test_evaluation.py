@@ -472,6 +472,54 @@ class TestStage1Inputs:
         with pytest.raises(ValueError, match="editor_type"):
             run_editor(_RecordingEncoder(), _MaskedPassThrough(), clip, self_driver(clip), pool, "masked")
 
+    def test_the_blanked_reference_is_the_editors_masked_input(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED, run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3, 4], 5), with_blendshapes=True)
+        mouth, _ = M.masks_of(clip.landmarks, (256, 256))
+        pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
+        editor = _MaskedPassThrough()
+        out = run_editor(_RecordingEncoder(), editor, clip, self_driver(clip), pool, "stage1", batch_size=2,
+                         reference_mode=REFERENCE_BLANKED)
+        refs = torch.cat(editor.references).permute(0, 2, 3, 1).numpy()
+        assert len(refs) == len(clip)
+        np.testing.assert_allclose(refs * 255, clip.frames * (1.0 - mouth[..., None]), atol=1e-3)
+        np.testing.assert_allclose(out, np.round(refs * 255), atol=1)  # the input the editor passed through
+
+    def test_the_pool_reference_is_the_default(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_POOL, run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 3, 4], 5), with_blendshapes=True)
+        pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
+        default, pooled = _MaskedPassThrough(), _MaskedPassThrough()
+        run_editor(_RecordingEncoder(), default, clip, self_driver(clip), pool, "stage1", batch_size=2)
+        run_editor(_RecordingEncoder(), pooled, clip, self_driver(clip), pool, "stage1", batch_size=2,
+                   reference_mode=REFERENCE_POOL)
+        assert torch.equal(torch.cat(default.references), torch.cat(pooled.references))
+
+    def test_a_lipschange_editor_takes_no_blanked_reference(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED, run_editor, self_driver
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2], 3), with_blendshapes=True)
+        pool = np.zeros((1, 256, 256, 3), dtype=np.uint8)
+        editor = _MaskedPassThrough()
+        with pytest.raises(ValueError, match="lipschange"):
+            run_editor(_RecordingEncoder(), editor, clip, self_driver(clip), pool, "lipschange",
+                       reference_mode=REFERENCE_BLANKED)
+        assert editor.references == []
+
+    def test_an_unknown_reference_mode_is_refused(self, tmp_path):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_MODES, run_editor, self_driver
+        from flash_lips.scripts.training.training_strategy import CROSS_REFERENCE_VISIBLE
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2], 3), with_blendshapes=True)
+        pool = np.zeros((1, 256, 256, 3), dtype=np.uint8)
+        unknown = CROSS_REFERENCE_VISIBLE  # training's other cross reference, not one the check takes
+        assert unknown not in REFERENCE_MODES
+        with pytest.raises(ValueError, match="reference_mode"):
+            run_editor(_RecordingEncoder(), _MaskedPassThrough(), clip, self_driver(clip), pool, "stage1",
+                       reference_mode=unknown)
+
     def test_a_shifted_driver_moves_mouth_and_audio_together(self, tmp_path):
         from flash_lips.scripts.evaluation.stage1 import shifted_driver
 
@@ -675,6 +723,31 @@ def test_cross_opening_tells_the_driver_from_the_edited_frame():
     assert 0.4 < halfway["opening_corr"] < 0.9 and 0.4 < halfway["opening_corr_edited"] < 0.9
 
 
+class TestSyncSummary:
+    """The trainer logs sync_summary's line every epoch and watch scripts parse it, so its
+    text is pinned here."""
+
+    METRICS = {"sync_c": 7.1234, "opening_ratio": 0.8, "opening_corr_reference": 0.1, "cross_sync_c": 4.5,
+               "cross_opening_std_ratio": 0.7, "cross_opening_corr": 0.6, "cross_opening_corr_edited": 0.3,
+               "cross_opening_corr_reference": -0.2, "cross_width_corr": 0.5}
+
+    def test_the_line_with_the_references_readings(self):
+        from flash_lips.scripts.evaluation.validation import sync_summary
+
+        assert sync_summary(self.METRICS) == (
+            "Sync-C=7.123, opening ratio=0.800, r with reference=0.100; cross: Sync-C=4.500, spread ratio=0.700, "
+            "r=0.600, r with edited frame=0.300, r with reference=-0.200")
+
+    def test_the_line_without_the_references_readings(self):
+        from flash_lips.scripts.evaluation.validation import sync_summary
+
+        metrics = {k: v for k, v in self.METRICS.items()
+                   if k not in ("opening_corr_reference", "cross_opening_corr_reference")}
+        assert sync_summary(metrics) == (
+            "Sync-C=7.123, opening ratio=0.800; cross: Sync-C=4.500, spread ratio=0.700, "
+            "r=0.600, r with edited frame=0.300")
+
+
 # The sync check on a synthetic clip and pool: each frame's mouth is a code in its corner
 # pixel's red channel, far outside the mouth mask, which the stub FAN reads as the inner-lip
 # gap (code / 10 px) and the stub SyncNet as the frame's visual embedding.
@@ -780,11 +853,12 @@ def _sync_check_dirs(tmp_path, monkeypatch, pool_codes):
     return clip_dir, character
 
 
-def _sync_check(tmp_path, monkeypatch, pool_codes):
-    """The Stage1SyncValidation of _sync_check_dirs' clip and character."""
+def _sync_check(tmp_path, monkeypatch, pool_codes, **kwargs):
+    """The Stage1SyncValidation of _sync_check_dirs' clip and character (kwargs: the
+    constructor's)."""
     from flash_lips.scripts.evaluation import validation
 
-    return validation.Stage1SyncValidation(*_sync_check_dirs(tmp_path, monkeypatch, pool_codes), "stage1")
+    return validation.Stage1SyncValidation(*_sync_check_dirs(tmp_path, monkeypatch, pool_codes), "stage1", **kwargs)
 
 
 POOL_CODES = (30, 95, 50, 110, 40, 75, 60)
@@ -848,6 +922,82 @@ class TestSyncCheckReference:
             _sync_check(tmp_path, monkeypatch, (60, 60, 60))
 
 
+REFERENCE_KEYS = {"opening_corr_reference", "cross_opening_corr_reference"}
+
+
+class TestSyncCheckBlankedReference:
+    def test_the_editor_gets_its_masked_input_as_the_reference(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES, reference_mode=REFERENCE_BLANKED)
+        editor = _CornerEditor("driver")
+        check(_CornerEncoder(), editor)
+        # The corner pixel lies outside the mouth mask: the masked input keeps the frame's code
+        given = (torch.cat(editor.references)[:, 0, 0, 0] * 255).round().numpy()
+        assert len(given) == 2 * SYNC_CHECK_FRAMES  # self-driven, then cross-driven
+        for half in (given[:SYNC_CHECK_FRAMES], given[SYNC_CHECK_FRAMES:]):
+            np.testing.assert_array_equal(half, check.clip.frames[:, 0, 0, 0])
+        # The masked input: its mouth is zeroed
+        mouth, _ = M.masks_of(check.clip.landmarks, (256, 256))
+        self_driven = torch.cat(editor.references)[:SYNC_CHECK_FRAMES].permute(0, 2, 3, 1)
+        assert torch.all(self_driven[torch.from_numpy(mouth > 0.99)] == 0)
+
+    def test_the_readings_against_the_reference_are_left_out(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        clip_dir, character = _sync_check_dirs(tmp_path, monkeypatch, POOL_CODES)
+        pooled = validation.Stage1SyncValidation(clip_dir, character, "stage1")
+        blanked = validation.Stage1SyncValidation(clip_dir, character, "stage1", reference_mode=REFERENCE_BLANKED)
+        assert blanked.reference_mode == REFERENCE_BLANKED
+        assert blanked.reference_opening is None and blanked.reference_pool_opening is None
+        assert set(blanked.ground_truth) == set(pooled.ground_truth) - REFERENCE_KEYS
+        assert not any(frames is blanked.references for frames, _ in blanked.fan.calls)  # the pool is not read
+        metrics = blanked(_CornerEncoder(), _CornerEditor("driver"))
+        assert set(metrics) == set(pooled(_CornerEncoder(), _CornerEditor("driver"))) - REFERENCE_KEYS
+        assert "r with reference" not in validation.sync_summary(metrics)
+
+    def test_a_check_built_with_the_pool_scores_the_blanked_reference_too(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED, REFERENCE_POOL
+
+        clip_dir, character = _sync_check_dirs(tmp_path, monkeypatch, POOL_CODES)
+        pooled = validation.Stage1SyncValidation(clip_dir, character, "stage1")
+        blanked = validation.Stage1SyncValidation(clip_dir, character, "stage1", reference_mode=REFERENCE_BLANKED)
+        assert pooled.reference_mode == REFERENCE_POOL
+        editor = _CornerEditor("reference")
+        assert pooled(_CornerEncoder(), editor, REFERENCE_BLANKED) == pytest.approx(
+            blanked(_CornerEncoder(), _CornerEditor("reference")), nan_ok=True)
+        # The pool's reference is still the check's own
+        assert pooled(_CornerEncoder(), editor)["opening_corr_reference"] == pytest.approx(1.0)
+        # A check built with the blanked reference has not read the pool's openings
+        with pytest.raises(ValueError, match="pool's openings"):
+            blanked(_CornerEncoder(), editor, REFERENCE_POOL)
+
+    def test_references_of_one_opening_do_not_matter(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        check = _sync_check(tmp_path, monkeypatch, (60, 60, 60), reference_mode=REFERENCE_BLANKED)
+        assert check(_CornerEncoder(), _CornerEditor("driver"))["opening_corr"] == pytest.approx(1.0)
+
+    def test_a_lipschange_editor_takes_no_blanked_reference(self, tmp_path):
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        with pytest.raises(ValueError, match="lipschange"):
+            validation.Stage1SyncValidation(tmp_path, tmp_path, "lipschange", reference_mode=REFERENCE_BLANKED)
+
+    def test_an_unknown_reference_mode_is_refused(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.training.training_strategy import CROSS_REFERENCE_VISIBLE
+
+        with pytest.raises(ValueError, match="reference_mode"):
+            validation.Stage1SyncValidation(tmp_path, tmp_path, "stage1", reference_mode=CROSS_REFERENCE_VISIBLE)
+        check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
+        with pytest.raises(ValueError, match="reference_mode"):
+            check(_CornerEncoder(), _CornerEditor("driver"), CROSS_REFERENCE_VISIBLE)
+
+
 class TestSyncCheckShapeAndMotion:
     def test_a_mouth_that_follows_the_driver_matches_it_and_not_the_edited_frame(self, tmp_path, monkeypatch):
         check = _sync_check(tmp_path, monkeypatch, POOL_CODES)
@@ -896,21 +1046,132 @@ def test_the_command_runs_the_check_on_saved_checkpoints(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(visual_editor, "load_checkpoint", load(_CornerEditor("reference")))
     monkeypatch.setattr(flashlips_encoder, "load_flashlips_encoder", load(_CornerEncoder()))
+    encoder_path, editor_path = _checkpoint_files(tmp_path, ["ema_best_sync"])
     out = tmp_path / "readings.json"
-    validation.main(["--encoder", str(tmp_path / "lips_encoder_ema_best_sync.pt"),
-                     "--editor", str(tmp_path / "visual_editor_ema_best_sync.pt"),
+    validation.main(["--encoder", *encoder_path, "--editor", *editor_path,
                      "--clip", str(clip_dir), "--references", str(character), "--device", "cpu",
                      "--no-amp", "--out", str(out)])
     assert loaded == [("visual_editor_ema_best_sync.pt", "cpu", False), ("lips_encoder_ema_best_sync.pt", "cpu", False)]
     report = json.loads(out.read_text())
     assert report["editor_type"] == "stage1" and report["frames"] == SYNC_CHECK_FRAMES and report["amp"] is False
+    (record,) = report["records"]
+    assert (record["encoder"], record["editor"]) == (encoder_path[0], editor_path[0])
     printed = capsys.readouterr().out
-    assert f"Sync: {validation.sync_summary(report['metrics'])}" in printed
+    assert f"Sync (visual_editor_ema_best_sync.pt, reference {record['reference']}): " \
+           f"{validation.sync_summary(record['metrics'])}" in printed
     assert printed.count("r with reference=1.000") == 2  # the editor pastes the reference's mouth
-    assert all(key in printed for key in report["metrics"])
+    assert all(key in printed for key in record["metrics"])
+
+
+def _checkpoint_files(directory: Path, tags):
+    """Empty lips encoder and visual editor checkpoint files of these tags (the loaders are
+    stubbed): ([encoder paths], [editor paths]) as strings."""
+    encoders = [directory / f"lips_encoder_{tag}.pt" for tag in tags]
+    editors = [directory / f"visual_editor_{tag}.pt" for tag in tags]
+    for path in encoders + editors:
+        path.touch()
+    return [str(p) for p in encoders], [str(p) for p in editors]
+
+
+class TestCommandOverCheckpoints:
+    """main() over several checkpoint pairs and both references, with stubbed loaders that
+    make a fresh model per checkpoint."""
+
+    def _run(self, tmp_path, monkeypatch, pool_codes, references, tags=("ema_epoch004", "ema_epoch009")):
+        import weakref
+        from types import SimpleNamespace
+
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.models import flashlips_encoder, visual_editor
+
+        clip_dir, character = _sync_check_dirs(tmp_path, monkeypatch, pool_codes)
+        events, alive, builds = [], [], []
+
+        def load(make):
+            def loader(path, device=None, load_optimizer=True):
+                # The previous pair is freed before the next is loaded
+                events.append((Path(path).name, sum(ref() is not None for ref in alive)))
+                model = make()
+                alive.append(weakref.ref(model))
+                return SimpleNamespace(model=model)
+            return loader
+
+        class CountedCheck(validation.Stage1SyncValidation):
+            def __init__(self, *args, **kwargs):
+                builds.append(kwargs["reference_mode"])
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr(visual_editor, "load_checkpoint", load(lambda: _CornerEditor("reference")))
+        monkeypatch.setattr(flashlips_encoder, "load_flashlips_encoder", load(_CornerEncoder))
+        monkeypatch.setattr(validation, "Stage1SyncValidation", CountedCheck)
+        encoders, editors = _checkpoint_files(tmp_path, tags)
+        out = tmp_path / "readings.json"
+        validation.main(["--encoder", *encoders, "--editor", *editors, "--clip", str(clip_dir),
+                         "--references", str(character), "--reference", *references,
+                         "--device", "cpu", "--no-amp", "--out", str(out)])
+        return encoders, editors, events, builds, json.loads(out.read_text())
+
+    def test_one_build_scores_every_pair_with_every_reference(self, tmp_path, monkeypatch, capsys):
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED, REFERENCE_POOL
+        from flash_lips.scripts.evaluation.validation import sync_summary
+
+        references = [REFERENCE_POOL, REFERENCE_BLANKED]
+        encoders, editors, events, builds, report = self._run(tmp_path, monkeypatch, POOL_CODES, references)
+        assert builds == [REFERENCE_POOL]
+        names = [Path(p).name for p in editors]
+        assert events == [(names[0], 0), (Path(encoders[0]).name, 1), (names[1], 0), (Path(encoders[1]).name, 1)]
+        records = report["records"]
+        assert [(r["encoder"], r["editor"], r["reference"]) for r in records] == [
+            (encoder, editor, reference) for encoder, editor in zip(encoders, editors) for reference in references]
+        assert all(set(r) == {"encoder", "editor", "reference", "metrics", "check_s"} for r in records)
+        assert set(report["ground_truth"]) >= REFERENCE_KEYS and report["pool"] == len(POOL_CODES)
+        for record in records:
+            expected = REFERENCE_KEYS if record["reference"] == REFERENCE_POOL else set()
+            assert REFERENCE_KEYS & set(record["metrics"]) == expected
+        printed = capsys.readouterr().out
+        assert printed.count("Ground truth:") == 1 and "r with reference=" in printed.splitlines()[0]
+        for record in records:
+            name = Path(record["editor"]).name
+            assert f"Sync ({name}, reference {record['reference']}): {sync_summary(record['metrics'])}\n" in printed
+
+    def test_the_blanked_reference_alone_reads_no_reference_openings(self, tmp_path, monkeypatch, capsys):
+        """Built with the blanked reference, a pool of one opening is no error."""
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        _, _, _, builds, report = self._run(tmp_path, monkeypatch, (60, 60, 60), [REFERENCE_BLANKED],
+                                            tags=("ema_epoch004",))
+        assert builds == [REFERENCE_BLANKED]
+        assert not REFERENCE_KEYS & set(report["ground_truth"])
+        assert not REFERENCE_KEYS & set(report["records"][0]["metrics"])
+        printed = capsys.readouterr().out
+        assert printed.splitlines()[0] == f"Ground truth: Sync-C={report['ground_truth']['sync_c']:.3f}"
+        assert "r with reference" not in printed
+
+    def test_a_blanked_reference_for_a_lipschange_editor_is_refused_before_the_build(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED
+
+        monkeypatch.setattr(validation, "Stage1SyncValidation", None)  # never built
+        encoder, editor = tmp_path / "lips_encoder_best.pt", tmp_path / "lipschange_best.pt"
+        encoder.touch()
+        editor.touch()
+        with pytest.raises(ValueError, match="lipschange"):
+            validation.main(["--encoder", str(encoder), "--editor", str(editor), "--clip", "c",
+                             "--references", "r", "--reference", REFERENCE_BLANKED])
+
+    def test_a_missing_checkpoint_is_refused_before_the_build(self, tmp_path, monkeypatch):
+        from flash_lips.scripts.evaluation import validation
+
+        monkeypatch.setattr(validation, "Stage1SyncValidation", None)  # never built
+        encoders, editors = _checkpoint_files(tmp_path, ["ema_epoch004"])
+        missing = str(tmp_path / "visual_editor_ema_epoch009.pt")
+        with pytest.raises(FileNotFoundError, match="visual_editor_ema_epoch009"):
+            validation.main(["--encoder", *encoders, *encoders, "--editor", *editors, missing,
+                             "--clip", "c", "--references", "r"])
 
 
 def test_the_command_defaults_to_the_trainers_settings():
+    from flash_lips.scripts.evaluation.stage1 import REFERENCE_POOL
     from flash_lips.scripts.evaluation.validation import build_parser
     from flash_lips.scripts.training.train_config import load_config
 
@@ -918,10 +1179,30 @@ def test_the_command_defaults_to_the_trainers_settings():
     required = ["--encoder", "e.pt", "--editor", "v.pt", "--clip", "c", "--references", "r"]
     args = build_parser().parse_args(required)
     assert args.max_frames == cfg.training.sync_val_frames and args.amp == cfg.performance.amp
+    assert args.reference == [REFERENCE_POOL] and args.encoder == [Path("e.pt")] and args.editor == [Path("v.pt")]
     args = build_parser().parse_args(required + ["--max-frames", "100", "--no-amp"])
     assert args.max_frames == 100 and args.amp is False
     with pytest.raises(SystemExit):
         build_parser().parse_args(required[:2])  # the editor, the clip and the references are required
+
+
+def test_the_command_pairs_encoders_with_editors(capsys):
+    from flash_lips.scripts.evaluation.stage1 import REFERENCE_BLANKED, REFERENCE_MODES, REFERENCE_POOL
+    from flash_lips.scripts.evaluation.validation import parse_args
+    from flash_lips.scripts.training.training_strategy import CROSS_REFERENCE_VISIBLE
+
+    rest = ["--clip", "c", "--references", "r"]
+    args = parse_args(["--encoder", "e1.pt", "e2.pt", "--editor", "v1.pt", "v2.pt", *rest,
+                       "--reference", REFERENCE_POOL, REFERENCE_BLANKED])
+    assert list(zip(args.encoder, args.editor)) == [(Path("e1.pt"), Path("v1.pt")), (Path("e2.pt"), Path("v2.pt"))]
+    assert args.reference == [REFERENCE_POOL, REFERENCE_BLANKED] and args.references == Path("r")
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        parse_args(["--encoder", "e1.pt", "e2.pt", "--editor", "v1.pt", *rest])
+    assert "paired in order" in capsys.readouterr().err
+    assert CROSS_REFERENCE_VISIBLE not in REFERENCE_MODES
+    with pytest.raises(SystemExit):
+        parse_args(["--encoder", "e.pt", "--editor", "v.pt", *rest, "--reference", CROSS_REFERENCE_VISIBLE])
 
 
 def test_the_check_scores_sync_as_the_harness_does():

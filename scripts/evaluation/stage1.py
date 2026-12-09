@@ -8,6 +8,10 @@ fine-tuned without masks), an unmasked reference from the character's reference 
 z_lips from the lips encoder on the driving frame's blendshapes and mouth crop (no colour
 jitter). Self-driven, the driving frame is the frame itself; cross-driven, it is another
 frame, so the output should take the other frame's mouth.
+
+The reference can instead be the editor's input itself (REFERENCE_BLANKED), as the
+cross-reconstruction samples of a run with training.cross_reference=blanked take it: a
+model trained only on those never sees a reference with a mouth.
 """
 
 import time
@@ -25,8 +29,16 @@ from ..models.character_loader import EDITOR_TYPES
 from ..models.editor_mask import editor_mask_of
 from ..preprocessing.face_extraction import FaceExtractor
 from ..training.mask_generator import MaskGenerator
+from ..training.training_strategy import CROSS_REFERENCE_BLANKED
 from .clip import HeldOutClip
 from .media import read_video
+
+# The editor's reference (run_editor's reference_mode)
+REFERENCE_POOL = "pool"  # a frame of the character's reference pool, unmasked, as at inference
+# The editor's input itself, the frame with its editor mask zeroed: training's blanked
+# cross-reconstruction reference, under the same name as training.cross_reference's value
+REFERENCE_BLANKED = CROSS_REFERENCE_BLANKED
+REFERENCE_MODES = (REFERENCE_POOL, REFERENCE_BLANKED)
 
 
 @dataclass
@@ -105,6 +117,19 @@ def check_editor_type(editor_type: str) -> None:
         raise ValueError(f"editor_type must be one of {EDITOR_TYPES}, got {editor_type!r}")
 
 
+def check_reference_mode(reference_mode: str, editor_type: str) -> None:
+    """Raises ValueError unless reference_mode is one of REFERENCE_MODES and the editor can
+    take it: the blanked reference is the frame with its editor mask zeroed, an input only
+    a "stage1" editor gets."""
+    if reference_mode not in REFERENCE_MODES:
+        raise ValueError(f"reference_mode must be one of {REFERENCE_MODES}, got {reference_mode!r}")
+    if reference_mode == REFERENCE_BLANKED and editor_type != "stage1":
+        raise ValueError(
+            f"The {REFERENCE_BLANKED!r} reference is the frame with its editor mask zeroed, which only "
+            f"a 'stage1' editor takes; got editor_type {editor_type!r}"
+        )
+
+
 def _masks(landmarks: np.ndarray, indices) -> torch.Tensor:
     generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
     return torch.stack([generator.create_mouth_mask(int(i)) for i in indices])
@@ -120,28 +145,37 @@ def run_editor(
     editor_type: str,
     batch_size: int = 8,
     amp: bool = False,
+    *,
+    reference_mode: str = REFERENCE_POOL,
 ) -> np.ndarray:
     """(T, 256, 256, 3) RGB uint8: every clip frame edited to the driver's mouth.
 
     Args:
         lips_encoder, visual_editor: the lips encoder and the visual editor, put in eval
             mode here.
-        references: the character's reference pool (reference_pool).
+        references: the character's reference pool (reference_pool); unused with the
+            blanked reference.
         editor_type: "stage1" (the editor gets the frame with its editor mask zeroed,
             editor_mask_of(visual_editor)) or "lipschange" (the whole frame);
             character_loader.editor_type_of tells which a checkpoint is.
         amp: run the editor under fp16 autocast, as training does (the VAE stays fp32).
+        reference_mode: the editor's reference, one of REFERENCE_MODES. REFERENCE_POOL:
+            one frame of `references` per clip frame, drawn with reference_choice.
+            REFERENCE_BLANKED: the editor's input itself, the frame with its editor mask
+            zeroed (a "stage1" editor only).
 
     Raises:
-        ValueError: editor_type is neither.
+        ValueError: editor_type is neither; reference_mode is not one of REFERENCE_MODES,
+            or is REFERENCE_BLANKED with a "lipschange" editor.
         TypeError: a "stage1" editor carries no editor mask.
     """
     check_editor_type(editor_type)
+    check_reference_mode(reference_mode, editor_type)
     editor_mask = editor_mask_of(visual_editor) if editor_type == "stage1" else None
     lips_encoder.eval()
     visual_editor.eval()
     device = next(visual_editor.parameters()).device
-    choice = reference_choice(len(clip), len(references))
+    choice = reference_choice(len(clip), len(references)) if reference_mode == REFERENCE_POOL else None
     out = np.empty_like(clip.frames)
     for start in range(0, len(clip), batch_size):
         idx = np.arange(start, min(start + batch_size, len(clip)))
@@ -150,10 +184,10 @@ def run_editor(
         drive = _to_tensor(driver.frames[idx], device)
         drive_mask = _masks(driver.landmarks, idx).to(device)
         blendshapes = torch.from_numpy(driver.blendshapes[idx]).to(device)
-        reference = _to_tensor(references[choice[idx]], device)
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
             z_lips = lips_encoder(blendshapes, drive, drive_mask)
             source = target * (1.0 - editor_mask.for_frames(mask)) if editor_type == "stage1" else target
+            reference = source if choice is None else _to_tensor(references[choice[idx]], device)
             image = visual_editor(source, reference, z_lips.float())
         out[idx] = (image.float().clamp(0, 1) * 255.0).round().byte().permute(0, 2, 3, 1).cpu().numpy()
     return out
