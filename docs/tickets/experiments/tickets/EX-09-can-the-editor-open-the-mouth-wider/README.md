@@ -150,4 +150,24 @@ EX-01's mouth-opening ratio for each gain, against the gain; visual artefacts at
 
   B's smaller frames agree with its readings. B keeps the ungained edit's average mouth, which is 0.90 to 0.95 of the driver's, and widens only the motion around it. C multiplies the coefficients themselves, rest pose included, so it also raises the average opening.
 
+**Does z_lips ×2 change colour?** z_lips may carry some appearance as well as shape, and a gain amplifies whatever it carries. The four seed-43 videos were scored by EX-01's `video` command: job `ex09-colour-s43` on Trainer-3, from `315afff`, 16 min, all 698 frames of `obama_bench_test`. The cross-driven videos were scored with `--shifted-driver`. The test clip's floors are from EX-23.
+
+| Video | Lip ΔE (floor 0.117) | Lip shift L\*, a\*, b\* | Seam ΔE inside (floor 0.020) | Seam ΔE outside (floor 0.019) | Teeth ratio | Cavity ratio |
+|---|---|---|---|---|---|---|
+| A ungained, cross | 1.71 | 0.03, −0.52, 0.97 | 1.23 | 1.28 | 0.66 | 0.79 |
+| B z_lips ×2, cross | 1.90 | 0.23, −0.36, 1.09 | 1.28 | 1.28 | 0.73 | 0.68 |
+| C mouth ×2, cross | 1.67 | 0.04, −0.47, 0.88 | 1.29 | 1.31 | 1.00 | 0.74 |
+| D z_lips ×2, self | 1.44 | 0.00, −0.43, 0.79 | 1.16 | 1.22 | 0.91 | 0.76 |
+
+- **The colour change is small.**
+  - B's lips move by +0.20 L\*, +0.16 a\* and +0.12 b\* against A's, about 0.3 ΔE in all. A just-noticeable colour difference is about 1 to 2 ΔE.
+  - The seam moves by 0.06 inside the mask's edge, as C's does, and not at all outside it.
+  - The slightly redder skin seen in one frame of B does not hold over the clip, as Oliver's viewing suggested.
+- **The unsigned lip ΔE rises with B's motion (1.71 to 1.90).** As EX-23's reading rule says, it follows the lips' shape, which here moves more. The signed shift is the colour reading.
+- **B and C show more teeth than A, and less dark cavity,** as wider openings do.
+
+**Decided (Oliver, 2026-12-10).**
+- **Every training fix gets this sweep as a test.** A model that renders the driver's full range needs no gain, so a fix that works moves the best gain toward 1.
+- **If a gain is still needed, it is set per model.** A tool calibrates it on the selection clip, for example the gain that brings the cross-driven spread to 1. It stays an inference setting, not baked into Stage 2's targets, so it remains adjustable. Expressiveness will rarely land at exactly 1, so such a tool is likely to be built.
+
 **What separates the two in use.** Stage 2 predicts z_lips from audio (`AudioToLipsPredictor`), with no blendshapes along the way. So in the audio-driven product only a z_lips gain applies. A blendshape gain applies only where a driving video supplies blendshapes. A z_lips gain about the mean also needs that mean: the clip's, as here, or a fixed one per character.
