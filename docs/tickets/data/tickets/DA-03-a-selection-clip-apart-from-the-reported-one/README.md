@@ -42,7 +42,11 @@ Oliver watched the cross-driven videos side by side (2026-12-09, EX-22's visual 
    - EX-22's kept checkpoints (six per seed, and the EMA of every 5th epoch) are scored on it first, then EX-18's arms as they finish. The score jobs run on the trainers: no EMA epochs come to the laptop.
 
 **The selection rule** (set by Oliver on 2026-12-09, before any pick: "the more metrics the better"; the rule is [EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)'s).
-- **The metrics.** The cross-driven readings against the driver's mouth: EX-01's (the opening's ratio, spread ratio and correlation, LMD) and EX-23's. Only the metrics that pass EX-21's criteria in EX-21 or EX-23 count.
+- **The metrics.** The cross-driven readings against the driver's mouth: EX-01's (the opening's ratio, spread ratio and correlation, LMD) and EX-23's.
+  - Only the metrics that pass EX-21's criteria count, on both `obama_bench_test` and this clip, with EX-21's and EX-23's amendments (Oliver, 2026-12-10).
+  - So EX-21's spread ratio counts: it passes here, and on the test clip under EX-21's amendment.
+  - FAN's closures do not: on the test clip their floor is larger than the whole movement. MediaPipe's closures pass on both.
+  - EX-23's blendshape spread does not count, and neither does EX-21's opening ratio, which fails its calibration on both clips.
 - **Four families:**
   - shape;
   - motion;
@@ -51,7 +55,7 @@ Oliver watched the cross-driven videos side by side (2026-12-09, EX-22's visual 
 - **Each metric ranks the checkpoints.**
   - A ratio ranks nearest 1 best, a correlation highest, a distance lowest, a leak reading lowest.
   - Two checkpoints within the metric's tie threshold are tied. The threshold is its floor plus the largest difference that separate scoring processes read on the same model: 1.3 times the floor or less for most metrics, and up to 1.65 times for MediaPipe's closures (EX-23's Between processes, 2026-12-09). Each checkpoint is scored in its own process, so a difference below that can come from the scoring alone.
-  - The floors and thresholds are the ones measured on `obama_bench_test` until they are re-measured on this clip.
+  - The floors and thresholds are this clip's own, from EX-23's matrix on it (the tie-threshold column of "The matrix on the selection clip"; Oliver, 2026-12-10).
 - **The pick.**
   - A family's score is its metrics' mean rank.
   - The pick is the checkpoint with the best mean of the four families' scores.

@@ -288,6 +288,14 @@ Each is quoted from the expectations above, with what the matrix showed and why.
 - Under the warp, move the teeth and cavity metrics and the lip ΔE from "stay flat" to "no expectation".
 - Under the lag, move the spreads to "no expectation", as EX-21 did for the freeze.
 
+**Accepted by Oliver (2026-12-10).** The verdicts above stand as run.
+
+Two of the effects could be removed by changing the metric. Either change would need the matrix again on both clips, so they wait to be batched with the next change to the metrics:
+- **A pooled blendshape spread.** Take the coefficients' summed variance over the driver's, instead of the mean of their ratios. That weights each coefficient by how much it moves on the driver, so the ones that barely move stop dominating, and the reading becomes an amplitude.
+- **Teeth and cavity read only on the frames where both mouths are open.** As written, a muted mouth shows less teeth and cavity for being muted, so the appearance family counts the opening that the shape family already counts. The lip colour already has a reading that does not depend on shape: the signed shift, `lip_shift_lab`.
+
+FAN's closures need no change: on the test clip there are too few sealed frames, and MediaPipe's closures pass on both clips. The lag's movements come from the perturbation's blend at the mask's edge, which the editor's own output has too.
+
 ### The saved videos
 
 `evaluation video --mode cross --shifted-driver` on `obama_bench_test` (698 frames), from `74c3589`. Each video is scored against the clip 349 frames later, the driver the score jobs used, and with the audio track the score jobs saved. One process per video. Scores (gitignored) are in `output/evaluation/ex23/videos/<name>.json`.
@@ -663,6 +671,10 @@ python -m flash_lips.scripts.evaluation validity-figures --out-dir output/evalua
 **For DA-03's pick.**
 - Take each tie from this clip's floor (the tie-threshold column). The test clip's floors would make ties too wide on the metrics whose floors are smaller here, and too narrow on MediaPipe's width spread.
 - Two verdicts depend on the clip: FAN's closures and EX-21's spread ratio pass here and fail on the test clip.
+- **Decided by Oliver (2026-12-10):** the pick counts only the metrics that pass on both clips, with the amendments.
+  - EX-21's spread ratio counts. Under the freeze it barely moves on either clip, and it passes on the test clip under EX-21's amendment.
+  - FAN's closures do not count.
+  - The ties use this clip's floors.
 
 ### Figures
 
