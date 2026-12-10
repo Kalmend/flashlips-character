@@ -143,3 +143,11 @@ EX-01's mouth-opening ratio for each gain, against the gain; visual artefacts at
   - Neither exceeds the driver's range cross-driven (spread 0.94 to 1.00).
 
   Whether B or C looks exaggerated next to the driver is Oliver's call on the second comparison.
+- **Oliver's reading of the second comparison (2026-12-10).**
+  - B and C look about equivalent.
+  - On several frames C matches the driver where B is smaller, so C looks slightly better. With one seed's videos that is within the margin.
+  - Neither path is discarded.
+
+  B's smaller frames agree with its readings. B keeps the ungained edit's average mouth, which is 0.90 to 0.95 of the driver's, and widens only the motion around it. C multiplies the coefficients themselves, rest pose included, so it also raises the average opening.
+
+**What separates the two in use.** Stage 2 predicts z_lips from audio (`AudioToLipsPredictor`), with no blendshapes along the way. So in the audio-driven product only a z_lips gain applies. A blendshape gain applies only where a driving video supplies blendshapes. A z_lips gain about the mean also needs that mean: the clip's, as here, or a fixed one per character.
