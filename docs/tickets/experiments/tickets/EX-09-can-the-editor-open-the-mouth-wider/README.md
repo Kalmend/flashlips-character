@@ -103,3 +103,43 @@ EX-01's mouth-opening ratio for each gain, against the gain; visual artefacts at
   - training that makes the editor rely on z_lips more: EX-19's cross samples, EX-08's z_lips and EX-11's sync loss.
 
   Stage 2 drives the editor with z_lips predicted from audio, whose spread may be smaller still. The same gain measured there belongs with Stage 2.
+
+### 2026-12-10: seed 42, and the visual check
+
+**Seed 42.** Its fixed-mask `*_best.pt` pair (`ex22-stage1-fixed`), the same sweep: job `ex09-gain-s42` on Trainer-2, from `315afff`, 13 min. The ground truth reads self Sync-C 8.36.
+
+| Gain | z_lips spread (× ungained) | Self Sync-C | Self spread | Cross Sync-C | Cross opening | Cross spread | Cross peaks | r | r with edited frame |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 1 | 8.14 | 0.978 | 6.48 | 0.941 | 0.784 | 0.875 | 0.891 | 0.161 |
+| mouth ×1.25 | 1.033 | 8.09 | 1.024 | 6.58 | 0.990 | 0.828 | 0.916 | 0.890 | 0.170 |
+| mouth ×1.5 | 1.058 | 7.99 | 1.059 | 6.61 | 1.025 | 0.854 | 0.925 | 0.889 | 0.174 |
+| mouth ×2 | 1.092 | 7.78 | 1.094 | 6.43 | 1.086 | 0.894 | 0.964 | 0.878 | 0.191 |
+| jawOpen ×1.25 | 1.010 | 8.13 | 1.008 | 6.53 | 0.975 | 0.815 | 0.901 | 0.891 | 0.161 |
+| jawOpen ×1.5 | 1.019 | 8.07 | 1.028 | 6.51 | 1.004 | 0.837 | 0.918 | 0.891 | 0.164 |
+| jawOpen ×2 | 1.032 | 7.95 | 1.061 | 6.48 | 1.048 | 0.869 | 0.954 | 0.887 | 0.164 |
+| z_lips ×1.25 | 1.25 | 8.22 | 1.038 | 6.76 | 0.947 | 0.860 | 0.893 | 0.900 | 0.157 |
+| z_lips ×1.5 | 1.5 | 8.27 | 1.077 | 6.97 | 0.949 | 0.904 | 0.926 | 0.905 | 0.146 |
+| z_lips ×2 | 2 | 8.27 | 1.130 | 7.22 | 0.951 | 0.960 | 0.949 | 0.908 | 0.127 |
+
+**Seed 42 agrees with seed 43 on every finding.**
+- **z_lips ×2.** The cross-driven spread rises from 0.78 to 0.96 of the driver's (seed 43: 0.79 to 1.00) and Sync-C from 6.48 to 7.22 (6.60 to 7.18). The mean opening stays (0.94 to 0.95). r with the driver rises and r with the edited frame falls.
+- **The blendshape gains.**
+  - They raise the mean opening past the driver's: 1.09 at mouth ×2.
+  - They leave Sync-C no better (6.43), and they follow the edited frame more (0.191).
+- **Self-driven.** z_lips ×2 overshoots the clip's own range (spread 1.13, seed 43: 1.14), while self Sync-C stays at the ground truth's level (8.27 against 8.36).
+
+**The visual check.**
+- **The first comparison** put the four seed-43 videos in a 2×2 grid: `output/ec2/trainer-1/ex09-grid/output/ex09_gain_s43_2x2.mp4`.
+- **Oliver's first reading:** B (z_lips ×2) moves more than A (ungained), C (mouth ×2) moves most, and D (z_lips ×2, self-driven) looks out of sync.
+- **That grid has a flaw.** It carries the cross-driven panels' audio, which is the clip 349 frames later, so D played against another moment's speech. D's own Sync-C is 8.10 (seed 43).
+- **The second comparison** shows each output beside the mouth it follows, with that driver's audio. It was built on the laptop by a script in the session scratchpad, which checks every panel against the clip on the top of the crop:
+  - `ex09_gain_s43_cross_with_driver.mp4`: the driver, A, B and C;
+  - `ex09_gain_s43_self_with_original.mp4`: the clip's own frame and D.
+
+  Both are in the same folder.
+- **The readings to compare with.**
+  - C's mean opening is above the driver's (1.07 and 1.09 over the two seeds), so it looks the most open.
+  - B keeps the driver's mean opening, about 0.90 to 0.95 of it, and widens only the motion.
+  - Neither exceeds the driver's range cross-driven (spread 0.94 to 1.00).
+
+  Whether B or C looks exaggerated next to the driver is Oliver's call on the second comparison.
