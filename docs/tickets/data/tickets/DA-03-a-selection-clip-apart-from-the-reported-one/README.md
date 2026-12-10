@@ -140,7 +140,7 @@ Checked on both hosts:
 - The video's MD5 is `8623e50c8ff748d91382f9f3867bb97f` on both.
 - On Trainer-1, `load_clip` (CPU, the job's code snapshot) loads `characters/obama_bench_select` from its recorded path, and `evaluation/obama_bench_select` with the video given: 1,485 frames each, with blendshapes, and the same audio.
 
-The laptop keeps no copy of the video. To score there, fetch it again (`ec2 fetch trainer-1 da03-cut --checkpoints none`), to the path the evaluation copy records.
+The laptop keeps no copy of the video. The cut job's own copy, in `runs/da03-cut/output/` on Trainer-1, was deleted on 2026-12-10 (approved by Oliver), so `ec2 fetch trainer-1 da03-cut` no longer brings it. The video stays at `{data}/obama/benchmark/25fps/Obama_select.mp4` on both hosts (MD5 checked the same day). To score on the laptop, copy it from there to the path the laptop's evaluation copy records, `output\ec2\trainer-1\da03-cut\output\Obama_select.mp4`.
 
 ### The checks against obama_bench_test
 
