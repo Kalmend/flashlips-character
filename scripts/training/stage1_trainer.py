@@ -74,7 +74,12 @@ from ..models import (
 )
 from ..models.config import VISUAL_EDITOR_CONFIG
 from .losses import VisualEditorLoss
-from .training_strategy import CROSS_REFERENCE_VISIBLE, TrainingStrategy, create_strategy
+from .training_strategy import (
+    CROSS_REFERENCE_VISIBLE,
+    CROSS_TARGETS_APPEARANCE,
+    TrainingStrategy,
+    create_strategy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +151,13 @@ class Stage1Trainer:
             strategy create_strategy builds from a name, which refuses an unknown one and a
             blanked one without cross batches. Another value with a TrainingStrategy given
             built raises ValueError
+        cross_targets: The loss targets of the cross-reconstruction batches, one of
+            training_strategy.CROSS_TARGETS (default CROSS_TARGETS_APPEARANCE), for the
+            strategy create_strategy builds from a name, which refuses unknown ones and shape
+            ones where they do not apply. Another value with a TrainingStrategy given built
+            raises ValueError. A strategy whose needs_shape_judge is set (shape targets) gets
+            the EMA lips encoder as its shape judge, in training and in both validations:
+            it needs use_ema, and every rank keeps the EMA lips encoder for it
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -184,6 +196,7 @@ class Stage1Trainer:
         keep_ema_every_n_epochs: int = 0,
         cross_fraction: Optional[float] = None,
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
+        cross_targets: str = CROSS_TARGETS_APPEARANCE,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
@@ -227,15 +240,24 @@ class Stage1Trainer:
                 corrupt_probability=corrupt_probability,
                 cross_fraction=cross_fraction,
                 cross_reference=cross_reference,
+                cross_targets=cross_targets,
             )
-        elif cross_fraction is not None or cross_reference != CROSS_REFERENCE_VISIBLE:
+        elif (cross_fraction is not None or cross_reference != CROSS_REFERENCE_VISIBLE
+              or cross_targets != CROSS_TARGETS_APPEARANCE):
             raise ValueError(
-                "cross_fraction and cross_reference set the strategy create_strategy builds "
-                f"from a name; the strategy given is already built ({training_strategy.get_description()})"
+                "cross_fraction, cross_reference and cross_targets set the strategy "
+                "create_strategy builds from a name; the strategy given is already built "
+                f"({training_strategy.get_description()})"
             )
         else:
             self.strategy = training_strategy
-        
+        self.needs_shape_judge = self.strategy.needs_shape_judge
+        if self.needs_shape_judge and not use_ema:
+            raise ValueError(
+                "The cross-reconstruction batches' shape targets (training.cross_targets=shape) "
+                "read the mouth with the EMA lips encoder: they need performance.ema."
+            )
+
         # Advanced training features
         self.gradient_accumulation_steps = gradient_accumulation_steps
         self.use_ema = use_ema
@@ -296,6 +318,11 @@ class Stage1Trainer:
         if self.use_ema:
             self.ema_lips_encoder = self._create_ema_model(lips_encoder)
             self.ema_visual_editor = self._create_ema_model(visual_editor)
+        elif self.needs_shape_judge:
+            # The other ranks keep the EMA lips encoder alone, as their shape judge. Their
+            # weights follow rank 0's; their BatchNorm statistics are each rank's own, which
+            # DDP sets to rank 0's at every forward before the rank's batch updates them.
+            self.ema_lips_encoder = self._create_ema_model(lips_encoder)
         
         # TensorBoard logging (rank 0)
         if log_dir is None:
@@ -366,10 +393,13 @@ class Stage1Trainer:
         statistics and num_batches_tracked) are copied: they are statistics of the data,
         not weights, and the EMA model is evaluated on the same data.
 
+        The ranks other than 0 keep and update the EMA lips encoder alone when it is the
+        shape judge (needs_shape_judge).
+
         Raises:
             KeyError: a parameter or buffer of a live model has no counterpart in its EMA model.
         """
-        if not self.use_ema:
+        if not self.use_ema and not self.needs_shape_judge:
             return
 
         def ema_counterpart(ema_tensors: Dict[str, torch.Tensor], name: str, kind: str) -> torch.Tensor:
@@ -397,8 +427,14 @@ class Stage1Trainer:
 
         with torch.no_grad():
             update(self.ema_lips_encoder, self.lips_encoder)
-            update(self.ema_visual_editor, self.visual_editor)
-    
+            if self.use_ema:
+                update(self.ema_visual_editor, self.visual_editor)
+
+    def _shape_judge(self) -> Dict[str, nn.Module]:
+        """The strategy's shape_judge argument when it needs_shape_judge, the EMA lips
+        encoder; else no argument."""
+        return {'shape_judge': self.ema_lips_encoder} if self.needs_shape_judge else {}
+
     def restore_schedule(self, extra_state: Dict) -> None:
         """Continue the learning-rate schedule of the run a checkpoint comes from: its
         warmup base rates and its cosine scheduler's state (save_checkpoint stores both).
@@ -491,9 +527,10 @@ class Stage1Trainer:
         
         Args:
             dataloader: Training dataloader
-        
+
         Returns:
-            Dictionary of average losses
+            Dictionary of average losses: each key over the micro-batches whose losses have
+            it (a mixed strategy's 'self_*' and 'cross_*' keys over the batches of their kind)
         """
         self.step_lips_encoder.train()
         self.step_visual_editor.train()
@@ -502,7 +539,7 @@ class Stage1Trainer:
         self._apply_warmup_lr(self.current_epoch)
         current_lr = self.optimizer.param_groups[0]['lr']
         
-        total_losses = {}
+        total_losses, loss_counts = {}, {}
         n_batches = 0
         accumulation_count = 0
         
@@ -559,6 +596,7 @@ class Stage1Trainer:
                         criterion=self.criterion,
                         device=self.device,
                         **inputs,
+                        **self._shape_judge(),
                     )
 
                     # Scale loss for gradient accumulation
@@ -603,6 +641,7 @@ class Stage1Trainer:
                 step = pending_first_step + offset
                 for key, value in step_losses.items():
                     total_losses[key] = total_losses.get(key, 0.0) + value
+                    loss_counts[key] = loss_counts.get(key, 0) + 1
                 if self.is_main:
                     for key, value in step_losses.items():
                         self.writer.add_scalar(f'train/{key}', value, step)
@@ -631,10 +670,10 @@ class Stage1Trainer:
             logger.warning("No batches processed in epoch!")
             return {key: 0.0 for key in ['total', 'l1_latent', 'l1_pixel_masked', 'vgg', 'vggface']}
         
-        avg_losses = {k: v / n_batches for k, v in total_losses.items()}
-        
+        avg_losses = {k: v / loss_counts[k] for k, v in total_losses.items()}
+
         return avg_losses
-    
+
     def _evaluate(
         self,
         dataloader: DataLoader,
@@ -645,7 +684,8 @@ class Stage1Trainer:
         """Average validation losses of the given models, logged to TensorBoard under `tag`.
 
         Each batch is measured with the strategy's validation losses, which are the same
-        measurement in every epoch, so epochs can be compared.
+        measurement in every epoch, so epochs can be compared. A strategy that needs a
+        shape judge gets the EMA lips encoder, whichever models are validated.
         """
         lips_encoder.eval()
         visual_editor.eval()
@@ -671,6 +711,7 @@ class Stage1Trainer:
                     criterion=self.criterion,
                     device=self.device,
                     **self._batch_to_device(batch),
+                    **self._shape_judge(),
                 )
 
                 # Accumulate losses
@@ -1069,9 +1110,11 @@ class Stage1Trainer:
         keep_ema_every_n_epochs: int = 0,
         cross_fraction: Optional[float] = None,
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
+        cross_targets: str = CROSS_TARGETS_APPEARANCE,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training). The editor
-        keeps the input mask its checkpoint records."""
+        keeps the input mask its checkpoint records. The EMA models start from the live
+        models' weights (the EMA checkpoints are not read), and so does the shape judge."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
         lips_encoder_ckpt = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
 
@@ -1115,6 +1158,7 @@ class Stage1Trainer:
             keep_ema_every_n_epochs=keep_ema_every_n_epochs,
             cross_fraction=cross_fraction,
             cross_reference=cross_reference,
+            cross_targets=cross_targets,
         )
 
         # Restore training state

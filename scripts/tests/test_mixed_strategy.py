@@ -1,7 +1,7 @@
 """
 The mixed strategy (training_strategy.MixedStrategy) in a Stage 1 run: its config keys
-training.cross_fraction and training.cross_reference through train_stage1.build_trainer, and
-its steps on the dataset's batches with either editor mask.
+training.cross_fraction, training.cross_reference and training.cross_targets through
+train_stage1.build_trainer, and its steps on the dataset's batches with either editor mask.
 
 Covers:
 - the base config keeps self_recon, no cross fraction and the visible cross reference; a
@@ -19,6 +19,12 @@ Covers:
   the frames masked with the same editor mask (no VAE encode); with the blanked cross
   reference, a cross batch's reference is its input and the reference's latent the stored
   latent of that input, and its loss targets are unchanged
+- the base config keeps the appearance cross targets; the variant 2 arm's command line sets
+  shape; build_trainer gives them to fresh and resumed runs, and refuses shape with
+  self_recon, mixed at 0 or 1, the visible reference or without the EMA, and unknown ones
+- with either editor mask, a default mixed step gives the incumbent criterion's losses on
+  the same output, and again under its kind's prefix; a shape cross step reads A's landmark
+  crop in the hole of B's editor mask
 """
 
 from types import SimpleNamespace
@@ -48,6 +54,8 @@ from flash_lips.scripts.training.training_strategy import (
     ALTERNATING_CROSS_FRACTION,
     CROSS_REFERENCE_BLANKED,
     CROSS_REFERENCE_VISIBLE,
+    CROSS_TARGETS_APPEARANCE,
+    CROSS_TARGETS_SHAPE,
     MixedStrategy,
     SelfReconStrategy,
     create_strategy,
@@ -85,6 +93,25 @@ class TestConfig:
 
     def test_the_base_config_keeps_the_visible_cross_reference(self):
         assert load_config().training.cross_reference == CROSS_REFERENCE_VISIBLE
+
+    def test_the_base_config_keeps_the_appearance_cross_targets(self):
+        assert load_config().training.cross_targets == CROSS_TARGETS_APPEARANCE
+
+    def test_a_command_line_sets_the_shape_cross_targets(self):
+        """The arm of EX-19's variant 2."""
+        cfg = parse_args_and_load([
+            "--config", "l40s", "run.character=x", "training.strategy=mixed", "training.cross_fraction=0.5",
+            f"training.cross_reference={CROSS_REFERENCE_BLANKED}", f"training.cross_targets={CROSS_TARGETS_SHAPE}",
+            "training.editor_mask=fixed",
+        ])
+        assert f"cross_targets: {CROSS_TARGETS_SHAPE}" in dump_config(cfg)
+        assert cfg.performance.ema
+        strategy = create_strategy(
+            cfg.training.strategy, cross_fraction=cfg.training.cross_fraction,
+            cross_reference=cfg.training.cross_reference, cross_targets=cfg.training.cross_targets,
+        )
+        assert strategy.cross_fraction == 0.5 and strategy.needs_shape_judge
+        assert strategy.cross_strategy.targets == CROSS_TARGETS_SHAPE
 
     @pytest.mark.parametrize("value,expected", [("1", 1.0), ("0.5", 0.5)])
     def test_a_command_line_sets_the_blanked_cross_reference(self, value, expected):
@@ -203,6 +230,37 @@ class TestBuildTrainer:
         with pytest.raises(ValueError, match="cross_reference"):
             _build(_cfg(*overrides), tmp_path)
 
+    SHAPE = [f"training.cross_reference={CROSS_REFERENCE_BLANKED}", f"training.cross_targets={CROSS_TARGETS_SHAPE}"]
+
+    def test_a_fresh_run_gets_the_cross_targets(self, tmp_path, small_models):
+        trainer, _ = _build(_cfg("training.strategy=mixed", "training.cross_fraction=0.5", *self.SHAPE), tmp_path)
+        assert trainer.strategy.cross_strategy.targets == CROSS_TARGETS_SHAPE and trainer.needs_shape_judge
+        default, _ = _build(_cfg("training.strategy=alternating"), tmp_path / "default")
+        assert default.strategy.cross_strategy.targets == CROSS_TARGETS_APPEARANCE and not default.needs_shape_judge
+
+    @pytest.mark.parametrize("explicit", [False, True])
+    def test_a_resumed_run_gets_the_cross_targets(self, tmp_path, small_models, explicit):
+        overrides = ["training.strategy=mixed", "training.cross_fraction=0.5", *self.SHAPE]
+        trainer, _ = _build(_cfg(*overrides), tmp_path)
+        trainer.save_checkpoint(0, None)
+        resume = [f"run.resume={(tmp_path / 'visual_editor_latest_epoch000.pt').as_posix()}"] if explicit else []
+        resumed, start_epoch = _build(_cfg(*overrides, *resume), tmp_path)
+        assert start_epoch == 1
+        assert resumed.strategy.cross_strategy.targets == CROSS_TARGETS_SHAPE
+
+    @pytest.mark.parametrize("overrides,match", [
+        (["training.strategy=self_recon", f"training.cross_targets={CROSS_TARGETS_SHAPE}"], "cross_targets"),
+        (["training.strategy=mixed", "training.cross_fraction=0", *SHAPE], "cross_targets"),
+        (["training.strategy=mixed", "training.cross_fraction=1", *SHAPE], "cross_targets"),
+        (["training.strategy=alternating", f"training.cross_targets={CROSS_TARGETS_SHAPE}"], "cross_targets"),
+        (["training.strategy=mixed", "training.cross_fraction=0.5", f"training.cross_reference={CROSS_REFERENCE_BLANKED}",
+          "training.cross_targets=pixels"], "cross_targets"),
+        (["training.strategy=mixed", "training.cross_fraction=0.5", *SHAPE, "performance.ema=false"], "performance.ema"),
+    ])
+    def test_shape_targets_where_they_cannot_apply_are_refused(self, tmp_path, small_models, overrides, match):
+        with pytest.raises(ValueError, match=match):
+            _build(_cfg(*overrides), tmp_path)
+
 
 # --------------------------------------------------------------------------- editor masks
 
@@ -307,3 +365,58 @@ def test_a_blanked_cross_step_takes_its_input_as_the_reference(tmp_path, mirror_
     assert targets["mouth_source"] is inputs["gt_frame"]
     assert targets["z_mouth_source"] is inputs["z_gt"]
     assert targets["mouth_mask"] is inputs["ref_editor_mask"]
+
+
+@pytest.mark.parametrize("kind", EDITOR_MASK_KINDS)
+def test_a_default_step_gives_the_incumbent_losses(tmp_path, mirror_blind_vae, kind):
+    """With the default targets, a mixed step's losses are those of the incumbent's
+    criterion calls on the same output: compute_cross_recon_losses with A in the hole and B
+    elsewhere on a cross batch, the criterion on the target on a self batch; and each again
+    under its kind's prefix."""
+    inputs, _ = _batch(tmp_path, kind)
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+    strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, sigma_max=0.0)
+    strategy.self_strategy.color_jitter = strategy.cross_strategy.color_jitter = None
+    for batch_idx, kind_name in ((0, "self"), (1, "cross")):
+        losses = strategy.compute_losses(batch_idx=batch_idx, epoch=0, lips_encoder=MagicMock(return_value=torch.zeros(4, 4)),
+                                         visual_editor=_StandInEditor(), criterion=criterion, device=CPU, **inputs)
+        if kind_name == "cross":
+            masked = inputs["ref_frame"] * (1.0 - inputs["ref_editor_mask"])
+            expected = criterion.compute_cross_recon_losses(
+                pred=masked, z_pred=inputs["z_cross_input"], mouth_source=inputs["gt_frame"],
+                z_mouth_source=inputs["z_gt"], identity_source=inputs["ref_frame"], z_identity_source=inputs["z_ref"],
+                mouth_mask=inputs["ref_editor_mask"], lips_mask=inputs["lips_mask"],
+            )
+        else:
+            expected = criterion(inputs["gt_frame_masked"], inputs["gt_frame"], inputs["z_gt_masked"], inputs["z_gt"],
+                                 inputs["gt_editor_mask"], inputs["lips_mask"])
+        assert set(losses) == set(expected) | {f"{kind_name}_{key}" for key in expected}
+        for key, value in expected.items():
+            assert torch.equal(losses[key], value) and torch.equal(losses[f"{kind_name}_{key}"], value), key
+
+
+@pytest.mark.parametrize("kind", EDITOR_MASK_KINDS)
+def test_a_shape_cross_step_reads_a_in_the_hole_of_b(tmp_path, mirror_blind_vae, kind):
+    """With the shape targets, a cross step on the dataset's batch: the shape losses get the
+    reference's editor mask as the hole, the target's landmark mask as the judge's crop and
+    the judge passed; the shape term is read, and the in-hole appearance terms are 0."""
+    from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+
+    inputs, _ = _batch(tmp_path, kind)
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+    criterion.compute_cross_shape_losses = MagicMock(wraps=criterion.compute_cross_shape_losses)
+    torch.manual_seed(0)
+    judge = FlashLipsEncoder().eval().requires_grad_(False)
+    strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, cross_reference=CROSS_REFERENCE_BLANKED,
+                             cross_targets=CROSS_TARGETS_SHAPE)
+    strategy.cross_strategy.color_jitter = None
+    assert strategy.is_cross_batch(1, 0)
+    losses = strategy.compute_losses(batch_idx=1, epoch=0, lips_encoder=MagicMock(return_value=torch.zeros(4, 4)),
+                                     visual_editor=_StandInEditor(), criterion=criterion, device=CPU,
+                                     shape_judge=judge, **inputs)
+    call = criterion.compute_cross_shape_losses.call_args.kwargs
+    assert call["mouth_mask"] is inputs["ref_editor_mask"]
+    assert call["mouth_source_mask"] is inputs["gt_mask"]
+    assert call["judge"] is judge
+    assert losses["cross_lips_shape"] > 0 and torch.isfinite(losses["total"])
+    assert losses["l1_pixel_masked"] == 0 and losses["l1_pixel_lips"] == 0 and losses["l1_latent_masked"] == 0

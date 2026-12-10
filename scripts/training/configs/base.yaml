@@ -47,6 +47,19 @@ training:
   # cross batch (docs/tickets/experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth,
   # variant 1).
   cross_reference: visible
+  # The loss targets of those cross-reconstruction batches, in training and validation;
+  # z_lips comes from frame A, and the editor fills the hole of B:
+  #   appearance  the hole against A's pixels and latent (latent, pixel and lips L1); VGG and
+  #               VGGFace on the whole image against B
+  #   shape       no appearance target in the hole: its mouth is judged by shape alone, a
+  #               frozen lips encoder (the EMA one, so it needs performance.ema) reading the
+  #               output's mouth and A's (models/config.py LOSS_WEIGHT_LIPS_SHAPE); VGG and
+  #               VGGFace on the output with B's pixels in the hole, against B. The self batches
+  #               teach the hole's appearance.
+  # In both, the latent L1 outside the hole is against B. shape is refused with self_recon,
+  # with mixed at cross_fraction 0 or 1, and with cross_reference visible
+  # (docs/tickets/experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth, variant 2).
+  cross_targets: appearance
 
   # LR schedule: warmup then cosine decay
   lr_schedule_pct: 0.05  # fraction of total epochs used for warmup

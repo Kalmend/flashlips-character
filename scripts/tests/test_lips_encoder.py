@@ -203,6 +203,23 @@ class TestForwardPass:
             z_lips_forward = encoder(bs, fc, mask)
         torch.testing.assert_close(z_lips_forward, z_lips_manual)
 
+    def test_mouth_features_are_z_add(self, encoder):
+        """mouth_features is the mouth-crop branch alone: z_add of branches, and z_lips
+        less the blendshape term; it is differentiable in the image, and needs its mask."""
+        encoder.eval()
+        bs, mask = torch.rand(2, BS), _mask(2)
+        fc = torch.rand(2, 3, 256, 256, requires_grad=True)
+        features = encoder.mouth_features(fc, mask)
+        with torch.no_grad():
+            z_main, z_add = encoder.branches(bs, fc, mask)
+            z_lips = encoder(bs, fc, mask)
+        assert torch.equal(features.detach(), z_add)
+        torch.testing.assert_close(features.detach(), z_lips - z_main)
+        features.abs().sum().backward()
+        assert fc.grad is not None and fc.grad.abs().sum() > 0
+        with pytest.raises(ValueError, match="mouth_mask is required"):
+            encoder.mouth_features(fc, None)
+
 
 # =============================================================================
 # Unit Tests: Model Initialization

@@ -18,12 +18,20 @@ Covers:
   losses whatever its cross fraction; a cross fraction cannot be set on a built strategy
 - the trainer builds the mixed strategy with its cross reference, whose blanked form changes
   the cross half of validation alone; a cross reference cannot be set on a built strategy
+- a mixed training batch is logged under its kind too (train/self_*, train/cross_*), and
+  the epoch averages each key over the batches that have it
+- the trainer builds the mixed strategy with its cross targets; shape targets get the EMA
+  lips encoder as their judge in training and in both validations (other strategies get
+  none), need the EMA, and cannot be set on a built strategy; on the synthetic character
+  they change the cross half of validation alone, and an epoch never trains the judge
 - every DataLoader worker (and rank) draws its own references and flips, reproducibly
 - a run stopped and resumed follows the learning-rate schedule of an uninterrupted run
 - two gloo ranks with batch b train to the parameters (and EMA, and logged losses) of one
   process with batch 2b at the same gradient accumulation; every rank reads the global loss
-- only rank 0 keeps EMA weights, a TensorBoard writer, validates and saves; the saved
+- only rank 0 keeps the EMA models, a TensorBoard writer, validates and saves; the saved
   modules are the plain modules, not their DDP wrappers; the sampler gets each epoch
+- with a shape judge, every rank keeps the EMA lips encoder (identical across the ranks,
+  frozen) and judges with it; rank 0 alone keeps the EMA editor
 
 The models are tiny stand-ins for the lips encoder and the visual editor (same call
 signatures), so the trainer's loop runs in a fraction of a second on the CPU.
@@ -53,6 +61,9 @@ from flash_lips.scripts.training.training_strategy import (
     CROSS_REFERENCE_BLANKED,
     CROSS_REFERENCE_VISIBLE,
     CROSS_REFERENCES,
+    CROSS_TARGETS,
+    CROSS_TARGETS_APPEARANCE,
+    CROSS_TARGETS_SHAPE,
     MixedStrategy,
     TrainingStrategy,
 )
@@ -454,6 +465,121 @@ class TestMixedValidation:
                 use_amp=False, use_ema=False, total_epochs=1, cross_reference=CROSS_REFERENCE_BLANKED,
             )
 
+    def test_cross_targets_need_a_strategy_name(self, tmp_path):
+        encoder, editor = _TinyLipsEncoder(), _TinyEditor()
+        with pytest.raises(ValueError, match="cross_targets"):
+            Stage1Trainer(
+                encoder, editor, criterion=nn.Identity(),
+                optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters())),
+                device=torch.device("cpu"), output_dir=tmp_path, training_strategy=_TinyStrategy(),
+                use_amp=False, use_ema=True, total_epochs=1, cross_targets=CROSS_TARGETS_SHAPE,
+            )
+
+
+class _Scaled(TrainingStrategy):
+    """A stand-in half of the mixed strategy: _TinyStrategy's losses times a factor."""
+
+    def __init__(self, factor):
+        self.factor = factor
+
+    def compute_losses(self, **kwargs):
+        return {key: value * self.factor for key, value in _TinyStrategy().compute_losses(**kwargs).items()}
+
+    def get_description(self):
+        return "scaled"
+
+
+def test_a_mixed_training_batch_is_logged_by_its_kind(tmp_path):
+    """train/self_* and train/cross_* at the steps of their kind, train/* at every step; the
+    epoch's averages of each over the batches that have it."""
+    trainer = _trainer(tmp_path, accumulation=1)
+    strategy = MixedStrategy(ALTERNATING_CROSS_FRACTION, sigma_max=0.0, corrupt_probability=0.0)
+    strategy.self_strategy, strategy.cross_strategy = _Scaled(1.0), _Scaled(3.0)
+    trainer.strategy = strategy
+    averages = trainer.train_epoch(DataLoader(_Frames(8), batch_size=2))
+    scalars = trainer.writer.scalars
+    assert sorted(scalars["train/total"]) == [0, 1, 2, 3]
+    assert sorted(scalars["train/self_total"]) == [0, 2] and sorted(scalars["train/cross_total"]) == [1, 3]
+    for kind in ("self", "cross"):
+        steps = scalars[f"train/{kind}_total"]
+        assert all(scalars["train/total"][step] == value for step, value in steps.items())
+        assert averages[f"{kind}_total"] == pytest.approx(sum(steps.values()) / 2)
+        assert averages[f"{kind}_l2"] == pytest.approx(sum(scalars[f"train/{kind}_l2"].values()) / 2)
+    assert averages["total"] == pytest.approx(sum(scalars["train/total"].values()) / 4)
+
+
+# ---------------------------------------------------------------------------
+# The shape judge (cross targets "shape")
+# ---------------------------------------------------------------------------
+
+class _JudgedStrategy(_TinyStrategy):
+    """_TinyStrategy that needs a shape judge, and records each call's augment flag and judge."""
+
+    needs_shape_judge = True
+
+    def __init__(self):
+        self.judges = []
+
+    def compute_losses(self, **kwargs):
+        self.judges.append((kwargs.get("augment", True), kwargs.get("shape_judge")))
+        return super().compute_losses(**kwargs)
+
+
+def _tiny_trainer(tmp_path, strategy, use_ema=True, **kwargs):
+    encoder, editor = _TinyLipsEncoder(), _TinyEditor()
+    trainer = Stage1Trainer(
+        encoder, editor, criterion=nn.Identity(),
+        optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters())),
+        device=torch.device("cpu"), output_dir=tmp_path, training_strategy=strategy,
+        use_amp=False, use_ema=use_ema, total_epochs=1, **kwargs,
+    )
+    trainer.writer.close()
+    trainer.writer = _Recorder()
+    return trainer
+
+
+class TestShapeJudge:
+
+    def test_the_ema_lips_encoder_judges_training_and_both_validations(self, tmp_path):
+        strategy = _JudgedStrategy()
+        trainer = _tiny_trainer(tmp_path, strategy)
+        loader = DataLoader(_Frames(4), batch_size=2)
+        trainer.train_epoch(loader)
+        trainer.validate(loader)
+        trainer.validate_ema(loader)
+        assert [augment for augment, _ in strategy.judges] == [True] * 2 + [False] * 4
+        assert all(judge is trainer.ema_lips_encoder for _, judge in strategy.judges)
+
+    def test_a_strategy_without_shape_targets_gets_no_judge(self, tmp_path):
+        seen = []
+
+        class Recording(_TinyStrategy):
+            def compute_losses(self, **kwargs):
+                seen.append("shape_judge" in kwargs)
+                return super().compute_losses(**kwargs)
+
+        trainer = _tiny_trainer(tmp_path, Recording())
+        loader = DataLoader(_Frames(4), batch_size=2)
+        trainer.train_epoch(loader)
+        trainer.validate(loader)
+        assert seen == [False] * 4
+
+    def test_the_shape_targets_need_the_ema(self, tmp_path):
+        with pytest.raises(ValueError, match="performance.ema"):
+            _tiny_trainer(tmp_path / "built", _JudgedStrategy(), use_ema=False)
+        with pytest.raises(ValueError, match="performance.ema"):
+            _tiny_trainer(tmp_path / "named", "mixed", use_ema=False, cross_fraction=0.5,
+                          cross_reference=CROSS_REFERENCE_BLANKED, cross_targets=CROSS_TARGETS_SHAPE)
+
+    def test_a_strategy_name_with_shape_targets(self, tmp_path):
+        trainer = _tiny_trainer(tmp_path, "mixed", cross_fraction=0.5, cross_reference=CROSS_REFERENCE_BLANKED,
+                                cross_targets=CROSS_TARGETS_SHAPE)
+        assert trainer.strategy.cross_strategy.targets == CROSS_TARGETS_SHAPE
+        assert trainer.needs_shape_judge
+        default = _tiny_trainer(tmp_path / "default", "mixed", cross_fraction=0.5)
+        assert default.strategy.cross_strategy.targets == CROSS_TARGETS_APPEARANCE
+        assert not default.needs_shape_judge
+
 
 # ---------------------------------------------------------------------------
 # Stored latents and the flip (dataset)
@@ -766,6 +892,66 @@ class TestFixedValidation:
         assert blanked["cross_total"] != visible["cross_total"]
 
 
+class TestShapeTargetsOnTheSyntheticCharacter:
+    """The mixed strategy with the blanked reference and either cross targets, a real lips
+    encoder (so its EMA copy can judge) and the real loss without its pretrained networks."""
+
+    def _trainer(self, tmp_path, cross_targets):
+        from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+        from flash_lips.scripts.training.losses import VisualEditorLoss
+
+        torch.manual_seed(0)
+        lips_encoder, editor = FlashLipsEncoder(), _EditorStandIn()
+        trainer = Stage1Trainer(
+            lips_encoder, editor, criterion=VisualEditorLoss(use_vgg=False, use_vggface=False),
+            optimizer=torch.optim.AdamW(list(lips_encoder.parameters()) + list(editor.parameters()), lr=1e-3),
+            device=torch.device("cpu"), output_dir=tmp_path / cross_targets, use_amp=False, use_ema=True,
+            total_epochs=1, training_strategy="mixed", cross_fraction=ALTERNATING_CROSS_FRACTION,
+            cross_reference=CROSS_REFERENCE_BLANKED, cross_targets=cross_targets,
+        )
+        trainer.writer.close()
+        trainer.writer = _Recorder()
+        return trainer
+
+    def test_shape_changes_only_the_cross_half_of_validation(self, tmp_path):
+        """The self half is the same; the cross half drops the in-hole terms, keeps the latent
+        term outside the hole, and adds the shape term."""
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        loader = DataLoader(VisualEditorDataset("synth", _synthetic(tmp_path), split="val"), batch_size=2)
+        results = {targets: self._trainer(tmp_path, targets).validate(loader) for targets in CROSS_TARGETS}
+        appearance, shape = results[CROSS_TARGETS_APPEARANCE], results[CROSS_TARGETS_SHAPE]
+        assert {k: v for k, v in shape.items() if k.startswith("self_")} == \
+            {k: v for k, v in appearance.items() if k.startswith("self_")}
+        assert shape["cross_total"] != appearance["cross_total"]
+        assert shape["cross_l1_latent"] == appearance["cross_l1_latent"]
+        for key in ("cross_l1_latent_masked", "cross_l1_pixel_masked"):
+            assert shape[key] == 0 and appearance[key] > 0
+        assert shape["cross_lips_shape"] > 0 and "cross_lips_shape" not in appearance
+        assert "lips_shape" not in shape  # the 1:1 mean covers the keys both halves have
+
+    def test_a_shape_epoch_never_trains_its_judge(self, tmp_path):
+        """The EMA lips encoder judges the cross batches: it gets no gradient and stays in eval
+        mode, and moves only as the EMA of the live encoder. The shape term is logged at the
+        cross batches' steps."""
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        loader = DataLoader(VisualEditorDataset("synth", _synthetic(tmp_path), split="train"), batch_size=2)
+        trainer = self._trainer(tmp_path, CROSS_TARGETS_SHAPE)
+        judge = trainer.ema_lips_encoder
+        initial = {k: v.clone() for k, v in judge.state_dict().items()}
+        averages = trainer.train_epoch(loader)
+        assert not judge.training
+        assert all(param.grad is None and not param.requires_grad for param in judge.parameters())
+        assert any(not torch.equal(initial[k], v) for k, v in judge.state_dict().items())
+        scalars = trainer.writer.scalars
+        cross_steps = sorted(scalars["train/cross_lips_shape"])
+        assert cross_steps and cross_steps == sorted(scalars["train/cross_total"])
+        assert set(cross_steps).isdisjoint(scalars["train/self_total"])
+        assert "train/self_lips_shape" not in scalars
+        assert averages["cross_lips_shape"] > 0
+
+
 class TestWorkerDraws:
     """A DataLoader worker holds its own copy of the dataset and a torch seed: the loader's
     base seed plus the worker id, the base seed drawn from torch's generator for every
@@ -1036,3 +1222,64 @@ class TestDistributed:
     def test_sampler_gets_each_epoch(self, ddp_and_single):
         ranks, _ = ddp_and_single
         assert [r["sampler_epoch"] for r in ranks] == [EPOCHS - 1] * WORLD
+
+
+def _ddp_judged_rank(rank, init_file, out_dir):
+    """One gloo rank of an epoch whose strategy needs a shape judge. Saves the judge each
+    training call got, against the rank's EMA lips encoder, and the rank's EMA models."""
+    dist.init_process_group("gloo", init_method=f"file:///{init_file}", rank=rank, world_size=WORLD,
+                            timeout=timedelta(seconds=120))
+    try:
+        dataset = _Frames(SAMPLES)
+        sampler = DistributedSampler(dataset, num_replicas=WORLD, rank=rank, shuffle=False)
+        torch.manual_seed(0)
+        encoder, editor = _TinyLipsEncoder(), _TinyEditor()
+        strategy = _JudgedStrategy()
+        trainer = Stage1Trainer(
+            encoder, editor, criterion=nn.Identity(),
+            optimizer=torch.optim.AdamW(list(encoder.parameters()) + list(editor.parameters()), lr=1e-2),
+            device=torch.device("cpu"), output_dir=out_dir / f"judged{rank}", training_strategy=strategy,
+            use_amp=False, use_ema=True, total_epochs=1,
+        )
+        if trainer.writer is not None:
+            trainer.writer.close()
+            trainer.writer = _Recorder()
+        trainer.train_epoch(DataLoader(dataset, batch_size=RANK_BATCH, sampler=sampler))
+        judge = trainer.ema_lips_encoder
+        torch.save({
+            "judged_by_own_ema": [j is judge for _, j in strategy.judges],
+            "judge": {k: v.detach().clone() for k, v in judge.state_dict().items()},
+            "judge_frozen": not judge.training and not any(p.requires_grad for p in judge.parameters()),
+            "live": {k: v.detach().clone() for k, v in trainer.lips_encoder.state_dict().items()},
+            "ema_editor": hasattr(trainer, "ema_visual_editor"),
+        }, out_dir / f"judged{rank}.pt")
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.fixture(scope="module")
+def ddp_judged(tmp_path_factory):
+    """Two gloo ranks of one epoch with a strategy that needs a shape judge."""
+    out_dir = tmp_path_factory.mktemp("ddp_judged")
+    error = _gloo_error((out_dir / "probe").as_posix())
+    if error is not None:
+        pytest.skip(f"gloo is unavailable in this torch build: {error}")
+    mp.spawn(_ddp_judged_rank, args=((out_dir / "pg_init").as_posix(), out_dir), nprocs=WORLD, join=True)
+    return [torch.load(out_dir / f"judged{r}.pt", weights_only=False) for r in range(WORLD)]
+
+
+class TestDistributedShapeJudge:
+
+    def test_every_rank_judges_with_its_own_frozen_ema_lips_encoder(self, ddp_judged):
+        for rank in ddp_judged:
+            assert rank["judged_by_own_ema"] == [True] * (SAMPLES // (WORLD * RANK_BATCH))
+            assert rank["judge_frozen"]
+
+    def test_the_judges_of_the_ranks_stay_identical(self, ddp_judged):
+        main, other = ddp_judged
+        for key, value in main["judge"].items():
+            assert torch.equal(other["judge"][key], value)
+            assert not torch.equal(main["live"][key], value)  # an average, not the live weights
+
+    def test_rank0_alone_keeps_the_ema_editor(self, ddp_judged):
+        assert [rank["ema_editor"] for rank in ddp_judged] == [True, False]

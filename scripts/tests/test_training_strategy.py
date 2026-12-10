@@ -12,6 +12,18 @@ Covers:
 - CrossReconStrategy's reference: visible by default, B and its latent as given; blanked,
   B with its editor mask zeroed and the stored latent of that (the encode of it without
   one), the same encodes, loss targets and random draws as visible; unknown forms refused
+- CrossReconStrategy's targets: appearance by default, the same calls and draws as given
+  explicitly; shape, the same calls and draws but compute_cross_shape_losses with the
+  editor's output, A and its landmark mask, B, B's editor mask and the judge; refused
+  without its judge, with the visible reference, and unknown
+- compute_cross_shape_losses: the appearance keys (the in-hole ones 0) and 'lips_shape';
+  no term but the shape term sends gradient into the hole (the perceptual terms see B's
+  pixels there), while the appearance targets do; the shape term reaches the hole alone
+  and A's side of it takes no gradient; the judge gets no gradient and keeps its state; the
+  term is the weighted L1 of the judge's readings, 0 for a hole that holds A; a judge that
+  is missing, training or trainable is refused
+- through a cross sample, the shape term trains the editor and the live lips encoder, not
+  the judge
 - MixedStrategy's schedule: at cross fraction 0.5 the alternation (batch_idx+epoch) % 2;
   each epoch's exact share of cross batches, spread evenly; the epoch rotation; 1 is cross
   only and 0 self only; the warmup is self only; each batch goes where the schedule says
@@ -21,11 +33,15 @@ Covers:
   cross fraction, warmup, epoch and batch
 - MixedStrategy gives its cross reference to the cross batches of training and to the cross
   half of validation, and refuses a blanked one at 0
+- MixedStrategy gives its cross targets and the shape judge to the cross batches of training
+  and to the cross half of validation, and refuses shape targets at 0 and at 1; a training
+  batch's losses are the half's own, with a copy of each under its kind's prefix
 - create_strategy() factory accepts "self_recon" / "mixed" / "alternating", rejects unknown
   names, requires a cross fraction for "mixed" and refuses it for the others, and gives the
   reference-blur settings (from a config) to the self-recon batches of the mixed strategy;
   it gives the cross reference to the cross batches, refuses a blanked one where there are
-  none ("self_recon", "mixed" at 0), and refuses an unknown one
+  none ("self_recon", "mixed" at 0), and refuses an unknown one; likewise the cross targets,
+  with shape refused for "self_recon", for "mixed" at 0 and 1, and with the visible reference
 - VisualEditorLoss forward: keys, total sum, no NaN/Inf
 """
 
@@ -41,6 +57,8 @@ from flash_lips.scripts.training.training_strategy import (
     ALTERNATING_CROSS_FRACTION,
     CROSS_REFERENCE_BLANKED,
     CROSS_REFERENCE_VISIBLE,
+    CROSS_TARGETS_APPEARANCE,
+    CROSS_TARGETS_SHAPE,
     STRATEGY_NAMES,
     SelfReconStrategy,
     CrossReconStrategy,
@@ -48,6 +66,7 @@ from flash_lips.scripts.training.training_strategy import (
     corrupt_reference_mouth,
     create_strategy,
 )
+from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
 from flash_lips.scripts.training.losses import VisualEditorLoss
 
 
@@ -345,6 +364,43 @@ class TestCreateStrategy:
         with pytest.raises(ValueError, match="cross_reference"):
             create_strategy(name, cross_reference=value, **kwargs)
 
+    @pytest.mark.parametrize("name,kwargs", [
+        ("mixed", {"cross_fraction": 0.25}), ("mixed", {"cross_fraction": 0.75}), ("alternating", {}),
+    ])
+    def test_the_cross_targets_reach_the_cross_batches(self, name, kwargs):
+        default = create_strategy(name, **kwargs)
+        assert default.cross_strategy.targets == CROSS_TARGETS_APPEARANCE and not default.needs_shape_judge
+        s = create_strategy(name, cross_reference=CROSS_REFERENCE_BLANKED, cross_targets=CROSS_TARGETS_SHAPE, **kwargs)
+        assert s.cross_strategy.targets == CROSS_TARGETS_SHAPE and s.needs_shape_judge
+        assert CROSS_TARGETS_SHAPE in s.get_description()
+
+    def test_self_recon_takes_the_appearance_targets(self):
+        s = create_strategy("self_recon", cross_targets=CROSS_TARGETS_APPEARANCE)
+        assert isinstance(s, SelfReconStrategy) and not s.needs_shape_judge
+
+    @pytest.mark.parametrize("name,kwargs", [
+        ("self_recon", {}),
+        ("mixed", {"cross_fraction": 0.0, "cross_reference": CROSS_REFERENCE_BLANKED}),
+        ("mixed", {"cross_fraction": 0, "cross_reference": CROSS_REFERENCE_BLANKED}),
+        ("mixed", {"cross_fraction": 1.0, "cross_reference": CROSS_REFERENCE_BLANKED}),
+        ("mixed", {"cross_fraction": 1, "cross_reference": CROSS_REFERENCE_BLANKED, "warmup_epochs": 3}),
+        ("mixed", {"cross_fraction": 0.5}),
+        ("alternating", {}),
+        ("alternating", {"cross_reference": CROSS_REFERENCE_VISIBLE}),
+    ])
+    def test_shape_is_refused_where_it_cannot_apply(self, name, kwargs):
+        """Without cross batches, without self batches, or with B's mouth in the reference."""
+        with pytest.raises(ValueError, match="cross_targets"):
+            create_strategy(name, cross_targets=CROSS_TARGETS_SHAPE, **kwargs)
+
+    @pytest.mark.parametrize("name", STRATEGY_NAMES)
+    @pytest.mark.parametrize("value", ["Shape", "pixels", "", None])
+    def test_unknown_cross_targets_are_refused(self, name, value):
+        kwargs = {"cross_fraction": 0.5} if name == "mixed" else {}
+        with pytest.raises(ValueError, match="cross_targets"):
+            create_strategy(name, cross_reference=CROSS_REFERENCE_BLANKED if name != "self_recon" else
+                            CROSS_REFERENCE_VISIBLE, cross_targets=value, **kwargs)
+
     def test_config_without_blur_gives_alternating_no_blur(self, monkeypatch):
         """exp_c sets ref_corrupt_sigma_max: 0; its alternating self-recon half never blurs."""
         from flash_lips.scripts.training import training_strategy
@@ -484,10 +540,10 @@ class TestCrossReconStrategy:
 
     # --- the reference: visible or blanked -------------------------------------
 
-    def _sample(self, device, stored, **strategy_kwargs):
+    def _sample(self, device, stored, call_kwargs=None, **strategy_kwargs):
         """One cross sample of fixed inputs under seed 0: the inputs, the lips encoder, the
         visual editor (each encode a new tensor computed from its images) and the criterion,
-        and the next random draw."""
+        and the next random draw. call_kwargs go to compute_losses."""
         B = 2
         g = torch.Generator().manual_seed(1)
         r = lambda *shape: torch.rand(*shape, generator=g)
@@ -505,9 +561,10 @@ class TestCrossReconStrategy:
         ve.encode.side_effect = lambda images, deterministic=True: F.avg_pool2d(images, 8)[:, :1].repeat(1, 4, 1, 1)
         criterion = MagicMock()
         criterion.compute_cross_recon_losses.return_value = _cross_recon_losses()
+        criterion.compute_cross_shape_losses.return_value = {**_cross_recon_losses(), "lips_shape": torch.tensor(0.3)}
         CrossReconStrategy(**strategy_kwargs).compute_losses(
             batch_idx=0, epoch=0, lips_encoder=enc, visual_editor=ve, criterion=criterion,
-            device=device, **inputs,
+            device=device, **inputs, **(call_kwargs or {}),
         )
         return inputs, enc, ve, criterion, torch.rand(4)
 
@@ -576,6 +633,323 @@ class TestCrossReconStrategy:
     def test_the_description_names_the_reference(self):
         for reference in (CROSS_REFERENCE_VISIBLE, CROSS_REFERENCE_BLANKED):
             assert reference in CrossReconStrategy(reference).get_description()
+
+    # --- the targets: appearance or shape --------------------------------------
+
+    @staticmethod
+    def _calls(sample):
+        """The lips encoder, editor, encode and criterion calls of a sample, and its next draw."""
+        _, enc, ve, criterion, draw = sample
+        return [enc.call_args_list, ve.call_args_list, ve.encode.call_args_list,
+                criterion.compute_cross_recon_losses.call_args_list,
+                criterion.compute_cross_shape_losses.call_args_list, draw]
+
+    @pytest.mark.parametrize("stored", [True, False])
+    @pytest.mark.parametrize("reference", [CROSS_REFERENCE_VISIBLE, CROSS_REFERENCE_BLANKED])
+    def test_appearance_is_the_default(self, device, stored, reference):
+        """The same calls and random draws as the appearance targets given explicitly, and
+        never the shape losses."""
+        default = self._calls(self._sample(device, stored, reference=reference))
+        explicit = self._calls(self._sample(device, stored, reference=reference, targets=CROSS_TARGETS_APPEARANCE))
+        assert _same(default, explicit)
+        assert len(default[3]) == 1 and len(default[4]) == 0
+        assert CrossReconStrategy(reference).targets == CROSS_TARGETS_APPEARANCE
+        assert not CrossReconStrategy(reference).needs_shape_judge
+
+    @pytest.mark.parametrize("stored", [True, False])
+    def test_shape_changes_only_the_criterion_call(self, device, stored):
+        """The same lips encoder calls, editor calls, encodes and random draws as the
+        appearance targets; the editor's output, A and its landmark mask, B and its latent,
+        B's editor mask and the judge go to compute_cross_shape_losses instead."""
+        judge = torch.nn.Identity()
+        appearance = self._sample(device, stored, reference=CROSS_REFERENCE_BLANKED)
+        inputs, enc, ve, criterion, draw = shape = self._sample(
+            device, stored, call_kwargs={"shape_judge": judge},
+            reference=CROSS_REFERENCE_BLANKED, targets=CROSS_TARGETS_SHAPE,
+        )
+        same, different = self._calls(appearance), self._calls(shape)
+        assert _same(same[:3] + same[5:], different[:3] + different[5:])
+        criterion.compute_cross_recon_losses.assert_not_called()
+        criterion.compute_cross_shape_losses.assert_called_once()
+
+        targets = criterion.compute_cross_shape_losses.call_args.kwargs
+        out = ve.return_value
+        assert targets["pred"] is out.image and targets["z_pred"] is out.z_out
+        assert targets["mouth_source"] is inputs["gt_frame"]
+        assert targets["mouth_source_mask"] is inputs["gt_mask"]
+        assert targets["identity_source"] is inputs["ref_frame"]
+        assert targets["mouth_mask"] is inputs["ref_editor_mask"]
+        assert targets["judge"] is judge
+        expected_z_ref = appearance[3].compute_cross_recon_losses.call_args.kwargs["z_identity_source"]
+        assert torch.equal(targets["z_identity_source"], expected_z_ref)
+        if stored:
+            assert targets["z_identity_source"] is inputs["z_ref"]
+
+    def test_shape_returns_the_shape_losses(self, device):
+        losses = {"total": torch.tensor(2.0), "lips_shape": torch.tensor(0.5)}
+        criterion = MagicMock()
+        criterion.compute_cross_shape_losses.return_value = losses
+        B = 2
+        got = CrossReconStrategy(CROSS_REFERENCE_BLANKED, CROSS_TARGETS_SHAPE).compute_losses(
+            batch_idx=0, epoch=0, lips_encoder=_mock_encoder(device), visual_editor=_mock_visual_editor(device),
+            criterion=criterion, gt_frame=_rand(device, B, 3, 256, 256),
+            gt_frame_masked=_rand(device, B, 3, 256, 256), ref_frame=_rand(device, B, 3, 256, 256),
+            gt_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(),
+            ref_mask=_rand(device, B, 1, 256, 256).gt(0.5).float(), **_editor_masks(device, B),
+            device=device, blendshapes=_rand(device, B, 52), shape_judge=torch.nn.Identity(),
+        )
+        assert got is losses
+
+    def test_shape_without_its_judge_is_refused(self, device):
+        B = 2
+        criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+        with pytest.raises(ValueError, match="judge"):
+            CrossReconStrategy(CROSS_REFERENCE_BLANKED, CROSS_TARGETS_SHAPE).compute_losses(
+                batch_idx=0, epoch=0, lips_encoder=_mock_encoder(device),
+                visual_editor=_mock_visual_editor(device), criterion=criterion,
+                gt_frame=_rand(device, B, 3, 256, 256), gt_frame_masked=_rand(device, B, 3, 256, 256),
+                ref_frame=_rand(device, B, 3, 256, 256), gt_mask=_box_mask(B, 130, 200, 60, 196),
+                ref_mask=_box_mask(B, 130, 200, 60, 196), gt_editor_mask=_box_mask(B, 140, 220, 70, 186),
+                ref_editor_mask=_box_mask(B, 140, 220, 70, 186), device=device,
+                blendshapes=_rand(device, B, 52),
+            )
+
+    def test_shape_needs_the_blanked_reference(self):
+        with pytest.raises(ValueError, match="cross_targets"):
+            CrossReconStrategy(targets=CROSS_TARGETS_SHAPE)
+        with pytest.raises(ValueError, match="cross_targets"):
+            CrossReconStrategy(CROSS_REFERENCE_VISIBLE, CROSS_TARGETS_SHAPE)
+        strategy = CrossReconStrategy(CROSS_REFERENCE_BLANKED, CROSS_TARGETS_SHAPE)
+        assert strategy.targets == CROSS_TARGETS_SHAPE and strategy.needs_shape_judge
+
+    @pytest.mark.parametrize("value", ["Shape", "pixels", "", None])
+    def test_unknown_targets_are_refused(self, value):
+        with pytest.raises(ValueError, match="cross_targets"):
+            CrossReconStrategy(CROSS_REFERENCE_BLANKED, value)
+
+    def test_the_description_names_the_targets(self):
+        assert CROSS_TARGETS_APPEARANCE in CrossReconStrategy().get_description()
+        assert CROSS_TARGETS_SHAPE in CrossReconStrategy(CROSS_REFERENCE_BLANKED, CROSS_TARGETS_SHAPE).get_description()
+
+
+# ---------------------------------------------------------------------------
+# VisualEditorLoss.compute_cross_shape_losses
+# ---------------------------------------------------------------------------
+
+def _box_mask(B, y0, y1, x0, x1, size=256):
+    mask = torch.zeros(B, 1, size, size)
+    mask[:, :, y0:y1, x0:x1] = 1.0
+    return mask
+
+
+class _Features(torch.nn.Module):
+    """A frozen stand-in for VGG and FaceNet: L1 between features of two 5x5 convolutions,
+    whose receptive fields cross the hole's edge."""
+
+    def __init__(self):
+        super().__init__()
+        self.net = torch.nn.Sequential(
+            torch.nn.Conv2d(3, 8, 5, padding=2), torch.nn.ReLU(), torch.nn.Conv2d(8, 8, 5, padding=2, stride=2),
+        )
+        for param in self.parameters():
+            param.requires_grad_(False)
+
+    def forward(self, pred, target):
+        return F.l1_loss(self.net(pred), self.net(target))
+
+
+def _shape_criterion():
+    """VisualEditorLoss with frozen stand-ins for its VGG and FaceNet terms."""
+    torch.manual_seed(5)
+    criterion = VisualEditorLoss(use_vgg=False, use_vggface=False)
+    criterion.use_vgg = criterion.use_vggface = True
+    criterion.vgg, criterion.vggface = _Features(), _Features()
+    return criterion
+
+
+def _frozen_judge():
+    """A lips encoder in eval mode whose parameters require no gradient."""
+    from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+
+    torch.manual_seed(3)
+    judge = FlashLipsEncoder().eval()
+    for param in judge.parameters():
+        param.requires_grad_(False)
+    return judge
+
+
+def _shape_inputs(seed=0, B=2):
+    """compute_cross_shape_losses' inputs. A's crop box (its landmark mask plus the margin)
+    crosses the edge of B's hole; the prediction and its latent require gradients."""
+    g = torch.Generator().manual_seed(seed)
+    r = lambda *shape: torch.rand(*shape, generator=g)
+    return dict(
+        pred=r(B, 3, 256, 256).requires_grad_(), z_pred=r(B, 4, 32, 32).requires_grad_(),
+        mouth_source=r(B, 3, 256, 256), mouth_source_mask=_box_mask(B, 130, 200, 60, 196),
+        identity_source=r(B, 3, 256, 256), z_identity_source=r(B, 4, 32, 32),
+        mouth_mask=_box_mask(B, 140, 220, 70, 186),
+    )
+
+
+def _grad(loss, x):
+    """d loss / d x, zeros where loss does not depend on x."""
+    (g,) = torch.autograd.grad(loss, x, retain_graph=True, allow_unused=True)
+    return torch.zeros_like(x) if g is None else g
+
+
+class TestCrossShapeLosses:
+
+    def _hole(self, inputs):
+        return inputs["mouth_mask"].expand_as(inputs["pred"]).bool()
+
+    def test_the_keys_and_the_total(self):
+        criterion, inputs = _shape_criterion(), _shape_inputs()
+        losses = criterion.compute_cross_shape_losses(**inputs, judge=_frozen_judge())
+        appearance = criterion.compute_cross_recon_losses(
+            pred=inputs["pred"], z_pred=inputs["z_pred"], mouth_source=inputs["mouth_source"],
+            z_mouth_source=inputs["z_pred"], identity_source=inputs["identity_source"],
+            z_identity_source=inputs["z_identity_source"], mouth_mask=inputs["mouth_mask"],
+        )
+        assert set(losses) == set(appearance) | {"lips_shape"}
+        for key in ("l1_latent_masked", "l1_pixel_masked", "l1_pixel_lips"):
+            assert losses[key].item() == 0 and not losses[key].requires_grad
+        for key in ("l1_latent", "vgg", "vggface", "lips_shape"):
+            assert losses[key].item() > 0
+        torch.testing.assert_close(losses["total"], sum(v for k, v in losses.items() if k != "total"))
+
+    def test_no_appearance_or_perceptual_term_reaches_the_hole(self):
+        """Every term but the shape term: no gradient on the prediction's pixels in the hole,
+        nor on its latent in the hole; the prediction outside the hole gets one."""
+        criterion, inputs = _shape_criterion(), _shape_inputs()
+        losses = criterion.compute_cross_shape_losses(**inputs, judge=_frozen_judge())
+        rest = losses["total"] - losses["lips_shape"]
+        hole = self._hole(inputs)
+        g = _grad(rest, inputs["pred"])
+        assert torch.all(g[hole] == 0) and g[~hole].abs().sum() > 0
+        perceptual = _grad(losses["vgg"] + losses["vggface"], inputs["pred"])
+        assert torch.all(perceptual[hole] == 0) and perceptual[~hole].abs().sum() > 0
+
+        latent_hole = F.interpolate(inputs["mouth_mask"], size=(32, 32), mode="nearest")
+        latent_hole = latent_hole.expand_as(inputs["z_pred"]).bool()
+        gz = _grad(losses["total"], inputs["z_pred"])
+        assert torch.all(gz[latent_hole] == 0) and torch.all(gz[~latent_hole] != 0)
+
+    def test_the_appearance_targets_judge_the_hole(self):
+        """The check above can fail: the incumbent's targets, with the same stand-ins, send
+        gradient into the hole from A's L1 terms and from the perceptual terms."""
+        criterion, inputs = _shape_criterion(), _shape_inputs()
+        lips = _box_mask(2, 160, 190, 100, 156)
+        losses = criterion.compute_cross_recon_losses(
+            pred=inputs["pred"], z_pred=inputs["z_pred"], mouth_source=inputs["mouth_source"],
+            z_mouth_source=inputs["z_pred"].detach() + 1, identity_source=inputs["identity_source"],
+            z_identity_source=inputs["z_identity_source"], mouth_mask=inputs["mouth_mask"], lips_mask=lips,
+        )
+        hole = self._hole(inputs)
+        for terms in (["l1_pixel_masked", "l1_pixel_lips"], ["vgg", "vggface"]):
+            assert _grad(sum(losses[k] for k in terms), inputs["pred"])[hole].abs().sum() > 0
+
+    def test_the_shape_term_reaches_the_hole_alone(self):
+        """The shape term's gradient is on the prediction's pixels in the hole, none outside;
+        A's side of it takes no gradient."""
+        criterion, inputs = _shape_criterion(), _shape_inputs()
+        inputs["mouth_source"].requires_grad_()
+        losses = criterion.compute_cross_shape_losses(**inputs, judge=_frozen_judge())
+        hole = self._hole(inputs)
+        g = _grad(losses["lips_shape"], inputs["pred"])
+        assert g[hole].abs().sum() > 0 and torch.all(g[~hole] == 0)
+        assert torch.all(_grad(losses["total"], inputs["mouth_source"]) == 0)
+        assert torch.all(_grad(losses["lips_shape"], inputs["z_pred"]) == 0)
+
+    def test_the_judge_gets_no_gradient_and_keeps_its_state(self):
+        criterion, inputs, judge = _shape_criterion(), _shape_inputs(), _frozen_judge()
+        before = {k: v.clone() for k, v in judge.state_dict().items()}
+        criterion.compute_cross_shape_losses(**inputs, judge=judge)["total"].backward()
+        assert all(param.grad is None for param in judge.parameters())
+        assert all(torch.equal(before[k], v) for k, v in judge.state_dict().items())
+
+    def test_the_shape_term_is_the_weighted_l1_of_the_judges_readings(self):
+        from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG
+
+        criterion, inputs, judge = _shape_criterion(), _shape_inputs(), _frozen_judge()
+        m, a, b = inputs["mouth_mask"], inputs["mouth_source"], inputs["identity_source"]
+        losses = criterion.compute_cross_shape_losses(**inputs, judge=judge)
+        with torch.no_grad():
+            read = lambda image: judge.mouth_features(image * m + b * (1 - m), inputs["mouth_source_mask"])
+            expected = F.l1_loss(read(inputs["pred"]), read(a)) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_LIPS_SHAPE
+        torch.testing.assert_close(losses["lips_shape"].detach(), expected)
+
+    def test_a_hole_that_holds_a_reads_as_a(self):
+        """The prediction with A's pixels in the hole has the shape term 0, whatever is
+        outside the hole; other pixels in the hole do not."""
+        criterion, inputs, judge = _shape_criterion(), _shape_inputs(), _frozen_judge()
+        m = inputs["mouth_mask"]
+        inputs["pred"] = (inputs["mouth_source"] * m + torch.rand_like(m) * (1 - m)).requires_grad_()
+        assert criterion.compute_cross_shape_losses(**inputs, judge=judge)["lips_shape"].item() == 0
+        inputs["pred"] = torch.rand_like(inputs["pred"]).requires_grad_()
+        assert criterion.compute_cross_shape_losses(**inputs, judge=judge)["lips_shape"].item() > 0
+
+    @pytest.mark.parametrize("problem", ["missing", "training", "trainable"])
+    def test_a_judge_that_is_not_frozen_is_refused(self, problem):
+        judge = _frozen_judge()
+        if problem == "missing":
+            judge = None
+        elif problem == "training":
+            judge.train()
+        else:
+            judge.mouth_cnn.fc.weight.requires_grad_(True)
+        with pytest.raises(ValueError, match="judge"):
+            _shape_criterion().compute_cross_shape_losses(**_shape_inputs(), judge=judge)
+
+
+class _SmallEditor(torch.nn.Module):
+    """A trainable editor with the visual editor's call signature, whose image depends on
+    its input, its reference and z_lips."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv = torch.nn.Conv2d(6, 3, 3, padding=1)
+        self.lips = torch.nn.Linear(FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM, 3)
+
+    def encode(self, images, deterministic=True):
+        return F.avg_pool2d(images, 8)[:, :1].repeat(1, 4, 1, 1)
+
+    def forward(self, masked, reference, z_lips, ref_mouth_mask=None, z_masked=None, z_ref=None,
+                return_latent=False):
+        from flash_lips.scripts.models.visual_editor import VisualEditorOutput
+
+        image = torch.sigmoid(self.conv(torch.cat([masked, reference], 1)) + self.lips(z_lips)[:, :, None, None])
+        return VisualEditorOutput(image=image, z_out=self.encode(image))
+
+
+def test_the_shape_term_trains_the_editor_and_the_lips_encoder_not_the_judge():
+    """A cross sample with shape targets, real lips encoders: the shape term reaches the
+    editor's weights, and the live lips encoder's through z_lips; the judge gets nothing."""
+    import copy
+
+    from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
+
+    torch.manual_seed(0)
+    encoder, editor = FlashLipsEncoder(), _SmallEditor()
+    judge = copy.deepcopy(encoder).eval()
+    for param in judge.parameters():
+        param.requires_grad_(False)
+    inputs = _shape_inputs()
+    B = 2
+    losses = CrossReconStrategy(CROSS_REFERENCE_BLANKED, CROSS_TARGETS_SHAPE).compute_losses(
+        batch_idx=0, epoch=0, lips_encoder=encoder, visual_editor=editor, criterion=_shape_criterion(),
+        gt_frame=inputs["mouth_source"], gt_frame_masked=inputs["mouth_source"] * (1 - inputs["mouth_mask"]),
+        ref_frame=inputs["identity_source"], gt_mask=inputs["mouth_source_mask"],
+        ref_mask=inputs["mouth_source_mask"], gt_editor_mask=inputs["mouth_mask"],
+        ref_editor_mask=inputs["mouth_mask"], device=torch.device("cpu"),
+        blendshapes=torch.rand(B, FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM),
+        augment=False, shape_judge=judge,
+    )
+    for module in (editor, encoder):
+        grads = torch.autograd.grad(losses["lips_shape"], list(module.parameters()), retain_graph=True,
+                                    allow_unused=True)
+        assert any(g is not None and g.abs().sum() > 0 for g in grads)
+    losses["total"].backward()
+    assert all(param.grad is None for param in judge.parameters())
 
 
 # ---------------------------------------------------------------------------
@@ -776,6 +1150,69 @@ class TestMixedStrategy:
         with pytest.raises(ValueError, match="cross_reference"):
             MixedStrategy(0.0, cross_reference=CROSS_REFERENCE_BLANKED)
         assert MixedStrategy(0.0).cross_strategy.reference == CROSS_REFERENCE_VISIBLE
+
+    # --- the cross targets ---------------------------------------------------
+
+    @pytest.mark.parametrize("p,warmup", [(0.0, 0), (1.0, 0), (1.0, 3), (1, 0)])
+    def test_shape_is_refused_without_both_kinds(self, p, warmup):
+        with pytest.raises(ValueError, match="cross_targets"):
+            MixedStrategy(p, warmup_epochs=warmup, cross_reference=CROSS_REFERENCE_BLANKED,
+                          cross_targets=CROSS_TARGETS_SHAPE)
+
+    def test_shape_is_refused_with_the_visible_reference(self):
+        with pytest.raises(ValueError, match="cross_targets"):
+            MixedStrategy(0.5, cross_targets=CROSS_TARGETS_SHAPE)
+
+    def test_only_shape_needs_a_judge(self):
+        assert not MixedStrategy(0.5).needs_shape_judge
+        assert not MixedStrategy(0.5, cross_reference=CROSS_REFERENCE_BLANKED).needs_shape_judge
+        assert MixedStrategy(0.5, cross_reference=CROSS_REFERENCE_BLANKED,
+                             cross_targets=CROSS_TARGETS_SHAPE).needs_shape_judge
+
+    @pytest.mark.parametrize("p", [0.25, 0.5, 0.75])
+    def test_the_shape_targets_and_judge_reach_training_and_validation(self, device, p):
+        """Shape: the cross batches of training and the cross half of validation call the
+        shape losses with the judge; the self batches and the self half are unchanged."""
+        strategy = MixedStrategy(p, sigma_max=0.0, cross_reference=CROSS_REFERENCE_BLANKED,
+                                 cross_targets=CROSS_TARGETS_SHAPE)
+        kwargs, criterion = self._make_common_kwargs(device)
+        criterion.compute_cross_shape_losses.return_value = {"total": torch.tensor(5.0), "lips_shape": torch.tensor(0.5)}
+        judge = torch.nn.Identity()
+
+        losses = strategy.compute_validation_losses(batch_idx=0, epoch=0, shape_judge=judge, **kwargs)
+        criterion.assert_called_once()
+        criterion.compute_cross_recon_losses.assert_not_called()
+        assert criterion.compute_cross_shape_losses.call_args.kwargs["judge"] is judge
+        assert {k: v.item() for k, v in losses.items()} == {
+            "total": 3.0, "self_total": 1.0, "cross_total": 5.0, "cross_lips_shape": 0.5,
+        }
+
+        for batch_idx in range(4):
+            criterion.reset_mock()
+            strategy.compute_losses(batch_idx=batch_idx, epoch=0, shape_judge=judge, **kwargs)
+            cross = strategy.is_cross_batch(batch_idx, 0)
+            assert criterion.compute_cross_shape_losses.call_count == int(cross)
+            assert criterion.call_count == int(not cross)
+            criterion.compute_cross_recon_losses.assert_not_called()
+
+    @pytest.mark.parametrize("targets", [CROSS_TARGETS_APPEARANCE, CROSS_TARGETS_SHAPE])
+    def test_a_training_batch_has_its_kinds_copy_of_each_loss(self, device, targets):
+        """The losses of the half that trains the batch, the same tensors, and each again
+        under 'self_' or 'cross_'."""
+        strategy = MixedStrategy(0.5, sigma_max=0.0, cross_reference=CROSS_REFERENCE_BLANKED, cross_targets=targets)
+        kwargs, criterion = self._make_common_kwargs(device)
+        half_losses = {"self": {"total": torch.tensor(1.0), "l1_latent": torch.tensor(0.1)},
+                       "cross": {"total": torch.tensor(4.0), "l1_latent": torch.tensor(0.2)}}
+        criterion.return_value = half_losses["self"]
+        criterion.compute_cross_recon_losses.return_value = half_losses["cross"]
+        criterion.compute_cross_shape_losses.return_value = half_losses["cross"]
+        for batch_idx in (0, 1):
+            kind = "cross" if strategy.is_cross_batch(batch_idx, 0) else "self"
+            losses = strategy.compute_losses(batch_idx=batch_idx, epoch=0, shape_judge=torch.nn.Identity(), **kwargs)
+            expected = half_losses[kind]
+            assert set(losses) == set(expected) | {f"{kind}_{key}" for key in expected}
+            for key, value in expected.items():
+                assert losses[key] is value and losses[f"{kind}_{key}"] is value
 
     # --- validation ----------------------------------------------------------
 

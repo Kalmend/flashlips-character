@@ -508,3 +508,126 @@ class VisualEditorLoss(nn.Module):
 
         return losses
 
+    def compute_cross_shape_losses(
+        self,
+        pred: torch.Tensor,
+        z_pred: torch.Tensor,
+        mouth_source: torch.Tensor,
+        mouth_source_mask: torch.Tensor,
+        identity_source: torch.Tensor,
+        z_identity_source: torch.Tensor,
+        mouth_mask: torch.Tensor,
+        judge: nn.Module,
+    ) -> Dict[str, torch.Tensor]:
+        """
+        Cross-reconstruction loss that judges the hole by its mouth's shape alone.
+
+        Frame B is reconstructed with z_lips taken from frame A. No term asks the hole for
+        the appearance of A or of B; the self-reconstruction samples teach it.
+          - outside the hole → latent L1 against identity_source (B)
+          - VGG and VGGFace  → against B, on the prediction with B's pixels in the hole,
+                               pred·(1 − m) + B·m: no gradient reaches the hole, the image
+                               stays a whole face for the networks, and the pixels around
+                               the hole are judged next to B's own
+          - inside the hole  → 'lips_shape': L1 between the judge's reading of the
+                               prediction's mouth and of A's, times
+                               VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_LIPS_SHAPE
+
+        The judge reads the mouth with the lips encoder's mouth-crop branch
+        (FlashLipsEncoder.mouth_features) in A's crop box. Both of its inputs have B's
+        pixels outside the hole: the prediction, pred·m + B·(1 − m), and the target,
+        A·m + B·(1 − m), the image the hole's L1 terms ask for in compute_cross_recon_losses.
+        They differ in the hole alone, so the term reaches the editor's output there only.
+        The target's reading takes no gradient. The blendshape branch is left out: the
+        blendshapes of the output cannot be computed, and A's on both sides would cancel.
+
+        The terms of compute_cross_recon_losses that judge the hole by appearance
+        ('l1_latent_masked', 'l1_pixel_masked', 'l1_pixel_lips') are 0, so that both entry
+        points give the same keys.
+
+        Args:
+            pred:              Visual Editor output image (B, 3, H, W) in [0, 1]
+            z_pred:            Output latent (B, 4, h, w)
+            mouth_source:      Frame A, where z_lips came from (B, 3, H, W)
+            mouth_source_mask: A's landmark mouth mask (B, 1, H, W), whose box the judge crops
+            identity_source:   Frame B, the edited frame (B, 3, H, W)
+            z_identity_source: VAE latent of identity_source (B, 4, h, w)
+            mouth_mask:        Binary mask (B, 1, H, W), 1 = the hole the editor fills in B
+            judge:             A frozen lips encoder (FlashLipsEncoder) in eval mode: no
+                               parameter requires a gradient
+
+        Returns:
+            Dictionary of losses: the keys of compute_cross_recon_losses and 'lips_shape'.
+
+        Raises:
+            ValueError: no judge, a judge in training mode (its BatchNorm statistics would
+                follow the batch), or one with a parameter that requires a gradient.
+        """
+        _check_judge(judge)
+        losses = {}
+        zero = pred.new_zeros(())
+
+        mask_small = F.interpolate(
+            mouth_mask.float(),
+            size=z_pred.shape[-2:],
+            mode='nearest',
+        )
+
+        # Latent L1 — outside the hole → identity_source
+        losses['l1_latent'] = (
+            self._l1_masked(z_pred, z_identity_source, 1.0 - mask_small)
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_L1_LATENT
+        )
+        losses['l1_latent_masked'] = zero
+        losses['l1_pixel_masked'] = zero
+        losses['l1_pixel_lips'] = zero
+
+        # Perceptual losses — outside the hole: B's own pixels fill it
+        outside = pred * (1.0 - mouth_mask) + identity_source * mouth_mask
+        if self.use_vgg:
+            losses['vgg'] = self.vgg(outside, identity_source) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGG
+        else:
+            losses['vgg'] = zero
+
+        if self.use_vggface:
+            losses['vggface'] = (
+                self.vggface(outside, identity_source) * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_VGGFACE
+            )
+        else:
+            losses['vggface'] = zero
+
+        # Mouth shape — inside the hole, read by the judge against A's
+        inside = pred * mouth_mask + identity_source * (1.0 - mouth_mask)
+        with torch.no_grad():
+            target_features = judge.mouth_features(
+                mouth_source * mouth_mask + identity_source * (1.0 - mouth_mask), mouth_source_mask,
+            )
+        losses['lips_shape'] = (
+            F.l1_loss(judge.mouth_features(inside, mouth_source_mask), target_features)
+            * VISUAL_EDITOR_CONFIG.LOSS_WEIGHT_LIPS_SHAPE
+        )
+
+        losses['total'] = sum(losses.values())
+
+        return losses
+
+
+def _check_judge(judge: Optional[nn.Module]) -> None:
+    """Raises ValueError unless judge is a lips encoder in eval mode whose parameters
+    require no gradient (VisualEditorLoss.compute_cross_shape_losses)."""
+    if judge is None:
+        raise ValueError(
+            "The shape term needs its judge, a frozen lips encoder: the trainer passes its EMA "
+            "lips encoder as shape_judge when training.cross_targets is 'shape'."
+        )
+    if judge.training:
+        raise ValueError(
+            "The shape judge is in training mode: its BatchNorm statistics would follow each "
+            "batch. Put it in eval mode."
+        )
+    trainable = [name for name, param in judge.named_parameters() if param.requires_grad]
+    if trainable:
+        raise ValueError(
+            f"The shape judge must be frozen, but {trainable[:3]} require a gradient: the shape "
+            "term would train the judge to agree with the output."
+        )

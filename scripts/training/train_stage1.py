@@ -205,6 +205,7 @@ def build_trainer(
     corrupt_probability = cfg.training.ref_corrupt_probability
     cross_fraction = cfg.training.cross_fraction
     cross_reference = cfg.training.cross_reference
+    cross_targets = cfg.training.cross_targets
     lr_schedule_pct = cfg.training.lr_schedule_pct
     lr_min = cfg.training.lr_min
 
@@ -243,6 +244,7 @@ def build_trainer(
             corrupt_probability=corrupt_probability,
             cross_fraction=cross_fraction,
             cross_reference=cross_reference,
+            cross_targets=cross_targets,
             log_interval=cfg.logging.interval,
             val_every_n_epochs=cfg.training.val_every_n_epochs,
             sync_validation=sync_validation,
@@ -285,6 +287,7 @@ def build_trainer(
                 corrupt_probability=corrupt_probability,
                 cross_fraction=cross_fraction,
                 cross_reference=cross_reference,
+                cross_targets=cross_targets,
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,
@@ -340,6 +343,7 @@ def build_trainer(
                 corrupt_probability=corrupt_probability,
                 cross_fraction=cross_fraction,
                 cross_reference=cross_reference,
+                cross_targets=cross_targets,
                 log_interval=cfg.logging.interval,
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,

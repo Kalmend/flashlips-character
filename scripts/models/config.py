@@ -132,7 +132,15 @@ class VisualEditorConfig:
     LOSS_WEIGHT_L1_PIXEL_LIPS: float = 100.0     # Lips pixels (FlashLips: 100)
     LOSS_WEIGHT_VGG: float = 50.0                # Perceptual (FlashLips: 50)
     LOSS_WEIGHT_VGGFACE: float = 5.0             # Identity (FlashLips: 5)
-    
+    # The mouth's shape in the hole of a cross-reconstruction sample with
+    # training.cross_targets=shape: L1 between a frozen lips encoder's mouth-crop features of
+    # the output and of the frame z_lips came from (VisualEditorLoss.compute_cross_shape_losses).
+    # Not in the paper. Chosen so that its gradient on the output latent's hole is within a
+    # factor of 2 of that of the in-hole L1 terms it stands in for, both on fresh models and
+    # on a trained pair (docs/tickets/experiments/tickets/
+    # EX-19-a-seamless-face-without-a-muted-mouth, variant 2).
+    LOSS_WEIGHT_LIPS_SHAPE: float = 25.0
+
     # ═══════════════════════════════════════════════════════════════════
     # Controls warmup and scheduler patience as percentage of total epochs.
     # This ensures LR schedule scales proportionally with training duration.

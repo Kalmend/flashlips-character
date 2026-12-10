@@ -268,6 +268,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             "strategy": cfg.training.strategy,
             "cross_fraction": cfg.training.cross_fraction,
             "cross_reference": cfg.training.cross_reference,
+            "cross_targets": cfg.training.cross_targets,
             "batch_size": batch_size,
             "gradient_accumulation_steps": cfg.training.gradient_accumulation_steps,
             "num_workers": cfg.dataloader.num_workers,
@@ -312,7 +313,7 @@ def _report(result: dict) -> None:
     print("=" * 72)
     strategy = c['strategy'] if c['cross_fraction'] is None else f"{c['strategy']} {c['cross_fraction']}"
     if c['strategy'] != "self_recon":
-        strategy += f", {c['cross_reference']} cross reference"
+        strategy += f", {c['cross_reference']} cross reference, {c['cross_targets']} cross targets"
     print(f"  Stage 1 profile: {strategy}, batch {c['batch_size']} (accum {c['gradient_accumulation_steps']}), "
           f"latents={'yes' if c['precomputed_latents'] else 'no'}, {c['num_workers']} workers, {c['gpu']}")
     print("=" * 72)

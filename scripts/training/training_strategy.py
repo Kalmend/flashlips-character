@@ -10,7 +10,9 @@ Strategies (create_strategy):
 
 The cross-reconstruction samples of mixed and alternating take their reference in one of
 CROSS_REFERENCES (training.cross_reference): the edited frame itself, or the edited frame
-with its editor mask zeroed.
+with its editor mask zeroed. Their hole is judged by one of CROSS_TARGETS
+(training.cross_targets): the appearance of the frame z_lips came from, or its mouth's
+shape alone, read by a frozen lips encoder (the shape judge, which the trainer passes).
 
 Self-reconstruction with optional reference mouth corruption (paper §3.1.1 + Appendix A.1):
     z_lips is extracted from blendshapes + mouth crop, then the visual editor
@@ -170,8 +172,27 @@ def check_cross_reference(cross_reference: str) -> None:
         )
 
 
+# The targets of a cross-reconstruction sample (training.cross_targets, CrossReconStrategy)
+CROSS_TARGETS_APPEARANCE = "appearance"  # the hole against A's pixels and latent; VGG and VGGFace on the whole image against B
+CROSS_TARGETS_SHAPE = "shape"            # the hole against A's mouth shape alone; VGG and VGGFace outside the hole against B
+CROSS_TARGETS = (CROSS_TARGETS_APPEARANCE, CROSS_TARGETS_SHAPE)
+
+
+def check_cross_targets(cross_targets: str) -> None:
+    """Raises ValueError unless cross_targets is one of CROSS_TARGETS."""
+    if cross_targets not in CROSS_TARGETS:
+        raise ValueError(
+            "training.cross_targets are the loss targets of a cross-reconstruction sample, "
+            f"one of {CROSS_TARGETS}; got {cross_targets!r}"
+        )
+
+
 class TrainingStrategy(ABC):
     """Abstract base class for training strategies."""
+
+    # Whether compute_losses and compute_validation_losses need shape_judge: a frozen lips
+    # encoder that reads the output's mouth (CrossReconStrategy with CROSS_TARGETS_SHAPE)
+    needs_shape_judge: bool = False
 
     @abstractmethod
     def compute_losses(
@@ -196,6 +217,7 @@ class TrainingStrategy(ABC):
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
         augment: bool = True,
+        shape_judge: Optional[torch.nn.Module] = None,
     ) -> Dict[str, torch.Tensor]:
         """
         Compute losses for this batch according to the strategy.
@@ -229,6 +251,9 @@ class TrainingStrategy(ABC):
                              when that is blanked).
             augment:         Apply the strategy's random augmentations (ColorJitter on the
                              z_lips source, reference-mouth blur). Off for validation.
+            shape_judge:     A frozen lips encoder in eval mode, required when
+                             needs_shape_judge (the trainer passes its EMA lips encoder);
+                             the other strategies ignore it.
 
         Returns:
             Dictionary of losses including 'total'.
@@ -319,6 +344,7 @@ class SelfReconStrategy(TrainingStrategy):
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
         augment: bool = True,
+        shape_judge: Optional[torch.nn.Module] = None,
     ) -> Dict[str, torch.Tensor]:
         # ColorJitter applied to GT before extracting z_lips (FlashLips Appendix A.1):
         # breaks any z_lips→colour association. Loss compares against ORIGINAL gt_frame.
@@ -382,10 +408,22 @@ class CrossReconStrategy(TrainingStrategy):
 
     Extracts z_lips from gt_frame (frame A), then asks the Visual Editor to paint that
     mouth shape onto ref_frame (frame B): the editor's input is B with its editor mask
-    zeroed. Loss is region-specific (VisualEditorLoss.compute_cross_recon_losses):
-      - mouth region  → L1 against gt_frame (where z_lips came from)
-      - non-mouth     → latent L1 against ref_frame (identity to preserve)
-      - whole image   → VGG and VGGFace against ref_frame
+    zeroed. The loss targets are one of CROSS_TARGETS:
+      appearance  region-specific (VisualEditorLoss.compute_cross_recon_losses):
+                    - mouth region → L1 against gt_frame (where z_lips came from)
+                    - non-mouth    → latent L1 against ref_frame (identity to preserve)
+                    - whole image  → VGG and VGGFace against ref_frame
+      shape       the mouth region judged by its shape alone
+                  (VisualEditorLoss.compute_cross_shape_losses):
+                    - mouth region → L1 between the shape judge's reading of the output's
+                                     mouth and of gt_frame's, in gt_frame's crop box
+                                     (gt_mask); no appearance target
+                    - non-mouth    → latent L1 against ref_frame
+                    - outside the mouth region → VGG and VGGFace against ref_frame, with
+                                     ref_frame's pixels in the mouth region
+                  The shape judge is a frozen lips encoder (shape_judge, which the trainer
+                  passes). The mouth region's appearance is left to the self-reconstruction
+                  samples, so shape is for the mixed strategy at a cross fraction below 1.
     The mouth region is the reference's editor mask, the region zeroed in the editor's input.
 
     The editor's reference is B, in one of CROSS_REFERENCES:
@@ -403,16 +441,34 @@ class CrossReconStrategy(TrainingStrategy):
 
     Args:
         reference: one of CROSS_REFERENCES (training.cross_reference).
+        targets:   one of CROSS_TARGETS (training.cross_targets).
 
     Raises:
-        ValueError: reference is not one of CROSS_REFERENCES.
+        ValueError: reference is not one of CROSS_REFERENCES, or targets not one of
+            CROSS_TARGETS; shape targets with the visible reference. With B's mouth in the
+            reference the editor can copy it: the shape targets take the loss's pulls
+            toward B's mouth out of the mouth region, and are meant to be tried with this
+            one gone too.
     """
 
-    def __init__(self, reference: str = CROSS_REFERENCE_VISIBLE):
+    def __init__(self, reference: str = CROSS_REFERENCE_VISIBLE, targets: str = CROSS_TARGETS_APPEARANCE):
         super().__init__()
         check_cross_reference(reference)
+        check_cross_targets(targets)
+        if targets == CROSS_TARGETS_SHAPE and reference != CROSS_REFERENCE_BLANKED:
+            raise ValueError(
+                f"training.cross_targets={CROSS_TARGETS_SHAPE} needs "
+                f"training.cross_reference={CROSS_REFERENCE_BLANKED}, got {reference!r}: with B's "
+                "mouth in the reference the editor can copy it, and the shape targets are meant "
+                "to be tried with B's mouth out of the reference."
+            )
         self.reference = reference
+        self.targets = targets
         self.color_jitter = create_color_jitter_transform()
+
+    @property
+    def needs_shape_judge(self) -> bool:
+        return self.targets == CROSS_TARGETS_SHAPE
 
     def compute_losses(
         self,
@@ -436,6 +492,7 @@ class CrossReconStrategy(TrainingStrategy):
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
         augment: bool = True,
+        shape_judge: Optional[torch.nn.Module] = None,
     ) -> Dict[str, torch.Tensor]:
         gt_for_lips = apply_color_jitter(
             gt_frame, self.color_jitter if augment else None,
@@ -479,6 +536,17 @@ class CrossReconStrategy(TrainingStrategy):
         )
         pred, z_pred = out.image, out.z_out
 
+        if self.targets == CROSS_TARGETS_SHAPE:
+            return criterion.compute_cross_shape_losses(
+                pred=pred,
+                z_pred=z_pred,
+                mouth_source=gt_frame,
+                mouth_source_mask=gt_mask,
+                identity_source=ref_frame,
+                z_identity_source=z_ref,
+                mouth_mask=ref_editor_mask,
+                judge=shape_judge,
+            )
         return criterion.compute_cross_recon_losses(
             pred=pred,
             z_pred=z_pred,
@@ -491,7 +559,7 @@ class CrossReconStrategy(TrainingStrategy):
         )
 
     def get_description(self) -> str:
-        return f"Cross-reconstruction (reference {self.reference})"
+        return f"Cross-reconstruction (reference {self.reference}, targets {self.targets})"
 
 
 class MixedStrategy(TrainingStrategy):
@@ -517,6 +585,10 @@ class MixedStrategy(TrainingStrategy):
     At p = 0 a training batch is exactly a "self_recon" batch with the same blur settings
     (the same calls and the same random draws); only the validation differs.
 
+    A training batch's losses come with a copy of each under 'self_' or 'cross_' by its
+    kind, which the trainer logs apart (train/self_*, train/cross_*); the unprefixed keys
+    mix the two kinds.
+
     Validation does not depend on p, the epoch or the warmup: see compute_validation_losses.
 
     Args:
@@ -527,12 +599,17 @@ class MixedStrategy(TrainingStrategy):
         corrupt_probability: reference-blur probability of the self-reconstruction batches
         cross_reference:     the reference of the cross-reconstruction batches, in training
                              and in validation, one of CROSS_REFERENCES (CrossReconStrategy)
+        cross_targets:       the loss targets of the cross-reconstruction batches, in training
+                             and in validation, one of CROSS_TARGETS (CrossReconStrategy)
 
     Raises:
         ValueError: cross_fraction is not a number in [0, 1]; cross_reference is not one of
             CROSS_REFERENCES, or is blanked at p = 0. At p = 0 no training batch is
             cross-reconstruction, so a blanked reference would change only the validation's
             cross half, and with it which epoch is kept as *_best.pt, not the training.
+            cross_targets is not one of CROSS_TARGETS, or is shape at p = 0 (for the same
+            reason), at p = 1 (no self-reconstruction batch teaches the mouth region's
+            appearance, which the shape targets leave out), or with the visible reference.
     """
 
     def __init__(
@@ -542,6 +619,7 @@ class MixedStrategy(TrainingStrategy):
         sigma_max: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX,
         corrupt_probability: float = VISUAL_EDITOR_CONFIG.REF_CORRUPT_PROBABILITY,
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
+        cross_targets: str = CROSS_TARGETS_APPEARANCE,
     ):
         super().__init__()
         if (isinstance(cross_fraction, bool) or not isinstance(cross_fraction, numbers.Real)
@@ -553,6 +631,21 @@ class MixedStrategy(TrainingStrategy):
         self.cross_fraction = cross_fraction
         self._exact_fraction = Fraction(cross_fraction)
         check_cross_reference(cross_reference)
+        check_cross_targets(cross_targets)
+        if cross_targets == CROSS_TARGETS_SHAPE and self._exact_fraction == 0:
+            raise ValueError(
+                f"training.cross_targets={CROSS_TARGETS_SHAPE} sets the targets of the "
+                "cross-reconstruction batches, and at training.cross_fraction 0 no training batch "
+                "is one: it would change only the validation's cross half, and with it which epoch "
+                f"is kept as *_best.pt. Leave it {CROSS_TARGETS_APPEARANCE!r} at 0, or set a cross "
+                "fraction above 0."
+            )
+        if cross_targets == CROSS_TARGETS_SHAPE and self._exact_fraction == 1:
+            raise ValueError(
+                f"training.cross_targets={CROSS_TARGETS_SHAPE} leaves the appearance of the mouth "
+                "region to the self-reconstruction batches, and at training.cross_fraction 1 there "
+                "are none after the warmup: nothing would teach it. Set a cross fraction below 1."
+            )
         if cross_reference == CROSS_REFERENCE_BLANKED and self._exact_fraction == 0:
             raise ValueError(
                 f"training.cross_reference={CROSS_REFERENCE_BLANKED} sets the reference of the "
@@ -564,8 +657,12 @@ class MixedStrategy(TrainingStrategy):
         self.self_strategy = SelfReconStrategy(
             sigma_max=sigma_max, corrupt_probability=corrupt_probability,
         )
-        self.cross_strategy = CrossReconStrategy(reference=cross_reference)
+        self.cross_strategy = CrossReconStrategy(reference=cross_reference, targets=cross_targets)
         self.warmup_epochs = warmup_epochs
+
+    @property
+    def needs_shape_judge(self) -> bool:
+        return self.cross_strategy.needs_shape_judge
 
     def is_cross_batch(self, batch_idx: int, epoch: int) -> bool:
         """Whether training batch batch_idx of the epoch is cross-reconstruction (class docstring)."""
@@ -597,6 +694,7 @@ class MixedStrategy(TrainingStrategy):
         z_ref: Optional[torch.Tensor] = None,
         z_cross_input: Optional[torch.Tensor] = None,
         augment: bool = True,
+        shape_judge: Optional[torch.nn.Module] = None,
     ) -> Dict[str, torch.Tensor]:
         kwargs = dict(
             batch_idx=batch_idx,
@@ -619,10 +717,13 @@ class MixedStrategy(TrainingStrategy):
             z_ref=z_ref,
             z_cross_input=z_cross_input,
             augment=augment,
+            shape_judge=shape_judge,
         )
         if self.is_cross_batch(batch_idx, epoch):
-            return self.cross_strategy.compute_losses(**kwargs)
-        return self.self_strategy.compute_losses(**kwargs)
+            kind, losses = "cross", self.cross_strategy.compute_losses(**kwargs)
+        else:
+            kind, losses = "self", self.self_strategy.compute_losses(**kwargs)
+        return {**losses, **{f"{kind}_{key}": value for key, value in losses.items()}}
 
     def compute_validation_losses(self, **kwargs) -> Dict[str, torch.Tensor]:
         """Both halves on every batch, without augmentation, whatever p, the epoch and the
@@ -680,6 +781,10 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
                                         (training.cross_reference), one of CROSS_REFERENCES;
                                         default CROSS_REFERENCE_VISIBLE, the only one
                                         "self_recon" takes.
+            cross_targets (str):        The loss targets of the cross-reconstruction batches
+                                        (training.cross_targets), one of CROSS_TARGETS;
+                                        default CROSS_TARGETS_APPEARANCE, the only one
+                                        "self_recon" takes.
 
     Returns:
         Configured TrainingStrategy instance.
@@ -688,7 +793,8 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
         ValueError: an unknown name; "mixed" without cross_fraction; cross_fraction given
             to another strategy, or outside [0, 1]; an unknown cross_reference, or a
             blanked one where no training batch is cross-reconstruction ("self_recon",
-            "mixed" at 0).
+            "mixed" at 0); unknown cross_targets, or shape ones with "self_recon", with
+            "mixed" at 0 or 1, or with the visible cross reference (MixedStrategy).
     """
     if strategy_name not in STRATEGY_NAMES:
         raise ValueError(
@@ -717,6 +823,15 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
             "(with a cross fraction above 0) or alternating with it, or leave it "
             f"{CROSS_REFERENCE_VISIBLE!r}."
         )
+    cross_targets = kwargs.get("cross_targets", CROSS_TARGETS_APPEARANCE)
+    check_cross_targets(cross_targets)
+    if strategy_name == "self_recon" and cross_targets != CROSS_TARGETS_APPEARANCE:
+        raise ValueError(
+            f"training.cross_targets is {cross_targets!r}, but the 'self_recon' strategy has "
+            "no cross-reconstruction batches for them to apply to. Use training.strategy=mixed "
+            "(with a cross fraction between 0 and 1) or alternating with them, or leave them "
+            f"{CROSS_TARGETS_APPEARANCE!r}."
+        )
 
     corruption = dict(
         sigma_max=kwargs.get("sigma_max", VISUAL_EDITOR_CONFIG.REF_CORRUPT_SIGMA_MAX),
@@ -733,6 +848,7 @@ def create_strategy(strategy_name: str = "self_recon", **kwargs) -> TrainingStra
             cross_fraction=cross_fraction,
             warmup_epochs=kwargs.get("warmup_epochs", 0),
             cross_reference=cross_reference,
+            cross_targets=cross_targets,
             **corruption,
         )
     logger.info(f"Training strategy: {strategy.get_description()}")

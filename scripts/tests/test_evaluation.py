@@ -34,6 +34,7 @@ from flash_lips.scripts.evaluation.syncnet.scorer import (
     confidence_from_features, crop_track, mfcc, track_faces,
 )
 from flash_lips.scripts.models.editor_mask import EditorMask
+from flash_lips.scripts.training.training_strategy import TrainingStrategy
 
 ROOT = Path(__file__).parents[2]
 _PUBLIC_FACES = Path(__file__).parent / "data" / "insightface_106_landmarks.json"
@@ -574,7 +575,7 @@ class _TinyEditor(torch.nn.Module):
         return reference + self.lips(z_lips)[:, :, None, None]
 
 
-class _TinyStrategy:
+class _TinyStrategy(TrainingStrategy):
     def compute_losses(self, **unused):
         raise AssertionError("train_epoch is stubbed")
 

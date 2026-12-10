@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | Running (2026-12-10: variant 1's 1 arm done, its 0.5 arm runs). Incumbent: the whole-image perceptual term |
+| **Status** | Running (2026-12-10: variant 1's arms done; variant 2's four arms run on Trainer-3). Incumbent: the whole-image perceptual term |
 
 ## Motivation
 
@@ -128,7 +128,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --con
 | Run | Host | Seed | Cross fraction | Cross reference | Mask | Commit | Started (UTC) | Ended (UTC) |
 |---|---|---|---|---|---|---|---|---|
 | `ex19-v1-p100-s42` | Trainer-1 | 42 | 1 | blanked | fixed | `a5a8cde` | 2026-12-09 18:33 | 2026-12-10 04:34 (exit 0) |
-| `ex19-v1-p050-s42` | Trainer-2 | 42 | 0.5 | blanked | fixed | `b428133` | 2026-12-10 01:00 | |
+| `ex19-v1-p050-s42` | Trainer-2 | 42 | 0.5 | blanked | fixed | `b428133` | 2026-12-10 01:00 | 2026-12-10 11:41 (exit 1: the disk filled at the final save, below) |
 
 The commands are the two above. The 1 arm went to Trainer-1, the first GPU free: EX-18's 0.25 arm was stopped there once it levelled off. The 0.5 arm follows on Trainer-2 when EX-18's 0.75 arm ends. `a5a8cde` includes the sync check's reading of the reference (`e032267`), so both arms log the output's opening against its reference's from the first epoch, as `r with reference=` in the `Sync:` lines. On `obama_bench_test`, a mouth that follows its driver reads 0.125 self-driven and 0.005 cross-driven. A mouth copied from the reference reads 1.
 
@@ -187,3 +187,120 @@ The hole's outline cannot carry B's opening: the fixed mask is one region for ev
 | `ex19-v1-p050-s42` (reference blanked) | 7.80 | 5.91 | 0.673 | 0.848 | 0.159 |
 
 With B's mouth blanked from the cross samples' reference, the 0.5 arm follows the edited frame no more than arm 0 does. Its cross Sync-C is 0.5 above EX-18's 0.5 arm at the same epochs and 0.65 under arm 0's. It ends at about 11:00 UTC, and its kept checkpoints get the same sweep with both references.
+
+### 2026-12-10: the 0.5 arm ended: in use it follows the driver; with its own cross sample's reference it takes the edited frame's mouth
+
+**The run.** It trained all 100 epochs and ended at 11:41 UTC with exit code 1. Trainer-2's disk filled while the trainer saved `visual_editor_final.pt` after the last epoch, and the file was cut short. It was deleted. Every kept EMA checkpoint, the best checkpoints and `*_latest_epoch099.pt` were saved before that, and `*_latest_epoch099.pt` holds the last epoch's weights. Its logs are fetched to `output/ec2/trainer-2/ex19-v1-p050-s42/` (gitignored).
+
+**The trainer's check** (pool reference, as in use), EMA, averaged over epochs 91 to 100:
+
+| Epochs 91 to 100, EMA | Self Sync-C | Cross Sync-C | Spread | r | r with edited frame |
+|---|---|---|---|---|---|
+| EX-18 arm 0, self only (`ex22-stage1-fixed`) | 7.81 | 6.33 | 0.738 | 0.880 | 0.142 |
+| EX-18 0.5 arm (reference visible) | 7.63 | 5.35 | 0.627 | 0.773 | 0.224 |
+| `ex19-v1-p050-s42` (reference blanked) | 7.80 | 5.82 | 0.705 | 0.827 | 0.184 |
+
+As at epochs 25 to 32: with B's mouth blanked from its cross samples' reference, the mix beats EX-18's 0.5 arm, but not self-reconstruction alone.
+
+**Both references.** Its kept EMA checkpoints (epochs 5 to 100, every 5) and `*_ema_best_sync.pt` (epoch 70) were scored with both references: job `ex19-v1-p050-s42-sync` on Trainer-2, from `315afff`, 42 records in 18 min, on `obama_bench_test` with `obama_bench_train`'s pool. Output: `output/ec2/trainer-2/ex19-v1-p050-s42-sync/output/sync_check.json` (gitignored). EX-18's arm 0 and the 1 arm's rows are from the entries above.
+
+| Checkpoint | Reference | Self Sync-C | Cross Sync-C | Opening | Spread | r | r with edited frame | r with reference |
+|---|---|---|---|---|---|---|---|---|
+| EX-18 arm 0, self only (epoch 20) | blanked | 8.03 | 6.51 | 0.945 | 0.761 | 0.896 | 0.158 | |
+| `ex19-v1-p100-s42`, epoch 100 | blanked | 6.40 | 4.07 | 0.945 | 0.414 | 0.254 | 0.325 | |
+| `ex19-v1-p050-s42`, epoch 5 | blanked | 5.62 | 3.36 | 0.852 | 0.413 | 0.468 | 0.241 | |
+| epoch 20 | blanked | 6.88 | 4.10 | 0.990 | 0.514 | 0.197 | 0.644 | |
+| epoch 50 | blanked | 6.80 | 4.01 | 0.998 | 0.481 | 0.170 | 0.599 | |
+| epoch 100 | blanked | 6.83 | 3.83 | 0.981 | 0.495 | 0.163 | 0.593 | |
+| epoch 20 | pool | 7.82 | 5.86 | 0.904 | 0.701 | 0.824 | 0.202 | 0.062 |
+| epoch 100 | pool | 7.80 | 5.79 | 0.921 | 0.704 | 0.826 | 0.177 | 0.050 |
+| best_sync (epoch 70) | pool | 7.89 | 5.97 | 0.929 | 0.705 | 0.838 | 0.197 | 0.055 |
+
+**With the pool's reference, as in use, it follows the driver.** From epoch 15 on, r with the driver holds at 0.83 to 0.85 and r with the edited frame at 0.14 to 0.20, close to arm 0's.
+
+**With the reference blanked, as its cross samples are built, it follows the edited frame.** From epoch 15 on:
+- r with the edited frame is 0.59 to 0.66, and r with the driver 0.14 to 0.18;
+- cross Sync-C is 3.8 to 4.2.
+
+Arm 0, read the same way, follows the driver (r 0.90, 0.16 with the edited frame). The 1 arm leans to B less (0.33 with the edited frame).
+
+**What this says.** Neither the blanked reference nor the fixed hole's outline shows B's mouth, so the editor reads B's opening from the face outside the hole. The cross samples' pull to B, the perceptual terms, teaches it to do that. The self samples teach reading the mouth from the face around the hole, which may be why the 0.5 arm leans to B more than the 1 arm.
+
+The editor tells the two kinds of sample apart by the reference:
+- a reference with a hole gets B's mouth;
+- a full face gets z_lips.
+
+That is the split named under "The limits of this diagnostic", but not the one it guessed ("a hole in the reference: follow z_lips; no hole: copy").
+
+**For variant 2.** Variant 2 takes the B targets out of the hole on cross samples. The checkpoints are scored with both references as here.
+- If it still leans to the edited frame with the reference blanked, the pull comes from the input, the face outside the hole, and not from the loss. That is the edited frame's remaining share that EX-22 left for a ticket of its own.
+- If it doesn't, the perceptual terms were the cause.
+
+### 2026-12-10: variant 2, implemented
+
+**The switch** is `training.cross_targets` (`base.yaml`), next to `cross_reference`. It sets the loss targets of the cross samples of `mixed` and `alternating`, in training and in validation's cross half. Self samples are unchanged.
+- `appearance`, the default: the incumbent's targets (the table under "Why the targets disagree"). Its calls and random draws are unchanged.
+- `shape`: on cross samples,
+  - no appearance target in the hole: the in-hole latent L1, pixel L1 and lips L1 against A are gone (logged as 0, so both settings log the same keys);
+  - the latent L1 outside the hole against B stays;
+  - VGG and VGGFace compare with B the output with B's own pixels in the hole, pred·(1 − m) + B·m;
+  - the mouth in the hole is judged by its shape, `lips_shape` (below).
+
+The hole's appearance is learned from the self samples alone.
+
+**Why the perceptual terms see a composite.** With B's pixels pasted into the hole, no gradient of VGG or VGGFace reaches the hole, and both networks still see a whole face. Zeroing the hole on both sides would also keep the gradient out, but FaceNet would read a face with no lower face, far from what it was trained on. Masking the feature maps instead would not keep it out: the receptive fields of the features outside the hole reach into it. What the composite judges at the hole's edge is how the output's surroundings meet B's mouth, not its own; the seam between the hole and its surroundings is judged on the self samples only.
+
+**The shape judge** is the run's EMA lips encoder, read through its mouth-crop branch alone (`FlashLipsEncoder.mouth_features`, the z_add half of z_lips), in A's crop box (from A's landmark mouth mask) on both sides:
+- the target: A·m + B·(1 − m), the image the incumbent's in-hole L1 terms ask for, read without gradient;
+- the output: pred·m + B·(1 − m).
+
+`lips_shape` is the L1 between the two 32-D readings, times `LOSS_WEIGHT_LIPS_SHAPE`. The judge is in eval mode and none of its weights takes a gradient. The gradient reaches the editor through the output's pixels in the hole, and the live lips encoder through z_lips of A, which the editor is conditioned on. Both inputs have B's pixels outside the hole, so the term reaches the hole alone, and it is 0 when the hole holds A's pixels.
+
+Why the mouth-crop branch alone: z_lips is the sum of the blendshape branch and the mouth-crop branch. The output's blendshapes cannot be computed in the loss (MediaPipe runs offline and is not differentiable). Given A's blendshapes on both sides, the blendshape branch adds the same vector to both readings, which cancels in their difference; so comparing whole z_lips that way is comparing z_add. Why the EMA copy: the trainer keeps it anyway, it follows what the live encoder learns from the self samples, and it moves slowly enough that the editor is not chasing a target that changes every step. Its BatchNorm statistics are the live encoder's, copied at every step, as in the EMA models the trainer saves. In a distributed run every rank keeps it, not rank 0 alone.
+
+**What the judge can and cannot read.** It reads what the self samples train the mouth-crop branch to carry, with colour jitter on its input: the mouth as seen in a 64² crop, with little colour. Three caveats:
+- **Early on it is close to the encoder's random start.** With an EMA decay of 0.999 it lags the live encoder by about 1,000 optimizer steps. Until then it compares random conv features of the two mouths, which carry texture as well as shape.
+- **z_add may carry little of the shape.** The blendshapes already describe the jaw's opening and the lips' width and rounding, and z_add is trained only alongside them: it need carry no more than they miss. What it leaves to the blendshapes the judge cannot read. In EX-22's trained encoder, z_add varies over the frames about half as much as z_main (spread 0.19 against 0.40), so it carries a fair share of z_lips, but not necessarily of the shape.
+- **Nothing on a cross sample judges the hole's appearance.** The editor is much larger than the judge, and can tell a cross sample from a self sample by the blanked reference (variant 1's limit), so it could learn to paint, on cross samples only, whatever reads as A's mouth to the judge.
+
+**The weight**, `LOSS_WEIGHT_LIPS_SHAPE` in `models/config.py` beside the other loss weights, is 25. It was chosen on 16 cross samples of `obama_bench_train` (8 batches of 2, seed 0; the blanked reference, the fixed region of EX-22's editor; fp32, no colour jitter; on the laptop's GPU), from each term's gradient on the editor's output latent in the hole. Every trainable weight of the editor gets its gradient through that latent; the VAE decoder is frozen.
+
+| Models | In-hole L1 terms: loss | their gradient in the hole | Shape term at weight 1: loss | its gradient in the hole | Ratio of the gradients |
+|---|---|---|---|---|---|
+| Fresh; the judge a copy of the fresh encoder | 33.9 | 0.45 | 0.26 | 0.0092 | 49 |
+| EX-22's self-recon EMA best_sync pair; the judge its encoder | 4.49 | 1.79 | 0.17 | 0.139 | 13 |
+
+The judge reads more as its encoder trains: z_add's spread over the frames grows from 0.02 to 0.19. A weight matched on fresh models (49) would make the term about four times the replaced terms' with a trained pair, and one matched on the trained pair (13) a quarter of them at the start. 25 is within a factor of 2 of the replaced terms at both ends. With the trained pair, its gradient into z_lips is 1.5 times theirs (0.96 against 0.63); on fresh models nothing reaches z_lips, as the UNet's output convolution starts at zero.
+
+For scale: the perceptual terms' gradient on the same latent cells is larger than either, 10 to 25 on fresh models and 3 to 7 with the trained pair, for the whole image and for the composite alike. Their gradient on the hole's pixels is 0 with the composite, but the decoder spreads each latent cell over pixels on both sides of the hole's edge, so the hole's latent cells still get one. With the trained pair, the perceptual terms' gradient into z_lips falls from 1.40 on the whole image to 0.22 on the composite.
+
+**The refusals.** `shape` is refused:
+- with `self_recon`, which has no cross sample;
+- with `mixed` at cross fraction 0: no training batch is a cross sample, so the switch would change only validation's cross half and with it which epoch is kept as `*_best.pt`;
+- with `mixed` at cross fraction 1: no self sample after the warmup would teach the hole's appearance;
+- with `cross_reference=visible`: with B's mouth in the reference the editor can copy it, and the shape targets take the loss's pulls toward B's mouth out of the hole. So `alternating` needs `cross_reference=blanked` for it;
+- with `performance.ema=false`: the judge is the EMA lips encoder.
+
+An unknown value is refused, and so is any of `cross_fraction`, `cross_reference` and `cross_targets` set on a strategy passed to the trainer already built.
+
+**Validation** scores the cross half with the same targets as training, with the EMA lips encoder as the judge when the live models are validated too. Its cross half has no in-hole appearance term, so a shape run's validation losses and its `*_best.pt` do not compare with variant 1's or EX-18's arms. The self half is unchanged. The sync check is the same for every run, so it compares.
+
+**Logging.** The shape term is logged as `lips_shape`: `train/cross_lips_shape`, `val/cross_lips_shape` and `val_ema/cross_lips_shape`. `mixed` and `alternating` log each training batch's losses under its kind as well, `train/self_*` and `train/cross_*`, with either value of the switch, as validation does. These keys are added; the unprefixed ones, the totals included, are as before.
+
+**What the arm cannot tell us.**
+- **The recipe or this judge.** VidDub's recipe has a sync expert judge the mouth; this arm has the lips encoder's crop branch. A weak result may come from the judge (the caveats above), not from leaving the hole's appearance to the self samples.
+- **The editor's cross mode.** As in variant 1's 0.5 arm, the editor can tell the two kinds of sample apart by the reference. What it learns from cross samples it may use only when the reference has a hole, which it never has at inference. The sync check with the reference blanked reads that mode; the pool's reference reads the mode inference uses.
+- **Where a seam comes from.** On a cross sample nothing judges how the output's hole meets its own surroundings: the perceptual terms see B's pixels in the hole. The edge is taught by the self samples alone, so a seam in this arm cannot be put down to the shape term or to the perceptual terms leaving the hole.
+- **Resumed runs.** A resumed run rebuilds the EMA models from the live ones (`Stage1Trainer.from_checkpoints`), and with them the judge, which then jumps to the live weights.
+- One seed.
+
+**The arms**, on Trainer-3's four GPUs at once (Oliver, 2026-12-10: use the host fully). The 0.5 arm at two seeds, and 0.25 and 0.75 at seed 42, as EX-18 swept the cross fraction:
+
+```
+python -m scripts.deployment.ec2 train trainer-3 --run ex19-v2-p050-s42 -- --config l40s run.character=obama_bench_train training.strategy=mixed training.cross_fraction=0.5 training.cross_reference=blanked training.cross_targets=shape training.editor_mask=fixed "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
+python -m scripts.deployment.ec2 train trainer-3 --run ex19-v2-p050-s43 -- <the same> run.seed=43
+python -m scripts.deployment.ec2 train trainer-3 --run ex19-v2-p025-s42 -- <the same, training.cross_fraction=0.25>
+python -m scripts.deployment.ec2 train trainer-3 --run ex19-v2-p075-s42 -- <the same, training.cross_fraction=0.75>
+```
+
+The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in the cross targets alone. Every kept checkpoint gets the sweep with both references when the arms end.
