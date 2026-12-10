@@ -8,7 +8,10 @@ Modules:
     stage1      drives the editor from the held-out frames' own z_lips (no audio)
     audio_driven  the whole pipeline from audio, through inference/audio_to_video
     validation  the Stage 1 trainer's per-epoch sync check (Sync-C, the mouth's opening, shape and
-                motion, its r with the reference), and the check on saved checkpoints
+                motion, its r with the reference), the check on saved checkpoints, and a sweep of
+                gains on the driver's mouth
+    gain        a gain on the driver's mouth (its blendshapes or z_lips) and how far it gets into z_lips
+    crop_margin the jaw and lips against the bottom of the aligned crop
     clip        loads a held-out clip prepared by the preprocessing pipeline
     metrics     the metric functions (PSNR, SSIM, LPIPS, LMD, mouth opening, seam ΔE)
     syncnet     LSE-C / LSE-D, a port of syncnet_python

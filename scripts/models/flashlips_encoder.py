@@ -256,6 +256,23 @@ class FlashLipsEncoder(nn.Module):
             crops.append(crop)
         return torch.cat(crops, dim=0)
 
+    def branches(
+        self,
+        blendshapes: torch.Tensor,
+        face_crops: torch.Tensor,
+        mouth_mask: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """The two terms of z_lips, (z_main, z_add), each (B, M): z_main from the
+        blendshapes, z_add from the mouth crop. Arguments and errors as forward's."""
+        if mouth_mask is None:
+            raise ValueError(
+                "mouth_mask is required: the mouth crop comes from the mask's bounding box. "
+                "Pass MaskGenerator.create_mouth_mask(frame_idx) for each frame."
+            )
+        z_main = self.blendshape_mlp(blendshapes)
+        z_add = self.mouth_cnn(self._extract_mouth_crop(face_crops, mouth_mask))
+        return z_main, z_add
+
     def forward(
         self,
         blendshapes: torch.Tensor,
@@ -279,19 +296,7 @@ class FlashLipsEncoder(nn.Module):
         Raises:
             ValueError: mouth_mask is None or empty for a sample.
         """
-        if mouth_mask is None:
-            raise ValueError(
-                "mouth_mask is required: the mouth crop comes from the mask's bounding box. "
-                "Pass MaskGenerator.create_mouth_mask(frame_idx) for each frame."
-            )
-
-        # Expression branch: blendshape MLP
-        z_main = self.blendshape_mlp(blendshapes)  # (B, M)
-
-        # Detail branch: mouth-crop CNN residual
-        mouth_crops = self._extract_mouth_crop(face_crops, mouth_mask)
-        z_add = self.mouth_cnn(mouth_crops)  # (B, M)
-
+        z_main, z_add = self.branches(blendshapes, face_crops, mouth_mask)
         # Sum: z_add is a residual correction in the same M-dim space (§3.1.1)
         return z_main + z_add  # (B, M)
 

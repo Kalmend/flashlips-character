@@ -51,6 +51,16 @@ The check on saved checkpoints, built once: for each pair of checkpoints (--enco
         --editor <run>/visual_editor_ema_epoch004.pt <run>/visual_editor_ema_epoch009.pt \\
         --clip data/characters/obama_bench_test --references data/characters/obama_bench_train \\
         --reference pool blanked
+
+A sweep of gains on the driver's mouth (gain.py), built once: for each pair and reference,
+the edit without a gain, then each target at each gain, with each gain's path into z_lips
+(how far it widens z_main, z_add and z_lips) and the output's opening over the ungained
+edit's:
+
+    python -m flash_lips.scripts.evaluation.validation \\
+        --encoder <run>/lips_encoder_best.pt --editor <run>/visual_editor_best.pt \\
+        --clip data/characters/obama_bench_test --references data/characters/obama_bench_train \\
+        --gain-target mouth jaw z_lips --gains 1 1.25 1.5 2 --out <dir>/gain_sweep.json
 """
 
 import argparse
@@ -62,12 +72,14 @@ import numpy as np
 import torch
 
 from .clip import load_clip
-from .config import FAN_MOUTH_POINTS, SYNC_CONFIG
+from .config import FAN_MOUTH_POINTS, MOUTH_GAIN_CONFIG, SYNC_CONFIG
+from .gain import (GAIN_TARGETS, MouthGain, blendshape_names, blendshape_reach, check_gain, code_readings,
+                   code_spreads, mouth_gain, output_response, sweep_definition)
 from .landmarks import FanLandmarks
 from .metrics import mouth_opening, opening_summary
 from .mouth_metrics import LEAK, closure_threshold, contour_distance, landmark_series, landmark_summary, visual_distance
 from .stage1 import (REFERENCE_BLANKED, REFERENCE_MODES, REFERENCE_POOL, check_editor_type, check_reference_mode,
-                     reference_choice, reference_pool, run_editor, self_driver, shifted_driver)
+                     lips_terms, reference_choice, reference_pool, run_editor, self_driver, shifted_driver)
 from .syncnet import SyncNetScorer, SyncScore
 from .syncnet.scorer import confidence_from_features
 
@@ -372,27 +384,52 @@ class Stage1SyncValidation:
         out.update({f"cross_{key}_edited": edited[key] for key in LEAK if key in edited})
         return out
 
+    def edit(self, lips_encoder: torch.nn.Module, visual_editor: torch.nn.Module,
+             reference_mode: Optional[str] = None, gain: Optional[MouthGain] = None) -> Dict[str, np.ndarray]:
+        """The clip edited with the models (left in eval mode) self-driven ("self") and
+        cross-driven ("cross"), each (T, 256, 256, 3) RGB uint8.
+
+        Args:
+            reference_mode: the editor's reference (stage1.REFERENCE_MODES), given to
+                run_editor for both edits; None: the check's (self.reference_mode).
+            gain: a gain on the driver's mouth (gain.mouth_gain), given to run_editor for
+                both edits; None: none. Both drivers hold the same frames, so a z_lips
+                gain is taken about the same mean in both.
+
+        Raises:
+            ValueError: an unusable reference_mode (_reference_mode).
+        """
+        reference_mode = self._reference_mode(reference_mode)
+        return {
+            name: run_editor(
+                lips_encoder, visual_editor, self.clip, driver, self.references, self.editor_type,
+                batch_size=self.batch_size, amp=self.amp, reference_mode=reference_mode, gain=gain,
+            )
+            for name, driver in (("self", self.driver), ("cross", self.cross_driver))
+        }
+
+    def score_edits(self, frames: Dict[str, np.ndarray], reference_mode: Optional[str] = None) -> Dict[str, float]:
+        """score's keys of frames["self"] and score_cross's of frames["cross"] (edit's
+        outputs), edited with reference_mode (None: the check's)."""
+        metrics = self.score(frames["self"], reference_mode)
+        metrics.update(self.score_cross(frames["cross"], reference_mode))
+        return metrics
+
     def __call__(self, lips_encoder: torch.nn.Module, visual_editor: torch.nn.Module,
-                 reference_mode: Optional[str] = None) -> Dict[str, float]:
+                 reference_mode: Optional[str] = None, gain: Optional[MouthGain] = None) -> Dict[str, float]:
         """Edit the clip self-driven and cross-driven with the models (left in eval mode)
         and score both: score's keys and score_cross's.
 
         Args:
             reference_mode: the editor's reference (stage1.REFERENCE_MODES), given to
                 run_editor for both edits; None: the check's (self.reference_mode).
+            gain: a gain on the driver's mouth (edit); None: none.
 
         Raises:
             ValueError: an unusable reference_mode (_reference_mode).
         """
         reference_mode = self._reference_mode(reference_mode)
-        metrics = {}
-        for driver, scorer in ((self.driver, self.score), (self.cross_driver, self.score_cross)):
-            frames = run_editor(
-                lips_encoder, visual_editor, self.clip, driver, self.references, self.editor_type,
-                batch_size=self.batch_size, amp=self.amp, reference_mode=reference_mode,
-            )
-            metrics.update(scorer(frames, reference_mode))
-        return metrics
+        return self.score_edits(self.edit(lips_encoder, visual_editor, reference_mode, gain), reference_mode)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -431,23 +468,80 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     parser.add_argument("--out", type=Path,
                         help="Also write the readings here as JSON: the shared fields once, then a record per "
-                             "pair and reference")
+                             "pair and reference (and gain, with --gain-target)")
+    parser.add_argument("--gain-target", nargs="+", choices=GAIN_TARGETS,
+                        help="A sweep of gains on the driver's mouth (evaluation/gain.py): for each pair and "
+                             "reference, the edit without a gain, then each of these targets at each of --gains. "
+                             "mouth: the jaw and mouth blendshapes, jaw: jawOpen alone (both before the lips "
+                             "encoder, not clipped; the mouth crop is not gained), z_lips: z_lips about its mean "
+                             "over the driver's frames")
+    parser.add_argument("--gains", type=float, nargs="+",
+                        help=f"The gains of the sweep, each above 0; 1 is the edit without a gain, scored once "
+                             f"(default: {' '.join(f'{g:g}' for g in MOUTH_GAIN_CONFIG.GAINS)})")
+    parser.add_argument("--save-dir", type=Path,
+                        help="Also write each edit's self- and cross-driven output here, as lossless .mkv with "
+                             "the driver's audio")
     return parser
 
 
 def parse_args(argv=None) -> argparse.Namespace:
-    """main()'s arguments (build_parser).
+    """main()'s arguments (build_parser); args.gains is the sweep's gains, the config's
+    when --gain-target is given without --gains.
 
     Raises:
         SystemExit: a usage error, as argparse gives it, also when --encoder and --editor
-            differ in count (they are paired in order).
+            differ in count (they are paired in order), --gains comes without
+            --gain-target, or a gain is not above 0.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
     if len(args.encoder) != len(args.editor):
         parser.error(f"--encoder and --editor are paired in order, but there are {len(args.encoder)} encoders "
                      f"and {len(args.editor)} editors")
+    if args.gains is not None and args.gain_target is None:
+        parser.error("--gains are the gains of a sweep: give its targets with --gain-target")
+    if args.gain_target is not None:
+        args.gain_target = list(dict.fromkeys(args.gain_target))
+        args.gains = list(dict.fromkeys(MOUTH_GAIN_CONFIG.GAINS if args.gains is None else args.gains))
+        for target in args.gain_target:
+            for value in args.gains:
+                try:
+                    check_gain(target, value)
+                except ValueError as error:
+                    parser.error(str(error))
     return args
+
+
+def sweep_gains(targets: Optional[List[str]], values: Optional[List[float]], names: List[str]) -> List[MouthGain]:
+    """The gains of a sweep (gain.mouth_gain), target by target, leaving out the gain of 1:
+    every target's is the edit without a gain, which the sweep scores once. Empty without
+    targets."""
+    if not targets:
+        return []
+    return [mouth_gain(target, value, names) for target in targets for value in values if value != 1.0]
+
+
+def _write_edits(save_dir: Path, stem: str, frames: Dict[str, np.ndarray], check: "Stage1SyncValidation") -> None:
+    from .media import write_video
+
+    save_dir.mkdir(parents=True, exist_ok=True)
+    for name, driver in (("self", check.driver), ("cross", check.cross_driver)):
+        write_video(save_dir / f"{stem}_{name}.mkv", frames[name], SYNC_CONFIG.FPS, driver.audio)
+
+
+def _path_line(path: Dict[str, object]) -> str:
+    """One line of a gained record's path readings."""
+    out = path["output"]
+    line = (f"  path: z_main spread x{path['z_main_spread_ratio']:.3f} (moved {path['z_main_change']:.3f}), "
+            f"z_add x{path['z_add_spread_ratio']:.3f}, z_lips x{path['z_lips_spread_ratio']:.3f} "
+            f"(moved {path['z_lips_change']:.3f}); output opening x{out['opening_ratio_over_ungained']:.3f}, "
+            f"spread x{out['opening_std_ratio_over_ungained']:.3f}; cross opening "
+            f"x{out['cross_opening_ratio_over_ungained']:.3f}, spread x{out['cross_opening_std_ratio_over_ungained']:.3f}")
+    if "blendshapes" in path:
+        reach = path["blendshapes"]
+        line += (f"; frames past the training max {reach['frames_past_training_max']:.1%}, "
+                 f"past {MOUTH_GAIN_CONFIG.BLENDSHAPE_SCALE_MAX:g} {reach['frames_past_scale']:.1%}")
+    return line
 
 
 def _editor_type(editors: List[Path]) -> str:
@@ -469,12 +563,18 @@ def main(argv=None) -> None:
     """The trainer's sync check on saved checkpoints, built once: for each pair of
     checkpoints and each reference, the trainer's log line, then every reading; each pair
     is loaded, scored and freed before the next (python -m
-    flash_lips.scripts.evaluation.validation --help).
+    flash_lips.scripts.evaluation.validation --help). With --gain-target, for each pair and
+    reference the edit without a gain and then each gain of the sweep, each gained record
+    with its path into z_lips (gain.code_readings, blendshape_reach) and the output's
+    opening over the ungained edit's (gain.output_response), and a table of them at the end.
 
     Raises:
-        FileNotFoundError: a checkpoint is missing (checked before the check is built).
+        FileNotFoundError: a checkpoint is missing (checked before the check is built); with
+            --gain-target, the clip's blendshape names, or the trained character's
+            blendshapes, names or training split.
         ValueError: the editors are of different or unknown types, or a reference does not
-            suit them (stage1.check_reference_mode).
+            suit them (stage1.check_reference_mode); with --gain-target, the clip's names
+            lack a target's channels.
     """
     import gc
     import json
@@ -511,33 +611,94 @@ def main(argv=None) -> None:
     report = {
         "editor_type": editor_type, "clip": str(args.clip), "references": str(args.references),
         "frames": len(check.clip), "pool": len(check.references), "amp": args.amp, "device": str(device),
-        "ground_truth": truth, "build_s": built, "records": [],
+        "ground_truth": truth, "build_s": built,
     }
+    sweeping = args.gain_target is not None
+    gains: List[MouthGain] = []
+    training_max: Dict[str, float] = {}
+    if sweeping:
+        names = blendshape_names(args.clip)
+        gains = sweep_gains(args.gain_target, args.gains, names)
+        report["gain"] = sweep_definition(args.gain_target, args.gains, names, check.driver.blendshapes,
+                                          args.references)
+        if "training_range" in report["gain"]:
+            training_max = {c: r["max"] for c, r in report["gain"]["training_range"]["channels"].items()}
+    report["records"] = []
+
+    def write_report():
+        if args.out is not None:
+            # Written after every record, so an interrupted run keeps the records it has
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
     for encoder_path, editor_path in zip(args.encoder, args.editor):
         editor = load_checkpoint(editor_path, device=device, load_optimizer=False).model
         encoder = load_flashlips_encoder(encoder_path, device=device, load_optimizer=False).model
         for reference_mode in args.reference:
-            start = time.perf_counter()
-            metrics = check(encoder, editor, reference_mode)
-            scored = time.perf_counter() - start
-            print(f"Sync ({editor_path.name}, reference {reference_mode}): {sync_summary(metrics)}")
-            for key in sorted(metrics):
-                print(f"  {key:<36} {metrics[key]: .4f}")
-            print(f"The check (self- and cross-driven) took {scored:.1f} s", flush=True)
-            report["records"].append({
-                "encoder": str(encoder_path), "editor": str(editor_path), "reference": reference_mode,
-                "metrics": metrics, "check_s": scored,
-            })
-            if args.out is not None:
-                # Written after every record, so an interrupted run keeps the records it has
-                args.out.parent.mkdir(parents=True, exist_ok=True)
-                args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            ungained_terms = lips_terms(encoder, check.driver, device, check.batch_size, args.amp) if sweeping else None
+            ungained_metrics = None
+            for gain in [None] + gains:
+                start = time.perf_counter()
+                frames = check.edit(encoder, editor, reference_mode, gain)
+                metrics = check.score_edits(frames, reference_mode)
+                scored = time.perf_counter() - start
+                label = "ungained" if gain is None else gain.label
+                if args.save_dir is not None:
+                    _write_edits(args.save_dir, f"{editor_path.stem}_{reference_mode}_{label}", frames, check)
+                del frames
+                record = {"encoder": str(encoder_path), "editor": str(editor_path), "reference": reference_mode}
+                if sweeping:
+                    record["gain"] = None if gain is None else gain.describe()
+                print(f"Sync ({editor_path.name}, reference {reference_mode}"
+                      f"{', gain ' + label if sweeping else ''}): {sync_summary(metrics)}")
+                for key in sorted(metrics):
+                    print(f"  {key:<36} {metrics[key]: .4f}")
+                if gain is None and sweeping:
+                    ungained_metrics = metrics
+                    record["codes"] = code_spreads(ungained_terms)
+                    print("  codes: " + ", ".join(f"{k}={v:.4f}" for k, v in record["codes"].items()))
+                elif gain is not None:
+                    path = code_readings(ungained_terms, lips_terms(encoder, check.driver, device, check.batch_size,
+                                                                    args.amp, gain))
+                    if gain.on_blendshapes:
+                        path["blendshapes"] = blendshape_reach(check.driver.blendshapes, gain, training_max)
+                    path["output"] = output_response(metrics, ungained_metrics)
+                    record["path"] = path
+                    print(_path_line(path))
+                print(f"The check (self- and cross-driven) took {scored:.1f} s", flush=True)
+                record.update({"metrics": metrics, "check_s": scored})
+                report["records"].append(record)
+                write_report()
         del encoder, editor
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
+    if sweeping:
+        print(sweep_table(report["records"]))
     if args.out is not None:
         logger.info("Readings written to %s", args.out)
+
+
+def sweep_table(records: List[Dict[str, object]]) -> str:
+    """The sweep's records one per line: the gain, how far it gets into z_main and z_lips
+    (spread ratios), and the output's opening and spread over the ungained edit's,
+    self- and cross-driven, with the cross-driven Sync-C."""
+    lines = [f"{'editor':<28} {'reference':<9} {'gain':<14} {'z_main':>7} {'z_lips':>7} {'open':>7} {'spread':>7} "
+             f"{'x open':>7} {'x sprd':>7} {'x SyncC':>7}"]
+    for record in records:
+        gain = record.get("gain")
+        label = "ungained" if gain is None else f"{gain['target']}_x{gain['value']:g}"
+        if "path" in record:
+            path, out = record["path"], record["path"]["output"]
+            ratios = [path["z_main_spread_ratio"], path["z_lips_spread_ratio"], out["opening_ratio_over_ungained"],
+                      out["opening_std_ratio_over_ungained"], out["cross_opening_ratio_over_ungained"],
+                      out["cross_opening_std_ratio_over_ungained"]]
+        else:
+            ratios = [1.0] * 6
+        cells = " ".join(f"{r:>7.3f}" for r in ratios)
+        lines.append(f"{Path(record['editor']).stem[:28]:<28} {record['reference']:<9} {label:<14} {cells} "
+                     f"{record['metrics']['cross_sync_c']:>7.3f}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

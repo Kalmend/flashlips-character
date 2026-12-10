@@ -264,6 +264,45 @@ class ValidityConfig:
     CONTACT_COLUMNS: Tuple[int, int] = (48, 208)
 
 
+@dataclass(frozen=True)
+class MouthGainConfig:
+    """EX-09: the Stage 1 editor driven with the mouth pushed past its usual range
+    (docs/tickets/experiments/tickets/EX-09-can-the-editor-open-the-mouth-wider;
+    scripts/evaluation/gain.py)."""
+
+    # The ticket's jaw and mouth blendshapes, as shell patterns over the column names of
+    # blendshapes.npy (blendshapes_names.json: MediaPipe's category names); each pattern
+    # must match at least one name
+    MOUTH_BLENDSHAPES: Tuple[str, ...] = (
+        "jawOpen", "mouthFunnel", "mouthPucker", "mouthStretch*", "mouthLowerDown*", "mouthUpperUp*",
+    )
+    # The jaw alone: the blendshape MLP's first LayerNorm cancels a gain common to all its
+    # inputs (but for the first layer's bias), and a gain on many channels comes closer to
+    # that than a gain on one
+    JAW_BLENDSHAPES: Tuple[str, ...] = ("jawOpen",)
+    # The ticket's gains; 1 is the edit without a gain, which the others are read against
+    GAINS: Tuple[float, ...] = (1.0, 1.25, 1.5, 2.0)
+    # Each gained channel's range on the trained character's training frames: its maximum
+    # and this percentile
+    RANGE_PERCENTILE: float = 99.0
+    # MediaPipe's blendshape scores lie in [0, 1]
+    BLENDSHAPE_SCALE_MAX: float = 1.0
+
+
+@dataclass(frozen=True)
+class CropMarginConfig:
+    """EX-09: the jaw against the bottom of the aligned crop (scripts/evaluation/crop_margin.py)."""
+
+    # The audit's row: a jaw point below it is near the crop's bottom edge (256 px crop)
+    JAW_ROW: float = 250.0
+    # The widest-open frames listed one by one
+    WIDEST_FRAMES: int = 10
+    # The wide-open frames read as a group: this top fraction of the frames by inner-lip gap
+    WIDE_FRACTION: float = 0.1
+    # Percentiles of the lowest jaw and lip rows reported
+    PERCENTILES: Tuple[float, ...] = (0.0, 5.0, 50.0, 95.0, 100.0)
+
+
 SYNC_CONFIG = SyncConfig()
 MOUTH_CONFIG = MouthConfig()
 SEAM_CONFIG = SeamConfig()
@@ -296,3 +335,5 @@ MEDIAPIPE_MOUTH_POINTS = MouthPoints(
 
 MOUTH_DETAIL_CONFIG = MouthDetailConfig()
 VALIDITY_CONFIG = ValidityConfig()
+MOUTH_GAIN_CONFIG = MouthGainConfig()
+CROP_MARGIN_CONFIG = CropMarginConfig()

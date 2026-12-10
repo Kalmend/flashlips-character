@@ -12,6 +12,10 @@ frame, so the output should take the other frame's mouth.
 The reference can instead be the editor's input itself (REFERENCE_BLANKED), as the
 cross-reconstruction samples of a run with training.cross_reference=blanked take it: a
 model trained only on those never sees a reference with a mouth.
+
+A gain (gain.MouthGain) can push the driver's mouth past its usual range: on the driver's
+blendshapes before the lips encoder, or on z_lips about its mean over the driver's frames.
+lips_terms gives the encoder's two terms under a gain, to see how far it gets into z_lips.
 """
 
 import time
@@ -31,6 +35,7 @@ from ..preprocessing.face_extraction import FaceExtractor
 from ..training.mask_generator import MaskGenerator
 from ..training.training_strategy import CROSS_REFERENCE_BLANKED
 from .clip import HeldOutClip
+from .gain import MouthGain
 from .media import read_video
 
 # The editor's reference (run_editor's reference_mode)
@@ -135,6 +140,68 @@ def _masks(landmarks: np.ndarray, indices) -> torch.Tensor:
     return torch.stack([generator.create_mouth_mask(int(i)) for i in indices])
 
 
+def _driver_batches(driver: Driver, batch_size: int, device: torch.device, gain: Optional[MouthGain]):
+    """(indices, blendshapes, frames, mouth masks) of the driver in batches: the lips
+    encoder's inputs, the blendshapes with a blendshape gain applied."""
+    blendshapes = driver.blendshapes if gain is None else gain.blendshapes(driver.blendshapes)
+    for start in range(0, len(driver.frames), batch_size):
+        idx = np.arange(start, min(start + batch_size, len(driver.frames)))
+        yield (idx, torch.from_numpy(blendshapes[idx]).to(device), _to_tensor(driver.frames[idx], device),
+               _masks(driver.landmarks, idx).to(device))
+
+
+@torch.no_grad()
+def driver_z_lips(
+    lips_encoder: torch.nn.Module,
+    driver: Driver,
+    device: torch.device,
+    batch_size: int = 8,
+    amp: bool = False,
+    gain: Optional[MouthGain] = None,
+) -> torch.Tensor:
+    """(T, M) float32 z_lips of every driver frame, as run_editor gives them to the
+    editor: from the frame's blendshapes, the frame and its mouth mask (the lips encoder,
+    put in eval mode here, under fp16 autocast with amp), with the gain (None: none)
+    applied to the blendshapes before the encoder or to z_lips after it."""
+    lips_encoder.eval()
+    codes = []
+    for _, blendshapes, frames, masks in _driver_batches(driver, batch_size, device, gain):
+        with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
+            codes.append(lips_encoder(blendshapes, frames, masks).float())
+    z_lips = torch.cat(codes)
+    return z_lips if gain is None else gain.z_lips(z_lips)
+
+
+@torch.no_grad()
+def lips_terms(
+    lips_encoder: torch.nn.Module,
+    driver: Driver,
+    device: torch.device,
+    batch_size: int = 8,
+    amp: bool = False,
+    gain: Optional[MouthGain] = None,
+) -> Dict[str, np.ndarray]:
+    """The lips encoder's terms of every driver frame, (T, M) float32 each, with the gain
+    (None: none) as driver_z_lips applies it: z_main (from the blendshapes), z_add (from
+    the mouth crop) and z_lips, their sum, with a z_lips gain applied.
+
+    Raises:
+        AttributeError: the encoder has no branches (FlashLipsEncoder.branches).
+    """
+    lips_encoder.eval()
+    mains, adds = [], []
+    for _, blendshapes, frames, masks in _driver_batches(driver, batch_size, device, gain):
+        with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
+            z_main, z_add = lips_encoder.branches(blendshapes, frames, masks)
+        mains.append(z_main.float())
+        adds.append(z_add.float())
+    z_main, z_add = torch.cat(mains), torch.cat(adds)
+    z_lips = z_main + z_add
+    if gain is not None:
+        z_lips = gain.z_lips(z_lips)
+    return {"z_main": z_main.cpu().numpy(), "z_add": z_add.cpu().numpy(), "z_lips": z_lips.cpu().numpy()}
+
+
 @torch.no_grad()
 def run_editor(
     lips_encoder: torch.nn.Module,
@@ -147,6 +214,7 @@ def run_editor(
     amp: bool = False,
     *,
     reference_mode: str = REFERENCE_POOL,
+    gain: Optional[MouthGain] = None,
 ) -> np.ndarray:
     """(T, 256, 256, 3) RGB uint8: every clip frame edited to the driver's mouth.
 
@@ -163,32 +231,33 @@ def run_editor(
             one frame of `references` per clip frame, drawn with reference_choice.
             REFERENCE_BLANKED: the editor's input itself, the frame with its editor mask
             zeroed (a "stage1" editor only).
+        gain: a gain on the driver's mouth (driver_z_lips applies it); None: none.
 
     Raises:
         ValueError: editor_type is neither; reference_mode is not one of REFERENCE_MODES,
-            or is REFERENCE_BLANKED with a "lipschange" editor.
+            or is REFERENCE_BLANKED with a "lipschange" editor; the driver's length is not
+            the clip's; the driver's blendshapes do not have the width a blendshape gain's
+            names describe.
         TypeError: a "stage1" editor carries no editor mask.
     """
     check_editor_type(editor_type)
     check_reference_mode(reference_mode, editor_type)
+    if len(driver.frames) != len(clip):
+        raise ValueError(f"The driver has {len(driver.frames)} frames, the clip {len(clip)}: one driver frame per clip frame")
     editor_mask = editor_mask_of(visual_editor) if editor_type == "stage1" else None
-    lips_encoder.eval()
     visual_editor.eval()
     device = next(visual_editor.parameters()).device
+    z_lips = driver_z_lips(lips_encoder, driver, device, batch_size, amp, gain)
     choice = reference_choice(len(clip), len(references)) if reference_mode == REFERENCE_POOL else None
     out = np.empty_like(clip.frames)
     for start in range(0, len(clip), batch_size):
         idx = np.arange(start, min(start + batch_size, len(clip)))
         target = _to_tensor(clip.frames[idx], device)
         mask = _masks(clip.landmarks, idx).to(device)
-        drive = _to_tensor(driver.frames[idx], device)
-        drive_mask = _masks(driver.landmarks, idx).to(device)
-        blendshapes = torch.from_numpy(driver.blendshapes[idx]).to(device)
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
-            z_lips = lips_encoder(blendshapes, drive, drive_mask)
             source = target * (1.0 - editor_mask.for_frames(mask)) if editor_type == "stage1" else target
             reference = source if choice is None else _to_tensor(references[choice[idx]], device)
-            image = visual_editor(source, reference, z_lips.float())
+            image = visual_editor(source, reference, z_lips[start:start + len(idx)])
         out[idx] = (image.float().clamp(0, 1) * 255.0).round().byte().permute(0, 2, 3, 1).cpu().numpy()
     return out
 

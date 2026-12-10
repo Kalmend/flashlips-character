@@ -187,6 +187,7 @@ class FileNames:
 
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"
+    BLENDSHAPES_FILE: str = "blendshapes.npy"  # (N_frames, 52) MediaPipe blendshapes, one row per frame stem
     BLENDSHAPE_NAMES_FILE: str = "blendshapes_names.json"  # column names of blendshapes.npy
     CONFIDENCES_FILE: str = "confidences.npy"
     SOURCE_INDICES_FILE: str = "source_indices.npy"  # Maps output frame → source video frame
