@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1 (B's mouth out of the reference), cross fractions 1 and 0.5 |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1 (B's mouth out of the reference). The 1 arm learns some sync once the reference cannot be copied, but its mouth leans to B; the 0.5 arm runs |
 
 ### Colour seam
 

@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | Running (2026-12-09: variant 1's arms). Incumbent: the whole-image perceptual term |
+| **Status** | Running (2026-12-10: variant 1's 1 arm done, its 0.5 arm runs). Incumbent: the whole-image perceptual term |
 
 ## Motivation
 
@@ -127,7 +127,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --con
 
 | Run | Host | Seed | Cross fraction | Cross reference | Mask | Commit | Started (UTC) | Ended (UTC) |
 |---|---|---|---|---|---|---|---|---|
-| `ex19-v1-p100-s42` | Trainer-1 | 42 | 1 | blanked | fixed | `a5a8cde` | 2026-12-09 18:33 | |
+| `ex19-v1-p100-s42` | Trainer-1 | 42 | 1 | blanked | fixed | `a5a8cde` | 2026-12-09 18:33 | 2026-12-10 04:34 (exit 0) |
 | `ex19-v1-p050-s42` | Trainer-2 | 42 | 0.5 | blanked | fixed | `b428133` | 2026-12-10 01:00 | |
 
 The commands are the two above. The 1 arm went to Trainer-1, the first GPU free: EX-18's 0.25 arm was stopped there once it levelled off. The 0.5 arm follows on Trainer-2 when EX-18's 0.75 arm ends. `a5a8cde` includes the sync check's reading of the reference (`e032267`), so both arms log the output's opening against its reference's from the first epoch, as `r with reference=` in the `Sync:` lines. On `obama_bench_test`, a mouth that follows its driver reads 0.125 self-driven and 0.005 cross-driven. A mouth copied from the reference reads 1.
@@ -152,3 +152,38 @@ The EMA cross r has stayed between −0.10 and 0.16 since epoch 1. The EMA outpu
 **The 0.5 arm** started on Trainer-2 at 01:00 UTC on 2026-12-10, once EX-18's 0.75 arm ended, from `b428133`: the trainer is the same as `a5a8cde`'s (the commits between change the offline check and the tickets). The early-stop alert watches it from epoch 20.
 
 **Before it, the check on EX-18's finished arms** ([EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md#2026-12-10-the-075-arm-and-the-copy-measured-on-the-finished-arms)): EX-18's 1 arm, with B unmasked as the reference, copies the reference's mouth (r 0.90 with its opening) and, with the reference blanked, keeps its mouth almost shut and still. That is the shortcut variant 1 removes. Arm 0 hardly changes when the reference is blanked.
+
+### 2026-12-10: the 1 arm ended: without B's mouth in the reference it learns some sync, and its mouth leans to B
+
+The arm ended at 04:34 UTC (exit 0). Its kept EMA checkpoints (epochs 5 to 100, every 5) and its `*_ema_best_sync.pt` were scored with both references on Trainer-1: job `ex19-p100-sweep`, from `b428133`, 42 records in 18 min, on `obama_bench_test` with `obama_bench_train`'s pool. EX-18's arms come from the same check of their EMA best_sync checkpoints (the entry above). The columns are those of EX-18's copy check: opening and spread are the output's mean and spread of mouth opening over the driver's, cross-driven.
+
+| Checkpoint | Reference | Self Sync-C | Cross Sync-C | Opening | Spread | r | r with edited frame | r with reference |
+|---|---|---|---|---|---|---|---|---|
+| EX-18 arm 0, self only (epoch 20) | blanked | 8.03 | 6.51 | 0.945 | 0.761 | 0.896 | 0.158 | |
+| EX-18 1 arm, reference visible (epoch 48) | blanked | 0.63 | 0.25 | 0.090 | 0.206 | −0.086 | −0.068 | |
+| `ex19-v1-p100-s42`, epoch 20 | blanked | 6.13 | 4.19 | 0.948 | 0.429 | 0.247 | 0.425 | |
+| epoch 50 | blanked | 6.24 | 4.20 | 0.958 | 0.436 | 0.275 | 0.310 | |
+| epoch 100 | blanked | 6.40 | 4.07 | 0.945 | 0.414 | 0.254 | 0.325 | |
+| best_sync (epoch 6) | blanked | 5.61 | 3.13 | 0.918 | 0.417 | 0.286 | 0.422 | |
+| epoch 20 | pool | 2.39 | 1.10 | 0.835 | 0.738 | −0.023 | 0.109 | 0.307 |
+| epoch 100 | pool | 1.32 | 0.46 | 0.612 | 0.769 | 0.030 | 0.152 | 0.264 |
+
+**With the reference blanked, the arm levelled off by epoch 20.** From epoch 20 to 100 its blanked readings hold at cross Sync-C 4.0 to 4.2, spread 0.41 to 0.44 and r with the driver 0.24 to 0.28, and self Sync-C climbs from 6.13 to 6.40. With the pool's reference, the readings fall for the whole run (self Sync-C 2.68 at epoch 5, 1.32 at epoch 100), as in the trainer's log, and the output's opening follows the reference's at r 0.26 to 0.34 cross-driven from epoch 20. So the trainer's log and its `*_ema_best_sync.pt` measure the shift to a reference this arm never trained with, not what it learns. That best_sync, epoch 6, has a lower Sync-C, self- and cross-driven, than every kept checkpoint from epoch 10 on, read with the blanked reference.
+
+**The answer to the arm's question is "partly".** With B's mouth out of the reference, the cross sample teaches the mouth some sync with the driver: 4.1 cross-driven, against 0.25 for EX-18's 1 arm read the same way, which learned to copy the reference's mouth instead. But the mouth leans to B, not A:
+- **It follows the edited frame more than the driver:** r 0.33 with the edited frame against 0.25 with the driver, where arm 0 reads 0.16 and 0.90.
+- **It moves less than half as much as the driver:** spread 0.41, where arm 0 reads 0.76.
+
+The hole's outline cannot carry B's opening: the fixed mask is one region for every frame ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)). Of the three pulls toward B's mouth named under "Why the targets disagree", the one this arm keeps is the perceptual terms, which judge the whole image, B's mouth included, against B. The face outside the hole may carry some of B's opening too: arm 0, which trains on no cross sample, reads 0.16 with the edited frame. Variant 2 takes the perceptual terms and every appearance target out of the hole on cross samples.
+
+**Self-reconstruction alone is better on every reading, with either reference.** Cross-only training is not a candidate in this form. What variant 1 can still give production is the mix, and the 0.5 arm measures that.
+
+**The 0.5 arm so far.** EMA readings averaged over epochs 25 to 32. The check uses the pool's reference, which this arm's self samples train with:
+
+| Epochs 25 to 32, EMA | Self Sync-C | Cross Sync-C | Spread | r | r with edited frame |
+|---|---|---|---|---|---|
+| EX-18 arm 0, self only | 7.87 | 6.56 | 0.784 | 0.894 | 0.153 |
+| EX-18 0.5 arm (reference visible) | 7.85 | 5.40 | 0.567 | 0.678 | 0.298 |
+| `ex19-v1-p050-s42` (reference blanked) | 7.80 | 5.91 | 0.673 | 0.848 | 0.159 |
+
+With B's mouth blanked from the cross samples' reference, the 0.5 arm follows the edited frame no more than arm 0 does. Its cross Sync-C is 0.5 above EX-18's 0.5 arm at the same epochs and 0.65 under arm 0's. It ends at about 11:00 UTC, and its kept checkpoints get the same sweep with both references.
