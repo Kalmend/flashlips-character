@@ -8,7 +8,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (the harness), [EX-21](../EX-21-do-the-metrics-measure-what-they-claim/README.md) (the validity runner, its changes and its criteria) |
 | **Related** | [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md) (the selection clip and the rule that picks on it), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) and [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the checkpoints to pick among) |
 | **Estimate** | 2 days, and a few hours of scoring |
-| **Status** | In progress (2026-12-09): the first batch is validated on `obama_bench_test` (Results); the matrix on the selection clip is next |
+| **Status** | In progress (2026-12-10): the first batch is validated on `obama_bench_test` and on the selection clip (Results); every Done-when item is met, and the proposed amendments wait for Oliver's decision |
 
 ## Motivation
 
@@ -540,21 +540,133 @@ One re-read, one re-score and one same-epoch pair are small samples. Read the la
 - **Blendshape cutoff.** On both clips, 0.01 falls in a gap between the blendshapes that barely move (0.0070 at most) and those that do (0.017 at least). The set differs by one: `mouthRollLower` moves on the selection clip (std 0.0205) and is kept there. The cutoff is applied to each target's frames, so the mean blendshape correlation is over 15 coefficients on the selection clip and 14 on the test clip.
 - **Sealed areas.** As on the test clip, sealed and open inner-contour areas overlap: sealed frames reach 127 px², and open frames start at 85 px². This overlap is why the teeth and cavity are gated on the opening, not on the area.
 
-### The matrix on the selection clip: not run
+### The matrix on the selection clip
 
-`obama_bench_select` has 1488 frames, 2.13 times `obama_bench_test`'s. On the otherwise idle laptop a full-clip reading took 160-270 s here (253 s for blur σ 4 alone).
+Run on 2026-12-09 and 10, after DA-03's clip landed. DA-03 picks on this clip, so its ties use the floors below, not the test clip's.
 
-At 2.13 times, the matrix there needs:
-- 36 full-clip readings at about 340-580 s each;
-- the reference;
-- three first-250 readings;
-- the bootstrap.
+```
+python -m flash_lips.scripts.evaluation validity --clip output/evaluation/characters/obama_bench_select \
+    --other-speech <AD-NeRF>/Obama_train.mp4 --out-dir output/evaluation/ex23-select
+python -m flash_lips.scripts.evaluation validity-figures --out-dir output/evaluation/ex23-select \
+    --figures-dir output/evaluation/ex23-select/figures
+```
 
-That is **about 4.8 h** at the typical 210 s per reading here, and 3.7-6 h over the range of reading times, with nothing else on the machine. That is over the 4 h set for this step, so it was not started. It also needs the selection clip's video (the audio), which is not on the laptop: `python -m scripts.deployment.ec2 fetch trainer-1 da03-cut --checkpoints none`. A trainer would run it without the laptop's heat limits.
+**Revision and outputs.**
+- The run used commit `dd4c2e5`, from a separate `git worktree` of that commit. `matrix.json` records the commit, with `evaluation_code_changed: false`.
+- The runner is the test clip's. Since `74c3589` the evaluation code changed only in `e032267`, and only for the trainer's sync check:
+  - it adds functions to `mouth_metrics.py` and `syncnet/scorer.py` and removes none;
+  - it changes `validation.py`, which the runner does not import.
+  - The runner, the perturbations, the metrics, the landmarks and the command line are byte-identical.
+- 1485 frames: the clip's 1488 less the 3 that have no audio under its −3-frame audio offset. The clip has 6 gaps.
+- The other speech is `Obama_train.mp4` from 115.7 s to 175.1 s, as long as the clip. `Obama_train.mp4` covers 25.9-316.8 s of the source and the selection clip 365.6-425.6 s, so the two share no speech.
+- Outputs (gitignored) in `output/evaluation/ex23-select/`: `matrix.json`, `summary.md`, `arrays.npz`, `readings/` and `figures/`.
+
+**Timing and heat.**
+- The run took 406 min, from 19:09 to 01:55 UTC. Its threads were capped at 6, and it was the only heavy job of this project; another project's tests shared the CPU.
+- Full-clip readings took 385-1011 s, median 631 s: about 3 times the test clip's for 2.1 times the frames. With the CPU shared, that is not a clean timing.
+- There were no thermal or GPU events. The System log has no thermal hibernation, display-driver reset or GPU error from 19:00 UTC to the end. The GPU read 52-64 °C at the half-hourly checks.
+
+**Verdicts and floors.** The columns are those of the test clip's table, plus three:
+- "Test clip's floor" and "Selection / test" compare the full-clip floors.
+- "Tie threshold" is DA-03's: this clip's floor plus the largest between-process difference, as measured on the test clip ("Between processes"). It was not measured on this clip; over twice the frames it is probably smaller, so the column errs toward ties.
+- "-": the image metrics are reported beside the pick, not ranked.
+- PSNR and PSNR in the mouth box pass and are left out: a no-change reading equals the reference, so their floor is not finite.
+
+| Metric | Verdict | Floor: full / first 250 | Test clip's floor: full | Selection / test | Tie threshold (× floor) | Largest bias (× floor) |
+|---|---|---|---|---|---|---|
+| Sync-C | passes with a stated bias | 0.063 / 0.145 | 0.102 | 0.62 | 0.084 (1.34 ×) | JPEG 0.212 at 15 (3.4 ×) |
+| Sync-D | passes with a stated bias | 0.051 / 0.120 | 0.068 | 0.75 | 0.062 (1.20 ×) | blur 0.334 at σ 4 (6.5 ×) |
+| offset | **passes** | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 (1.00 ×) | none |
+| opening ratio | **fails** (criterion 2, the warp) | 0.0040 / 0.012 | 0.0048 | 0.85 | 0.0051 (1.27 ×) | blur 0.144 at σ 4 (35.7 ×) |
+| spread ratio | passes with a stated bias (test clip: fails, criterion 1, the freeze) | 0.0074 / 0.019 | 0.0076 | 0.97 | 0.0090 (1.22 ×) | blur 0.027 at σ 4 (3.7 ×) |
+| opening r | passes with a stated bias | 0.0072 / 0.0083 | 0.0098 | 0.74 | 0.0088 (1.22 ×) | blur 0.144 at σ 4 (20.0 ×) |
+| LMD | passes with a stated bias | 0.643 / 0.699 | 0.739 | 0.87 | 0.648 (1.01 ×) | blur 2.95 at σ 4 (4.6 ×) |
+| seam dE in | passes with a stated bias | 0.019 / 0.019 | 0.020 | 0.97 | 0.020 (1.02 ×) | freeze 0.616 at 10 (32.0 ×) |
+| seam dE out | **passes** | 0.019 / 0.019 | 0.019 | 1.01 | 0.019 (1.00 ×) | none |
+| SSIM | **passes** | 0.0067 / 0.0068 | 0.0072 | 0.93 | - | none |
+| LPIPS | **passes** | 0.0010 / 0.0011 | 0.0016 | 0.63 | - | none |
+| SSIM mouth | **passes** | 0.0053 / 0.0054 | 0.0059 | 0.89 | - | none |
+| LPIPS mouth | **passes** | 0.0001 / 0.0002 | 0.0002 | 0.72 | - | none |
+| width r | passes with a stated bias | 0.039 / 0.056 | 0.042 | 0.93 | 0.043 (1.09 ×) | warp 0.174 at 0.5 (4.4 ×) |
+| width spread | passes with a stated bias | 0.020 / 0.015 | 0.014 | 1.37 | 0.023 (1.16 ×) | JPEG 0.129 at 15 (6.6 ×) |
+| w/h r | passes with a stated bias | 0.025 / 0.043 | 0.024 | 1.04 | 0.029 (1.16 ×) | blur 0.200 at σ 4 (7.9 ×) |
+| w/h spread | passes with a stated bias | 0.022 / 0.062 | 0.029 | 0.76 | 0.028 (1.26 ×) | blur 0.383 at σ 4 (17.3 ×) |
+| area ratio | passes with a stated bias | 0.0048 / 0.014 | 0.0036 | 1.33 | 0.0057 (1.19 ×) | blur 0.205 at σ 4 (42.3 ×) |
+| area spread | passes with a stated bias | 0.0070 / 0.015 | 0.0096 | 0.73 | 0.0097 (1.38 ×) | blur 0.081 at σ 4 (11.5 ×) |
+| area r | passes with a stated bias | 0.0076 / 0.0093 | 0.0097 | 0.78 | 0.0090 (1.18 ×) | blur 0.120 at σ 4 (15.8 ×) |
+| contour dist | passes with a stated bias | 1.03 / 1.08 | 1.20 | 0.85 | 1.04 (1.01 ×) | blur 4.16 at σ 4 (4.0 ×) |
+| velocity spread | passes with a stated bias | 0.012 / 0.029 | 0.027 | 0.45 | 0.015 (1.21 ×) | JPEG 0.107 at 15 (8.8 ×) |
+| velocity r | passes with a stated bias | 0.032 / 0.042 | 0.040 | 0.79 | 0.035 (1.10 ×) | blur 0.280 at σ 4 (8.8 ×) |
+| lag | **passes** | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 (1.00 ×) | none |
+| peak ratio | passes with a stated bias | 0.022 / 0.029 | 0.031 | 0.73 | 0.024 (1.07 ×) | blur 0.100 at σ 4 (4.5 ×) |
+| closures | passes with a stated bias (test clip: fails, criterion 1, the freeze) | 0.290 / 0 | 0.500 | 0.58 | 0.295 (1.01 ×) | JPEG 0.500 at 15 (1.7 ×) |
+| MP width r | passes with a stated bias | 0.0015 / 0.0018 | 0.0012 | 1.24 | 0.0017 (1.13 ×) | blur 0.060 at σ 4 (40.0 ×) |
+| MP width spread | passes with a stated bias | 0.0048 / 0.0073 | 0.0029 | 1.68 | 0.0050 (1.04 ×) | warp 0.153 at 0.5 (31.9 ×) |
+| MP w/h r | passes with a stated bias | 0.0008 / 0.0008 | 0.0008 | 1.01 | 0.0013 (1.61 ×) | blur 0.068 at σ 4 (82.9 ×) |
+| MP w/h spread | passes with a stated bias | 0.0065 / 0.0096 | 0.0056 | 1.17 | 0.0068 (1.05 ×) | blur 0.316 at σ 4 (48.8 ×) |
+| MP area ratio | passes with a stated bias | 0.0018 / 0.0034 | 0.0038 | 0.47 | 0.0019 (1.06 ×) | blur 0.162 at σ 4 (90.5 ×) |
+| MP area spread | passes with a stated bias | 0.0025 / 0.0059 | 0.0040 | 0.62 | 0.0026 (1.04 ×) | lag 0.056 at 4 (22.4 ×) |
+| MP area r | passes with a stated bias | 0.0010 / 0.0013 | 0.0010 | 0.96 | 0.0014 (1.41 ×) | blur 0.072 at σ 4 (73.4 ×) |
+| MP contour dist | passes with a stated bias | 0.328 / 0.301 | 0.347 | 0.95 | 0.333 (1.02 ×) | blur 2.85 at σ 4 (8.7 ×) |
+| MP velocity spread | passes with a stated bias | 0.0058 / 0.010 | 0.011 | 0.55 | 0.0080 (1.38 ×) | lag 0.050 at 2 (8.6 ×) |
+| MP velocity r | passes with a stated bias | 0.0050 / 0.0078 | 0.0052 | 0.97 | 0.0051 (1.02 ×) | blur 0.173 at σ 4 (34.6 ×) |
+| MP lag | **passes** | 1.00 / 1.00 | 1.00 | 1.00 | 1.00 (1.00 ×) | none |
+| MP peak ratio | passes with a stated bias | 0.011 / 0.012 | 0.021 | 0.52 | 0.013 (1.19 ×) | blur 0.063 at σ 4 (5.8 ×) |
+| MP closures | passes with a stated bias | 0.045 / 0.038 | 0.034 | 1.34 | 0.067 (1.48 ×) | JPEG 0.270 at 15 (5.9 ×) |
+| blendshape r | passes with a stated bias | 0.0054 / 0.0068 | 0.0047 | 1.16 | 0.0063 (1.17 ×) | blur 0.211 at σ 4 (38.8 ×) |
+| blendshape spread | **fails** (criterion 1, the warp) | 0.0096 / 0.011 | 0.0075 | 1.27 | 0.0097 (1.01 ×) | blur 0.241 at σ 4 (25.2 ×) |
+| flicker ratio | **passes** | 0.030 / 0.032 | 0.057 | 0.53 | 0.030 (1.00 ×) | none |
+| teeth r | passes with a stated bias | 0.0006 / 0.0005 | 0.0007 | 0.80 | 0.0007 (1.18 ×) | warp 0.149 at 0.5 (262.7 ×) |
+| teeth ratio | passes with a stated bias | 0.0020 / 0.0024 | 0.0050 | 0.39 | 0.0026 (1.31 ×) | warp 0.117 at 0.5 (59.5 ×) |
+| cavity r | passes with a stated bias | 0.019 / 0.038 | 0.034 | 0.55 | 0.022 (1.17 ×) | warp 0.515 at 0.5 (26.9 ×) |
+| cavity ratio | passes with a stated bias | 0.0062 / 0.020 | 0.020 | 0.32 | 0.0074 (1.19 ×) | warp 0.280 at 0.5 (44.9 ×) |
+| lip dE | passes with a stated bias | 0.124 / 0.128 | 0.117 | 1.06 | 0.125 (1.01 ×) | warp 1.55 at 0.5 (12.5 ×) |
+| SSIM mask | **passes** | 0.0067 / 0.0069 | 0.0072 | 0.92 | - | none |
+| SyncNet visual dist | passes with a stated bias | 1.02 / 0.970 | 1.12 | 0.91 | 1.06 (1.05 ×) | blur 4.84 at σ 4 (4.8 ×) |
+
+**Verdicts that differ from the test clip.** Two metrics pass here that failed the freeze there (criterion 1):
+- **FAN's closures.**
+  - Here they read 1, 0.71, 0.63, 0.51 and 0.30 over freeze periods 1 to 10, a steady fall, against a floor of 0.29.
+  - The driver has 76 frames sealed by FAN's threshold here, against 16 on the test clip, so one frame is 0.013 of the recall, not 0.06.
+  - Its floor is still about 6 times MediaPipe's: 0.29 against 0.045, from 252 sealed frames.
+- **EX-21's spread ratio.**
+  - Here it reads 1, 0.994, 0.988, 0.992 and 0.980 under the freeze. Its one upward step, +0.004, is within its floor of 0.0074.
+  - On the test clip the step was +0.012 against 0.0076.
+  - It passes here as EX-21's criterion was written; on the test clip it passed only under EX-21's amendment.
+
+**Verdicts that agree with the test clip.**
+- The blendshape spread fails the warp again: 1.79, 1.21, 1.02, 1 and 1.06 at factors 0.5 to 1.15.
+- EX-21's opening ratio fails its calibration, as in EX-21. At factors 0.5, 0.7 and 0.85, FAN reads 0.158, 0.416 and 0.699, and MediaPipe 0.301, 0.579 and 0.782.
+- Both lags read 0, 1, 2 and 4 frames exactly.
+- The lip ΔE follows the colour shift within ±15%: 1.09, 2.07, 3.95 and 7.87 at ΔE 1, 2, 4 and 8.
+- **Biases.** They fall in the same groups. Of the metric-and-change pairs, 116 are biases on both clips.
+  - Five are biases only here, all 1.4-2.7 × the floor: JPEG on both peak ratios, the colour shift on MediaPipe's velocity spread and on EX-21's spread ratio, and the lag on the teeth ratio.
+  - Two are biases only on the test clip: the colour shift on MediaPipe's w/h spread (1.6 ×), and the audio delay on Sync-C (3.1 ×).
+- **Of the six expectations that were wrong on the test clip, five are wrong here too.** The second, FAN's closures falling under the freeze, holds here (above). The first, the blendshape spread under the warp, is above; the other four:
+  - Warp 0.5 narrows the width: MediaPipe's width spread 0.847, FAN's width r 0.826.
+  - At warp 0.5, the teeth ratio reads 0.88 and the cavity ratio 0.72.
+  - The lip ΔE reads 1.55 at warp 0.5, 1.06 at freeze 10 and 1.29 at lag 4, with no colour change.
+  - At a lag of 4 frames: the area spread 0.935, the velocity spread 0.920, the peak ratio 0.965 and the blendshape spread 1.05.
+- The velocity r under the lag again shows no steady fall (no expectation was set): 0.28, −0.16 and −0.04 at 1, 2 and 4 frames.
+
+**Floors against the test clip's.**
+- On both clips, 46 of the 49 floors come from the bootstrap. The offset and the two lags take their one-frame resolution.
+- A bootstrap floor should narrow with the clip's length, by about √(698/1485) = 0.69. Against the test clip's floors, the ratio has a median of 0.89 and ranges from 0.32 to 1.68. How much a metric varies within the clip matters as much as the clip's length.
+- 13 floors differ from the test clip's by more than 1.5 times either way:
+  - 12 are smaller here, from 0.32 to 0.63 times:
+    - the cavity ratio (0.32 ×), the teeth ratio (0.39 ×), FAN's velocity spread (0.45 ×), MediaPipe's area ratio (0.47 ×), MediaPipe's peak ratio (0.52 ×) and the flicker ratio (0.53 ×);
+    - MediaPipe's velocity spread and the cavity r (0.55 ×), FAN's closures (0.58 ×), Sync-C and MediaPipe's area spread (0.62 ×), and LPIPS (0.63 ×).
+  - One is larger: MediaPipe's width spread, at 1.68 times (0.0029 → 0.0048).
+- Five more are 1.24-1.37 times larger here: the width spread, MediaPipe's closures, the area ratio, the blendshape spread and MediaPipe's width r.
+- On the first 250 frames the floors are 0.8 to 3.2 times this clip's full-clip floors, with a median of 1.21 (the test clip: 0.6 to 3.2). FAN's closures read a floor of 0 there.
+
+**For DA-03's pick.**
+- Take each tie from this clip's floor (the tie-threshold column). The test clip's floors would make ties too wide on the metrics whose floors are smaller here, and too narrow on MediaPipe's width spread.
+- Two verdicts depend on the clip: FAN's closures and EX-21's spread ratio pass here and fail on the test clip.
 
 ### Figures
 
-In `output/evaluation/ex23/figures/` (gitignored), drawn by `validity-figures` from this run:
+In `output/evaluation/ex23/figures/` (gitignored), drawn by `validity-figures` from the test clip's run. The same figures for the selection clip are in `output/evaluation/ex23-select/figures/`.
 
 **`calibration_mouth.png`:** the new metrics against their own changes and their main confounds. Look at:
 - the warp's blendshape spread, which rises on both sides of 1.0;
@@ -592,7 +704,7 @@ Decided by Oliver (2026-12-09). The trainer's per-epoch check (`evaluation/valid
 ## Done when
 
 - [x] The first batch is in the harness, with unit tests, in the `stage1` JSON and in the validity runner.
-- [ ] Their expectations are written here before the matrix runs; then their verdicts and floors, on `obama_bench_test` (on the selection clip too, once DA-03 is done). `obama_bench_test`: done (Results). The selection clip: not yet run, about 5 h.
+- [x] Their expectations are written here before the matrix runs; then their verdicts and floors, on `obama_bench_test` (on the selection clip too, once DA-03 is done). Both done (Results): `obama_bench_test` at commit `74c3589`, the selection clip at `dd4c2e5`.
 - [x] The cross-driven videos the score jobs saved (`stage1_cross.mkv`: EX-02's two `best`, EX-22's `best`, `best_sync` and `ema_best_sync` of both seeds) are scored with them by `evaluation video`, as a check that they separate EX-02's landmark mask from the fixed mask in the direction the eye sees. EX-02's checkpoints are deleted; its videos are kept.
 - [x] The pick's rule is set in DA-03 (2026-12-09).
 - [x] The constants set on `obama_bench_test` (the teeth and cavity bounds, the blendshape cutoff) are checked on DA-03's selection clip, once it lands. They hold (Results).
