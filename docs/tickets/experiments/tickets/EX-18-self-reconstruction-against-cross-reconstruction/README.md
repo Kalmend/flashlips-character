@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | In progress (2026-12-09): seed 42's 0.5 and 1 arms are done, the 1 arm without lip sync; its 0.25 arm was stopped at epoch 38 once level (below); its 0.75 arm is training. Seed 42 already puts every arm with cross samples far below self-only, beyond the seed difference; seed 43's arms are on hold |
+| **Status** | Seed 42 done (2026-12-10): no share of this cross sample beats self-reconstruction alone; the 0.75 arm comes closest, the 1 arm copies the reference's mouth (r 0.90 with it, measured). Seed 43's arms are on hold until [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) says whether the cross sample can be fixed |
 
 ## Motivation
 
@@ -90,7 +90,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex18-p025 -- --config l40
 | `ex18-p050-s42` | Trainer-1 | 42 | 0.5 | fixed | `bed983f` | 2026-12-09 03:03 | 2026-12-09 13:56 (exit 0) |
 | `ex18-p100-s42` | Trainer-2 | 42 | 1 | fixed | `bed983f` | 2026-12-09 04:06 | 2026-12-09 14:15 (exit 0) |
 | `ex18-p025-s42` | Trainer-1 | 42 | 0.25 | fixed | `bed983f` | 2026-12-09 14:02 | 2026-12-09 18:32 (stopped at epoch 38, level) |
-| `ex18-p075-s42` | Trainer-2 | 42 | 0.75 | fixed | `bed983f` | 2026-12-09 14:20 | |
+| `ex18-p075-s42` | Trainer-2 | 42 | 0.75 | fixed | `bed983f` | 2026-12-09 14:20 | 2026-12-10 00:54 (exit 0) |
 
 Every arm runs from `bed983f`, the commit the first arms ran from, with the trainer's sync validation on `obama_bench_test`, so that every arm of the sweep trains and logs alike; later commits change the default mask (which the arms set explicitly) and the evaluation harness. The 0.5 arm took 10 h 52 min, 6.5 min an epoch.
 
@@ -179,6 +179,40 @@ The order of the 0.25, 0.5 and 0.75 arms is not settled by one seed: their curve
 **The level-off rule.** Oliver's compromise: run the 0.25 arm until it levels off, then give its GPU to EX-19. The arm counts as level at epoch e when the means of the last 10 epochs and of the 10 before differ by less than 0.15 in cross-driven Sync-C, and by less than 0.02 in both cross-driven r readings (EMA). On the finished runs it fires close to where each run ended: arm 0 at epochs 29 and 32, then drifting about 0.3 lower by epoch 100; the 0.5 arm at 64 (mean 5.54; it ended at 5.35); the 1 arm at 35. A rule on new highs does not fit this arm, which peaked early and then fell.
 
 **The 0.25 arm levelled off at epoch 38** and was stopped at 18:32 UTC. Over its last 10 epochs, cross-driven Sync-C averaged 5.05, r with the driver 0.47 and r with the edited frame 0.58. It reached its best early, at epoch 12 (Sync-C 5.27, r 0.77). Its mouth then turned to the edited frame, which it follows more than the driver, the strongest leak of any arm. Two readings still moved slowly when it stopped: the spread ratio (0.54 to 0.61 over epochs 20 to 38) and Sync-C (about 0.2 over the last five epochs). Both are small against its gaps to arm 0 (1.5 Sync-C, 0.4 r). Its EMA checkpoints every 5 epochs, to epoch 35, are kept on Trainer-1. The GPU went to EX-19's cross-only arm with B's mouth blanked.
+
+### 2026-12-10: the 0.75 arm, and the copy measured on the finished arms
+
+**The 0.75 arm** ended at 00:54 UTC (exit 0) after 100 epochs, 10 h 34 min, without tripping the early-stop alert. It levels off at epoch 42 by the rule above (last 10 epochs: cross-driven Sync-C 6.10, r with the driver 0.877, r with the edited frame 0.173) and stayed there: its best cross-driven Sync-C was 6.23 at epoch 55. Its mouth followed the edited frame most at epoch 13 (r 0.41), then less, about 0.16 from epoch 30 on.
+
+**Seed 42, all arms**, cross-driven, EMA, the mean of the last 10 epochs (the 0.25 arm: of its last 10 before the stop at epoch 38):
+
+| Arm | Sync-C | Spread ratio | r with the driver | r with the edited frame |
+|---|---|---|---|---|
+| 0, seed 42 | 6.33 | 0.738 | 0.880 | 0.142 |
+| 0, seed 43 | 6.20 | 0.715 | 0.872 | 0.148 |
+| 0.75 | 6.03 | 0.710 | 0.881 | 0.166 |
+| 0.5 | 5.35 | 0.627 | 0.773 | 0.224 |
+| 0.25 (to epoch 38) | 5.05 | | 0.47 | 0.58 |
+| 1 | 2.40 | 0.957 | 0.100 | 0.121 |
+
+No share of this cross sample does better than self-reconstruction alone. The 0.75 arm comes closest: it follows the driver as closely as arm 0 (r 0.88), with Sync-C 0.17 and 0.30 below arm 0's two seeds (which differ by 0.13) and a little more of the edited frame (0.17 against 0.14 and 0.15). At its peak it was further below (6.23 against 6.61 and 6.74).
+
+**The copy, measured** (`ea7f530`, run as the job `ex18-copy-check` on Trainer-2 from `b428133`). The sync check on each arm's `*_ema_best_sync.pt`, with the pool's reference, as the trainer checks, and with the reference blanked (the editor's input itself, the frame with its editor mask zeroed: no mouth to copy). On `obama_bench_test`'s first 250 frames, the ground truth's opening has r 0.122 with its references' self-driven and 0.007 cross-driven; a mouth pasted from the reference reads 1.
+
+| Arm (best-sync epoch) | Reference | Self Sync-C | Self r with reference | Cross Sync-C | Opening ratio | Spread ratio | r with the driver | r with the edited frame | Cross r with reference |
+|---|---|---|---|---|---|---|---|---|---|
+| 0, seed 42 (20) | pool | 7.93 | 0.087 | 6.64 | 0.938 | 0.777 | 0.896 | 0.156 | 0.060 |
+| | blanked | 8.03 | | 6.51 | 0.945 | 0.761 | 0.896 | 0.158 | |
+| 0.75 (32) | pool | 7.96 | 0.074 | 6.21 | 0.923 | 0.699 | 0.872 | 0.164 | 0.041 |
+| | blanked | 7.03 | | 4.27 | 0.865 | 0.364 | 0.602 | 0.112 | |
+| 1 (48) | pool | 3.18 | 0.899 | 2.44 | 0.929 | 0.966 | 0.081 | 0.122 | 0.902 |
+| | blanked | 0.63 | | 0.25 | 0.090 | 0.206 | −0.086 | −0.068 | |
+
+- **The 1 arm copies the reference's mouth.** Its opening follows the reference's with r 0.90, self- and cross-driven. With the reference blanked its mouth is almost shut and still (opening ratio 0.09, spread 0.2): it learned nothing from z_lips. This confirms the reading above, now directly.
+- **Arm 0 does not depend on the reference's mouth.** Its r with the reference is at or below the ground truth's, and blanking the reference changes little (cross-driven Sync-C 6.51 against 6.64, r with the driver the same). Its self samples blur the reference's mouth, so it has little to take from it.
+- **The 0.75 arm does not copy, but leans on a reference with a mouth.** Its r with the reference is as low as arm 0's. With the reference blanked it still follows the driver (r 0.60), with half the spread (0.36) and cross-driven Sync-C 4.27. Its cross samples always show B's mouth intact in the reference, so a blanked one is further from what it trained on than for arm 0.
+
+At inference the reference is a frame of the pool with its mouth, so the pool rows are the ones that count for a production model; the blanked rows show what each model takes from the reference. The same check with both references scores [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)'s arms.
 
 ## What was done
 

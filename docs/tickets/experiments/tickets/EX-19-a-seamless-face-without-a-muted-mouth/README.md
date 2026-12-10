@@ -128,6 +128,7 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex19-v1-p050-s42 -- --con
 | Run | Host | Seed | Cross fraction | Cross reference | Mask | Commit | Started (UTC) | Ended (UTC) |
 |---|---|---|---|---|---|---|---|---|
 | `ex19-v1-p100-s42` | Trainer-1 | 42 | 1 | blanked | fixed | `a5a8cde` | 2026-12-09 18:33 | |
+| `ex19-v1-p050-s42` | Trainer-2 | 42 | 0.5 | blanked | fixed | `b428133` | 2026-12-10 01:00 | |
 
 The commands are the two above. The 1 arm went to Trainer-1, the first GPU free: EX-18's 0.25 arm was stopped there once it levelled off. The 0.5 arm follows on Trainer-2 when EX-18's 0.75 arm ends. `a5a8cde` includes the sync check's reading of the reference (`e032267`), so both arms log the output's opening against its reference's from the first epoch, as `r with reference=` in the `Sync:` lines. On `obama_bench_test`, a mouth that follows its driver reads 0.125 self-driven and 0.005 cross-driven. A mouth copied from the reference reads 1.
 
@@ -147,3 +148,7 @@ The EMA cross r has stayed between −0.10 and 0.16 since epoch 1. The EMA outpu
 **Not stopped.** The readings that trip the alert are taken with the pool's reference, the shift named under "The limits of this diagnostic": they cannot tell whether the cross sample teaches the mouth to follow z_lips. Trainer-1 has no other job waiting. The arm runs its 100 epochs, to about 05:00 UTC on 2026-12-10.
 
 **The check with the reference blanked** (`ea7f530`). The sync check takes the editor's reference as an option: the pool's, as at inference and in the trainer's check, or blanked, the editor's input itself with its editor mask zeroed, as this arm's cross samples take it. With the blanked reference the readings against the reference's opening are left out. The command builds the check once and scores many checkpoint pairs with one or both references (`--encoder` and `--editor` paired in order, `--reference pool blanked`). The trainer's check is unchanged. When the arm ends, every kept EMA checkpoint (epochs 5 to 100, every 5; files `*_ema_epoch004.pt` to `*_ema_epoch099.pt`) is scored on Trainer-1 with both references. The blanked readings answer this arm's question; the pool's readings at the same epochs tie them to the trainer's log.
+
+**The 0.5 arm** started on Trainer-2 at 01:00 UTC on 2026-12-10, once EX-18's 0.75 arm ended, from `b428133`: the trainer is the same as `a5a8cde`'s (the commits between change the offline check and the tickets). The early-stop alert watches it from epoch 20.
+
+**Before it, the check on EX-18's finished arms** ([EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md#2026-12-10-the-075-arm-and-the-copy-measured-on-the-finished-arms)): EX-18's 1 arm, with B unmasked as the reference, copies the reference's mouth (r 0.90 with its opening) and, with the reference blanked, keeps its mouth almost shut and still. That is the shortcut variant 1 removes. Arm 0 hardly changes when the reference is blanked.

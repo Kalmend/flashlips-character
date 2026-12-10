@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Proposed |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1 (B's mouth out of the reference), cross fractions 1 and 0.5 |
 
 ### Colour seam
 
@@ -86,7 +86,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
-| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | In progress: the sweep runs with EX-22's fixed mask, one arm per GPU; seed 42's 0.5 and 1 are done (1 learned no lip sync), its 0.25 was stopped once level, its 0.75 is training; every arm with cross samples is far below self-only |
+| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | Seed 42 done: no share of cross-reconstruction beats self-only (0.75 comes closest); the 1 arm copies the reference's mouth. Seed 43 on hold for EX-19 |
 | [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Proposed |
 
 ### Temporal stability
