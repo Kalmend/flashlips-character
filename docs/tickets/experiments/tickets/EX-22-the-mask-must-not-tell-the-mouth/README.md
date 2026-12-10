@@ -169,6 +169,27 @@ Each run's six kept checkpoints, scored with EX-01's `stage1` on its host (jobs 
 
 **Visual check (Oliver, 2026-12-09).** The cross-driven videos the score jobs saved (`stage1_cross.mkv`, all 698 frames of `obama_bench_test`) were put side by side: the driver, the edited frame, EX-02's two `best`, and EX-22's seed 42 `best` and `ema_best_sync` and seed 43 `best` and `best_sync` (the four with the highest cross-driven Sync-C, 6.45-6.79). The fixed mask's improvement over EX-02's is visible. The four fixed-mask checkpoints are too close to rank by eye: the higher Sync-C looks slightly better, but not surely. The mouth is still somewhat stiff, as the spread ratio of 0.79 says. A winner among checkpoints is therefore picked on metrics against the driver's mouth, which by this ticket's rule needs a selection clip apart from `obama_bench_test` (How to measure).
 
+### The pick (DA-03, 2026-12-10)
+
+Picked on the selection clip `obama_bench_select` by DA-03's rule, from both runs' 25 checkpoints each. Scoring, method and the variants checked are in [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md) ("EX-22's pick").
+
+- **The pick is seed 42's EMA model of epoch 29:** `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt` in `runs/ex22-stage1-fixed`, on Trainer-2.
+  - It is not a tie, and it is first under every variant tried.
+  - Next come seed 42's `ema_best` (epoch 27) and `ema_epoch024`.
+- **On `obama_bench_test`,** scored as Step 3 scored the six:
+
+  | Measure | The pick | Seed 42's `best` |
+  |---|---|---|
+  | Cross Sync-C | 6.59 | 6.45 |
+  | Cross spread ratio | 0.830 | 0.790 |
+  | Cross r with the driver | 0.886 | 0.887 |
+  | Cross r with the edited frame | 0.189 | 0.181 |
+  | Seam ΔE inside | 1.24 | 1.33 |
+  | Self PSNR | 32.53 | 32.11 |
+  | Self LPIPS | 0.0288 | 0.0303 |
+
+- **Open: whether the rule's trade is the one wanted.** Taken head to head, seed 43's `best_sync` (epoch 15) beats every other checkpoint. Its mouth follows the driver more and leaks less, but its colour and teeth are worse. The rule weights the four families equally, so it ranks 13th. Whether that trade is wanted is Oliver's call.
+
 ## What was done
 
 - **The setting** (`scripts/models/editor_mask.py`): `EditorMask`, the editor's input mask, of kind `landmarks` (each frame's own mask; the default) or `fixed` (one region). `VisualEditor.editor_mask` carries it; `save_checkpoint` records the kind in `model_config` and the region beside it; `load_checkpoint` and `read_editor_mask` read it back. A checkpoint without the record is a landmark-mask editor, so every existing checkpoint loads as before.

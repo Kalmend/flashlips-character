@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-09): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on both trainers and the laptop; the rule is EX-23's. EX-22's checkpoints are scored on it once EX-23's metrics are validated and a GPU is free |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Progress); whether the rule's equal family weights are the trade wanted is Oliver's call. EX-18's and EX-19's finished arms are being scored |
 
 ## Motivation
 
@@ -169,6 +169,91 @@ Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's
 - **Scale.** The face is the same size: 116 px between the outer eye corners in both source frames (median of 40), 125-126 px in both crops. AD-NeRF's 450 px frame is the 720p frame cropped, not resized.
 - **Sharpness.** The selection clip's lips are 1.98 times as sharp. On the selection clip's own blur curve, the test clip's lips are as soft as the selection clip's blurred by σ 0.64 px. It is not the scale: the faces are the same size in both frames. The harness measures an output's blur σ against the clip it edits, so σ and the blur-matched readings on the two clips do not compare with each other.
 
+### EX-22's pick (2026-12-10)
+
+**Scoring.**
+- Jobs: `da03-score-ex22-s42` (Trainer-2) and `da03-score-ex22-s43` (Trainer-1), commit `315afff`.
+- What they run: EX-01's `stage1` on all 1,485 frames of `obama_bench_select`, with `--face-landmarker` and `--amp --batch-size 4 --no-speed`, one process per checkpoint.
+- What is scored: each run's 25 checkpoints, the six it keeps and the EMA model of every 5th epoch (4 to 94). In the cross-driven score, the driver is the clip 742 frames later.
+- Time and output: 3.5 h per run on one L40S. Videos are saved for the six kept checkpoints only.
+- Where the results are:
+  - On the hosts: `runs/<job>/output/`.
+  - On the laptop (gitignored), in `output/evaluation/da03/`: the reports (`scores_ex22-s42.json`, `scores_ex22-s43.json`), the job scripts, and the rule's script and result (`pick.py`, `pick_ex22.md`, `pick_ex22.json`). The script is a scratch script, not committed.
+
+**How the rule was applied.**
+- **51 metrics count.** Their ties use the tie-threshold column of EX-23's matrix on this clip.
+  - **Shape (20):**
+    - EX-21's spread ratio, opening r and LMD;
+    - FAN's and MediaPipe's width r, width spread, w/h r, w/h spread, area ratio, area spread, area r and contour distance;
+    - the blendshape r.
+  - **Motion (11):**
+    - both landmarkers' velocity spread, velocity r, lag and peak ratio;
+    - MediaPipe's closures;
+    - the flicker ratio;
+    - SyncNet's visual distance.
+  - **Appearance (5):** teeth r, teeth ratio, cavity r, cavity ratio and lip ΔE.
+  - **Leakage (15):** the reading against the edited frame (`_edited`) of each counted metric that has one.
+- **Where the rule leaves a choice:**
+  - **Ranks.** A checkpoint's rank is 1 + the number of checkpoints better than it by more than the threshold.
+  - **Leak-reading thresholds.** A leak reading takes the threshold of the metric it is made of. EX-23 gives it that metric's verdict but no threshold. Two scorings of the same weights differ by at most 0.46 times that threshold.
+  - **Directions.** Leak correlations rank lowest best and leak distances highest best. The lag ranks nearest 0. MediaPipe's closures, a recall, rank highest best.
+  - **Families.** EX-21's three metrics are in shape; with them in motion, the pick is the same.
+  - **Seam ΔE.** It is reported beside, not ranked, because it is not a reading against the driver's mouth. Ranked in appearance, it leaves the first three the same.
+  - **Duplicates.** All 50 checkpoints are ranked, though three pairs are the same weights under two names: seed 42's `best` and `best_sync`, seed 42's `ema_best_sync` and `ema_epoch019`, and seed 43's `ema_best_sync` and `ema_epoch014`.
+
+**The result.** The 50 checkpoints of both seeds, pooled:
+
+| # | Checkpoint (epoch) | Final | Shape / motion / appearance / leakage | Cross Sync-C | Spread ratio | Opening r |
+|---|---|---|---|---|---|---|
+| 1 | **seed 42 `ema_epoch029`** | **6.17** | 4.40 / 3.27 / 7.40 / 9.60 | 6.35 | 0.824 | 0.857 |
+| 2 | seed 42 `ema_best` (27) | 6.77 | 5.10 / 3.91 / 8.40 / 9.67 | 6.29 | 0.814 | 0.853 |
+| 3 | seed 42 `ema_epoch024` | 7.56 | 4.25 / 3.73 / 11.00 / 11.27 | 6.36 | 0.816 | 0.854 |
+| 4 | seed 42 `ema_epoch034` | 7.85 | 6.45 / 4.00 / 8.40 / 12.53 | 6.25 | 0.810 | 0.859 |
+| 5 | seed 43 `ema_epoch034` | 8.76 | 8.80 / 4.36 / 16.60 / 5.27 | 6.36 | 0.801 | 0.850 |
+
+- **The pick is seed 42's EMA model of epoch 29.** The files are `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt` in `runs/ex22-stage1-fixed`, on Trainer-2.
+- **It is not a tie.** It is 0.60 ahead. Two scorings of the same weights differ by 0.01-0.20 in the final score.
+- **The same first three, in the same order,** come out under every variant tried:
+  - ranks shared within a tie (midranks);
+  - plain ranks with no threshold;
+  - the metrics on which every checkpoint ties left out;
+  - EX-21's metrics counted in motion;
+  - the duplicates left out;
+  - the epoch-4 EMA models left out;
+  - the seam ΔE ranked in appearance.
+
+  Seed 42 alone picks the same checkpoint. Seed 43 alone picks its `ema_epoch034`.
+- **The first three are neighbouring EMA epochs of one seed.** Only 12-15 of the 51 metrics separate any two of them.
+- **Both seeds' epoch-4 EMA models are degenerate** (mouth blur σ 2.0-2.2 px, lip ΔE 14). They rank last, yet they have the best leakage scores: a blurred mouth follows nothing.
+- **This clip shows the colour mismatch more.** Lip ΔE is 3.3-4.4 here, cross-driven, against about 1.6 on the test clip, and self-driven it is as high.
+
+**A pairwise reading prefers another checkpoint.** In this reading, a family goes to the checkpoint better beyond the threshold on more of its metrics, and a pair to the one that wins more families.
+- Seed 43's `best_sync` (live model, epoch 15) beats all 49 others.
+- Against the pick it is better on 22 metrics and worse on 11: shape 10-3, leakage 9-0, motion 3-3, appearance 0-5.
+- It has the highest cross Sync-C: 6.43 against 6.35.
+- By the rule it is 13th. Its lip ΔE is 4.43 against 3.59 (46th of 50), and its teeth ratio 0.54 against 0.62. Self-driven its lip ΔE is also higher, 4.35 against 3.57.
+- Weighting the four families equally gives up a mouth that follows the driver more and leaks less, for better colour. Whether that is the trade wanted is Oliver's call.
+
+**On `obama_bench_test`, the pick is scored the way EX-22 scored its six checkpoints.**
+- Job `da03-score-t2-arms2`, folder `ex22-pick-test`, commit `0eb7d55`.
+- EX-22's six were scored at `bed983f`. The readings both revisions take agree within the scoring noise: seed 42's `best`, re-read at `74c3589` (EX-23), gives Sync-C 6.44 against 6.45 and spread ratio 0.790 against 0.790.
+
+| Checkpoint (epoch) | Self Sync-C | Self opening | Self PSNR | Self LPIPS | Cross Sync-C | Cross Sync-D | Cross opening | Cross spread (FAN / MediaPipe) | Cross r | r with the edited frame (FAN / MediaPipe) | Cross ΔE inside / outside |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Pick: seed 42 `ema_epoch029`** | 8.09 | 0.991 | 32.53 | 0.0288 | **6.59** | 8.48 | 0.954 | **0.830** / 0.874 | 0.886 | 0.189 / 0.222 | 1.24 / 0.85 |
+| seed 42 `best` (33), EX-22's headline | 8.16 | 0.975 | 32.11 | 0.0303 | 6.45 | 8.49 | 0.941 | 0.790 / 0.837 | 0.887 | 0.181 / 0.222 | 1.33 / 0.96 |
+| seed 42 `ema_best` (27) | 8.00 | 1.001 | 32.52 | 0.0289 | 6.50 | 8.50 | 0.960 | 0.819 / 0.857 | 0.886 | 0.184 / 0.222 | 1.25 / 0.86 |
+| seed 43 `best_sync` (15) | 8.06 | 0.974 | 31.92 | 0.0325 | 6.79 | 8.29 | 0.929 | 0.888 / 0.906 | 0.882 | 0.166 / 0.226 | 1.44 / 0.94 |
+
+- **Against EX-22's headline `best`,** the pick has:
+  - cross Sync-C 0.14 higher, about half EX-22's seed noise of 0.27;
+  - a spread ratio 0.04 higher, beyond the seed noise of 0.031;
+  - a seam ΔE 0.09 lower;
+  - self-driven, PSNR 0.4 dB higher and LPIPS 0.0015 lower;
+  - the same r with the driver and with the edited frame.
+- **The test clip can't rank the pick against seed 43's `best_sync`.** That checkpoint was picked by the trainer's sync check on this clip's first 250 frames.
+- **The video:** `output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/ex22_pick_vs_s43_best_sync.mp4` (gitignored). It shows the driver, the edited frame, the pick and seed 43's `best_sync`, with the driver's audio.
+
 ## Out of scope
 
 - Another speaker or another setting. The editor is trained on one character, and the selection clip matches the reported one.
@@ -179,4 +264,4 @@ Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's
 - [x] `obama_bench_select` is cut, prepared and validated. It is on both trainers and the laptop, with its times in the source recorded here.
 - [x] Its checks are recorded against `obama_bench_test`.
 - [x] The selection rule is set by Oliver (EX-23's, 2026-12-09).
-- [ ] EX-22's checkpoints are scored on it, and the pick is recorded in EX-22.
+- [x] EX-22's checkpoints are scored on it, and the pick is recorded in EX-22.
