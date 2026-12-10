@@ -41,7 +41,7 @@ The paper does not say what its mask is. Its figures show a rectangle over the l
 | **The fixed region: that union and its mirror image** (rows 146-255, columns 28-227) | **0.282** |
 | The rectangle around it | 0.336 |
 
-- The union is the smallest constant region that covers every training frame's mouth, so it destroys the least context: the rectangle zeroes a further 5.4% of the crop, all of it in the corners (background, neck, collar) where the mask never needed to be.
+- The union is the smallest constant region that covers every training frame's mouth, so it destroys the least context: the rectangle zeroes a further 5.4% of the crop, almost all of it cheek and the folds beside the nose above the region's sloping sides, where no training frame's mouth reaches ([a larger hole, EX-25](../EX-25-a-larger-hole/README.md), which tests hiding them).
 - The mirror image is added because the flip augmentation trains on mirrored frames. With a symmetric region, a flipped sample has the same hole as any other.
 - The region covers the held-out frames too: 0 of the 354 test frames and 2 of the 750 validation frames have a mask pixel outside it (at most 139 px).
 - Rare frames widen it: pixels covered by fewer than 1% of the training masks are 2.6% of the crop. A region of only the pixels covered by at least 1% would be 25.0%, but would let the rare open mouths poke out of the hole, which is the cue this experiment removes. The full union is kept.

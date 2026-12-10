@@ -1,0 +1,136 @@
+# EX-25: A larger hole: the face around the mouth, and what hiding it costs
+
+| | |
+|---|---|
+| **Type** | Experiment (a probe without a model and an inference-only diagnostic, then Stage 1 runs with larger fixed regions) |
+| **Category** | Lips representation and expressiveness |
+| **Source** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)): the edited frame's remaining share, the larger hole's cost in self-driven image fidelity, and the rectangle it set aside ("Why the union, and not a rectangle"); [COHESION.md](../../../research/COHESION.md) §1.4 (KeySync extends its box above the nose and to the image bottom against jaw leakage; a larger hole has more to regenerate); Oliver (2026-12-11): minimise the leak, and weigh what removing it costs |
+| **Depends on** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), the fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the selection clip and its rule ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)) |
+| **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
+| **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
+| **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
+| **Status** | Proposed (2026-12-11) |
+
+## Motivation
+
+**What is left of the leak.** Cross-driven, the output's mouth should follow the driver's and not the edited frame's. With the fixed mask, on `obama_bench_test`, the output's opening still correlates with the edited frame's at r 0.17-0.19 (FAN) and 0.22 (MediaPipe), where the driver's own correlation with the edited frame is 0.004 (EX-22, Step 3 and the pick; the landmark mask gave 0.28-0.34 and 0.55-0.60). The editor's only view of the edited frame is the frame with the fixed region zeroed (`scripts/evaluation/stage1.py:255-260`; the reference is a pool frame drawn without regard to it). So the leak comes through the pixels outside the hole: where the face sits in the crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), or the skin around the hole, which moves with the mouth (this ticket).
+
+**The information is there.** Blanked reference 50% (`ex19-v1-p050-s42`), read with the edited frame itself as the reference, follows the edited frame at r 0.59-0.66 ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md), "the 0.5 arm ended"). Nothing it sees shows the edited frame's mouth, so a model taught to read the face around the hole reads the opening from it at r 0.6. Fixed mask #1's EMA best-sync model, read the same way, follows it at 0.16.
+
+**What the hole leaves visible.** The fixed region (`mask_generator.fixed_region`, `scripts/training/mask_generator.py:172-202`) is the union of the training frames' landmark masks and their mirror images: 28.2% of the crop, rows 146-255, columns 28-227. Its top edge is at row 146 only in the middle (columns about 100-156), at the base of the nose. Beside the mouth it slopes down: row 154 at column 80, 167 at column 60, 192 at column 40, 209 at columns 28 and 227. So these stay visible in every frame:
+- the cheeks beside the mouth, and the folds that run from the nose's wings past the mouth corners, above the sloping sides;
+- the nose's tip and most of its base, just above row 146. After an eyes-only fit, the nose's landmarks below the top of its bridge move with the opening (r −0.13 to −0.18 with `jawOpen`; EX-24's first reading).
+
+The folds deepen and the cheeks stretch as the mouth opens. On frame 505 of `obama_bench_test` (`jawOpen` 0.49) the folds are deep lines beside the open mouth, on frame 13 (0.002) they are faint (looked at by eye, 2026-12-11).
+
+**The rectangle covers the cheeks and folds.** EX-22 set the rectangle around the region aside because "the rectangle zeroes a further 5.4% of the crop, all of it in the corners (background, neck, collar)". Computed on the same region, all but 0.03 of those 5.4 points lie above the region's sloping sides, over the cheeks, the folds and the face's edge; 0.03 are in the bottom corners. So the rectangle hides the part of the face this ticket suspects. EX-22's reason against it stands: it is more to generate.
+
+**What a larger hole costs.** More to generate: the fixed mask already cost 1.6-1.7 dB of self-driven PSNR over the whole crop and 0.005-0.006 LPIPS against the landmark mask, most of it in the band it added around the landmark mask (EX-22, Step 3). And less face is left to match the colour and the head's pose against.
+
+**What counts** (Oliver, 2026-12-11). The goal is a lower leak, but not zero leak for its own sake. Some of it may be unavoidable, or even useful: the rest of the head stays the edited frame's, in a pose and with cheeks that go with the edited frame's mouth and not the new one, and a little leak may smooth over that mismatch. A larger hole moves that boundary: it regenerates more of the face to match the new mouth, and it has less of the real face to fit into. So the ticket measures what the leak costs and what hiding more of the face costs: sync, the mouth's range, the seam, image fidelity and how the result sits in the face, with a visual check, and Oliver judges on those.
+
+**Example.** Column 60, the left cheek about 30 px outside the mouth corner: the hole begins at row 167 there, and the cheek and fold above that row are visible in every frame. When the edited frame's mouth is wide open and the driver's closed, the editor sees a stretched cheek and a deep fold beside a hole it must fill with a closed mouth.
+
+## The parts and the arms
+
+Every share below is computed with `fixed_region` on `obama_bench_train`'s training split at `5f267ea` (EX-22's region, 28.2%) and simple operations on it. The parts of the visible face (step 1 and step 2) are the increments of the arms (step 3), so each part's reading points to an arm.
+
+| Part of the visible face | What it holds | Share of the crop |
+|---|---|---|
+| **Beside the hole:** the rectangle around the region, less the region | the cheeks and folds beside the mouth, the face's edge | 5.4% |
+| **Above the hole:** rows 130-145, columns 28-227 | the nose's base and tip, the cheeks beside them | 4.9% |
+| **The rest** | eyes, brows, forehead, ears, background; the strips outside columns 28-227 | 61.5% |
+| **All visible** | the editor's whole view of the edited frame | 71.8% |
+
+| Arm | Region | Share | Rows, columns |
+|---|---|---|---|
+| 0. Fixed mask #1 (incumbent) | the union of the training frames' masks and their mirror images | 28.2% | 146-255, 28-227 |
+| A. Grown by 8 px | the region dilated with a disc of radius 8: a margin all round, up into the nose's base | 32.6% | 138-255, 20-235 |
+| B. Raised by 16 px | each column's top edge raised by 16 px: a band along the whole upper edge, over the nose's base and tip in the middle and the lower folds at the sides | 33.1% | 130-255, 28-227 |
+| C. The rectangle | arm 0 and the part beside the hole: the cheeks and folds, the nose as now | 33.6% | 146-255, 28-227 |
+| D. The rectangle up to row 130 | arm C and the part above the hole: also the nose's base and tip | 38.5% | 130-255, 28-227 |
+
+Smaller and larger versions of A and B for scale: grown by 4 px 30.4%, by 16 px 37.4%; raised by 8 px 30.7%, by 24 px 35.5%.
+
+## What to try
+
+### Step 1: which part holds the opening (no model)
+
+A linear probe, as EX-22's side check read the mask: a ridge regression from the pixels of one part of the edited frame (grey, the crop at 64×64, everything outside the part zeroed) to the frame's `jawOpen`. It is fitted on `obama_bench_train`'s training split and scored on `obama_bench_test` (R²; the 106-point lip gap beside it).
+- Each part above, and what stays visible under each arm, so the arms are ranked by the opening they leave readable per point of crop they cost.
+- EX-24's alignment parameters as one more input (held-out R² 0.24 from the scale alone), so the two suspects are read on one scale.
+- A linear reader is weaker than the editor: the probe ranks the parts and the arms; it does not bound what the editor reads.
+- About an hour on the laptop (6,400 crops read once, CPU).
+
+### Step 2: swap one part for another moment's (inference only)
+
+Fixed mask #1, EMA epoch 29, cross-driven by the clip 349 frames later, as EX-22's Step 3 scored it; z_lips is always the driver's. Before the hole is zeroed, one part of each edited frame is replaced by the same part of the frame 175 later (the "third moment"), blended over 4 px at the part's edge. The third moment's opening correlates with neither the edited frame's nor the driver's (`jawOpen`: −0.02 and −0.08; the driver's with the edited frame's reads +0.08 the same way).
+
+| Arm | Part taken from the third moment | Expected if the part carries the leak |
+|---|---|---|
+| 0 | none | the reference reading (r 0.189 with the edited frame in DA-03's scoring) |
+| 1 | beside the hole | r with the edited frame falls, r with the third moment rises |
+| 2 | above the hole | the same |
+| 3 | the rest | the same; it also brings the third moment's alignment (below) |
+| 4 | all visible (control) | the editor sees nothing of the edited frame: r with it falls to the driver's level, and r with the third moment rises to today's leak (about 0.19). If it does not, something other than the visible face carries the leak, or the scoring misreads it |
+| 5 | beside and above, from the frame 1 later (edge control) | that frame's mouth is almost the edited frame's (`jawOpen` r 0.71): any change is the swap's edge |
+
+- **No larger hole is tried at inference.** EX-22's Step 1 put a hole larger than any seen in training on a model, and its mouths came out smaller, blurrier and off colour. The swap keeps the hole the model trained with and changes what is around it.
+- **How the swap separates the two suspects.** The third moment's parts come in its own alignment, so arm 3 brings its face's scale and position as well as its upper face's appearance. EX-24's Step 2, arm 2, moves the geometry alone: the whole crop warped to sit as the third moment's sits, with none of its pixels.
+  - If EX-24's arm 2 and arm 3 here both pull the output, the alignment carries the leak.
+  - If arm 1 or 2 here pulls it and EX-24's arm 2 does not, the face around the hole does: a larger hole is the lever.
+- **How it is run.** `run_editor` zeroes the hole in whatever frames the clip holds (`stage1.py:255-258`). A script builds the clip with the swapped frames (`dataclasses.replace` of the `HeldOutClip`; the landmarks stay the edited frame's), drives it with `shifted_driver` of the original clip, and scores the output with `score_output`: against the driver, and a second time against the third moment's frames (`mouth_target`), whose `opening_corr` is then the correlation with that moment. No change to the model, `run_editor` or the training code. About 10 min per arm on an L40S, where the checkpoint is (Trainer-2). The same script, driver, third moment and checkpoint serve EX-24's Step 2: one job for both.
+- **The limits.** The swap's edge is new to the editor. The head moves little in this clip and the crops are aligned, but two moments' skin still meet at the part's edge, and arms 1 and 2 touch the hole's edge, where the editor continues the visible skin. Arm 5 measures that. And as with any step without training, it shows where this model reads the leak from, not what a model trained with a larger hole does.
+
+### Step 3: Stage 1 with a larger fixed hole
+
+- **Which arms.** The ones steps 1 and 2 point to:
+  - the part beside the hole alone: arm C, the rectangle;
+  - the part above it, with or without the part beside: arm D, and B as its smaller form;
+  - both a little: B, or A;
+  - neither, or the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)): no arm runs, and the reason is recorded here.
+
+  Arm A, a uniform margin, runs for comparison if a GPU is free.
+- **Code.** A character has one fixed region today: `editor_mask_fixed.npy`, its latents and its record have fixed names (`scripts/data/editor_mask_files.py:7-17`, `:45-51`). An arm needs:
+  - its region, made by `fixed_region` and then the arm's operation, recorded with it;
+  - file names per region, so the arms' latents sit side by side;
+  - `training.editor_mask` able to name the arm.
+
+  A trained editor carries its region in its checkpoints (`scripts/models/editor_mask.py:142-162`). So the harness, its seam bands (which follow the editor's mask) and inference read each arm's hole without change. The masked latents take about 2 minutes per arm on a trainer (EX-22, Step 2).
+- **The runs.** Fixed mask #1's recipe (`l40s.yaml`, seed 42, 100 epochs, `training.keep_ema_every_n_epochs=5`); the region is the only difference. Each run's checkpoint is picked by DA-03's rule on `obama_bench_select` and reported on `obama_bench_test`, against Fixed mask #1 and #2 (seed noise). A second seed for an arm that wins.
+
+## How to measure
+
+EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 349 frames later), with `--face-landmarker`, read against EX-21's floors and EX-22's seed noise (cross Sync-C 0.27, spread ratio 0.031; r with the edited frame differs by 0.005-0.007 between Fixed mask #1 and #2):
+
+- **The leak:** the correlation of the output's opening with the edited frame's (FAN and MediaPipe), the least-squares fit on driver and edited frame, and EX-23's other readings against the edited frame (`_edited`).
+- **Sync:** cross-driven Sync-C and Sync-D, and the opening's correlation with the driver.
+- **The range:** cross-driven spread ratio (FAN and MediaPipe) and peaks; [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md)'s gain sweep (z_lips ×1.25, ×1.5, ×2). A fix that works moves the best gain toward 1. The gain itself lowers the leak (r with the edited frame 0.16 → 0.11-0.13 at ×2), so an arm is read against what the gain gives at inference for free.
+- **What the larger hole costs:**
+  - self-driven PSNR, SSIM and LPIPS over the whole crop and in the mouth box. The whole-crop numbers fall with the hole's size by construction, so they are also read in the band each arm adds to the region, where the editor now regenerates real cheek or nose;
+  - the seam: EX-01's seam ΔE at each arm's own edge (the harness's seam bands follow the editor's mask).
+- **How the result sits in the face:** the seam ΔE split by how much the driver's and the edited frame's openings differ (quartiles of the difference). Where the two disagree most, the leak matters most, and so would any mismatch it was hiding. `seam_colour` computes the ΔE per frame but returns the means (`scripts/evaluation/metrics.py:333-335`), so the split needs it to return the per-frame values as well.
+- **Identity, if the visual check suggests the face changes:** InsightFace's face-recognition embedding (`buffalo_l`, which `FaceExtractor` loads already) of the output against the edited frame's, a small addition to the harness.
+- **The visual check.**
+  - Cross-driven: each arm beside the driver and the edited frame, with the driver's audio, as in EX-09's second comparison.
+  - Self-driven: each arm beside the real frame, to see the regenerated cheeks and, for D, the nose.
+  - Stills of the frames where the driver and the edited frame disagree most.
+  - Judged on: does the mouth follow the driver; do the cheeks and folds go with the new mouth or with the edited frame's; does the lower face sit with the head; does the edge show; is it still the same face.
+
+**The decision.** The fixed region is the incumbent ([D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse)). An arm is adopted if it lowers the leak beyond seed noise without losing sync or range beyond their floors, and Oliver judges its image cost and the visual check against that gain, as he did for the fixed mask (EX-22's Decision).
+
+## Out of scope
+
+- The crop's alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), beyond reading Step 2 beside its own.
+- A hole that changes from frame to frame: a jittered landmark mask (EX-22's "Jitter, not implemented"), or one drawn from a predicted mouth.
+- Hole shapes from a face-parsing model (cheek and skin classes): a ticket of its own if a hand-drawn arm wins but costs too much face.
+- The crop's margin below the chin ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md)).
+- Pasting the crop back into the full frame ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)).
+
+## Done when
+
+- [ ] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
+- [ ] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
+- [ ] The arms for step 3 chosen from steps 1 and 2, or none, with the reason.
+- [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Fixed mask #1 and #2 as above, with the gain sweep and the visual check.
+- [ ] The outcome is recorded here: a larger region adopted (Oliver's decision), or the fixed region kept.

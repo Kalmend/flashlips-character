@@ -71,6 +71,8 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | [EX-10](tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md) | The reference must not supply the mouth: one random or perturbed reference | EX-02 | 1 day + training | Proposed |
 | [EX-11](tickets/EX-11-a-sync-or-lip-reading-loss/README.md) | A sync or lip-reading loss on the editor's output | EX-01, EX-02 | 2-3 days + training | Proposed |
 | [EX-22](tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) | The mask must not tell the mouth: the landmark mask's outline follows the edited frame's jaw, and cross-driven the editor follows it; one fixed region for every frame instead | EX-01, EX-02 | 1 day + training | Done: the fixed mask is the default (cross-driven Sync-C +2.1 to 2.2 in both seeds); the landmark mask is closed |
+| [EX-24](tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md) | An alignment that ignores the mouth: the crop is fitted on five points, two of them the mouth corners, so the face's scale in the crop follows the edited frame's opening (eye spacing against `jawOpen`: r −0.51 on the test clip); measure it, then the current model on crops aligned without the mouth, then a Stage 1 run | EX-01, EX-22, DA-03 | 1 day, then 2 days + training | Proposed |
+| [EX-25](tickets/EX-25-a-larger-hole/README.md) | A larger hole: which visible part of the face carries the edited frame's mouth (a probe, then swapping one part at a time), then holes of 32.6-38.5% of the crop against the fixed mask's 28.2% | EX-01, EX-22, DA-03 | 1.5 days, then training per arm | Proposed |
 
 ### Audio (Stage 2)
 
