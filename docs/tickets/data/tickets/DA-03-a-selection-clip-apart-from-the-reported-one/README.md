@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Progress); whether the rule's equal family weights are the trade wanted is Oliver's call. EX-18's and EX-19's finished arms are being scored |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). EX-18's and EX-19's finished arms are being scored |
 
 ## Motivation
 
@@ -232,7 +232,7 @@ Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's
 - Against the pick it is better on 22 metrics and worse on 11: shape 10-3, leakage 9-0, motion 3-3, appearance 0-5.
 - It has the highest cross Sync-C: 6.43 against 6.35.
 - By the rule it is 13th. Its lip ΔE is 4.43 against 3.59 (46th of 50), and its teeth ratio 0.54 against 0.62. Self-driven its lip ΔE is also higher, 4.35 against 3.57.
-- Weighting the four families equally gives up a mouth that follows the driver more and leaks less, for better colour. Whether that is the trade wanted is Oliver's call.
+- Weighting the four families equally gives up a mouth that follows the driver more and leaks less, for better colour. Oliver judged the trade by eye and kept the equal weights (below).
 
 **On `obama_bench_test`, the pick is scored the way EX-22 scored its six checkpoints.**
 - Job `da03-score-t2-arms2`, folder `ex22-pick-test`, commit `0eb7d55`.
@@ -253,6 +253,29 @@ Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's
   - the same r with the driver and with the edited frame.
 - **The test clip can't rank the pick against seed 43's `best_sync`.** That checkpoint was picked by the trainer's sync check on this clip's first 250 frames.
 - **The video:** `output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/ex22_pick_vs_s43_best_sync.mp4` (gitignored). It shows the driver, the edited frame, the pick and seed 43's `best_sync`, with the driver's audio.
+
+**The weighting, by eye (Oliver, 2026-12-11).** Three weightings of the four families were compared:
+- all families equal (the rule);
+- every metric equal;
+- appearance left out.
+
+Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_bench_test`, cross-driven. Those are the places where the weightings disagree, and the first two at which "families equal" and "metrics equal" do (job `da03-score-t2-arms3` rendered seed 42's `ema_epoch034` and `ema_epoch039` for this). Naming: Fixed mask #1 is seed 42, Fixed mask #2 is seed 43.
+
+| Place | Families equal | Metrics equal | Appearance left out | Oliver |
+|---|---|---|---|---|
+| 1st | Fixed mask #1, EMA epoch 29 | the same | Fixed mask #2, epoch 15 (`best_sync`) | Fixed mask #1, EMA epoch 29 is clearly better |
+| 2nd | Fixed mask #1, EMA epoch 27 (`ema_best`) | the same | Fixed mask #1, EMA epoch 29 | Indistinguishable |
+| 4th | Fixed mask #1, EMA epoch 34 | Fixed mask #2, epoch 15 | Fixed mask #1, EMA epoch 27 | Metrics equal's is the worst, by detail; of the other two, a slight edge to families equal |
+| 6th | Fixed mask #1, EMA epoch 39 | Fixed mask #1, EMA epoch 34 | the same as metrics equal | Indistinguishable |
+
+- **Neighbouring EMA snapshots differ, but not visibly.** They are distinct files: different checksums, and stored epochs 27, 29, 34 and 39. The mean difference of their videos in the hole is 0.41 (epochs 27 against 29) and 0.54 (34 against 39), on a 0-255 scale. For comparison:
+  - the same weights rendered twice: 0.02;
+  - Fixed mask #1, EMA epoch 29 against its live epoch 33: 2.01;
+  - EMA epoch 29 against Fixed mask #2, epoch 15: 2.73.
+- **The visible comparisons all lose with Fixed mask #2, epoch 15.** That checkpoint wins only when appearance is left out, or places high when every metric weighs the same. It also has the softest mouth of those compared: harness blur σ 0.87 px, against 0.70-0.75 for the Fixed mask #1 EMA models.
+- **Decided by Oliver (2026-12-11): the rule keeps the four families at equal weight.** The pick stays Fixed mask #1, EMA epoch 29.
+- **The rule does not read sharpness,** which is what the eye judged here. The harness measures it (`mouth_blur_matched`), but EX-23 did not validate it. Whether it joins the appearance family is open.
+- **The videos** are in `output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/` (gitignored): `weighting_first_places.mp4`, `weighting_second_places.mp4`, `weighting_fourth_places.mp4` and `weighting_sixth_places.mp4`.
 
 ## Out of scope
 

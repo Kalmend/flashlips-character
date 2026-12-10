@@ -230,11 +230,14 @@ Each reuses a trained model, or none.
 - On the test clip, cross-driven: Sync-C 6.59, spread ratio 0.830, r with the driver 0.886, r with the edited frame 0.189, seam ΔE inside 1.24.
 - Against Fixed mask #1, epoch 33 (lowest validation loss), the pick has a wider range (0.830 against 0.790) and a smaller seam ΔE (1.24 against 1.33). Self-driven, its image is closer to the truth (PSNR 32.53 against 32.11 dB).
 
-**Oliver is weighing the rule.** The four families weigh the same. Taken head to head, Fixed mask #2, epoch 15 (best sync) beats every other checkpoint. It follows the driver more and leaks less, but its lip colour and teeth are worse (lip ΔE 4.43 against 3.59 on the selection clip), and the rule ranks it 13th. Whether that trade is the one wanted is Oliver's call ([DA-03][da03], [EX-22][ex22]).
+**The rule keeps the four families at equal weight** (Oliver, 2026-12-11).
+- Taken head to head, Fixed mask #2, epoch 15 (best sync) beats every other checkpoint. It follows the driver more and leaks less, but its lip colour and teeth are worse (lip ΔE 4.43 against 3.59 on the selection clip), and the rule ranks it 13th.
+- Oliver viewed what three weightings place 1st, 2nd, 4th and 6th. Fixed mask #1, EMA epoch 29 was clearly better than Fixed mask #2, epoch 15, and Fixed mask #2, epoch 15 looked worst at 4th by detail.
+- Neighbouring EMA epochs of one run (27 against 29, 34 against 39) look the same ([DA-03][da03]).
 
 ## Open questions and decisions waiting on Oliver
 
-- **The pick rule's equal weights** ([DA-03][da03]): keep them, or favour following the driver over colour and teeth? That choice decides between Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 (best sync).
+- **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
 - **What the Shape-judged runs show** ([EX-19][ex19]). If their mouth still leans to the edited frame with the reference blanked, the pull comes from the face around the hole, not from the loss. Waiting on it:
   - a second run of each cross share at seed 43, on hold ([EX-18][ex18]);
   - the form of the cross samples' reference for production: blanked, blurred, or another frame of the pool, left as "a later choice" ([EX-19][ex19]).

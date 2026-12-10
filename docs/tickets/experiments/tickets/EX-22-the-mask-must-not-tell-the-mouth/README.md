@@ -188,7 +188,7 @@ Picked on the selection clip `obama_bench_select` by DA-03's rule, from both run
   | Self PSNR | 32.53 | 32.11 |
   | Self LPIPS | 0.0288 | 0.0303 |
 
-- **Open: whether the rule's trade is the one wanted.** Taken head to head, seed 43's `best_sync` (epoch 15) beats every other checkpoint. Its mouth follows the driver more and leaks less, but its colour and teeth are worse. The rule weights the four families equally, so it ranks 13th. Whether that trade is wanted is Oliver's call.
+- **The rule's trade is kept (Oliver, 2026-12-11).** Taken head to head, seed 43's `best_sync` (epoch 15) beats every other checkpoint. Its mouth follows the driver more and leaks less, but its colour and teeth are worse. The rule weights the four families equally, so it ranks 13th. Oliver viewed it against the pick and the other weightings' choices, and kept the equal weights ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)).
 
 ## What was done
 
