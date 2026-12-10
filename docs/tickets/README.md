@@ -4,16 +4,18 @@ Work to bring flash-lips back: a real-time lip-sync editor for one fixed charact
 
 Every piece of work has a ticket, and every ticket opens with a **Motivation** section: why we're doing it, with a concrete example.
 
+**Where things stand**, every trained model and what comes next: [OVERVIEW.md](OVERVIEW.md).
+
 ## Epics
 
 | Item | What |
 |---|---|
-| [research](research/README.md) (epic) | What changed since June 2026: the paper's revisions, other open-source real-time lip-sync work, and a fresh audit of this code against the two symptoms. Its output decides whether we fix this design, change it, or replace it |
-| [bugs](bugs/README.md) | Code that does not do what its own comments, README or config say, found by the audit and the dataset research. **First** (decision D2): several can cause the two symptoms on their own, and none needs the dataset. 18 open, in four groups |
-| [experiments](experiments/README.md) | The ideas the research suggested trying, one ticket each, grouped by category: measurement and baselines, colour seam, lips representation and expressiveness, audio (Stage 2), training recipe, temporal stability, and the seam against expressiveness trade-off (EX-19). All proposed; EX-01 (the harness) and EX-02 (the baseline) come first |
-| [data](data/README.md) | The footage to train and measure on: the Obama weekly addresses and the AD-NeRF `Obama` benchmark clip (RS-04), downloaded onto the trainers. DA-01 in progress: 387 addresses at 25 fps, the clip cut and its source found (the 2010 Oval Office address on the BP oil spill), the split made; preparing the clip waits for SU-02 |
-| [setup](setup/README.md) | A fresh checkout installs and runs its tests, and preprocessing runs on the trainers. SU-01 in progress: the venv works and the suite passes; pinning the versions is left. SU-02 proposed: audio from MP4, MediaPipe's GL library, InsightFace on the GPU |
-| [deployment](deployment/README.md) | Where training runs: RunPod, and two AWS EC2 hosts (Trainer-1, Trainer-2), which stay up between jobs and stop after a day idle. DP-01 in progress: deployment, monitoring and download. DP-02 done: 3.5× on four T4s with DDP. DP-03 done: both trainers move to one L40S each (g6e.2xlarge), about $25 per 50-epoch run |
+| [research](research/README.md) (epic) | What changed since June 2026: the paper's revisions, other open-source real-time lip-sync work, and a fresh audit of this code against the two symptoms. Its output decides whether we fix this design, change it, or replace it. Done: RS-01 to RS-05 |
+| [bugs](bugs/README.md) | Code that does not do what its own comments, README or config say, found by the audit and the dataset research. **First** (decision D2): several can cause the two symptoms on their own, and none needs the dataset. 19 tickets in four groups: groups 1 to 3 (16 tickets) done; group 4 (hygiene: BUG-14, BUG-15, BUG-18) open |
+| [experiments](experiments/README.md) | The ideas the research suggested trying, one ticket each, grouped by category: measurement and baselines, colour seam, lips representation and expressiveness, audio (Stage 2), training recipe, temporal stability, and the seam against expressiveness trade-off (EX-19). EX-21 (the metrics checked) and EX-22 (the fixed mask, the default) done; EX-01, EX-02, EX-09 and EX-23 in progress; EX-18's seed 42 done; EX-19 running; EX-20 agreed; the rest proposed |
+| [data](data/README.md) | The footage to train and measure on: the Obama weekly addresses and the AD-NeRF `Obama` benchmark clip (RS-04), downloaded onto the trainers. DA-01 done: 387 addresses at 25 fps, the split, and both parts of the clip prepared and validated. DA-02 done in code: each video's audio-video offset. DA-03 in progress: a selection clip, `obama_bench_select`, to pick checkpoints on; EX-22's pick is made, EX-18's and EX-19's arms are being scored |
+| [setup](setup/README.md) | A fresh checkout installs and runs its tests, and preprocessing runs on the trainers. SU-01 in progress: the venv works and the suite passes; pinning the versions is left. SU-02 done: the benchmark clip passes validation on Trainer-1; faces on the GPU at about 30 frames/s |
+| [deployment](deployment/README.md) | Where training runs: RunPod, and three AWS EC2 hosts, which stay up between jobs and stop after a day idle: Trainer-1 and Trainer-2 with one L40S each (g6e.2xlarge, DP-03), and Trainer-3 with four GPUs since 2026-12-10 (EX-19's variant 2). DP-01 in progress: deployment, monitoring and download. DP-02 done: 3.5× on four T4s with DDP. DP-03 done: one L40S per trainer, about $25 per 50-epoch run |
 
 ## Conventions
 

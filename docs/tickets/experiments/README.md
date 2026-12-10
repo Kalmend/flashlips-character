@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | Proposed (2026-12-07): every ticket is an idea from the research, not yet decided or scheduled |
+| **Status** | In progress (2026-12-10): EX-21 and EX-22 done; EX-01, EX-02, EX-09 and EX-23 in progress; EX-18's seed 42 done; EX-19 running; EX-20 agreed; the rest proposed. Where things stand, and every trained model: [OVERVIEW.md](../OVERVIEW.md) |
 | **Sources** | [LANDSCAPE.md](../research/LANDSCAPE.md) (RS-02, §1 and §7), [PAPER.md](../research/PAPER.md) (RS-01, §3 and §4), [AUDIT.md](../research/AUDIT.md) (RS-03, §2 to §4), [DECISIONS.md](../research/DECISIONS.md) (D3), the old design records in `docs/old-stale-docs/design_decisions/` |
 | **Owner** | Oliver |
 
@@ -39,11 +39,11 @@ The cheap experiments run on the baseline's checkpoints at inference, so they co
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-01](tickets/EX-01-an-evaluation-harness/README.md) | An evaluation harness: lip sync, mouth opening, seam colour and speed; checkpoints chosen by sync score | RS-04 | 2-3 days | In progress: harness and Stage 1 hook done |
-| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: Stage 1 trained (two seeds); preparing Stage 2's data |
+| [EX-01](tickets/EX-01-an-evaluation-harness/README.md) | An evaluation harness: lip sync, mouth opening, seam colour and speed; checkpoints chosen by sync score | RS-04 | 2-3 days | In progress: the harness, its tests and the Stage 1 hook done; the Stage 2 hook and the audio-to-first-frame latency left |
+| [EX-02](tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) | The baseline: the current code, its bugs fixed, trained on the new dataset | RS-04, EX-01, bugs groups 1-3 | 2 days + training | In progress: Stage 1 (two seeds) and Stage 1.5 trained and measured; cross-driven both mute the mouth, and the mask's outline is a cause (EX-22); the landmark-mask checkpoints are deleted; Stage 2's data (310 addresses) is being measured |
 | [EX-23](tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md) | The mouth against the driver's, by more than its opening: blendshapes, width, aligned lip shape, velocity, lag, peaks, closures, teeth, lip colour, SyncNet's visual distance; validated by EX-21's runner; ranked by family to pick checkpoints | EX-01, EX-21 | 2 days + scoring | Validated on both clips (Done-when met); proposed amendments wait for Oliver's decision |
 | [EX-03](tickets/EX-03-other-editors-on-the-same-footage/README.md) | Other editors on the same footage: ComplexSync and MuseTalk 1.5 | EX-01 | 2 days | Proposed |
-| [EX-21](tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md) | Do the metrics measure what they claim? Known changes to the held-out clip (warp, colour, audio, blur, JPEG, freeze), each metric's calibration, cross-sensitivity and noise floor | EX-01 | 1 day + a few hours of scoring | Done: the opening ratio fails (FAN doubles a geometric change and reads blur as a closing mouth); reading rules for EX-02 |
+| [EX-21](tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md) | Do the metrics measure what they claim? Known changes to the held-out clip (warp, colour, audio, blur, JPEG, freeze), each metric's calibration, cross-sensitivity and noise floor | EX-01 | 1 day + a few hours of scoring | Done: the opening ratio fails (FAN doubles a geometric change and reads blur as a closing mouth); the spread ratio passes under its amended criterion; Sync-C, Sync-D, the opening correlation, LMD and the inside seam ΔE pass with stated biases. The harness adds a blur-matched and a MediaPipe opening beside FAN's |
 
 ### Seam against expressiveness
 
@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1 (B's mouth out of the reference). The 1 arm learns some sync once the reference cannot be copied, but its mouth leans to B; the 0.5 arm runs |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1's arms done; variant 2's four arms run on Trainer-3. Incumbent: the whole-image perceptual term |
 
 ### Colour seam
 
@@ -87,7 +87,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 |---|---|---|---|---|
 | [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
 | [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | Seed 42 done: no share of cross-reconstruction beats self-only (0.75 comes closest); the 1 arm copies the reference's mouth. Seed 43 on hold for EX-19 |
-| [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Proposed |
+| [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Agreed by Oliver: steps 1-2 run once DA-01 has real frames; he decides on the baseline from them. Incumbent: the SDXL VAE in fp32 |
 
 ### Temporal stability
 
