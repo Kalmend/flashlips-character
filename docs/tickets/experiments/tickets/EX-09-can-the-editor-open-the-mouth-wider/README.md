@@ -8,7 +8,7 @@
 | **Depends on** | [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) |
 | **Related** | [EX-08](../EX-08-z-lips-as-in-v3/README.md) |
 | **Estimate** | 1 day |
-| **Status** | Proposed (2026-12-07) |
+| **Status** | In progress (2026-12-10): seed 43 measured, the editor renders the driver's full range when z_lips is widened; seed 42 and a visual check follow |
 
 ## Motivation
 
@@ -37,3 +37,69 @@ EX-01's mouth-opening ratio for each gain, against the gain; visual artefacts at
 - [ ] The mouth-opening response to the gain is recorded: does the output follow it, and up to what gain?
 - [ ] The share of clipped-jaw frames is known, and whether more margin changes the widest openings.
 - [ ] A conclusion: is the muting in the editor, in the signal, or in the crop?
+
+## Progress
+
+### 2026-12-10: the tool, the crop, and the gains on seed 43
+
+**The tool** (`315afff`):
+- The sync check's command (`scripts/evaluation/validation.py`) takes `--gain-target` and `--gains`. It builds once, scores the edit without a gain, then each target at each gain.
+- For each gain it records how far the gain gets into the lips encoder's two terms and the output's opening over the ungained edit's. `--save-dir` writes each edit's videos.
+- `scripts/evaluation/crop_margin.py` counts step 2.
+
+**The checkpoint** is EX-22's fixed-mask Stage 1, `*_best.pt` (EX-22's headline rule). The fixed mask is the default since EX-22, and EX-02's checkpoints, which this ticket names, use the landmark mask, whose runs are closed. The clip is all 698 frames of `obama_bench_test`, with `obama_bench_train`'s pool as the reference, as in the trainer's sync check.
+
+**Where a gain can enter.** The lips encoder sums two terms: z_lips = z_main + z_add (`scripts/models/flashlips_encoder.py`).
+- **z_main** comes from the blendshapes through an MLP that ends in a LayerNorm. Every z_main therefore has the same mean and spread over its channels before the LayerNorm's own scale and shift. A blendshape gain can turn z_main, not lengthen it.
+- **z_add** comes from the mouth crop, which a blendshape gain does not touch.
+- **The z_lips gain** is z̄ + g(z − z̄), with z̄ the mean z_lips over the driver's frames. It widens the motion and leaves the average mouth where it is. A gain on the raw vector would also move the average mouth's code where training never put one.
+- **The blendshape gains are not clipped.** At ×2 on the mouth channels, 24.5% of frames have a channel past its maximum on the training frames, and 10% past MediaPipe's scale of 1. At ×2 on jawOpen, the figures are 10% and 0%.
+
+**Step 1, seed 43.** Job `ex09-gain-s43` on Trainer-1, from `315afff`, 15 min. "Spread" is the output's spread of mouth opening over the driver's, "opening" its mean over the driver's. The ground truth reads self Sync-C 8.36.
+
+| Gain | z_lips spread (× ungained) | Self Sync-C | Self spread | Cross Sync-C | Cross opening | Cross spread | Cross peaks | r | r with edited frame |
+|---|---|---|---|---|---|---|---|---|---|
+| none | 1 | 8.04 | 0.967 | 6.60 | 0.903 | 0.787 | 0.839 | 0.880 | 0.159 |
+| mouth ×1.25 | 1.040 | 7.96 | 1.008 | 6.69 | 0.951 | 0.833 | 0.873 | 0.876 | 0.167 |
+| mouth ×1.5 | 1.071 | 7.88 | 1.045 | 6.72 | 0.997 | 0.876 | 0.904 | 0.873 | 0.188 |
+| mouth ×2 | 1.112 | 7.65 | 1.100 | 6.60 | 1.067 | 0.942 | 0.964 | 0.861 | 0.201 |
+| jawOpen ×1.25 | 1.011 | 8.01 | 0.990 | 6.63 | 0.936 | 0.817 | 0.859 | 0.879 | 0.165 |
+| jawOpen ×1.5 | 1.020 | 7.96 | 1.017 | 6.72 | 0.964 | 0.842 | 0.886 | 0.880 | 0.168 |
+| jawOpen ×2 | 1.035 | 7.91 | 1.052 | 6.68 | 1.020 | 0.891 | 0.924 | 0.875 | 0.194 |
+| z_lips ×1.25 | 1.25 | 8.11 | 1.024 | 6.84 | 0.905 | 0.860 | 0.871 | 0.890 | 0.135 |
+| z_lips ×1.5 | 1.5 | 8.14 | 1.068 | 7.02 | 0.904 | 0.918 | 0.885 | 0.893 | 0.120 |
+| z_lips ×2 | 2 | 8.10 | 1.137 | 7.18 | 0.904 | 0.997 | 0.937 | 0.898 | 0.107 |
+
+- **The editor can render the driver's full range.** With z_lips moved twice as far from its mean, the cross-driven mouth's spread rises from 0.79 to 1.00 of the driver's, and its peaks from 0.84 to 0.94; its mean opening stays at 0.90. Every cross-driven reading improves with it:
+  - Sync-C rises from 6.60 to 7.18;
+  - r with the driver rises from 0.880 to 0.898;
+  - r with the edited frame falls from 0.159 to 0.107.
+
+  The muted cross-driven mouth is therefore not a limit of what the editor can render. Whether ×2 adds artefacts is for the visual check.
+- **The editor's response to z_lips is compressed.** Doubling z_lips' spread widens the output's by 1.27 cross-driven and 1.18 self-driven. Without a gain, the self-driven output has 0.97 of the driver's range and the cross-driven 0.79. Self-driven, the edited frame's own face moves with the driver, and cross-driven it does not, so the gap is consistent with z_lips alone carrying too little of the motion. A stronger z_lips also follows the edited frame less.
+- **The blendshape gains are a poor handle.** As the LayerNorm predicts, they reach z_lips weakly: ×2 on the nine mouth channels widens z_lips' spread by 1.11, and ×2 on jawOpen by 1.035. They widen the output's motion too (cross spread 0.94 at mouth ×2), but they also:
+  - raise the mean opening, from 0.90 to 1.07;
+  - make the output follow the driver less (r 0.880 to 0.861) and the edited frame more (0.159 to 0.201);
+  - leave Sync-C no better: cross-driven 6.60 to 6.60, self-driven 8.04 to 7.65.
+
+**Step 2: the jaw and lips against the 256 crop.** The jaw points are the chin points the mouth mask is drawn from. They are predicted on the source frame and moved into crop coordinates, so rows past 256 are real positions.
+
+| Clip | Frames | Jaw below row 250 / below the crop | Lowest jaw row p5 / p50 / max | Lowest lip row p50 / p95 / max |
+|---|---|---|---|---|
+| `obama_bench_train` | 7104 | 100% / 100% | 265.1 / 273.4 / 314.2 | 217.2 / 225.4 / 252.4 |
+| `obama_bench_test` | 706 | 100% / 100% | 268.2 / 273.5 / 302.9 | 217.5 / 226.4 / 239.4 |
+| `obama_bench_select` | 1488 | 100% / 100% | 266.1 / 274.5 / 293.1 | 217.6 / 225.3 / 236.5 |
+
+- **The audit's test is saturated.** The chin lies below the crop on every frame of all three clips, so "jaw below row 250" says nothing about wide openings.
+- **The lips stay in the crop.** The lower lip passes row 250 on 3 of the 7104 training frames, and never leaves the crop. On the test clip it stays at least 16 px above the edge.
+- **The jaw moves with the opening.** Over the frames, the chin's row correlates 0.66 to 0.75 with the gap between the lips.
+- **Step 3 is not run.** More margin below the chin would put the chin back into the crop. But the editor already renders the full range from this crop (step 1), and new margins would change every latent of the character.
+
+**So far, the muting is in the signal: the editor and the crop leave room.** This rests on one seed and on readings, not yet on a look at the output.
+- **Seed 42.** Its `*_best.pt` pair is on Trainer-2. It gets the same sweep there once EX-19's 0.5 arm ends.
+- **The visual check.** These four videos of seed 43 are fetched: `output/ec2/trainer-1/ex09-gain-s43-videos/output/visual_editor_best_pool_{ungained_cross,z_lips_x2_cross,z_lips_x2_self,mouth_x2_cross}.mkv`.
+- **If both hold,** the levers are on z_lips:
+  - a gain at inference, a product setting outside this ticket;
+  - training that makes the editor rely on z_lips more: EX-19's cross samples, EX-08's z_lips and EX-11's sync loss.
+
+  Stage 2 drives the editor with z_lips predicted from audio, whose spread may be smaller still. The same gain measured there belongs with Stage 2.
