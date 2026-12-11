@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Fixed mask #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Fixed mask #1's length |
-| **Status** | Parked (2026-12-11). Decided by Oliver: finish the experiments on the current footage first. Whether to switch is decided before the next batch of training runs |
+| **Status** | Parked (2026-12-11). Decided by Oliver: finish the experiments on the current footage first. The next batch of training runs (EX-24's and EX-25's Stage 1 runs) trains on the current footage (Oliver, 2026-12-11) |
 
 ## Motivation
 
@@ -61,6 +61,6 @@ The experiments in flight and the next ones on the roadmap are about the trainin
 
 ## Done when
 
-- [ ] Oliver decides, before the next batch of training runs, whether and when to switch.
+- [x] Oliver decides, before the next batch of training runs, whether and when to switch: not yet. That batch (EX-24's and EX-25's Stage 1 runs) trains on `obama_bench_train`, so that it compares with every model so far (2026-12-11).
 - [ ] If taken up: a baseline pair on each new training set, scored with the pick rule and reported on the test clip and on the held-out addresses, against Fixed mask #1 and #2.
 - [ ] The result says whether the footage is what limits the model, and whether the experiments' conclusions held on it.

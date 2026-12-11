@@ -20,7 +20,8 @@ This page lists what ran, what each trained model scored, and what comes next. E
 | Fixed mask #1 / #2 | `ex22-stage1-fixed` / `ex22-stage1-fixed-seed43` | the current default ([EX-22][ex22]); also the self-reconstruction-only arm of [EX-18][ex18] |
 | Cross-share 25% / 50% / 75% / 100% | `ex18-p025-s42` / `ex18-p050-s42` / `ex18-p075-s42` / `ex18-p100-s42` | the fixed mask, with that share of cross-reconstruction batches ([EX-18][ex18]) |
 | Blanked reference 50% / 100% | `ex19-v1-p050-s42` / `ex19-v1-p100-s42` | the seamless face, variant 1: B's mouth blanked in the cross samples' reference, at that share ([EX-19][ex19]) |
-| Shape-judged 25% / 50% #1 / 50% #2 / 75% | `ex19-v2-p025-s42` / `ex19-v2-p050-s42` / `ex19-v2-p050-s43` / `ex19-v2-p075-s42` | the seamless face, variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]) |
+| Shape-judged 25% / 25% #2 / 50% #1 / 50% #2 / 75% | `ex19-v2-p025-s42` / `ex19-v2-p025-s43` / `ex19-v2-p050-s42` / `ex19-v2-p050-s43` / `ex19-v2-p075-s42` | the seamless face, variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]). 25% #2 is training; until it is scored, "Shape-judged 25%" is seed 42 |
+| Raised hole | `ex25-b-raised16-s42` | the fixed mask with each column's top edge raised 16 rows, so the editor also regenerates the band under the nose (EX-25's arm B; training) ([EX-25][ex25]) |
 
 - **Numbering:** #1 is always seed 42, #2 seed 43. A name without a number ran at seed 42 only.
 - **Checkpoints:** "<name>, EMA epoch N" for an EMA model; "<name>, epoch N (lowest validation loss / best sync / final)" for the live weights. Example: today's pick is **Fixed mask #1, EMA epoch 29**.
@@ -66,16 +67,26 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
 - **The seamless face, variant 2:** Shape-judged 25%, 50% #1, 50% #2 and 75%, picked and measured; the incumbent stays ([EX-19][ex19]).
 - **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
-- **The held-out addresses screened and cut** as extra test clips: 2010-04-10, 2013-07-27 and 2016-11-24, 7.3 minutes in all, approved by Oliver ([DA-04][da04]).
+- **The held-out addresses screened, cut, prepared and checked** as extra test clips: 2010-04-10, 2013-07-27 and 2016-11-24, approved by Oliver; 6.6 minutes after preparation, all three pass the checks ([DA-04][da04]).
 - **The audio offsets of the 310 training addresses** (2026-12-11): 306 trusted, 4 untrusted and left out ([EX-02][ex02]).
-- **Comparison videos** with a row of each model against the driver ([EX-26](experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)): Fixed mask #1, Shape-judged 25% and Cross-share 75% compared.
+- **Comparison videos** with a row of each model against the driver, and a **frame browser** of the frames where models differ most on the lips ([EX-26][ex26]): Fixed mask #1, Shape-judged 25% and Cross-share 75% compared.
 - **The gain test** on Fixed mask #1 and #2 ([EX-09][ex09]).
-- **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 284 checkpoints, the pick stays first ([DA-03][da03]).
+- **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 284 checkpoints, the pick stays first. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
+- **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-11, 12:25 UTC)
+### Running (2026-12-11, 13:30 UTC)
 
-- **The held-out clips' preparation** on Trainer-1 (`da04-prepare`, from 12:18 UTC), then their checks, noise-floor matrices and scores ([DA-04][da04]).
-- Trainer-2 is idle. Trainer-3 is stopped: the next training runs wait for the decision on more footage ([EX-27][ex27]).
+- **Raised hole** (`ex25-b-raised16-s42`) on Trainer-1, from `2c60a37`, since 13:24 UTC, about 10 h ([EX-25][ex25]).
+- **Shape-judged 25% #2** (`ex19-v2-p025-s43`) on Trainer-2, from `1a9fb6f`, since 12:33 UTC, about 13 h ([EX-19][ex19]).
+- **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC. A retry runs every 10 minutes.
+
+**Waiting for a GPU,** in this order:
+1. EX-24's data job (`ex24-stable-data`, about 30 min), then its run, `ex24-stable-align-s42` ([EX-24][ex24]). Both need Trainer-1 (or Trainer-3), which hold the training video; Trainer-2 does not.
+2. EX-25's arm D, the rectangle raised to row 130 (`ex25-d-rect130-s42`); its latents are on Trainer-1.
+3. Shape-judged 15% and 20% (`ex19-v2-p015-s42`, `ex19-v2-p020-s42`), Oliver's request ([EX-19][ex19]).
+4. DA-04's noise-floor matrices, about 7 GPU-hours per clip ([DA-04][da04]).
+
+Without Trainer-3 that is about two days of the two L40S; with it, about one.
 
 ### Next
 
@@ -92,7 +103,7 @@ The order is Oliver's (December 2026). No ticket records it.
 - **Now, beside the order above** (neither trains anything):
   - held-out addresses as extra test clips, from other days than the speech every model trains on ([DA-04][da04]);
   - comparison videos that cut to where two models differ most, zoomed on the mouth ([EX-26][ex26]).
-- **Before the next batch of training runs** (the Stage 1 runs of EX-24 and EX-25): decide whether Stage 1 trains on more footage of the same character ([EX-27][ex27], parked). Until then, the experiments stay on the 4.7 minutes of `obama_bench_train`, so that they compare with every model trained so far.
+- **The next batch of training runs** (the Stage 1 runs of EX-24 and EX-25) trains on the 4.7 minutes of `obama_bench_train`, so that they compare with every model trained so far (Oliver, 2026-12-11). More footage of the same character stays parked ([EX-27][ex27]).
 
 **Against the tickets:**
 - The experiments index ([Order](experiments/README.md#order)) also puts the steps without retraining first. It lists the gain test with EX-04, EX-05 and the first steps of EX-06, EX-10 and EX-22, and the seamless face's step 1 beside them. Oliver's order puts that step before the colour work.
@@ -284,6 +295,8 @@ Each reuses a trained model, or none.
 [ex21]: experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md
 [ex22]: experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md
 [ex23]: experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md
+[ex24]: experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md
+[ex25]: experiments/tickets/EX-25-a-larger-hole/README.md
 [ex26]: experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md
 [ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
 [da01]: data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md
