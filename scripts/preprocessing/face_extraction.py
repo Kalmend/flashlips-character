@@ -12,7 +12,7 @@ Usage:
 
 import logging
 from dataclasses import dataclass
-from typing import Optional, Tuple, List
+from typing import Optional, Sequence, Tuple, List
 
 import cv2
 import numpy as np
@@ -94,10 +94,11 @@ class FaceExtractor:
         det_size: Tuple[int, int] = CONFIG.DEFAULT_DET_SIZE,
         model_name: str = CONFIG.DEFAULT_FACE_MODEL,
         providers: Optional[List[str]] = None,
+        allowed_modules: Optional[Sequence[str]] = None,
     ):
         """
         Initialize face extractor.
-        
+
         Args:
             target_size: Output face crop size (square)
             det_size: Detection input size for InsightFace
@@ -105,17 +106,21 @@ class FaceExtractor:
             providers: ONNX runtime providers; None picks them with onnx_providers()
                 (CUDA when a CUDA GPU is visible). The analyzer loads on first use and
                 raises RuntimeError when CUDA is requested but a model gets only the CPU.
+            allowed_modules: the InsightFace tasks to load (FaceAnalysis's
+                allowed_modules), None for all of the model's. extract needs "detection"
+                and "landmark_2d_106"; "landmark_3d_68" gives each face its head pose.
         """
         self.target_size = target_size
         self.det_size = det_size
         self.model_name = model_name
-        
+
         # Scale canonical landmarks to target size
         self.canonical_landmarks = CANONICAL_LANDMARKS_5_NORMALIZED * target_size
-        
+
         # Initialize face analyzer (lazy load to avoid import overhead)
         self._face_analyzer = None
         self._providers = providers
+        self._allowed_modules = None if allowed_modules is None else list(allowed_modules)
         
         logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}")
     
@@ -127,7 +132,7 @@ class FaceExtractor:
         providers = self._providers if self._providers is not None else onnx_providers()
         from insightface.app import FaceAnalysis
 
-        analyzer = FaceAnalysis(name=self.model_name, providers=providers)
+        analyzer = FaceAnalysis(name=self.model_name, providers=providers, allowed_modules=self._allowed_modules)
         analyzer.prepare(ctx_id=0, det_size=self.det_size)
 
         # onnxruntime falls back to the CPU, with only a log line, when the CUDA provider

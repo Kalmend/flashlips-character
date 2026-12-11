@@ -122,6 +122,11 @@ class TestMouth:
     def test_opening_is_the_gap_over_the_eye_distance(self):
         np.testing.assert_allclose(M.mouth_opening(_fan_face(12.0)[None]), [12.0 / 60.0], rtol=1e-6)
 
+    def test_eye_corner_distance_is_the_faces_scale(self):
+        faces = np.stack([_fan_face(12.0), _fan_face(5.0)])
+        np.testing.assert_allclose(M.eye_corner_distance(faces), [60.0, 60.0], rtol=1e-6)
+        np.testing.assert_allclose(M.eye_corner_distance(2.0 * faces), [120.0, 120.0], rtol=1e-6)
+
     def test_identical_mouths(self):
         gaps = np.array([2.0, 8.0, 15.0, 5.0, 11.0])
         lm = np.stack([_fan_face(g) for g in gaps])
@@ -1464,6 +1469,11 @@ class TestMouthReadings:
         truth = ground_truth_report(clip, reference)
         assert truth["mouth_mediapipe"]["opening_mean"] == pytest.approx(mediapipe["opening_mean"])
         assert truth["blur_calibration"]["sigmas"] == list(BLUR_MATCH_CONFIG.SIGMAS)
+        eyes = M.eye_corner_distance(reference.fan)
+        scale = truth["face_scale"]
+        assert scale["eye_corner_distance_median"] == pytest.approx(float(np.median(eyes)))
+        assert scale["eye_corner_distance_p5"] <= scale["eye_corner_distance_median"] <= scale[
+            "eye_corner_distance_p95"]
         # The mouth beyond its opening reads its identity values
         from flash_lips.scripts.evaluation.mouth_metrics import reported
 

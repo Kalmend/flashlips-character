@@ -401,3 +401,113 @@ def test_split_refuses_an_unidentified_source(tmp_path):
 def test_load_index_names_the_command_to_run(tmp_path):
     with pytest.raises(FileNotFoundError, match="obama_dataset index"):
         od.load_index(od.Layout(tmp_path))
+
+
+def test_set_manifest_entry_keeps_the_other_entries(tmp_path):
+    layout = od.Layout(tmp_path)
+    od.update_manifest(layout, {"split": {"holdout": ["a"]}})
+    od.set_manifest_entry(layout, "test_clips", "x", {"frames": [0, 9]})
+    od.set_manifest_entry(layout, "test_clips", "y", {"frames": [5, 7]})
+    manifest = json.loads(layout.manifest.read_text(encoding="utf-8"))
+    assert manifest["test_clips"] == {"x": {"frames": [0, 9]}, "y": {"frames": [5, 7]}}
+    assert manifest["split"] == {"holdout": ["a"]}
+
+
+# ---------------------------------------------------------------------------
+# Test clips from held-out addresses (ffmpeg and ffprobe faked)
+# ---------------------------------------------------------------------------
+
+CLIP_FRAMES = 6000
+
+
+def test_audio_copy_command_copies_the_audio_stream_alone():
+    cmd = od.audio_copy_command("ffmpeg", Path("clip.mp4"), Path("clip.m4a"))
+    assert cmd[cmd.index("-map") + 1] == "0:a:0" and "0:v:0" not in cmd
+    assert cmd[cmd.index("-c:a") + 1] == "copy"
+    assert cmd[-1] == "clip.m4a"
+
+
+def _clip_root(tmp_path) -> od.Layout:
+    layout = od.Layout(tmp_path)
+    od.update_manifest(layout, {
+        "addresses": [{"address_id": "081812_WeeklyAddress", "date": "2012-08-18", "title": "Weekly Address"},
+                      {"address_id": "trains", "date": "2012-08-25", "title": "Weekly Address"}],
+        "fps25": {i: {"status": "ok", "path": f"25fps/{i}.mp4", "nb_frames": CLIP_FRAMES}
+                  for i in ("081812_WeeklyAddress", "trains")},
+        "split": {"train": ["trains"], "holdout": ["081812_WeeklyAddress"]},
+    })
+    return layout
+
+
+def _cut_args(root, address="081812_WeeklyAddress", start=250, end=4250, name=None):
+    return Namespace(root=str(root), id=address, start_frame=start, end_frame=end, name=name,
+                     ffmpeg="ffmpeg", ffprobe="ffprobe")
+
+
+def _fake_ffmpeg(monkeypatch, frames: int, same_frames=True):
+    """ffmpeg writes its output file; ffprobe sees *frames* frames at 25 fps; the MD5s
+    match unless told otherwise."""
+    rate = str(Fraction(od.TARGET_FPS).limit_denominator())
+    seconds = frames / od.TARGET_FPS
+
+    def run(cmd, check=False, **kwargs):
+        Path(cmd[-1]).write_bytes(b"clip")
+
+    monkeypatch.setattr(od.subprocess, "run", run)
+    monkeypatch.setattr(od, "run_probe", lambda ffprobe, path: _probe(rate=rate, frames=frames, vdur=seconds,
+                                                                       adur=seconds))
+    monkeypatch.setattr(od, "frames_md5", lambda ffmpeg, src, a=None, b=None: "same" if same_frames or a is None
+                        else "other")
+    monkeypatch.setattr(od, "audio_md5", lambda ffmpeg, src: "audio")
+
+
+def test_cut_records_a_checked_clip_once(tmp_path, monkeypatch):
+    layout = _clip_root(tmp_path)
+    _fake_ffmpeg(monkeypatch, 4000)
+    od.cmd_cut(_cut_args(tmp_path))
+    name = "obama_addr_20120818"
+    assert layout.test_clip(name).exists() and layout.test_clip_audio(name).exists()
+    assert not list(layout.test_clips_dir.glob("*.part.*"))
+    record = od.load_manifest(layout)["test_clips"][name]
+    assert record["address_id"] == "081812_WeeklyAddress" and record["frames"] == [250, 4249]
+    assert record["seconds"] == [250 / od.TARGET_FPS, 4250 / od.TARGET_FPS]
+    assert record["path"] == f"test_clips/{name}.mp4" and record["audio_path"] == f"test_clips/{name}.m4a"
+    assert record["nb_frames"] == 4000
+    # The same cut again is a no-op; another range under the same name is refused
+    od.cmd_cut(_cut_args(tmp_path))
+    with pytest.raises(FileExistsError):
+        od.cmd_cut(_cut_args(tmp_path, end=4000))
+
+
+def test_cut_refuses_frames_that_differ_from_the_copy(tmp_path, monkeypatch):
+    layout = _clip_root(tmp_path)
+    _fake_ffmpeg(monkeypatch, 4000, same_frames=False)
+    with pytest.raises(ValueError, match="decoded frames differ"):
+        od.cmd_cut(_cut_args(tmp_path))
+    assert not layout.test_clip("obama_addr_20120818").exists()
+    assert "test_clips" not in od.load_manifest(layout)
+
+
+def test_cut_refuses_a_wrong_frame_count(tmp_path, monkeypatch):
+    _clip_root(tmp_path)
+    _fake_ffmpeg(monkeypatch, 3999)
+    with pytest.raises(ValueError, match="3999 frames, expected 4000"):
+        od.cmd_cut(_cut_args(tmp_path))
+
+
+def test_cut_takes_only_held_out_addresses_and_frames_of_the_copy(tmp_path):
+    _clip_root(tmp_path)
+    with pytest.raises(ValueError, match="not a held-out address"):
+        od.cmd_cut(_cut_args(tmp_path, address="trains"))
+    with pytest.raises(ValueError, match="not within"):
+        od.cmd_cut(_cut_args(tmp_path, end=CLIP_FRAMES + 1))
+    with pytest.raises(ValueError, match="not within"):
+        od.cmd_cut(_cut_args(tmp_path, start=100, end=100))
+    with pytest.raises(ValueError, match="letters, digits"):
+        od.cmd_cut(_cut_args(tmp_path, name="a b"))
+
+
+def test_default_clip_name_is_the_addresss_date():
+    assert od.default_clip_name({"address_id": "x", "date": "2016-04-16"}) == "obama_addr_20160416"
+    with pytest.raises(ValueError, match="--name"):
+        od.default_clip_name({"address_id": "x", "date": None})

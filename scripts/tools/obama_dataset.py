@@ -22,7 +22,10 @@ Layout under ``--root`` (on a host: EC2_REMOTE_ROOT/data/obama):
     benchmark/25fps/Obama_train.mp4 frames [0, test_start)
     benchmark/25fps/Obama_test.mp4  frames [test_start, n_frames)
     benchmark/transcript.json       Whisper transcript of the clip
-    manifest.json                   sources, probes, the clip's source address and the split
+    test_clips/<name>.mp4           a held-out address's clean stretch, cut from its 25 fps copy
+    test_clips/<name>.m4a           its audio track alone, for hosts that score it without the video
+    manifest.json                   sources, probes, the clip's source address, the split and the
+                                    test clips
 
 Subcommands (each one is resumable; run them in this order):
     index       crawl the archive's listing and address pages
@@ -33,6 +36,9 @@ Subcommands (each one is resumable; run them in this order):
     match       find the clip's source by transcript overlap with the archive pages (the weekly
                 addresses plus any --candidate-page), then confirm it by aligning the audio
     split       hold out a fraction of whole addresses, excluding the clip's source
+    screen      find the held-out addresses' shots, faces and head poses, and their longest
+                stretch fit for a test clip (video_screen.py); CPU is enough
+    cut         cut a held-out address's stretch as a test clip
 
 Usage on a host (see scripts/deployment/README.md, "Long jobs that are not training"):
     python -m scripts.deployment.ec2 job trainer-1 --name obama-index -- \\
@@ -159,6 +165,16 @@ class Layout:
         return self.root / "benchmark" / "transcript.json"
 
     @property
+    def test_clips_dir(self) -> Path:
+        return self.root / "test_clips"
+
+    def test_clip(self, name: str) -> Path:
+        return self.test_clips_dir / f"{name}.mp4"
+
+    def test_clip_audio(self, name: str) -> Path:
+        return self.test_clips_dir / f"{name}.m4a"
+
+    @property
     def manifest(self) -> Path:
         return self.root / "manifest.json"
 
@@ -185,6 +201,20 @@ def load_manifest(layout: Layout) -> dict:
     return {"created_at": utc_now()}
 
 
+def _edit_manifest(layout: Layout, edit) -> dict:
+    """Apply edit(manifest) to the manifest as it is on disk, under a lock, write it and
+    return it."""
+    layout.root.mkdir(parents=True, exist_ok=True)
+    with open(layout.root / "manifest.lock", "a") as lock:
+        if fcntl is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest = load_manifest(layout)
+        edit(manifest)
+        manifest["updated_at"] = utc_now()
+        write_json(layout.manifest, manifest)
+    return manifest
+
+
 def update_manifest(layout: Layout, updates: dict) -> dict:
     """Set top-level keys of the manifest and return it.
 
@@ -192,15 +222,14 @@ def update_manifest(layout: Layout, updates: dict) -> dict:
     (download: ``addresses``; encode: ``fps25``; clip: ``benchmark_clip``; match:
     ``benchmark_source``; split: ``split``) can run at the same time.
     """
-    layout.root.mkdir(parents=True, exist_ok=True)
-    with open(layout.root / "manifest.lock", "a") as lock:
-        if fcntl is not None:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        manifest = load_manifest(layout)
-        manifest.update(updates)
-        manifest["updated_at"] = utc_now()
-        write_json(layout.manifest, manifest)
-    return manifest
+    return _edit_manifest(layout, lambda manifest: manifest.update(updates))
+
+
+def set_manifest_entry(layout: Layout, key: str, name: str, record: dict) -> dict:
+    """Set ``manifest[key][name]`` and return the manifest. The other entries of *key* are
+    kept as they are on disk, so jobs that each own one entry (cut: one test clip of
+    ``test_clips``) can run at the same time."""
+    return _edit_manifest(layout, lambda manifest: manifest.setdefault(key, {}).__setitem__(name, record))
 
 
 def load_index(layout: Layout) -> list[dict]:
@@ -623,6 +652,22 @@ def frames_md5(ffmpeg: str, src: Path, start_frame: int | None = None, end_frame
     if start_frame is not None:
         cmd += ["-vf", f"trim=start_frame={start_frame}:end_frame={end_frame},setpts=PTS-STARTPTS"]
     cmd += ["-pix_fmt", "yuv420p", "-f", "md5", "-"]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return result.stdout.strip().removeprefix("MD5=")
+
+
+def audio_copy_command(ffmpeg: str, src: Path, dst: Path) -> list[str]:
+    """The first audio stream of *src* alone in an MP4 (.m4a), its packets copied: a host
+    can read a clip's audio from it without the video."""
+    return [
+        ffmpeg, "-nostdin", "-y", "-v", "error", "-i", str(src),
+        "-map", "0:a:0", "-c:a", "copy", "-movflags", "+faststart", "-f", "mp4", str(dst),
+    ]
+
+
+def audio_md5(ffmpeg: str, src: Path) -> str:
+    """MD5 of the decoded samples of *src*'s first audio stream, as 32-bit floats."""
+    cmd = [ffmpeg, "-nostdin", "-v", "error", "-i", str(src), "-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "md5", "-"]
     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
     return result.stdout.strip().removeprefix("MD5=")
 
@@ -1094,6 +1139,158 @@ def cmd_split(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Test clips from held-out addresses
+# ---------------------------------------------------------------------------
+
+# A test clip from a held-out address is named after the address's date: obama_addr_YYYYMMDD
+TEST_CLIP_PREFIX = "obama_addr_"
+_CLIP_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def _held_out(manifest: dict) -> list[str]:
+    split = manifest.get("split")
+    if split is None:
+        raise ValueError("The manifest has no split; run the split subcommand first")
+    return split["holdout"]
+
+
+def _verified_copy(manifest: dict, address_id: str) -> dict:
+    copy = manifest.get("fps25", {}).get(address_id)
+    if not copy or copy.get("status") != "ok":
+        raise FileNotFoundError(f"{address_id} has no verified {TARGET_FPS:g} fps copy. Run: python -m "
+                                f"flash_lips.scripts.tools.obama_dataset encode --ids {address_id} ...")
+    return copy
+
+
+def screen_targets(layout: Layout, manifest: dict, ids: list[str] | None,
+                   videos: list[str] | None) -> list[tuple[str, Path, dict]]:
+    """(name, video, record fields) of each video to screen: the 25 fps copies of the given
+    address ids (by default the split's held-out addresses), then any other *videos*, named
+    by file stem."""
+    holdout = set(_held_out(manifest))
+    addresses = {r["address_id"]: r for r in manifest.get("addresses", [])}
+    targets = []
+    for address_id in ids or sorted(holdout):
+        copy = _verified_copy(manifest, address_id)
+        address = addresses[address_id]
+        raw = address.get("raw", {})
+        targets.append((address_id, layout.root / copy["path"], {
+            "address_id": address_id, "date": address.get("date"), "title": address.get("title"),
+            "held_out": address_id in holdout,
+            "source": {"width": raw.get("width"), "height": raw.get("height"), "fps": raw.get("fps")},
+        }))
+    for video in videos or []:
+        targets.append((Path(video).stem, Path(video), {}))
+    names = [name for name, _, _ in targets]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Two videos to screen share a name: {sorted(n for n in names if names.count(n) > 1)}")
+    return targets
+
+
+def cmd_screen(args: argparse.Namespace) -> None:
+    """Screen each video for a test clip into --out-dir: per video a record, its frame
+    differences and a contact sheet; then the table of all (screen.csv, screen.json).
+    A video whose record exists is not screened again unless --fresh."""
+    from flash_lips.scripts.tools import video_screen
+
+    layout = Layout(Path(args.root))
+    targets = screen_targets(layout, load_manifest(layout), args.ids, args.videos)
+    overrides = {"sample_seconds": args.sample_seconds, "cut": args.cut_threshold,
+                 "gradual": args.gradual_threshold, "max_yaw": args.max_yaw, "max_pitch": args.max_pitch,
+                 "min_eye_px": args.min_eye_px}
+    settings = video_screen.ScreenSettings(**{k: v for k, v in overrides.items() if v is not None})
+    out_dir = Path(args.out_dir)
+    reader = None
+    records = []
+    t0 = time.time()
+    for n, (name, video, fields) in enumerate(targets, 1):
+        done = out_dir / f"{name}.json"
+        if done.exists() and not args.fresh:
+            records.append(read_json(done))
+            continue
+        if reader is None:
+            reader = video_screen.InsightFaceReader(settings)
+        started = time.time()
+        record = video_screen.screen_video(video, reader, out_dir, name, settings, fields)
+        records.append(record)
+        longest = record["longest"]
+        logger.info("%d/%d %s: %.0f s of video, %d shots, longest clean stretch %.0f s; %.0f s", n, len(targets),
+                    name, record["seconds"], len(record["shots"]), longest["seconds"] if longest else 0.0,
+                    time.time() - started)
+    csv_path, _ = video_screen.write_table(records, out_dir)
+    logger.info("Screened %d videos in %.0f s; table: %s", len(records), time.time() - t0, csv_path)
+
+
+def default_clip_name(address: dict) -> str:
+    """obama_addr_YYYYMMDD, from the address's date."""
+    if not address.get("date"):
+        raise ValueError(f"{address['address_id']} has no date; give the clip a --name")
+    return TEST_CLIP_PREFIX + address["date"].replace("-", "")
+
+
+def cmd_cut(args: argparse.Namespace) -> None:
+    """Cut frames [start, end) of a held-out address's 25 fps copy as a test clip, losslessly
+    (cut_command), with its audio alone beside it (audio_copy_command); check both against
+    the copy; record the clip under ``test_clips`` in the manifest."""
+    layout = Layout(Path(args.root))
+    manifest = load_manifest(layout)
+    if args.id not in _held_out(manifest):
+        raise ValueError(f"{args.id} is not a held-out address of the split: a test clip must come from an "
+                         "address no model trains on")
+    copy = _verified_copy(manifest, args.id)
+    n_frames = copy.get("nb_frames")
+    if not n_frames:
+        raise ValueError(f"The manifest records no frame count for {copy['path']}")
+    a, b = args.start_frame, args.end_frame
+    if not 0 <= a < b <= n_frames:
+        raise ValueError(f"Frames [{a}, {b}) are not within the {n_frames} frames of {copy['path']}")
+    address = next(r for r in manifest["addresses"] if r["address_id"] == args.id)
+    name = args.name or default_clip_name(address)
+    if not _CLIP_NAME.fullmatch(name):
+        raise ValueError(f"A clip name is letters, digits, '.', '_' and '-' only, got {name!r}")
+
+    src, dst, audio = layout.root / copy["path"], layout.test_clip(name), layout.test_clip_audio(name)
+    previous = manifest.get("test_clips", {}).get(name)
+    if dst.exists() or audio.exists():
+        if previous and previous["address_id"] == args.id and previous["frames"] == [a, b - 1] \
+                and dst.exists() and audio.exists():
+            logger.info("%s is already cut: %s", name, dst)
+            return
+        raise FileExistsError(f"{dst} or {audio} exists, and the manifest does not record it as frames "
+                              f"[{a}, {b}) of {args.id}: delete it or choose another --name")
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp, tmp_audio = dst.with_name(name + ".part.mp4"), audio.with_name(name + ".part.m4a")
+    started = time.time()
+    subprocess.run(cut_command(args.ffmpeg, src, tmp, a, b, TARGET_FPS), check=True)
+    summary = summarize_probe(run_probe(args.ffprobe, tmp))
+    if summary["nb_frames"] != b - a:
+        raise ValueError(f"{tmp.name}: {summary['nb_frames']} frames, expected {b - a}")
+    problems = check_constant_fps(summary, TARGET_FPS)
+    if problems:
+        raise ValueError(f"{tmp.name}: {'; '.join(problems)}")
+    if frames_md5(args.ffmpeg, tmp) != frames_md5(args.ffmpeg, src, a, b):
+        raise ValueError(f"{tmp.name}: decoded frames differ from frames {a}-{b - 1} of {src}")
+    subprocess.run(audio_copy_command(args.ffmpeg, tmp, tmp_audio), check=True)
+    if audio_md5(args.ffmpeg, tmp_audio) != audio_md5(args.ffmpeg, tmp):
+        raise ValueError(f"{tmp_audio.name}: its decoded audio differs from {tmp.name}'s")
+    os.replace(tmp, dst)
+    os.replace(tmp_audio, audio)
+
+    record = {
+        **summary,
+        "address_id": args.id, "date": address.get("date"), "title": address.get("title"),
+        "source": copy["path"], "frames": [a, b - 1], "seconds": [a / TARGET_FPS, b / TARGET_FPS],
+        "path": dst.relative_to(layout.root).as_posix(), "audio_path": audio.relative_to(layout.root).as_posix(),
+        "size": dst.stat().st_size, "frames_identical_to_source": True, "audio_identical_to_clip": True,
+        "cut_seconds": round(time.time() - started, 1), "cut_at": utc_now(),
+    }
+    set_manifest_entry(layout, "test_clips", name, record)
+    logger.info("%s: frames %d-%d of %s, %.2f-%.2f s, %s", name, a, b - 1, args.id, a / TARGET_FPS,
+                b / TARGET_FPS, dst)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1157,6 +1354,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fraction", type=float, default=0.2)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--allow-unidentified-source", action="store_true")
+
+    p = add("screen", cmd_screen, "find each held-out address's shots, faces and longest clean stretch")
+    p.add_argument("--out-dir", required=True, help="records, frame differences, contact sheets and the table go here")
+    p.add_argument("--ids", nargs="+", help="these address ids (default: the split's held-out addresses)")
+    p.add_argument("--videos", nargs="+", help="other 25 fps videos to screen too, named by file stem "
+                                               "(e.g. the selection clip, for comparison)")
+    p.add_argument("--fresh", action="store_true", help="screen again the videos that already have a record")
+    settings = "(default: video_screen.ScreenSettings)"
+    p.add_argument("--sample-seconds", type=float, help=f"seconds between face samples {settings}")
+    p.add_argument("--cut-threshold", type=float, help=f"frame-to-frame grey difference of a hard cut {settings}")
+    p.add_argument("--gradual-threshold", type=float, help=f"grey difference of a fade or dissolve {settings}")
+    p.add_argument("--max-yaw", type=float, help=f"largest |yaw| of a frontal face, degrees {settings}")
+    p.add_argument("--max-pitch", type=float, help=f"largest |pitch| of a frontal face, degrees {settings}")
+    p.add_argument("--min-eye-px", type=float, help=f"smallest outer-eye-corner distance, px {settings}")
+
+    p = add("cut", cmd_cut, "cut a held-out address's stretch as a test clip")
+    p.add_argument("--id", required=True, help="the held-out address")
+    p.add_argument("--start-frame", type=int, required=True, help="first frame of its 25 fps copy")
+    p.add_argument("--end-frame", type=int, required=True, help="frame after the last (exclusive)")
+    p.add_argument("--name", help=f"the clip's name (default: {TEST_CLIP_PREFIX}<the address's date as YYYYMMDD>)")
+    p.add_argument("--ffmpeg", required=True)
+    p.add_argument("--ffprobe", required=True)
     return parser
 
 

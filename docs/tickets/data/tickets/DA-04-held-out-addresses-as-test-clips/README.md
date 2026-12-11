@@ -1,0 +1,202 @@
+# DA-04: Held-out addresses as test clips
+
+| | |
+|---|---|
+| **Type** | Data |
+| **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
+| **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
+| **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
+| **Status** | In progress (2026-12-11): the screen and the cut are written; nothing has run on the trainers |
+
+## Motivation
+
+Every number so far is read on one speech, the Oval Office address of 2010-06-15. The training part, the test clip (`obama_bench_test`) and the selection clip (`obama_bench_select`) all come from it: the same room, light, suit and camera. So a score cannot tell a model that has learnt the mouth from one that has learnt that session. EX-27 shows the models memorise their 4.7 minutes from about epoch 33.
+
+The split holds out 77 whole addresses (5.2 h, seed 0; DA-01). They are from other days, rooms and lights, and nothing trains on them. Two or three of them become extra test clips. They are scored cross-driven, the way `obama_bench_select` is, and reported beside `obama_bench_test`. Nothing is picked on them until Oliver decides how they enter the pick rule.
+
+## What changes
+
+1. **Screen the 77 held-out addresses** for one shot, one speaker, a frontal face and enough length. `obama_dataset screen` decodes each address's 25 fps copy once, on the CPU:
+   - **Shots.** Every frame is shrunk to a 64×36 grey thumbnail, as DA-03 checked its minute. A hard cut is a change of more than 6 grey levels from the frame before. A fade or a dissolve is a change of more than 16 from the frame 10 before.
+   - **Faces, once a second.** InsightFace's detector and its 68-point 3D landmarks read the whole frame. They give the number of faces, and the largest face's size (outer eye corners, px), detection score and head pose.
+   - **A clean sample** is in a shot, has one large face (no other face half its height or more), eye corners at least 58 px apart (half the selection clip's 116), and yaw and pitch within ±25°.
+   - **Per address:** a record (`<id>.json`), every frame's differences (`<id>.npz`), and a contact sheet of the samples (`<id>.jpg`). The sheet frames the longest clean stretch in green, other clean samples in yellow, and the rest in red with the reason.
+   - **The table** (`screen.csv`), by date: shots, hard cuts, the share of clean samples, and the longest clean stretch. For the stretch it gives the frames, the seconds, the face's size, the range of pose, the light and the face's colour. It also counts the stretch's samples that score below 0.8: preprocessing drops such frames, which leaves gaps.
+   - `Obama_select.mp4` and `Obama_test.mp4` are screened too, as known-good rows.
+
+   The thresholds are first guesses from the two benchmark clips. They are checked against the contact sheets before an address is chosen.
+2. **Choose two or three addresses.**
+   - Each has a clean stretch of at least 2 minutes, twice the selection clip.
+   - They are spread across years and settings: one 720p address from 2009-2011, one from 2012-2013, and one from 2014-2016. The archive serves 1080p from 2012-08 on. Other rooms and lights are the point: the current clips have only one.
+   - Left out: addresses with a guest, montages, holiday specials and outdoor footage. The titles and the contact sheets show them.
+   - Oliver approves the choice from the contact sheets.
+3. **Cut the longest clean stretch, not the whole address.** Most addresses cut away to other shots. A clip of one shot needs no handling of cuts in preprocessing or in the cross-driven score.
+   - **Up to 6,000 frames (4 minutes) per clip.** A longer clip reads less noise, but its matrix and every score take longer in proportion. Three clips give 10-12 minutes, against the test clip's 29 s and the selection clip's minute.
+   - Whole seconds inside the stretch, from its first clean sample.
+   - `obama_dataset cut` takes frames [start, end) of the address's 25 fps copy. It refuses an address the split does not hold out.
+   - The video is lossless H.264 (qp 0), like the benchmark clip's parts. Its decoded frames are checked to be MD5-identical to the copy's.
+   - The audio is cut with it. It is also written alone as `<name>.m4a`, its packets copied and checked to decode the same, for Trainer-2, which scores without the video.
+   - The files are `{data}/obama/test_clips/<name>.mp4` and `<name>.m4a` on Trainer-1. The manifest records each under `test_clips`.
+   - **Names: `obama_addr_YYYYMMDD`**, after the address's date (for example `obama_addr_20140104`).
+   - The frames are one lossy step further from the archive than the selection clip's: the 25 fps copies are CRF 18. The sharpness check (step 5) shows whether that matters.
+4. **Prepare each as its own character**, as DA-03 prepared `obama_bench_select` (its step 2): `prepare_character`, which measures the offset with SyncNet, then `extract_blendshapes`, then `prepare_character --validate-only`. No latents. This runs on Trainer-1 with a GPU. The evaluation copy goes to `{data}/evaluation/<name>` on Trainer-1, and on Trainer-2 with the `.m4a`.
+5. **Check each** as DA-03 checked the selection clip (its step 3), and record the numbers beside `obama_bench_test`'s and `obama_bench_select`'s:
+   - frames cut, with a face and with audio, and the gaps;
+   - the offset measured by preprocessing;
+   - `sync` on the cut file and on the prepared ground truth, which should read offset 0; also its first 250 frames;
+   - the face's scale: FAN's outer-eye-corner distance in the crop. The harness's ground-truth report now holds it (`ground_truth.face_scale`). The screen's distance in the source frame, divided by it, gives frame px per crop px;
+   - FAN's opening, mean and std, and the lips' sharpness (`ground_truth.blur_calibration.sharpness`).
+
+   A clip whose ground truth does not read offset 0, or whose Sync-C is far below the benchmark clips' (7.9-8.4), is replaced by the next candidate.
+6. **Floors and tie thresholds** come from EX-23's matrix (`evaluation validity`) on each clip. The other speech is `Obama_train.mp4` (290.9 s, from another day), so a clip of up to 4 minutes fits in it. A metric's tie threshold is the clip's floor plus the largest between-process difference in EX-23's table, as DA-03 computed them for the selection clip.
+7. **Score** each clip with EX-01's `stage1`:
+   - on all frames, cross-driven by the clip half its length later, one process per checkpoint;
+   - with the references from `obama_bench_train`, as every other score;
+   - **the checkpoints:** Fixed mask #1, EMA epoch 29 (the pick), with videos; Fixed mask #1, epoch 33 (`best`, EX-22's headline) and epoch 99 (`final`, the most memorised); Fixed mask #2, epoch 33 (`best`), epoch 15 (`best_sync`, which the pairwise reading prefers) and EMA epoch 34 (seed 43's own pick). The Landmark-mask baselines' checkpoints are deleted.
+
+   Each is reported beside its numbers on `obama_bench_test` and `obama_bench_select`. Sync-C is read against each clip's own ground truth.
+8. **How the clips enter the pick rule is Oliver's decision. It is open.** Proposal: they are reported beside the test clip, and checkpoints are picked on `obama_bench_select` alone until he decides.
+
+## How to run it
+
+Every job runs from a committed revision, which is recorded here. In the commands, `<A> <B> <C>` stand for the chosen clips' names, and `E="python -m scripts.deployment.ec2"`.
+
+| Step | Host | Job | Rough time |
+|---|---|---|---|
+| 1. Screen | Trainer-1, CPU | `da04-screen` | 1.5-2.5 h for 5.2 h of video; not yet measured on the host |
+| 2. Choose | laptop | | Oliver's viewing of the contact sheets |
+| 3. Cut | Trainer-1, CPU | `da04-cut` | 5-10 min per clip |
+| 4. Prepare | Trainer-1, GPU | `da04-prepare` | about 10 min per clip |
+| Copy to Trainer-2 | laptop | | about 5 min per clip: 0.7 GB of crops per 6,000 frames, uploaded at about 2.5 MB/s |
+| 5. Check | Trainer-1, GPU | `da04-check` | about 15 min per clip |
+| 6. Matrix | Trainer-1, or Trainer-3 with the clips copied there | `da04-matrix-<name>` | about 6-8 h per clip on one GPU; not yet measured on a host |
+| 7. Score | Trainer-2 and Trainer-1 | `da04-score-t2`, `da04-score-t1` | about 34 min per checkpoint per 6,000-frame clip: about 5 h per host for three clips |
+
+Steps 6 and 7 can run at the same time; the tie thresholds are applied to the scores afterwards.
+
+**1. Screen.** A job without `--gpu` hides the GPU, so InsightFace runs on the CPU. A stopped job restarted with `--resume` skips the addresses that have a record.
+
+```bash
+$E job trainer-1 --name da04-screen -- bash -c 'set -euo pipefail
+B={data}/obama/benchmark/25fps
+nice -n 10 {python} -m flash_lips.scripts.tools.obama_dataset screen --root {data}/obama --out-dir {out}/screen --videos $B/Obama_select.mp4 $B/Obama_test.mp4'
+$E fetch trainer-1 da04-screen --checkpoints none
+```
+
+The table is `output/ec2/trainer-1/da04-screen/output/screen/screen.csv`, with a `.jpg` per address beside it.
+
+**3. Cut**, with each chosen address's id and frame range [start, end) from the table:
+
+```bash
+$E job trainer-1 --name da04-cut -- bash -c 'set -euo pipefail
+F={root}/tools/ffmpeg/bin
+clip() { nice -n 10 {python} -m flash_lips.scripts.tools.obama_dataset cut --root {data}/obama --ffmpeg $F/ffmpeg --ffprobe $F/ffprobe --id "$1" --start-frame "$2" --end-frame "$3"; }
+clip <id> <start> <end>
+clip <id> <start> <end>
+clip <id> <start> <end>
+cp {data}/obama/test_clips/*.m4a {out}/'
+$E fetch trainer-1 da04-cut --checkpoints none
+```
+
+**4. Prepare**, then copy to Trainer-2:
+
+```bash
+$E job trainer-1 --name da04-prepare --gpu auto -- bash -c 'set -euo pipefail
+export PYTHONUTF8=1
+for N in <A> <B> <C>; do
+  {python} -m flash_lips.scripts.preprocessing.prepare_character --video {data}/obama/test_clips/$N.mp4 --name $N --output-dir {out}
+  {python} -m flash_lips.scripts.preprocessing.extract_blendshapes --name $N --data-root {out}
+  {python} -m flash_lips.scripts.preprocessing.prepare_character --name $N --output-dir {out} --validate-only
+  test ! -e {data}/evaluation/$N
+  cp -r {out}/$N {data}/evaluation/$N
+done'
+$E fetch trainer-1 da04-prepare --checkpoints none
+# For each clip N:
+$E push-data trainer-2 output/ec2/trainer-1/da04-prepare/output/N --name evaluation/N
+$E push-data trainer-2 output/ec2/trainer-1/da04-cut/output/N.m4a --name obama/test_clips/N.m4a
+```
+
+**5. Check.** `sync` on the cut file reads its first 1,500 frames only: it holds whole frames in memory, 6 MB each at 1080p. `video --mode self` on the exported ground truth writes the harness's ground-truth report (Sync-C, face scale, opening, sharpness) with no model.
+
+```bash
+$E job trainer-1 --name da04-check --gpu auto -- bash -c 'set -euo pipefail
+EV="{python} -m flash_lips.scripts.evaluation"
+for N in <A> <B> <C>; do
+  C={data}/evaluation/$N; V={data}/obama/test_clips/$N.mp4
+  $EV sync --video $V --max-frames 1500 --out {out}/$N.sync_cut.json
+  $EV export --clip $C --audio $V --out {out}/$N.truth.mkv
+  $EV sync --video {out}/$N.truth.mkv --max-frames 250 --out {out}/$N.sync_truth250.json
+  $EV video --clip $C --audio $V --video {out}/$N.truth.mkv --mode self --face-landmarker {data}/models/face_landmarker.task --out {out}/$N.truth.json
+  rm {out}/$N.truth.mkv
+done'
+$E fetch trainer-1 da04-check --checkpoints none
+```
+
+**6. Matrix**, one job per clip, each on a free GPU. A stopped job restarted with `--resume` reuses its cached readings.
+
+```bash
+for N in <A> <B> <C>; do
+$E job trainer-1 --name da04-matrix-$N --gpu auto -- bash -c "set -euo pipefail
+{python} -m flash_lips.scripts.evaluation validity --clip {data}/evaluation/$N --audio {data}/obama/test_clips/$N.mp4 --other-speech {data}/obama/benchmark/25fps/Obama_train.mp4 --face-landmarker {data}/models/face_landmarker.task --out-dir {out}/matrix"
+done
+```
+
+The tie thresholds are then computed on the laptop from each `matrix.json` and EX-23's between-process table, as DA-03 did with its scratch script (`output/evaluation/da03/pick.py`).
+
+**7. Score.** Fixed mask #1 is on Trainer-2, Fixed mask #2 on Trainer-1.
+
+```bash
+$E job trainer-2 --name da04-score-t2 --gpu auto -- bash -c 'set -euo pipefail
+R={root}/runs/ex22-stage1-fixed/output/obama_bench_train
+for N in <A> <B> <C>; do
+  mkdir -p {out}/$N; cd {out}/$N
+  for tag in ema_epoch029 best final; do
+    case $tag in ema_epoch029) save=(--save-dir $tag) ;; *) save=() ;; esac
+    {python} -m flash_lips.scripts.evaluation stage1 --clip {data}/evaluation/$N --audio {data}/obama/test_clips/$N.m4a --editor $R/visual_editor_$tag.pt --encoder $R/lips_encoder_$tag.pt --references {data}/characters/obama_bench_train --face-landmarker {data}/models/face_landmarker.task --amp --batch-size 4 --no-speed --out $tag.json "${save[@]}" > $tag.log 2>&1
+    tail -2 $tag.log
+  done
+done'
+```
+
+`da04-score-t1` is the same on Trainer-1, with `R={root}/runs/ex22-stage1-fixed-seed43/output/obama_bench_train`, the tags `best best_sync ema_epoch034`, and `--audio {data}/obama/test_clips/$N.mp4`. It also scores `ema_epoch034` on `obama_bench_test` (`--clip {data}/evaluation/obama_bench_test --audio {data}/obama/benchmark/25fps/Obama_test.mp4`): EX-22 scored only each run's six kept checkpoints there. Then `$E fetch` both jobs with `--checkpoints none`.
+
+## Open questions for Oliver
+
+1. **How the clips enter the pick rule.** Proposal: reported beside the test clip; the pick stays on `obama_bench_select` alone. Other choices: rank on the selection clip and the new clips together, or use the new clips as a second gate.
+2. **Which references.** Every score so far takes its references from the trained character, `obama_bench_train`. On another day that pool shows another light and suit than the frame being edited. That is the deployed case, and the proposal. Each clip's own reference pool is the other choice, as a probe of how much the mismatch costs.
+3. **The matrix's cost**, about 6-8 GPU-hours per clip. The proposal is the full matrix on each clip. Running it on each clip's first frames (`--max-frames`) is cheaper; its floors are larger, so it calls more ties. Borrowing the selection clip's floors is cheaper still, but they belong to another length, light and compression.
+4. **The clip length.** The proposal is up to 4 minutes. That fits `Obama_train.mp4` as the matrix's other speech, and keeps a score under 35 minutes.
+5. **The checkpoints scored.** Six are proposed (step 7). Others can be added for about 34 minutes per clip each.
+6. **The screen's thresholds** are first guesses from the two benchmark clips. A run with other thresholds takes `--fresh` and the same time again.
+7. **The pick script** that computes the tie thresholds and ranks is DA-03's scratch script. It is not committed.
+
+## Out of scope
+
+- Training on any held-out address. EX-27 trains on the other 310.
+- Another speaker.
+- Audio-driven scoring (Stage 2) on these clips. The same clips serve once the audio path is measured.
+
+## Done when
+
+- [ ] The 77 held-out addresses are screened, and the table and the contact sheets are on the laptop.
+- [ ] Two or three are chosen and approved by Oliver, with their frame ranges recorded here.
+- [ ] Each is cut, prepared, validated, and checked against the benchmark clips, with the numbers recorded here.
+- [ ] Each has its floors and tie thresholds from EX-23's matrix.
+- [ ] The pick and the reference checkpoints are scored on each, and reported beside `obama_bench_test`.
+- [ ] Oliver has decided how the clips enter the pick rule.
+
+## Progress
+
+**The code (2026-12-11, `dev`):**
+- `scripts/tools/video_screen.py`, run by `obama_dataset screen`: the screen.
+- `obama_dataset cut`: the cut and its checks.
+- `FaceExtractor(allowed_modules=...)`: the screen loads only InsightFace's detector and 3D landmarks.
+- The harness's ground-truth report holds the face's scale (`face_scale`), which DA-03 measured with a scratch script.
+- Tests: `test_video_screen.py`, and new cases in `test_obama_dataset.py`, `test_evaluation.py` and `test_preprocessing_failures.py`.
+
+**A check of the screen on the laptop's CPU.** `Obama_test.mp4` (728 frames, 450×450) screens in 5 s:
+- One shot, no cut, and all 30 samples clean.
+- The eye corners are 118 px apart (median), against 116 px by DA-03's FAN reading.
+- Yaw 0° to 16°, pitch −11° to 6°.
+- Two of the 30 samples score 0.79, just under preprocessing's 0.8. The prepared clip has 8 gaps where no face was kept.
+- Within the shot, the frame changes by up to 3.5 grey levels from one frame to the next, and by up to 10.1 over 10 frames. The thresholds are 6 and 16.

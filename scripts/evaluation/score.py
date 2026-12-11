@@ -55,8 +55,9 @@ from .clip import HeldOutClip
 from .config import MOUTH_DETAIL_CONFIG
 from .landmarks import FanLandmarks, MediaPipeLandmarks, face_landmarker_path
 from .media import read_audio, read_video
-from .metrics import (BlurCalibration, Lpips, blur_calibration, full_blur_region, image_quality, lmd, masks_of,
-                      mediapipe_mouth_opening, mouth_opening, mouth_sharpness, opening_summary, seam_colour)
+from .metrics import (BlurCalibration, Lpips, blur_calibration, eye_corner_distance, full_blur_region, image_quality,
+                      lmd, masks_of, mediapipe_mouth_opening, mouth_opening, mouth_sharpness, opening_summary,
+                      seam_colour)
 from .mouth_metrics import (LANDMARKERS, edited_values, frame_series, kept_blendshapes, openings, pair_values,
                             report_blocks, sealed_below, summarise)
 from .perturbations import blur_mouth
@@ -233,15 +234,23 @@ def clip_reference(clip: HeldOutClip, scorers: Scorers,
 
 
 def ground_truth_report(clip: HeldOutClip, reference: ClipReference) -> Dict[str, object]:
-    """The clip's own numbers: the bar a self-driven output is compared with, and the
-    calibration that places an output's mouth sharpness."""
+    """The clip's own numbers: the bar a self-driven output is compared with, the
+    calibration that places an output's mouth sharpness, and the face's scale in the crop
+    (FAN's outer-eye-corner distance in pixels, which tells clips cropped at different
+    scales apart)."""
     opening, mp_opening = reference.opening, reference.mediapipe_opening
+    eyes = eye_corner_distance(reference.fan)
     return {
         "frames": len(clip),
         "gaps": len(clip.gaps()),
         "sync": reference.sync.as_dict(),
         "mouth": {"opening_mean": float(opening.mean()), "opening_std": float(opening.std())},
         "mouth_mediapipe": {"opening_mean": float(mp_opening.mean()), "opening_std": float(mp_opening.std())},
+        "face_scale": {
+            "eye_corner_distance_median": float(np.median(eyes)),
+            "eye_corner_distance_p5": float(np.percentile(eyes, 5)),
+            "eye_corner_distance_p95": float(np.percentile(eyes, 95)),
+        },
         "blur_calibration": {
             "sharpness": reference.blur.sharpness,
             "sigmas": list(reference.blur.sigmas),

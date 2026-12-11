@@ -31,9 +31,11 @@ def _fake_insightface(monkeypatch, session_providers):
     created = {}
 
     class FaceAnalysis:
-        def __init__(self, name, providers):
+        def __init__(self, name, providers, allowed_modules=None):
             created["providers"] = providers
-            self.models = {n: _FakeModel(session_providers) for n in ("detection", "landmark_2d_106")}
+            created["allowed_modules"] = allowed_modules
+            tasks = allowed_modules or ("detection", "landmark_2d_106")
+            self.models = {n: _FakeModel(session_providers) for n in tasks}
 
         def prepare(self, ctx_id, det_size):
             pass
@@ -105,6 +107,17 @@ class TestFaceExtractorOnGpu:
         created = _fake_insightface(monkeypatch, [CPU])
         fe.FaceExtractor(providers=[CPU]).extract(_frame())
         assert created["providers"] == [CPU]
+        assert created["allowed_modules"] is None
+
+    def test_allowed_modules_reach_insightface_and_its_cuda_check(self, monkeypatch):
+        """Only the tasks asked for are loaded, and those are the ones checked for CUDA."""
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+        monkeypatch.setattr(onnxruntime, "get_available_providers", lambda: [CUDA, CPU])
+        created = _fake_insightface(monkeypatch, [CPU])
+        extractor = fe.FaceExtractor(allowed_modules=("detection", "landmark_3d_68"))
+        with pytest.raises(RuntimeError, match=r"\['detection', 'landmark_3d_68'\] could not load the CUDA"):
+            extractor.face_analyzer
+        assert created["allowed_modules"] == ["detection", "landmark_3d_68"]
 
 
 @pytest.fixture

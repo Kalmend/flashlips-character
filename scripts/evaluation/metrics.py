@@ -129,16 +129,21 @@ def lmd(landmarks: np.ndarray, reference: np.ndarray) -> np.ndarray:
     return np.sqrt(((a - b) ** 2).sum(-1)).mean(1)
 
 
+def eye_corner_distance(landmarks: np.ndarray) -> np.ndarray:
+    """Per-frame distance between the outer eye corners of (T, 68, 2) FAN landmarks, in
+    pixels: the face's scale."""
+    return np.linalg.norm(
+        landmarks[:, MOUTH_CONFIG.EYE_OUTER_LEFT] - landmarks[:, MOUTH_CONFIG.EYE_OUTER_RIGHT], axis=-1
+    )
+
+
 def mouth_opening(landmarks: np.ndarray) -> np.ndarray:
     """Per-frame inner-lip gap of (T, 68, 2) FAN landmarks over the outer-eye-corner
     distance: 0 for closed lips, about 0.2-0.4 for a wide-open mouth."""
     upper = landmarks[:, list(MOUTH_CONFIG.INNER_UPPER)]
     lower = landmarks[:, list(MOUTH_CONFIG.INNER_LOWER)]
     gap = np.linalg.norm(upper - lower, axis=-1).mean(1)
-    eyes = np.linalg.norm(
-        landmarks[:, MOUTH_CONFIG.EYE_OUTER_LEFT] - landmarks[:, MOUTH_CONFIG.EYE_OUTER_RIGHT], axis=-1
-    )
-    return gap / eyes
+    return gap / eye_corner_distance(landmarks)
 
 
 def mediapipe_mouth_opening(landmarks: np.ndarray) -> np.ndarray:
