@@ -1,0 +1,445 @@
+"""
+Every scored Stage 1 checkpoint on one page (docs/tickets/leaderboard.html), sortable by any
+metric: DA-03's rule (pick.py) and the competing readings of it, the key raw readings, and any
+of the counted metrics on demand. A second tab holds the checkpoints scored on the test clip.
+
+The page is self-contained (its data in a script tag), opens from the disk, and records the
+score files' MD5s and the commit of the code that made it.
+
+    python -m flash_lips.scripts.evaluation.leaderboard
+    python -m flash_lips.scripts.evaluation.leaderboard --runs docs/tickets/leaderboard_runs.json \\
+        --out docs/tickets/leaderboard.html
+
+A newly scored run is one entry in the run list (docs/tickets/leaderboard_runs.json): its
+{tag: stage1 report} JSON on obama_bench_select (a scoring job's per-tag reports merged), its
+train.log for the named checkpoints' epochs, and the tags that hold the same weights.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from . import pick as P
+
+OUT = Path("docs/tickets/leaderboard.html")
+_TEMPLATE = Path(__file__).with_name("leaderboard_page.html")
+_PLACEHOLDER = "__DATA__"
+# The sources whose commit the page records
+SOURCES = ("scripts/evaluation/leaderboard.py", "scripts/evaluation/leaderboard_page.html",
+           "scripts/evaluation/pick.py", "scripts/evaluation/mouth_metrics.py")
+# Significant digits of the values embedded in the page
+DIGITS = 7
+
+# Page directions: what ranks best. "one": nearest 1; "zero": nearest 0.
+PAGE_DIRECTION = {"ratio": "one", "corr": "high", "distance": "low", "recall": "high", "lag": "zero",
+                  "leak_corr": "low", "leak_distance": "high"}
+
+# Named checkpoints whose epoch train.log records at their last save
+_NAMED = ("best", "best_sync", "ema_best", "ema_best_sync", "final")
+_EPOCH_LINE = re.compile(r"stage1_trainer - INFO - Epoch (\d+)/\d+")
+_SAVED_LINE = re.compile(r"Saved Visual Editor checkpoint to .*[/\\]visual_editor_(" + "|".join(_NAMED) + r")\.pt")
+_EMA_EPOCH = re.compile(r"ema_epoch(\d+)")
+_LATEST = re.compile(r"(ema_)?latest_epoch(\d+)")
+
+
+@dataclass(frozen=True)
+class Column:
+    key: str
+    label: str
+    group: str
+    direction: str        # high, low, one, zero, text
+    digits: int
+    about: str            # the header's tooltip
+
+
+# The raw readings shown by default: (source, key, page label, direction, digits). Source
+# "beside" is pick.BESIDE_READINGS, "metric" a counted metric (its path, and its direction in
+# place of the empty one here), "blur" the mouth's blur σ.
+RAW: Tuple[Tuple[str, str, str, str, int], ...] = (
+    ("beside", "cross Sync-C", "Sync-C", "high", 2),
+    ("beside", "cross Sync-D", "Sync-D", "low", 2),
+    ("beside", "cross spread ratio", "spread ratio (FAN)", "one", 3),
+    ("metric", "opening_corr", "opening r (FAN)", "", 3),
+    ("metric", "opening_corr_edited", "r with the edited frame (FAN)", "", 3),
+    ("beside", "cross MP spread", "spread ratio (MediaPipe)", "one", 3),
+    ("blur", P.BLUR_NAME, "mouth blur σ (px)", "low", 3),
+    ("metric", "lip_de", "lip ΔE", "", 2),
+    ("metric", "teeth_corr", "teeth r", "", 3),
+    ("metric", "cavity_ratio", "cavity ratio", "", 3),
+    ("beside", "cross seam dE in", "seam ΔE inside", "low", 2),
+    ("beside", "self Sync-C", "self Sync-C", "high", 2),
+    ("beside", "self PSNR", "self PSNR (dB)", "high", 2),
+    ("beside", "self LPIPS", "self LPIPS", "low", 4),
+)
+
+SYSTEMS = (
+    ("midrank", "Mid-rank", "low",
+     "the rule with checkpoints tied within a metric's threshold sharing the tied places (rank + half the number "
+     "tied)."),
+    ("plain", "Plain ranks", "low",
+     "the rule without tie thresholds: each metric ranks the raw values (equal values share a place)."),
+    ("copeland", "Copeland (pairwise)", "high",
+     "each pair head to head: a family goes to the checkpoint better beyond the threshold on more of its "
+     "metrics, the pair to the one with more families; score = pairs won − pairs lost (highest best)."),
+    ("blur", "Blur σ trial", "low",
+     "the rule with the mouth's blur σ as a sixth appearance metric at a tie threshold of {t:g} px. A trial "
+     "threshold, not the rule: EX-23's matrix gives blur σ no floor yet (DA-03)."),
+)
+RULE_ABOUT = ("each counted metric ranks the checkpoints (rank = 1 + the number better beyond its tie threshold); "
+              "a family's score is its metrics' mean rank; the final score is the mean of the four family scores "
+              "(lowest best). It picks the current model.")
+
+
+def repo_relative(path: Path) -> str:
+    p = P.repo_path(path)
+    try:
+        return p.relative_to(P._REPO_ROOT).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def named_epochs(train_log: Path) -> Dict[str, int]:
+    """The epoch (0-based, as ema_epochNNN counts) of each named checkpoint's last save in a
+    Stage 1 train.log."""
+    epoch, named = None, {}
+    with open(P.repo_path(train_log), encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = _EPOCH_LINE.search(line)
+            if m:
+                epoch = int(m.group(1)) - 1
+                continue
+            m = _SAVED_LINE.search(line)
+            if m:
+                if epoch is None:
+                    raise ValueError(f"{train_log}: {m.group(1)} saved before any epoch")
+                named[m.group(1)] = epoch
+    return named
+
+
+def checkpoint_name(tag: str, epochs: Optional[Dict[str, int]]) -> Tuple[str, Optional[int]]:
+    """A checkpoint's plain name within its run, and its epoch (0-based) where known. epochs:
+    named_epochs() of the run's train.log, None without one.
+
+    Raises:
+        ValueError: a named checkpoint that the run's train.log does not record.
+    """
+    m = _EMA_EPOCH.fullmatch(tag)
+    if m:
+        return f"EMA epoch {int(m.group(1))}", int(m.group(1))
+    m = _LATEST.fullmatch(tag)
+    if m:
+        e = int(m.group(2))
+        return (f"ema_latest (EMA epoch {e})", e) if m.group(1) else (f"latest (epoch {e})", e)
+    if tag not in _NAMED:
+        return tag, None
+    if epochs is None:
+        return f"{tag} (epoch not known: no train.log on the laptop)", None
+    if tag not in epochs:
+        raise ValueError(f"The run's train.log records no save of {tag}")
+    e = epochs[tag]
+    return (f"{tag} (EMA epoch {e})" if tag.startswith("ema_") else f"{tag} (epoch {e})"), e
+
+
+def check_checkpoint(report: dict, folder: str, tag: str, where: str) -> None:
+    """The report is of the run's checkpoint of that tag (the path the scoring recorded)."""
+    editor = report["checkpoint"]["editor"].replace("\\", "/")
+    if f"/{folder}/" not in editor or not editor.endswith(f"/visual_editor_{tag}.pt"):
+        raise ValueError(f"{where}: the report scores {editor}, not {folder}'s {tag}")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=P._REPO_ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def revision(runs_file: Path) -> Dict[str, object]:
+    """The commit of the page's code and run list, and the files among them that differ from it
+    (modified or untracked)."""
+    paths = list(SOURCES) + [repo_relative(runs_file)]
+    changed = [line[3:] for line in git("status", "--porcelain", "--", *paths).splitlines() if line.strip()]
+    return {"commit": git("rev-parse", "--short", "HEAD").strip(), "clean": not changed, "changed": changed}
+
+
+def rounded(x: Optional[float]) -> Optional[float]:
+    if x is None:
+        return None
+    x = float(x)
+    if not np.isfinite(x):
+        raise ValueError(f"Non-finite value {x} for the page")
+    return float(f"{x:.{DIGITS}g}")
+
+
+def raw_columns(metrics: Sequence[P.Metric]) -> List[Tuple[Column, Tuple[str, str, str]]]:
+    """The default raw-reading columns, each with its (mode, block, key) in a report."""
+    by_key = {m.key: m for m in metrics}
+    out = []
+    for source, key, label, direction, digits in RAW:
+        if source == "beside":
+            path = P.BESIDE_READINGS[key]
+        elif source == "metric":
+            if key not in by_key:
+                raise ValueError(f"The raw column {key} is not a counted metric")
+            m = by_key[key]
+            path, direction = ("cross", m.block, m.name), PAGE_DIRECTION[m.direction]
+        elif source == "blur":
+            path = ("cross", P.BLUR_BLOCK, key)
+        else:
+            raise ValueError(f"Unknown source {source}")
+        about = f"{'.'.join(path)}; best: {direction_words(direction)}"
+        out.append((Column("raw_" + key.replace(" ", "_"), label, "Raw readings", direction, digits, about), path))
+    return out
+
+
+def direction_words(direction: str) -> str:
+    return {"high": "highest", "low": "lowest", "one": "nearest 1", "zero": "nearest 0"}[direction]
+
+
+def metric_columns(metrics: Sequence[P.Metric]) -> List[Column]:
+    """Every counted metric, as a column to add."""
+    return [Column("m_" + m.key, m.label, m.family, PAGE_DIRECTION[m.direction], 3 if m.direction != "lag" else 0,
+                   f"{m.path}; {m.family}; best: {P.DIRECTIONS[m.direction][0]}; tie threshold {m.threshold:.4g}")
+            for m in metrics]
+
+
+def table(columns: Sequence[Column], extra: Sequence[Column]) -> Tuple[List[dict], List[dict]]:
+    """The columns as the page reads them: a numeric column's "i" is its place in each row's
+    values (the default columns' numbers, then the addable ones); a text column reads the row's
+    field of its key."""
+    out, i = ([], []), 0
+    for target, cols in zip(out, (columns, extra)):
+        for c in cols:
+            d = {"key": c.key, "label": c.label, "group": c.group, "dir": c.direction, "digits": c.digits,
+                 "about": c.about}
+            if c.direction != "text":
+                d["i"] = i
+                i += 1
+            target.append(d)
+    return out
+
+
+def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_matrix: Path = P.TEST_MATRIX,
+          blur_threshold: float = P.BLUR_TRIAL_THRESHOLD, now: Optional[dt.datetime] = None,
+          rev: Optional[Dict[str, object]] = None) -> dict:
+    """The page's data: every checkpoint of the run list, ranked by the rule and its competitors.
+
+    Raises:
+        ValueError: a report is not of the run's checkpoint, a left-out tag is in a score
+            file, a same-weight pair names a missing tag, or a named checkpoint is not in
+            its run's train.log.
+    """
+    runs = P.load_runs(runs_file)
+    spec = json.loads(P.repo_path(runs_file).read_text(encoding="utf-8"))
+    select, test = P.load_matrix(select_matrix), P.load_matrix(test_matrix)
+    metrics, _ = P.counted_metrics(select, test)
+    entries, _ = P.load_scores([(r.label, r.scores) for r in runs])
+    clip_notes = P.check_entries(entries, select)
+    run_by_label = {r.label: r for r in runs}
+
+    # Each run's checks and checkpoint names
+    epochs = {r.label: (named_epochs(r.train_log) if r.train_log and P.repo_path(r.train_log).exists() else None)
+              for r in runs}
+    tags = {r.label: {e.tag for e in entries if e.run == r.label} for r in runs}
+    same_of: Dict[str, str] = {}
+    for r in runs:
+        for tag in r.left_out:
+            if tag in tags[r.label]:
+                raise ValueError(f"{r.label}: {tag} is listed as left out and is in {r.scores}")
+        for a, b in r.same:
+            if a not in tags[r.label] or b not in tags[r.label]:
+                raise ValueError(f"{r.label}: same weights {a}={b} names a tag not in {r.scores}")
+            same_of[f"{r.label}:{a}"], same_of[f"{r.label}:{b}"] = b, a
+    for e in entries:
+        check_checkpoint(e.report, run_by_label[e.run].folder, e.tag, e.name)
+
+    # The rule and its competitors
+    main = P.score(entries, metrics)
+    alts = P.variants(entries, metrics)
+    blur = P.score(entries, list(metrics) + [P.blur_trial_metric(blur_threshold)])
+    systems = {"midrank": alts["mid-rank (ties share half a place)"]["final"],
+               "plain": alts["plain ranks, no threshold"]["final"],
+               "copeland": P.pairwise(main, metrics)["copeland"].astype(float),
+               "blur": blur["final"]}
+    rule_place = P.places(main["final"])
+    system_place = {k: P.places(v, higher_better=(k == "copeland")) for k, v in systems.items()}
+
+    raw = raw_columns(metrics)
+    columns = [
+        Column("run", "Run", "Checkpoint", "text", 0, "the run's plain name (OVERVIEW.md, 'How models are named')"),
+        Column("checkpoint", "Checkpoint", "Checkpoint", "text", 0,
+               "EMA epoch N: the EMA model after epoch N (0-based, as the files count); a named checkpoint with "
+               "its epoch from the run's train.log"),
+        Column("place", "Place", "DA-03's rule", "low", 0, "place by the rule (1: its pick)"),
+        Column("final", "Final", "DA-03's rule", "low", 2,
+               "the rule's final score: the mean of the four family scores (lowest best)"),
+        *(Column("fam_" + f, f.capitalize(), "DA-03's rule", "low", 2,
+                 f"{f}: the mean rank of its {sum(m.family == f for m in metrics)} metrics (lowest best)")
+          for f in P.FAMILIES),
+        *(Column("sys_" + key, label, "Competing readings: place, then score", direction,
+                 0 if key == "copeland" else 2, about.format(t=blur_threshold))
+          for key, label, direction, about in SYSTEMS),
+        *(c for c, _ in raw),
+    ]
+    columns_out, extra_out = table(columns, metric_columns(metrics))
+
+    best_of_run = {r.label: min((i for i, e in enumerate(entries) if e.run == r.label),
+                                key=lambda i: main["final"][i]) for r in runs}
+    rows = []
+    for i, e in enumerate(entries):
+        run = run_by_label[e.run]
+        ck, epoch = checkpoint_name(e.tag, epochs[e.run])
+        values = [int(rule_place[i]), rounded(main["final"][i]),
+                  *(rounded(main["family"][f][i]) for f in P.FAMILIES),
+                  *(rounded(systems[k][i]) for k, *_ in SYSTEMS),
+                  *(rounded(P.reading(e.report, *path)) for _, path in raw),
+                  *(rounded(main["values"][m.key][i]) for m in metrics)]
+        rows.append({
+            "id": e.name, "run": run.name, "run_order": runs.index(run), "checkpoint": ck, "epoch": epoch,
+            "best": best_of_run[e.run] == i,
+            "same": checkpoint_name(same_of[e.name], epochs[e.run])[0] if e.name in same_of else None,
+            "places": {k: int(system_place[k][i]) for k, *_ in SYSTEMS},
+            "v": values,
+        })
+
+    # The same weights scored twice: their final scores' differences
+    index = {e.name: i for i, e in enumerate(entries)}
+    diffs = [abs(main["final"][index[f"{r.label}:{a}"]] - main["final"][index[f"{r.label}:{b}"]])
+             for r in runs for a, b in r.same]
+    same_diff = ({"min": rounded(min(diffs)), "max": rounded(max(diffs)), "median": rounded(float(np.median(diffs)))}
+                 if diffs else None)
+
+    # Runs of one recipe that differ by seed alone, by their best checkpoints
+    seed_pairs = []
+    for recipe in dict.fromkeys(r.recipe for r in runs):
+        members = [r for r in runs if r.recipe == recipe]
+        if len(members) > 1:
+            seed_pairs.append({"recipe": recipe, "runs": [
+                {"name": r.name, "seed": r.seed, "place": int(rule_place[best_of_run[r.label]]),
+                 "checkpoint": checkpoint_name(entries[best_of_run[r.label]].tag, epochs[r.label])[0]}
+                for r in members]})
+
+    gt = entries[0].report["ground_truth"]["sync"]
+    clip = select["clip"]
+    return {
+        "generated": (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%d %H:%M UTC"),
+        "revision": rev if rev is not None else revision(runs_file),
+        "runs_file": repo_relative(runs_file),
+        "selection": {
+            "clip": Path(clip["directory"].replace("\\", "/")).name, "frames": clip["frames"],
+            "driver": entries[0].report["cross"]["driver"], "gt_sync_c": rounded(gt["lse_c"]),
+            "notes": clip_notes, "checkpoints": len(entries), "runs": len(runs), "metrics": len(metrics),
+            "families": {f: sum(m.family == f for m in metrics) for f in P.FAMILIES},
+            "rule_about": RULE_ABOUT,
+            "systems": [{"key": k, "label": label, "about": about.format(t=blur_threshold)}
+                        for k, label, _, about in SYSTEMS],
+            "seed_pairs": seed_pairs,
+            "left_out": [{"run": r.name, "checkpoint": checkpoint_name(tag, epochs[r.label])[0], "why": why}
+                         for r in runs for tag, why in r.left_out.items()],
+            "same_pairs": len(diffs), "same_diff": same_diff,
+            "files": [{"run": r.name, "path": repo_relative(r.scores), "md5": P.md5(r.scores)} for r in runs],
+            "matrices": [{"path": repo_relative(p), "commit": m["revision"]["commit"][:7]}
+                         for p, m in ((select_matrix, select), (test_matrix, test))],
+            "columns": columns_out, "extra": extra_out, "rows": rows,
+        },
+        "test": test_clip(spec.get("test_clip", []), run_by_label, epochs, raw, metrics,
+                          {name: int(rule_place[i]) for name, i in index.items()}),
+    }
+
+
+def test_clip(items: Sequence[dict], runs: Dict[str, P.Run], epochs: Dict[str, Optional[Dict[str, int]]],
+              raw: Sequence[Tuple[Column, Tuple[str, str, str]]], metrics: Sequence[P.Metric],
+              select_place: Dict[str, int]) -> Optional[dict]:
+    """The checkpoints scored on the test clip, with the same raw readings (None for a reading
+    a report does not hold), or None without any.
+
+    Raises:
+        FileNotFoundError: a report is missing.
+        ValueError: the reports are of different clips or drivers, or a report is not of the
+            checkpoint the run list names.
+    """
+    if not items:
+        return None
+    labels = list(runs)
+    rows, files, clips, drivers, gt = [], [], set(), set(), set()
+    for item in items:
+        run = runs[item["run"]]
+        path = Path(item["report"])
+        if not P.repo_path(path).exists():
+            raise FileNotFoundError(f"Test-clip report not found: {P.repo_path(path)}")
+        report = json.loads(P.repo_path(path).read_text(encoding="utf-8"))
+        check_checkpoint(report, run.folder, item["tag"], str(path))
+        clips.add((Path(report["clip"]["directory"].replace("\\", "/")).name, report["clip"]["frames"]))
+        drivers.add(report["cross"]["driver"])
+        gt.add(rounded(report["ground_truth"]["sync"]["lse_c"]))
+        name = f"{run.label}:{item['tag']}"
+        ck, epoch = checkpoint_name(item["tag"], epochs[run.label])
+        rows.append({
+            "id": name, "run": run.name, "run_order": labels.index(run.label), "checkpoint": ck, "epoch": epoch,
+            "v": [select_place.get(name),
+                  *(rounded(P.reading(report, *p)) for _, p in raw),
+                  *(rounded(P.reading(report, "cross", m.block, m.name)) for m in metrics)],
+        })
+        files.append({"path": repo_relative(path), "md5": P.md5(path)})
+    if len(clips) != 1 or len(drivers) != 1:
+        raise ValueError(f"The test-clip reports differ in clip {clips} or driver {drivers}")
+    clip, frames = clips.pop()
+    columns = [
+        Column("run", "Run", "Checkpoint", "text", 0, "the run's plain name"),
+        Column("checkpoint", "Checkpoint", "Checkpoint", "text", 0, "named as on the selection clip's tab"),
+        Column("select_place", "Place on the selection clip", "DA-03's rule", "low", 0,
+               "the checkpoint's place by the rule on the selection clip"),
+        *(c for c, _ in raw),
+    ]
+    columns_out, extra_out = table(columns, metric_columns(metrics))
+    return {"clip": clip, "frames": frames, "driver": drivers.pop(), "gt_sync_c": sorted(gt),
+            "columns": columns_out, "extra": extra_out, "rows": rows, "files": files}
+
+
+def write(data: dict, out: Path) -> int:
+    """Writes the page; returns its size in bytes."""
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
+    template = _TEMPLATE.read_text(encoding="utf-8")
+    if template.count(_PLACEHOLDER) != 1:
+        raise ValueError(f"{_TEMPLATE} must hold {_PLACEHOLDER} once")
+    text = template.replace(_PLACEHOLDER, payload)
+    out = P.repo_path(out)
+    out.write_text(text, encoding="utf-8", newline="\n")
+    return len(text.encode("utf-8"))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation.leaderboard", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--runs", type=P.cli_path, default=P.RUNS, help="the run list")
+    ap.add_argument("--select-matrix", type=P.cli_path, default=P.SELECT_MATRIX)
+    ap.add_argument("--test-matrix", type=P.cli_path, default=P.TEST_MATRIX)
+    ap.add_argument("--blur-trial", type=float, default=P.BLUR_TRIAL_THRESHOLD, metavar="PX",
+                    help="the blur σ trial's tie threshold (not the rule)")
+    ap.add_argument("--out", type=P.cli_path, default=OUT,
+                    help="the page (default relative to the repository)")
+    return ap
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    # The help holds σ, which a Windows console's code page cannot print
+    sys.stdout.reconfigure(encoding="utf-8")
+    args = build_parser().parse_args(argv)
+    data = build(args.runs, args.select_matrix, args.test_matrix, args.blur_trial)
+    size = write(data, args.out)
+    s = data["selection"]
+    first = min(s["rows"], key=lambda r: r["v"][0])
+    print(f"Wrote {args.out} ({size / 1024:.0f} KB): {s['checkpoints']} checkpoints of {s['runs']} runs; "
+          f"first by the rule: {first['run']}, {first['checkpoint']}; "
+          f"commit {data['revision']['commit']}{'' if data['revision']['clean'] else ' with uncommitted changes'}")
+
+
+if __name__ == "__main__":
+    main()

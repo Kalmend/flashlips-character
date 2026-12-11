@@ -8,6 +8,8 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **Stage 2** predicts z_lips from audio. No Stage 2 model is trained on this dataset yet.
 - **Self-driven:** each frame gets its own mouth code. **Cross-driven:** each frame gets the code of another frame, 349 frames later on the test clip. Cross-driven is how the editor is used: in the product the code comes from audio, never from the frame being edited.
 
+**The leaderboard:** [every scored Stage 1 checkpoint](leaderboard.html) (284 on the selection clip, 18 on the test clip), sortable by DA-03's rule, by the readings that compete with it (mid-rank, plain ranks, pairwise, a blur σ trial) and by any metric. Open it from the disk; GitHub shows only its source. `python -m flash_lips.scripts.evaluation.leaderboard` makes it from [the run list](leaderboard_runs.json) ([DA-03][da03]).
+
 ## How models are named
 
 | Name | Run folder | What it is |

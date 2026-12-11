@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11) |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11). The rule is committed (`scripts/evaluation/pick.py`), with a leaderboard of every scored checkpoint (2026-12-11) |
 
 ## Motivation
 
@@ -377,6 +377,37 @@ ranked again with blur σ as a sixth appearance metric, at four trial thresholds
 
 **What is left before it counts.** A floor, from EX-23's matrix with blur σ added to what `validity` reads, run
 again on the selection clip (about 7 GPU-hours if nothing is cached). Until then, the rule stays as set.
+
+### The rule committed, and a leaderboard (2026-12-11)
+
+- **The rule is `scripts/evaluation/pick.py`** (`python -m flash_lips.scripts.evaluation.pick`), the scratch
+  script ported.
+  - It reads the JSON paths, the families and the leak readings from `mouth_metrics`, and checks the matrix's
+    families against the code on every run.
+  - EX-23's between-process table and its printed tie thresholds stay in the module, with their source.
+  - `--blur-trial` adds the blur σ check above as a variant, marked as not the rule.
+- **It reproduces the pooled pick exactly.** On the 12 runs' `-no4` score files it gives `pick_pooled.json`'s
+  order of all 284 checkpoints, bit for bit, with the same final and family scores, ranks and values. The
+  Markdown report differs only in how the inputs' paths are written.
+  - At 0.02 px, `--blur-trial` gives `sharp_check.py`'s result: 35.36 first; Fixed mask #2, EMA 44 15th;
+    `best_sync` 36th; Cross-share 75%, EMA 64 117th.
+  - `scripts/tests/test_pick.py` repeats the reproduction wherever the score files are present.
+- **The run list:** [`docs/tickets/leaderboard_runs.json`](../../../leaderboard_runs.json).
+  - It holds each run's plain name, folder, seed, score file and train.log, the tags that hold the same
+    weights, and the tags left out.
+  - `python -m flash_lips.scripts.evaluation.pick --runs docs/tickets/leaderboard_runs.json --per-run` ranks every
+    run in it. A newly scored run is one entry.
+- **The leaderboard:** [`docs/tickets/leaderboard.html`](../../../leaderboard.html), made by
+  `python -m flash_lips.scripts.evaluation.leaderboard`. Open it from the disk.
+  - One row per checkpoint, named as OVERVIEW names them, with the run's plain name in its own column.
+  - Sortable by the rule's place, final and family scores, and by the four competing readings: mid-rank, plain
+    ranks, the pairwise Copeland score and the blur σ trial, each with the checkpoint's place under it.
+  - 14 raw readings by default; any of the 51 counted metrics can be added as a column.
+  - A view of each run's best checkpoint by the rule, and a filter by name.
+  - A second tab holds the 18 checkpoints scored on `obama_bench_test`. EX-22's six per seed predate EX-23's
+    metrics, so their lip ΔE, teeth r and cavity ratio are blank.
+  - The page records the score files' MD5s and the commit of the code that made it.
+- **DA-04's open question 7 is answered:** the pick script is committed.
 
 ## Out of scope
 

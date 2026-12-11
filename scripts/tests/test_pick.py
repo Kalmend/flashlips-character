@@ -1,0 +1,358 @@
+"""
+Tests of DA-03's selection rule (scripts/evaluation/pick.py): ranks with tie thresholds, ties,
+directions, the counted metrics and their families, the final score, the variants and the
+command line, on small synthetic reports. A last test reproduces the pooled pick of every
+scored run when the laptop's score files are present.
+
+    .venv\\Scripts\\python.exe -m pytest scripts/tests/test_pick.py -q --tb=short
+"""
+
+import json
+from pathlib import Path
+from typing import Dict, List, Sequence
+
+import numpy as np
+import pytest
+
+from flash_lips.scripts.evaluation import mouth_metrics as MM
+from flash_lips.scripts.evaluation import pick as P
+
+CLIP = "obama_bench_select"
+FRAMES = 1485
+DRIVER = "cross (obama_bench_select shifted by 742 frames)"
+CODE_FAMILY = {key: family for key, _, family in MM.METRICS}
+# Judged keys of a small synthetic matrix: one beside the pick, EX-21's opening r and LMD, and
+# EX-23's metrics of every family (their families as the code gives them)
+EX21 = ("opening_corr", "lmd")
+EX23 = ("area_corr", "contour", "velocity_corr", "lag", "teeth_corr", "cavity_ratio", "lip_de")
+KEYS = ("sync_c",) + EX21 + EX23
+
+
+def matrix(keys: Sequence[str] = KEYS, verdicts: Dict[str, str] = None, floors: Dict[str, float] = None,
+           families: Dict[str, str] = None) -> dict:
+    """A matrix.json whose floors give EX-23's printed tie thresholds."""
+    verdicts, floors, families = verdicts or {}, floors or {}, families or {}
+    return {
+        "clip": {"directory": f"/data/evaluation/{CLIP}", "frames": FRAMES},
+        "revision": {"commit": "abcdef0123"},
+        "noise_floor": {"full": {"metrics": {
+            k: {"half_width": floors.get(k, P.PRINTED_TIE[k] - P.BETWEEN_PROCESS[k])} for k in keys}}},
+        "verdicts": {k: {"verdict": verdicts.get(k, "passes")} for k in keys},
+        "metrics": {k: {"label": k.replace("_", " "), "family": families.get(k, CODE_FAMILY.get(k, ""))}
+                    for k in keys},
+    }
+
+
+def report(values: Dict[str, float], folder: str = "run-a", tag: str = "best", frames: int = FRAMES,
+           clip: str = CLIP, driver: str = DRIVER) -> dict:
+    """A stage1 report holding the synthetic matrix's readings; values by matrix key (a leak
+    reading by key + "_edited"), the rest neutral."""
+    v = lambda k, default=0.5: float(values.get(k, default))
+    return {
+        "checkpoint": {"editor": f"/home/u/runs/{folder}/output/train/visual_editor_{tag}.pt"},
+        "clip": {"directory": f"/data/evaluation/{clip}", "frames": frames},
+        "ground_truth": {"sync": {"lse_c": 7.95, "lse_d": 7.3}},
+        "self": {"sync": {"lse_c": v("self_sync_c", 7.8)}, "image": {"psnr": v("psnr", 30.0), "lpips": v("lpips", 0.05)}},
+        "cross": {
+            "frames": frames, "driver": driver,
+            "sync": {"lse_c": v("sync_c", 6.0), "lse_d": v("sync_d", 8.5), "offset": 0},
+            "mouth": {"opening_corr": v("opening_corr"), "opening_corr_edited": v("opening_corr_edited", 0.1),
+                      "opening_corr_driver_edited": -0.1, "lmd": v("lmd", 3.0),
+                      "opening_std_ratio": v("opening_std_ratio", 0.8)},
+            "mouth_mediapipe": {"opening_std_ratio": v("mp_opening_std_ratio", 0.85)},
+            "mouth_blur_matched": {"blur_sigma": v("blur_sigma", 1.0)},
+            "mouth_shape": {"area_corr": v("area_corr"), "area_corr_edited": v("area_corr_edited", 0.1),
+                            "area_corr_driver_edited": -0.1, "contour": v("contour", 5.0),
+                            "contour_edited": v("contour_edited", 5.0), "contour_driver_edited": 6.3},
+            "mouth_motion": {"velocity_corr": v("velocity_corr"), "velocity_corr_edited": v("velocity_corr_edited", 0.1),
+                             "velocity_corr_driver_edited": -0.04, "lag": v("lag", 0.0)},
+            "mouth_appearance": {"teeth_corr": v("teeth_corr"), "teeth_corr_edited": v("teeth_corr_edited", 0.1),
+                                 "teeth_corr_driver_edited": -0.08, "cavity_ratio": v("cavity_ratio", 0.9),
+                                 "lip_de": v("lip_de", 3.5)},
+            "seam": {"de_inside": v("de_inside", 3.0)},
+        },
+    }
+
+
+def quality(q: float, folder: str = "run-a", tag: str = "best", **values: float) -> dict:
+    """A report whose readings in every family improve with q in [0, 1] (the lag stays 0)."""
+    return report({"opening_corr": q, "lmd": 5 - 3 * q, "area_corr": q, "contour": 8 - 5 * q, "velocity_corr": q,
+                   "teeth_corr": q, "cavity_ratio": 0.2 + 0.8 * q, "lip_de": 6 - 4 * q,
+                   "opening_corr_edited": 0.6 * (1 - q), "area_corr_edited": 0.6 * (1 - q),
+                   "velocity_corr_edited": 0.6 * (1 - q), "teeth_corr_edited": 0.6 * (1 - q),
+                   "contour_edited": 2 + 7 * q, **values}, folder=folder, tag=tag)
+
+
+def entries(reports: Sequence[dict], run: str = "a") -> List[P.Entry]:
+    return [P.Entry(run, f"t{i}", r) for i, r in enumerate(reports)]
+
+
+def metrics() -> List[P.Metric]:
+    counted, _ = P.counted_metrics(matrix(), matrix())
+    return counted
+
+
+# --------------------------------------------------------------------------- ranks
+
+
+def test_rank_counts_only_differences_beyond_the_threshold():
+    bad = np.array([0.0, 0.05, 0.2, 0.25])
+    np.testing.assert_array_equal(P.rank(bad, 0.1, "threshold"), [1, 1, 3, 3])
+
+
+def test_rank_difference_equal_to_the_threshold_is_a_tie():
+    np.testing.assert_array_equal(P.rank(np.array([0.0, 0.25]), 0.25, "threshold"), [1, 1])
+
+
+def test_rank_is_not_transitive():
+    # A ties B and B ties C, while A beats C
+    np.testing.assert_array_equal(P.rank(np.array([0.0, 0.08, 0.16]), 0.1, "threshold"), [1, 1, 2])
+
+
+def test_midrank_shares_the_tied_places():
+    np.testing.assert_array_equal(P.rank(np.array([0.0, 0.05, 0.2, 0.25]), 0.1, "midrank"), [1.5, 1.5, 3.5, 3.5])
+
+
+def test_plain_rank_ignores_the_threshold():
+    np.testing.assert_array_equal(P.rank(np.array([0.0, 0.05, 0.05, 0.3]), 10.0, "plain"), [1, 2.5, 2.5, 4])
+
+
+def test_rank_unknown_method():
+    with pytest.raises(ValueError):
+        P.rank(np.zeros(2), 0.1, "borda")
+
+
+@pytest.mark.parametrize("key, direction", [
+    ("lag", "lag"), ("mp_lag", "lag"), ("mp_closure_recall", "recall"), ("area_corr", "corr"),
+    ("area_std_ratio", "ratio"), ("opening_std_ratio", "ratio"), ("flicker_ratio", "ratio"),
+    ("lip_de", "distance"), ("contour", "distance"), ("sync_visual", "distance"), ("lmd", "distance"),
+])
+def test_direction_of(key, direction):
+    assert P.direction_of(key) == direction
+
+
+def test_direction_of_an_unknown_metric():
+    with pytest.raises(ValueError):
+        P.direction_of("sharpness")
+
+
+@pytest.mark.parametrize("direction, values, best", [
+    ("ratio", [0.8, 1.05, 1.3], 1), ("corr", [0.2, 0.9, 0.5], 1), ("distance", [3.0, 2.0, 4.0], 1),
+    ("recall", [0.1, 0.3, 0.2], 1), ("lag", [-2.0, 0.0, 1.0], 1), ("leak_corr", [0.3, 0.0, 0.1], 1),
+    ("leak_distance", [3.0, 7.0, 5.0], 1),
+])
+def test_badness_puts_the_best_lowest(direction, values, best):
+    m = P.Metric("x", "x", "shape", direction, "b", "x", 0.0, 0.0, 0.0)
+    assert int(np.argmin(m.badness(np.array(values)))) == best
+
+
+# --------------------------------------------------------------------------- the counted metrics
+
+
+def test_counted_metrics_families_and_leak_readings():
+    counted, left_out = P.counted_metrics(matrix(), matrix())
+    by_key = {m.key: m for m in counted}
+    assert "sync_c" not in by_key and "beside" in left_out["sync_c"]
+    # EX-21's metrics: in shape, read from the report's mouth block
+    for k in EX21:
+        assert by_key[k].family == P.EX21_FAMILY and by_key[k].block == P.EX21_BLOCK
+    # EX-23's: their family and JSON path from mouth_metrics
+    paths = {k: (block, name) for k, block, name in MM.REPORTED}
+    for k in EX23:
+        assert by_key[k].family == CODE_FAMILY[k]
+        assert (by_key[k].block, by_key[k].name) == paths[k]
+    # A leak reading for every counted metric with an *_edited twin, with its metric's threshold
+    leaks = {m.key: m for m in counted if m.family == "leakage"}
+    assert set(leaks) == {k + "_edited" for k in P.LEAK if k in by_key}
+    assert leaks["contour_edited"].direction == "leak_distance"
+    assert leaks["area_corr_edited"].direction == "leak_corr"
+    assert leaks["area_corr_edited"].threshold == by_key["area_corr"].threshold
+    assert leaks["opening_corr_edited"].name == "opening_corr_edited"
+    assert "does not count" in left_out["width_corr_edited"]
+    # Threshold = floor + the between-process difference, at least a frame for the lag
+    assert by_key["lmd"].threshold == pytest.approx(P.PRINTED_TIE["lmd"])
+    assert by_key["lag"].threshold >= 1.0
+
+
+def test_a_metric_that_fails_on_either_clip_does_not_count():
+    keys = KEYS + ("opening_std_ratio",)
+    select = matrix(keys, verdicts={"teeth_corr": "fails"})
+    test = matrix(keys, verdicts={"lip_de": "fails", "opening_std_ratio": "fails"})
+    counted, left_out = P.counted_metrics(select, test)
+    names = {m.key for m in counted}
+    assert "teeth_corr" not in names and left_out["teeth_corr"] == "fails on the selection clip"
+    assert "lip_de" not in names and left_out["lip_de"] == "fails on the test clip"
+    assert "teeth_corr_edited" not in names
+    # EX-21's amendment: the spread ratio counts though it fails on the test clip as run
+    assert "opening_std_ratio" in names
+
+
+def test_a_threshold_that_does_not_round_to_ex23s_is_an_error():
+    with pytest.raises(ValueError, match="does not round"):
+        P.counted_metrics(matrix(floors={"lip_de": 0.5}), matrix())
+
+
+def test_a_family_other_than_the_codes_is_an_error():
+    with pytest.raises(ValueError, match="mouth_metrics"):
+        P.counted_metrics(matrix(families={"lip_de": "shape"}), matrix())
+
+
+def test_a_metric_without_a_verdict_on_the_test_clip_is_an_error():
+    with pytest.raises(ValueError, match="test clip"):
+        P.counted_metrics(matrix(), matrix(keys=tuple(k for k in KEYS if k != "lmd")))
+
+
+# --------------------------------------------------------------------------- the score
+
+
+def test_score_family_and_final():
+    ms = metrics()
+    res = P.score(entries([quality(0.1), quality(1.0)]), ms)
+    # The lag (0 for both) ties; every other metric puts the better one first
+    assert res["names"][res["order"][0]] == "a:t1"
+    for f in P.FAMILIES:
+        keys = [m.key for m in ms if m.family == f]
+        np.testing.assert_allclose(res["family"][f], np.mean([res["ranks"][k] for k in keys], axis=0))
+    np.testing.assert_allclose(res["final"], np.mean([res["family"][f] for f in P.FAMILIES], axis=0))
+    assert res["ranks"]["lag"].tolist() == [1.0, 1.0]
+    assert res["ranks"]["lip_de"].tolist() == [2.0, 1.0]
+    # A leak distance ranks highest best: further from the edited frame
+    assert res["ranks"]["contour_edited"].tolist() == [2.0, 1.0]
+
+
+def test_dropping_all_tied_metrics():
+    ms = metrics()
+    res = P.score(entries([quality(0.2), quality(0.8)]), ms, drop_all_tied=True)
+    assert "lag" not in res["ranks"] and "lip_de" in res["ranks"]
+    # A family left with no metric cannot be scored
+    with pytest.raises(ValueError, match="no metric"):
+        P.score(entries([report({}), report({})]), ms, drop_all_tied=True)
+
+
+def test_a_missing_or_undefined_reading_stops_the_rule():
+    ms = metrics()
+    with pytest.raises(ValueError, match="nan"):
+        P.score(entries([report({"teeth_corr": float("nan")}), report({})]), ms)
+    r = report({})
+    del r["cross"]["mouth_appearance"]["lip_de"]
+    with pytest.raises(KeyError, match="lip_de"):
+        P.score(entries([r, report({})]), ms)
+
+
+def test_check_entries_wants_one_clip_and_one_driver():
+    sel = matrix()
+    assert "2 reports" in P.check_entries(entries([report({}), report({})]), sel)[0]
+    with pytest.raises(ValueError, match="obama_bench_test"):
+        P.check_entries(entries([report({}, clip="obama_bench_test")]), sel)
+    with pytest.raises(ValueError, match="drivers"):
+        P.check_entries(entries([report({}), report({}, driver="cross (other)")]), sel)
+
+
+def test_pairwise_copeland():
+    ms = metrics()
+    res = P.score(entries([quality(0.5), quality(0.0), quality(1.0)]), ms)
+    pw = P.pairwise(res, ms)
+    assert pw["copeland"].tolist() == [0, -2, 2]
+    assert pw["condorcet"] == ["a:t2"]
+
+
+def test_places_share_equal_scores():
+    assert P.places(np.array([3.0, 1.0, 3.0, 2.0])).tolist() == [3, 1, 3, 2]
+    assert P.places(np.array([5.0, -1.0, 5.0]), higher_better=True).tolist() == [1, 3, 1]
+
+
+def test_variants_and_the_blur_trial():
+    ms = metrics()
+    es = entries([quality(0.5, blur_sigma=1.2), quality(0.5, blur_sigma=1.2), quality(0.9, blur_sigma=0.8)])
+    alts = P.variants(es, ms, same=[("a:t0", "a:t1")], without=["a:t2"], blur_trial=P.BLUR_TRIAL_THRESHOLD)
+    dropped = next(v for k, v in alts.items() if k.startswith("duplicates dropped"))
+    assert dropped["names"] == ["a:t0", "a:t2"]
+    assert alts["without a:t2"]["names"] == ["a:t0", "a:t1"]
+    trial = alts[P.blur_trial_label(P.BLUR_TRIAL_THRESHOLD)]
+    assert "not the rule" in P.blur_trial_label(P.BLUR_TRIAL_THRESHOLD)
+    assert trial["ranks"]["blur_sigma"].tolist() == [2.0, 2.0, 1.0]
+    n_appearance = sum(m.family == "appearance" for m in ms)
+    np.testing.assert_allclose(
+        trial["family"]["appearance"],
+        (P.score(es, ms)["family"]["appearance"] * n_appearance + trial["ranks"]["blur_sigma"]) / (n_appearance + 1))
+    with pytest.raises(ValueError, match="Unknown"):
+        P.variants(es, ms, without=["a:t9"])
+
+
+# --------------------------------------------------------------------------- the run list and the command line
+
+
+def write_inputs(tmp: Path, runs: Dict[str, Dict[str, dict]]) -> Dict[str, Path]:
+    """Matrices and one score file per run under tmp; returns their paths."""
+    paths = {"select": tmp / "select.json", "test": tmp / "test.json"}
+    paths["select"].write_text(json.dumps(matrix()))
+    paths["test"].write_text(json.dumps(matrix()))
+    for label, reports in runs.items():
+        paths[label] = tmp / f"scores_{label}.json"
+        paths[label].write_text(json.dumps(reports))
+    return paths
+
+
+def test_load_runs(tmp_path):
+    spec = {"runs": [{"label": "a", "name": "Run A #1", "folder": "run-a", "recipe": "Run A", "seed": 42,
+                      "scores": "x.json", "train_log": None, "same": [["best", "best_sync"]],
+                      "left_out": {"ema_epoch004": "degenerate"}}]}
+    path = tmp_path / "runs.json"
+    path.write_text(json.dumps(spec))
+    (run,) = P.load_runs(path)
+    assert run.same == (("best", "best_sync"),) and run.train_log is None and run.seed == 42
+    spec["runs"].append(dict(spec["runs"][0]))
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="repeat"):
+        P.load_runs(path)
+    spec["runs"] = [dict(spec["runs"][0], same=[["best"]])]
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="pair"):
+        P.load_runs(path)
+
+
+def test_the_command_line_writes_the_pick(tmp_path):
+    paths = write_inputs(tmp_path, {
+        "a": {"best": quality(0.9), "best_sync": quality(0.9, tag="best_sync")},
+        "b": {"best": quality(0.2, folder="run-b")},
+    })
+    out, js = tmp_path / "pick.md", tmp_path / "pick.json"
+    P.main([f"a={paths['a']}", f"b={paths['b']}", "--select-matrix", str(paths["select"]),
+            "--test-matrix", str(paths["test"]), "--same", "a:best=a:best_sync", "--blur-trial", "--per-run",
+            "--out", str(out), "--json", str(js)])
+    text = out.read_text(encoding="utf-8")
+    assert "## The pick" in text and "**`a:best`**" in text
+    assert "duplicates dropped (a:best_sync)" in text
+    assert P.blur_trial_label(P.BLUR_TRIAL_THRESHOLD) in text
+    assert "### b (1 checkpoints)" in text
+    dump = json.loads(js.read_text(encoding="utf-8"))
+    assert dump["order"][-1] == "b:best"
+    assert set(dump["checkpoints"]) == {"a:best", "a:best_sync", "b:best"}
+
+
+def test_the_command_line_rejects_an_unknown_same_pair(tmp_path):
+    paths = write_inputs(tmp_path, {"a": {"best": report({})}})
+    with pytest.raises(ValueError, match="unknown"):
+        P.main([f"a={paths['a']}", "--select-matrix", str(paths["select"]), "--test-matrix", str(paths["test"]),
+                "--same", "a:best=a:final"])
+
+
+# --------------------------------------------------------------------------- the pooled pick (laptop data)
+
+POOLED = P.repo_path(Path("output/evaluation/da03/pick_pooled.json"))
+
+
+@pytest.mark.skipif(not POOLED.exists() or not P.repo_path(P.SELECT_MATRIX).exists(),
+                    reason="the laptop's score files and DA-03's pooled result are gitignored")
+def test_the_rule_reproduces_the_pooled_pick():
+    """DA-03's pooled pick of every scored run (pick_pooled.json, made by the scratch script the
+    rule was first run with): the same order and the same final score for every checkpoint."""
+    runs = P.load_runs(P.RUNS)
+    ms, _ = P.counted_metrics(P.load_matrix(P.SELECT_MATRIX), P.load_matrix(P.TEST_MATRIX))
+    es, _ = P.load_scores([(r.label, r.scores) for r in runs])
+    res = P.score(es, ms)
+    pooled = json.loads(POOLED.read_text(encoding="utf-8"))
+    assert [res["names"][i] for i in res["order"]] == pooled["order"]
+    assert {n: float(res["final"][i]) for i, n in enumerate(res["names"])} == \
+        {n: c["final"] for n, c in pooled["checkpoints"].items()}
+    assert [{**m.__dict__, "path": m.path} for m in ms] == pooled["metrics"]

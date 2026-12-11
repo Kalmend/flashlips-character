@@ -1,0 +1,110 @@
+{
+  "about": "The scored Stage 1 runs the leaderboard (leaderboard.html) and DA-03's rule read: python -m flash_lips.scripts.evaluation.leaderboard. Paths are relative to the repository; the score files and logs are gitignored, on the laptop. A run: label (checkpoints are named label:tag), name (OVERVIEW.md, 'How models are named'), folder (the run folder on the trainers), recipe and seed (runs of one recipe differ by seed alone), scores (a {tag: stage1 report} JSON on obama_bench_select), train_log, same (pairs of tags holding the same weights; the second is the copy), left_out (tags not in the score file, and why). test_clip: reports of single checkpoints on obama_bench_test.",
+  "runs": [
+    {
+      "label": "fixed-s42", "name": "Fixed mask #1", "folder": "ex22-stage1-fixed", "recipe": "Fixed mask", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex22-s42-no4.json",
+      "train_log": "output/ec2/trainer-2/ex22-stage1-fixed/train.log",
+      "same": [["best", "best_sync"], ["ema_epoch019", "ema_best_sync"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "fixed-s43", "name": "Fixed mask #2", "folder": "ex22-stage1-fixed-seed43", "recipe": "Fixed mask", "seed": 43,
+      "scores": "output/evaluation/da03/scores_ex22-s43-no4.json",
+      "train_log": "output/ec2/trainer-1/ex22-stage1-fixed-seed43/train.log",
+      "same": [["ema_epoch014", "ema_best_sync"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "ex18-p025-s42", "name": "Cross-share 25%", "folder": "ex18-p025-s42", "recipe": "Cross-share 25%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex18-p025-s42-no4.json",
+      "train_log": "output/ec2/trainer-1/ex18-p025-s42/train.log",
+      "same": [["best", "latest_epoch037"], ["ema_best", "ema_latest_epoch037"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "ex18-p050-s42", "name": "Cross-share 50%", "folder": "ex18-p050-s42", "recipe": "Cross-share 50%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex18-p050-s42-no4.json",
+      "train_log": "output/ec2/trainer-1/ex18-p050-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "ex18-p075-s42", "name": "Cross-share 75%", "folder": "ex18-p075-s42", "recipe": "Cross-share 75%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex18-p075-s42-no4.json",
+      "train_log": "output/ec2/trainer-2/ex18-p075-s42/train.log",
+      "same": [["ema_epoch069", "ema_best"], ["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "ex18-p100-s42", "name": "Cross-share 100%", "folder": "ex18-p100-s42", "recipe": "Cross-share 100%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex18-p100-s42-no4.json",
+      "train_log": "output/ec2/trainer-2/ex18-p100-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)"}
+    },
+    {
+      "label": "v1-p050-s42", "name": "Blanked reference 50%", "folder": "ex19-v1-p050-s42", "recipe": "Blanked reference 50%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v1-p050-s42-no4.json",
+      "train_log": "output/ec2/trainer-2/ex19-v1-p050-s42/train.log",
+      "same": [["ema_epoch069", "ema_best_sync"], ["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "v1-p100-s42", "name": "Blanked reference 100%", "folder": "ex19-v1-p100-s42", "recipe": "Blanked reference 100%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v1-p100-s42-no4.json",
+      "train_log": "output/ec2/trainer-1/ex19-v1-p100-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)",
+                   "ema_best_sync": "renders no teeth: teeth r is not a number (DA-03)"}
+    },
+    {
+      "label": "v2-p025-s42", "name": "Shape-judged 25%", "folder": "ex19-v2-p025-s42", "recipe": "Shape-judged 25%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v2-p025-s42-no4.json",
+      "train_log": "output/ec2/trainer-3/ex19-v2-p025-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)"}
+    },
+    {
+      "label": "v2-p050-s42", "name": "Shape-judged 50% #1", "folder": "ex19-v2-p050-s42", "recipe": "Shape-judged 50%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v2-p050-s42-no4.json",
+      "train_log": "output/ec2/trainer-3/ex19-v2-p050-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"], ["ema_epoch059", "ema_best"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)"}
+    },
+    {
+      "label": "v2-p050-s43", "name": "Shape-judged 50% #2", "folder": "ex19-v2-p050-s43", "recipe": "Shape-judged 50%", "seed": 43,
+      "scores": "output/evaluation/da03/scores_ex19-v2-p050-s43-no4.json",
+      "train_log": "output/ec2/trainer-3/ex19-v2-p050-s43/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)"}
+    },
+    {
+      "label": "v2-p075-s42", "name": "Shape-judged 75%", "folder": "ex19-v2-p075-s42", "recipe": "Shape-judged 75%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v2-p075-s42-no4.json",
+      "train_log": "output/ec2/trainer-3/ex19-v2-p075-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate, and renders no teeth: teeth r is not a number (DA-03)"}
+    }
+  ],
+  "test_clip": [
+    {"run": "fixed-s42", "tag": "ema_epoch029", "report": "output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/ema_epoch029.json"},
+    {"run": "fixed-s42", "tag": "best", "report": "output/ec2/trainer-2/ex22-score-s42/output/best.json"},
+    {"run": "fixed-s42", "tag": "best_sync", "report": "output/ec2/trainer-2/ex22-score-s42/output/best_sync.json"},
+    {"run": "fixed-s42", "tag": "ema_best", "report": "output/ec2/trainer-2/ex22-score-s42/output/ema_best.json"},
+    {"run": "fixed-s42", "tag": "ema_best_sync", "report": "output/ec2/trainer-2/ex22-score-s42/output/ema_best_sync.json"},
+    {"run": "fixed-s42", "tag": "ema_latest_epoch099", "report": "output/ec2/trainer-2/ex22-score-s42/output/ema_latest_epoch099.json"},
+    {"run": "fixed-s42", "tag": "final", "report": "output/ec2/trainer-2/ex22-score-s42/output/final.json"},
+    {"run": "fixed-s43", "tag": "best", "report": "output/ec2/trainer-1/ex22-score-s43/output/best.json"},
+    {"run": "fixed-s43", "tag": "best_sync", "report": "output/ec2/trainer-1/ex22-score-s43/output/best_sync.json"},
+    {"run": "fixed-s43", "tag": "ema_best", "report": "output/ec2/trainer-1/ex22-score-s43/output/ema_best.json"},
+    {"run": "fixed-s43", "tag": "ema_best_sync", "report": "output/ec2/trainer-1/ex22-score-s43/output/ema_best_sync.json"},
+    {"run": "fixed-s43", "tag": "ema_latest_epoch099", "report": "output/ec2/trainer-1/ex22-score-s43/output/ema_latest_epoch099.json"},
+    {"run": "fixed-s43", "tag": "final", "report": "output/ec2/trainer-1/ex22-score-s43/output/final.json"},
+    {"run": "ex18-p075-s42", "tag": "ema_epoch064", "report": "output/ec2/trainer-2/cs75-ema64-test/output/ema_epoch064.json"},
+    {"run": "v2-p025-s42", "tag": "ema_epoch029", "report": "output/ec2/trainer-3/ex19-v2-follow-p025-s42/output/ex19-v2-p025-s42/test_ema_epoch029.json"},
+    {"run": "v2-p050-s42", "tag": "ema_epoch044", "report": "output/ec2/trainer-3/ex19-v2-follow-p050-s42/output/ex19-v2-p050-s42/test_ema_epoch044.json"},
+    {"run": "v2-p050-s43", "tag": "ema_epoch039", "report": "output/ec2/trainer-3/ex19-v2-follow-p050-s43/output/ex19-v2-p050-s43/test_ema_epoch039.json"},
+    {"run": "v2-p075-s42", "tag": "ema_epoch069", "report": "output/ec2/trainer-3/ex19-v2-follow-p075-s42/output/ex19-v2-p075-s42/test_ema_epoch069.json"}
+  ]
+}

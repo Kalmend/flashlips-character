@@ -141,7 +141,7 @@ $E job trainer-1 --name da04-matrix-$N --gpu auto -- bash -c "set -euo pipefail
 done
 ```
 
-The tie thresholds are then computed on the laptop from each `matrix.json` and EX-23's between-process table, as DA-03 did with its scratch script (`output/evaluation/da03/pick.py`).
+The tie thresholds are then computed on the laptop from each `matrix.json` and EX-23's between-process table, with DA-03's rule (`scripts/evaluation/pick.py`).
 
 **7. Score.** Fixed mask #1 is on Trainer-2, Fixed mask #2 on Trainer-1.
 
@@ -168,7 +168,7 @@ done'
 4. **The clip length.** The proposal is up to 4 minutes. That fits `Obama_train.mp4` as the matrix's other speech, and keeps a score under 35 minutes.
 5. **The checkpoints scored.** Six are proposed (step 7). Others can be added for about 34 minutes per clip each.
 6. **The screen's thresholds** are first guesses from the two benchmark clips. A run with other thresholds takes `--fresh` and the same time again.
-7. **The pick script** that computes the tie thresholds and ranks is DA-03's scratch script. It is not committed.
+7. **The pick script** that computes the tie thresholds and ranks: answered (2026-12-11). DA-03's scratch script is committed as `scripts/evaluation/pick.py`.
 
 ## Out of scope
 

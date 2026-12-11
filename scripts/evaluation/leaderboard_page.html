@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage 1 leaderboard</title>
+<!-- Written by python -m flash_lips.scripts.evaluation.leaderboard from the template
+     scripts/evaluation/leaderboard_page.html; the data sit in the script tag "data". -->
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #ffffff;
+    --surface-2: #f6f6f6;
+    --rule: #e3e3e3;
+    --text: #191919;
+    --text-2: #666666;
+    --accent: #1b64be;
+    /* Sequential blue (one hue, light to dark), steps 100-300: darker = better in its column */
+    --t1: #cce3fd; --t2: #b6d5f8; --t3: #9dc8f7; --t4: #84b9f3; --t5: #6aabf1;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         color: var(--text); background: var(--surface); }
+  header, section > .intro, footer { max-width: 1100px; padding: 0 24px; }
+  h1 { font-size: 22px; margin: 20px 0 6px; }
+  h2 { font-size: 15px; margin: 16px 0 4px; }
+  p, ul { margin: 6px 0; }
+  ul { padding-left: 20px; }
+  li { margin: 2px 0; }
+  code { font: 12px/1.3 ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 0 3px;
+         border-radius: 3px; }
+  .muted { color: var(--text-2); }
+  nav.tabs { display: flex; gap: 4px; margin: 14px 0 0; border-bottom: 1px solid var(--rule); }
+  nav.tabs button { font: inherit; border: 1px solid var(--rule); border-bottom: none; background: var(--surface-2);
+                    padding: 6px 14px; border-radius: 6px 6px 0 0; cursor: pointer; color: var(--text-2); }
+  nav.tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600;
+                                          position: relative; top: 1px; }
+  details { margin: 10px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 24px;
+              position: sticky; left: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; border: none; background: var(--surface); padding: 4px 10px; cursor: pointer;
+                color: var(--text-2); }
+  .seg button + button { border-left: 1px solid var(--rule); }
+  .seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+  input[type="search"], select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; }
+  input[type="search"] { width: 260px; }
+  button.plain { font: inherit; padding: 3px 10px; border: 1px solid var(--rule); border-radius: 6px;
+                 background: var(--surface); cursor: pointer; }
+  .legend { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--text-2); }
+  .legend i { display: inline-block; width: 18px; height: 12px; border: 1px solid var(--rule); }
+  .scroll { overflow: auto; max-height: 78vh; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 3px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  td.num { text-align: right; }
+  thead th { position: sticky; background: var(--surface-2); z-index: 2; font-weight: 600; text-align: left;
+             vertical-align: bottom; }
+  thead tr.labels th { white-space: normal; min-width: 64px; max-width: 104px; line-height: 1.25; }
+  thead tr.groups th { top: 0; font-weight: 500; color: var(--text-2); font-size: 12px; border-bottom: none;
+                       max-width: none; }
+  thead tr.labels th { cursor: pointer; user-select: none; }
+  thead tr.labels th:hover { color: var(--accent); }
+  thead th.num { text-align: right; }
+  th .arrow { color: var(--accent); font-size: 10px; margin-left: 3px; }
+  th .remove { margin-left: 4px; color: var(--text-2); cursor: pointer; font-weight: 400; }
+  th .remove:hover { color: var(--text); }
+  .group-start { border-left: 1px solid #cfcfcf; }
+  td.sticky, th.sticky { position: sticky; background: var(--surface); z-index: 1; }
+  thead th.sticky { z-index: 3; background: var(--surface-2); }
+  .c0 { left: 0; width: 190px; min-width: 190px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  .c1 { left: 190px; min-width: 230px; border-right: 1px solid #cfcfcf; }
+  tbody tr:hover td { box-shadow: inset 0 0 0 9999px rgba(0, 0, 0, 0.035); }
+  td .sc { color: var(--text-2); font-size: 11px; margin-left: 4px; }
+  td .note { color: var(--text-2); font-size: 11px; margin-left: 6px; }
+  td .best { font-size: 10px; color: var(--accent); border: 1px solid #b6d5f8; border-radius: 3px; padding: 0 3px;
+             margin-left: 6px; }
+  .empty { color: var(--text-2); }
+  .t1 { background: var(--t1); } .t2 { background: var(--t2); } .t3 { background: var(--t3); }
+  .t4 { background: var(--t4); } .t5 { background: var(--t5); }
+  footer { margin: 18px 0 40px; font-size: 12.5px; color: var(--text-2); }
+  footer table { font-size: 12px; }
+  footer td { border-bottom: 1px solid var(--rule); padding: 2px 10px 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stage 1 checkpoints, ranked</h1>
+  <p id="lead" class="muted"></p>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-select-btn" aria-selected="true" data-tab="select"></button>
+    <button role="tab" id="tab-test-btn" aria-selected="false" data-tab="test"></button>
+  </nav>
+</header>
+
+<section id="tab-select">
+  <div class="intro">
+    <details open>
+      <summary>How to read it</summary>
+      <div id="about-select"></div>
+    </details>
+  </div>
+  <div class="controls" id="controls-select"></div>
+  <div class="scroll"><table id="table-select"></table></div>
+</section>
+
+<section id="tab-test" hidden>
+  <div class="intro">
+    <details open>
+      <summary>About this tab</summary>
+      <div id="about-test"></div>
+    </details>
+  </div>
+  <div class="controls" id="controls-test"></div>
+  <div class="scroll"><table id="table-test"></table></div>
+</section>
+
+<footer id="footer"></footer>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const TINT_STEPS = 5;
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+}
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+// The value a column ranks on: lower is better
+function badness(dir, x) {
+  if (x === null || x === undefined) return null;
+  switch (dir) {
+    case "high": return -x;
+    case "low": return x;
+    case "one": return Math.abs(x - 1);
+    case "zero": return Math.abs(x);
+  }
+  return null;
+}
+const DIR_WORDS = {high: "highest best", low: "lowest best", one: "nearest 1 best", zero: "nearest 0 best"};
+
+// A sortable table with a view toggle, a filter and addable metric columns
+function Board(opts) {
+  const s = {
+    columns: opts.columns, extra: opts.extra, rows: opts.rows, table: opts.table, controls: opts.controls,
+    shown: opts.columns.slice(), sortKey: opts.sortKey, reverse: false, view: "all", filter: "",
+    hasBest: opts.rows.some(r => r.best !== undefined),
+  };
+  const placeCount = {};   // how many rows share each competing system's place
+  for (const r of s.rows) {
+    for (const [k, p] of Object.entries(r.places || {})) placeCount[k + ":" + p] = (placeCount[k + ":" + p] || 0) + 1;
+  }
+
+  function value(row, col) { return col.i === undefined ? row[col.key] : row.v[col.i]; }
+  function viewRows() { return s.view === "best" ? s.rows.filter(r => r.best) : s.rows; }
+
+  function sortRows(rows) {
+    const col = s.shown.find(c => c.key === s.sortKey) || s.shown[0];
+    const sign = s.reverse ? -1 : 1;
+    const key = r => {
+      if (col.key === "run") return [r.run_order, r.v[0] ?? Infinity];
+      if (col.key === "checkpoint") return [r.epoch ?? Infinity, r.checkpoint];
+      return [badness(col.dir, value(r, col))];
+    };
+    return rows.map((r, n) => ({r, n, k: key(r)})).sort((a, b) => {
+      for (let j = 0; j < a.k.length; j++) {
+        const x = a.k[j], y = b.k[j];
+        if (x === y) continue;
+        if (x === null || x === undefined) return 1;     // missing readings last either way
+        if (y === null || y === undefined) return -1;
+        return (x < y ? -1 : 1) * sign;
+      }
+      return a.n - b.n;
+    }).map(o => o.r);
+  }
+
+  // Each column's tint class by row: rank among the rows of the view, best darkest
+  function tints(rows) {
+    const out = {};
+    for (const col of s.shown) {
+      if (col.dir === "text") continue;
+      const bad = rows.map(r => badness(col.dir, value(r, col)));
+      const present = bad.filter(b => b !== null).sort((a, b) => a - b);
+      const n = present.length;
+      out[col.key] = bad.map(b => {
+        if (b === null || n < 2) return "";
+        let lo = 0, hi = n;                               // rank = 1 + the number strictly better
+        while (lo < hi) { const m = (lo + hi) >> 1; if (present[m] < b) lo = m + 1; else hi = m; }
+        const t = 1 - lo / (n - 1);
+        const step = Math.round(t * TINT_STEPS);
+        return step > 0 ? "t" + step : "";
+      });
+    }
+    return out;
+  }
+
+  function cell(row, col, tint) {
+    const x = value(row, col);
+    if (col.key === "run") return `<td class="sticky c0">${esc(row.run)}</td>`;
+    if (col.key === "checkpoint") {
+      let h = esc(row.checkpoint);
+      if (row.best && s.view === "all") h += `<span class="best" title="the run's best checkpoint by the rule">run's best</span>`;
+      if (row.same) h += `<span class="note" title="The same weights as ${esc(row.same)}, scored twice in separate processes">≡ ${esc(row.same)}</span>`;
+      return `<td class="sticky c1" title="${esc(row.id)}">${h}</td>`;
+    }
+    const cls = ["num", tint || "", col.groupStart ? "group-start" : ""].join(" ");
+    if (x === null || x === undefined) return `<td class="${cls} empty" title="not in this report">–</td>`;
+    if (col.key.startsWith("sys_")) {
+      const k = col.key.slice(4), p = row.places[k], shared = placeCount[k + ":" + p] > 1;
+      const score = col.digits === 0 ? (x > 0 ? "+" : "") + x.toFixed(0) : x.toFixed(col.digits);
+      return `<td class="${cls}" title="${esc(col.label)}: place ${p}${shared ? " (shared)" : ""}, score ${score}">`
+           + `${shared ? "=" : ""}${p}<span class="sc">${score}</span></td>`;
+    }
+    return `<td class="${cls}">${x.toFixed(col.digits)}</td>`;
+  }
+
+  function header() {
+    let groups = "", labels = "";
+    for (let j = 0; j < s.shown.length;) {
+      const g = s.shown[j].group;
+      let span = 1;
+      while (j + span < s.shown.length && s.shown[j + span].group === g) span++;
+      // The first group holds the two sticky columns; a later group opens with a rule
+      s.shown.slice(j, j + span).forEach((col, k) => { col.groupStart = k === 0 && j > 2; });
+      groups += j === 0 ? `<th colspan="${span}" class="sticky" style="left:0"></th>`
+                        : `<th colspan="${span}" class="${j > 2 ? "group-start" : ""}">${esc(g)}</th>`;
+      j += span;
+    }
+    s.shown.forEach((col, j) => {
+      const arrow = col.key === s.sortKey ? `<span class="arrow">${s.reverse ? "▼" : "▲"}</span>` : "";
+      const removable = !s.columns.includes(col);
+      const cls = [j === 0 ? "sticky c0" : j === 1 ? "sticky c1" : "", col.dir === "text" ? "" : "num",
+                   col.groupStart ? "group-start" : ""].join(" ");
+      const tip = `${col.about}${col.dir === "text" ? "" : " (" + DIR_WORDS[col.dir] + ")"}. `
+                + "Click to sort best first; click again to reverse.";
+      labels += `<th class="${cls}" data-key="${esc(col.key)}" title="${esc(tip)}">${esc(col.label)}${arrow}`
+              + (removable ? `<span class="remove" data-remove="${esc(col.key)}" title="remove this column">×</span>` : "")
+              + "</th>";
+    });
+    return `<thead><tr class="groups">${groups}</tr><tr class="labels">${labels}</tr></thead>`;
+  }
+
+  function matches(row) {
+    if (!s.filter) return true;
+    const hay = (row.run + " " + row.checkpoint + " " + row.id + " " + (row.same || "")).toLowerCase();
+    return s.filter.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+  }
+
+  function render() {
+    const rows = viewRows();
+    const tint = tints(rows);
+    const index = new Map(rows.map((r, n) => [r, n]));
+    const sorted = sortRows(rows).filter(matches);
+    const head = header();
+    const body = sorted.map(r => "<tr>" + s.shown.map(c => cell(r, c, tint[c.key] && tint[c.key][index.get(r)])).join("") + "</tr>").join("");
+    s.table.innerHTML = head + "<tbody>" + body + "</tbody>";
+    const first = s.table.querySelector("thead tr.groups");
+    const h = first.getBoundingClientRect().height;
+    s.table.querySelectorAll("thead tr.labels th").forEach(th => { th.style.top = h + "px"; });
+    s.count.textContent = `${sorted.length} of ${rows.length} rows`;
+  }
+
+  s.extra.forEach(col => { col.family = col.group; });
+
+  // Controls
+  const c = s.controls;
+  let html = "";
+  if (s.hasBest) {
+    const nBest = s.rows.filter(r => r.best).length;
+    html += `<span class="seg" role="group" aria-label="rows">`
+          + `<button data-view="all" aria-pressed="true">All checkpoints (${s.rows.length})</button>`
+          + `<button data-view="best" aria-pressed="false">Each run's best by the rule (${nBest})</button></span>`;
+  }
+  html += `<label>Filter <input type="search" placeholder="run or checkpoint, e.g. fixed ema" aria-label="filter by name"></label>`;
+  const families = [...new Set(s.extra.map(e => e.group))];
+  html += `<label>Add a counted metric <select><option value="">choose…</option>`
+        + families.map(f => `<optgroup label="${esc(f)}">`
+          + s.extra.filter(e => e.group === f).map(e => `<option value="${esc(e.key)}">${esc(e.label)}</option>`).join("")
+          + "</optgroup>").join("")
+        + `</select></label><span class="muted count"></span>`;
+  html += `<span class="legend">worse <i></i>` + [1, 2, 3, 4, 5].map(k => `<i class="t${k}"></i>`).join("") + " better</span>";
+  c.innerHTML = html;
+  s.count = c.querySelector(".count");
+  c.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+    s.view = b.dataset.view;
+    c.querySelectorAll(".seg button").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
+    render();
+  }));
+  c.querySelector("input[type=search]").addEventListener("input", e => { s.filter = e.target.value.trim(); render(); });
+  c.querySelector("select").addEventListener("change", e => {
+    const col = s.extra.find(x => x.key === e.target.value);
+    if (col && !s.shown.includes(col)) { col.group = "Added: " + col.group; s.shown.push(col); s.sortKey = col.key; s.reverse = false; }
+    e.target.value = "";
+    render();
+  });
+  s.table.addEventListener("click", e => {
+    const rm = e.target.closest("[data-remove]");
+    if (rm) {
+      const col = s.shown.find(x => x.key === rm.dataset.remove);
+      s.shown = s.shown.filter(x => x !== col);
+      col.group = col.family;
+      if (s.sortKey === col.key) { s.sortKey = opts.sortKey; s.reverse = false; }
+      render();
+      return;
+    }
+    const th = e.target.closest("thead tr.labels th");
+    if (!th) return;
+    const key = th.dataset.key;
+    if (s.sortKey === key) s.reverse = !s.reverse; else { s.sortKey = key; s.reverse = false; }
+    render();
+  });
+  render();
+}
+
+// The page's text, from the data
+(function () {
+  const S = DATA.selection, T = DATA.test, R = DATA.revision;
+  const fmt = n => n.toLocaleString("en-GB");
+  document.getElementById("lead").innerHTML =
+    `Every scored Stage 1 checkpoint, generated ${esc(DATA.generated)} from the run list <code>${esc(DATA.runs_file)}</code>. `
+    + "Sort by any column; each system's place is beside its score.";
+  document.getElementById("tab-select-btn").textContent = `Selection clip (${S.checkpoints})`;
+  const testBtn = document.getElementById("tab-test-btn");
+  if (T) testBtn.textContent = `Test clip (${T.rows.length})`; else testBtn.hidden = true;
+
+  const fam = Object.entries(S.families).map(([f, n]) => `${f} (${n})`).join(", ");
+  const seeds = S.seed_pairs.map(p => p.runs.map(r => `${esc(r.name)} (seed ${r.seed}) places ${ordinal(r.place)}`
+    + ` with ${esc(r.checkpoint)}`).join(", ")).join("; ");
+  const pairDiffs = S.same_diff;
+  const leftSummary = (() => {
+    const byWhy = {};
+    for (const l of S.left_out) (byWhy[l.why] = byWhy[l.why] || []).push(`${esc(l.run)}, ${esc(l.checkpoint)}`);
+    return Object.entries(byWhy).map(([why, items]) => `<li>${esc(why)}: ${items.join("; ")}</li>`).join("");
+  })();
+  document.getElementById("about-select").innerHTML = `
+    <p><b>The clip.</b> <code>${esc(S.clip)}</code>, ${fmt(S.frames)} frames, never trained on or reported. Every
+      reading is cross-driven: ${esc(S.driver)}, so each frame gets the mouth code of another moment. The clip's own
+      Sync-C is ${S.gt_sync_c.toFixed(2)}. ${S.checkpoints} checkpoints of ${S.runs} runs, ${S.metrics} counted
+      metrics: ${fam}.</p>
+    <h2>The systems</h2>
+    <ul>
+      <li><b>DA-03's rule</b> (Place, Final and the four families): ${esc(S.rule_about)}</li>
+      ${S.systems.map(x => `<li><b>${esc(x.label)}</b>: ${esc(x.about)}</li>`).join("")}
+    </ul>
+    <h2>Read with care</h2>
+    <ul>
+      ${seeds ? `<li><b>Seed noise is large.</b> Runs of one recipe that differ only by seed: ${seeds}.</li>` : ""}
+      ${pairDiffs ? `<li><b>The same weights under two names</b> (marked ≡): ${S.same_pairs} pairs, scored twice in
+        separate processes. Their final scores differ by ${pairDiffs.min.toFixed(2)} to ${pairDiffs.max.toFixed(2)}
+        (median ${pairDiffs.median.toFixed(2)}).</li>` : ""}
+      <li><b>Left out</b> of the score files (they are the <code>-no4</code> copies), so neither ranked nor shown:
+        <ul>${leftSummary}</ul></li>
+      <li><b>Tints</b> rank each cell within its column among the rows of the view (all checkpoints, or the runs'
+        bests; the filter does not change them), darker is better by the column's direction: ratios nearest 1,
+        correlations highest, distances lowest, leak readings lowest (a leak distance highest). Places are among
+        all ${S.checkpoints}; "=" marks a shared place.</li>
+      <li><b>Raw readings</b> are not ranked by the rule except where they are counted metrics (opening r, r with the
+        edited frame, lip ΔE, teeth r, cavity ratio). Self-driven readings are against this clip's ground truth.
+        Hover a header for its JSON path.</li>
+    </ul>`;
+
+  if (T) {
+    document.getElementById("about-test").innerHTML = `
+      <p><code>${esc(T.clip)}</code>, ${fmt(T.frames)} frames, the clip every result is reported on; cross-driven:
+        ${esc(T.driver)}. The clip's own Sync-C: ${T.gt_sync_c.map(x => x.toFixed(2)).join(", ")}. These are the
+        checkpoints scored on it so far. They are not ranked here: picking on the clip one reports on would read its
+        noise as skill (DA-03). The place column is the checkpoint's place by the rule on the selection clip.</p>
+      <p>"–": the report has no such reading (scored by an earlier version of the harness, before EX-23's metrics).
+        Test-clip and selection-clip readings do not compare with each other: blur σ and lip ΔE are read against
+        each clip's own frames.</p>`;
+  }
+
+  const files = S.files.map(f => `<tr><td>${esc(f.run)}</td><td><code>${esc(f.path)}</code></td><td><code>${f.md5}</code></td></tr>`).join("");
+  const testFiles = T ? T.files.map(f => `<tr><td><code>${esc(f.path)}</code></td><td><code>${f.md5}</code></td></tr>`).join("") : "";
+  const code = R.clean
+    ? `the code and run list at commit <code>${esc(R.commit)}</code>`
+    : `the code at commit <code>${esc(R.commit)}</code> <b>with uncommitted changes</b> to ${R.changed.map(p => `<code>${esc(p)}</code>`).join(", ")}: not traceable to a commit`;
+  document.getElementById("footer").innerHTML = `
+    <p>Generated ${esc(DATA.generated)} by <code>python -m flash_lips.scripts.evaluation.leaderboard</code>, from ${code}.
+      Matrices: ${S.matrices.map(m => `<code>${esc(m.path)}</code> (commit <code>${esc(m.commit)}</code>)`).join(", ")}.</p>
+    <p>The selection clip's score files:</p>
+    <table>${files}</table>
+    ${T ? `<p>The test clip's reports:</p><table>${testFiles}</table>` : ""}`;
+
+  Board({columns: S.columns, extra: S.extra, rows: S.rows, table: document.getElementById("table-select"),
+         controls: document.getElementById("controls-select"), sortKey: "place"});
+  if (T) {
+    Board({columns: T.columns, extra: T.extra, rows: T.rows, table: document.getElementById("table-test"),
+           controls: document.getElementById("controls-test"), sortKey: "select_place"});
+  }
+  document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabs button").forEach(o => o.setAttribute("aria-selected", String(o === b)));
+    document.getElementById("tab-select").hidden = b.dataset.tab !== "select";
+    document.getElementById("tab-test").hidden = b.dataset.tab !== "test";
+  }));
+})();
+</script>
+</body>
+</html>
