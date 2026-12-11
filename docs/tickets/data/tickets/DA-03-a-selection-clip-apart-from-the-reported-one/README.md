@@ -347,6 +347,37 @@ The family scores are mean ranks of 284, 1 best. The last four columns are cross
   - the reports `scores_<run>.json`, with `-no4` copies;
   - the pooled result `pick_pooled.md` and `pick_pooled.json`, with every run ranked alone.
 
+### Sharpness in the appearance family: a first check (2026-12-11)
+
+**Oliver (2026-12-11):** sharpness likely belongs in the rule; it is one of the most noticeable differences, the
+more so between undertrained models.
+
+**The reading.** The harness's mouth blur σ (`cross.mouth_blur_matched.blur_sigma`): the Gaussian blur, in pixels,
+that brings the clip's own lips to the output's sharpness. Lower is sharper. It is read for all 284 checkpoints.
+
+**Its tie threshold is missing.** EX-23's matrix does not read it, so it has no floor. The same weights scored
+twice differ by at most 0.0002 px (12 pairs), so the threshold would be its floor alone. So the pooled pick was
+ranked again with blur σ as a sixth appearance metric, at four trial thresholds (scratch script
+`output/evaluation/da03/sharp_check.py`, not the rule):
+
+| Threshold (px) | 1st | 2nd | 3rd | Fixed mask #2, EMA 44 | Fixed mask #2, `best_sync` | Cross-share 75%, EMA 64 |
+|---|---|---|---|---|---|---|
+| none (the rule) | Fixed mask #1, EMA 29 (34.59) | Shape-judged 25%, EMA 29 | Fixed mask #1, `ema_best` | 15th | 34th | 105th |
+| 0.01 | Fixed mask #1, EMA 29 (35.69) | Fixed mask #1, `ema_best` | Shape-judged 25%, EMA 29 | 16th | 37th | 117th |
+| 0.02 | the same (35.36) | the same | the same | 15th | 36th | 117th |
+| 0.05 | the same (33.82) | the same | the same | 15th | 37th | 117th |
+| 0.10 | the same (32.94) | the same | the same | 15th | 32nd | 117th |
+
+- **The pick stays first at every threshold.** Its blur σ is 0.986 px on this clip.
+- **Shape-judged 25% falls to third,** behind the pick's `ema_best` (0.981): its mouth is softer, 1.017.
+- **Cross-share 75% falls from 105th to 117th** (1.021). Fixed mask #2's `best_sync`, the softest of the
+  candidates Oliver viewed (1.058), moves from 34th to 32nd-37th: the other appearance metrics already rank it low.
+- **Later epochs are sharper:** Fixed mask #1's EMA epochs 34, 39 and 44 read 0.968, 0.948 and 0.939. Memorising
+  the training frames sharpens the mouth; the rule's other families hold those epochs back.
+
+**What is left before it counts.** A floor, from EX-23's matrix with blur σ added to what `validity` reads, run
+again on the selection clip (about 7 GPU-hours if nothing is cached). Until then, the rule stays as set.
+
 ## Out of scope
 
 - Another speaker or another setting. The editor is trained on one character, and the selection clip matches the reported one.
