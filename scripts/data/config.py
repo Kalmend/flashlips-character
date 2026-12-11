@@ -27,6 +27,14 @@ class PipelineConfig:
     # and checked by eye (scripts/tests/data/insightface_106_landmarks.json)
     LEFT_EYE_OUTER_IDX: int = 35   # outer corner of the eye on the image's left
     RIGHT_EYE_OUTER_IDX: int = 93  # outer corner of the eye on the image's right
+    LEFT_EYE_INNER_IDX: int = 39   # inner corner of the eye on the image's left
+    RIGHT_EYE_INNER_IDX: int = 89  # inner corner of the eye on the image's right
+    # The top of the nose bridge, between the eyes: its centre, then beside it on the
+    # image's left and right
+    NOSE_BRIDGE_TOP_IDX: Tuple[int, ...] = (72, 75, 81)
+    # The points around each eye (corners, lids and centre), on the image's left and right
+    LEFT_EYE_IDX: Tuple[int, ...] = tuple(range(33, 43))
+    RIGHT_EYE_IDX: Tuple[int, ...] = tuple(range(87, 97))
     NOSE_TIP_IDX: int = 86
     UPPER_LIP_CENTER_IDX: int = 62  # centre of the upper lip's inner edge
     LOWER_LIP_CENTER_IDX: int = 60  # centre of the lower lip's inner edge

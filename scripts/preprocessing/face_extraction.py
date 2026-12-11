@@ -31,6 +31,7 @@ class FaceExtractionResult:
     bbox: Optional[np.ndarray]  # Original bounding box [x1, y1, x2, y2]
     confidence: float  # Detection confidence
     success: bool  # Whether extraction succeeded
+    keypoints: Optional[np.ndarray] = None  # The detector's 5 points the transform is fitted on, in frame pixels (5, 2)
 
 
 # Canonical landmark positions for aligned face (normalized 0-1)
@@ -253,7 +254,8 @@ class FaceExtractor:
                 transform=transform,
                 bbox=face.bbox,
                 confidence=face.det_score,
-                success=True
+                success=True,
+                keypoints=np.asarray(landmarks_5, dtype=np.float32),
             )
             
         except Exception as e:

@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | Proposed (2026-12-11) |
+| **Status** | In progress (2026-12-11): Steps 1.1 and 1.2 read (Progress); Step 1.3 and Step 2 are coded and run as one job with EX-25's Step 2 |
 
 ## Motivation
 
@@ -130,3 +130,87 @@ EX-01 on all 698 frames of `obama_bench_test`, cross-driven by the clip 349 fram
 - [ ] Step 2: arms 0 to 4, at a recorded commit, measured as above, with the visual check of arms 0, 1 and 2.
 - [ ] Step 3 run or not, with the reason. If run: the re-prepared clips, the run at a recorded commit, its pick by DA-03's rule, measured against Fixed mask #1 and #2 with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: the alignment adopted (Oliver's decision) or the five-point fit kept.
+
+## Progress
+
+### 2026-12-11: Steps 1.1 and 1.2 read; Step 1.3 and Step 2 ready as one job
+
+**The code.**
+- `scripts/evaluation/alignment.py`: the re-alignment, Step 1.1-1.2 (`coupling`), Step 1.3 (`transforms`) and the edited frames of arms 1-4.
+- `scripts/evaluation/leak_arms.py`: Step 2 here and EX-25's, one run per clip with any of the arms.
+- `step2_job.sh` in this folder: the job.
+- `FaceExtractor.extract` returns its five points (`keypoints`) beside the transform; preprocessing does not save them yet (Step 3).
+- `metrics.seam_band_colours`: the seam ΔE per frame; `seam_colour` is its mean.
+- Tests: `scripts/tests/test_leak_diagnostics.py`.
+
+Each re-alignment is the least-squares similarity that puts a frame's points on their mean over `obama_bench_train`'s training split. The lip gap is the 106-point inner-lip gap over the outer eye corners' distance. Steps 1.1 and 1.2 come from the saved landmarks and blendshapes, on the laptop in 15 s:
+
+`python -m flash_lips.scripts.evaluation.alignment coupling --train data/characters/obama_bench_train --clips data/characters/obama_bench_test data/characters/obama_bench_select`
+
+**Step 1.1, the points.** The inner eye corners are 39 and 89: on the landmark chart (`scripts/tests/data/insightface_106_landmarks.json`) they are the innermost of each eye's ten points. They and the top of the bridge (72, 75, 81) are in `data/config.py` beside the outer corners (35, 93). All seven are kept (`LEAK_CONFIG.STABLE_POINTS`).
+- After the fit, no point's row or column moves more than 0.34 px between the 5th and 95th percentile of `jawOpen` on the training split, and 0.31 px on the selection clip. On the test clip the largest is 0.75 px (75's column, r −0.34).
+- So the correlations are not all about 0: on the test clip the inner corners' rows read −0.37 and −0.36 with `jawOpen`. But they are of moves under a pixel (0.19 and 0.26 px).
+- Smaller sets, read the same way:
+
+| Points | Largest move, `jawOpen` p5→p95: training split / selection / test | Scale: sd; r with `jawOpen`, test |
+|---|---|---|
+| all seven | 0.34 / 0.31 / 0.75 px | 1.8%; +0.51 |
+| the four eye corners | 0.42 / 0.37 / 1.09 px | 1.9%; +0.52 |
+| the eye corners and 72 | 0.36 / 0.36 / 0.92 px | 1.9%; +0.52 |
+| the outer corners and the bridge | 0.42 / 0.32 / 0.66 px | 1.8%; +0.51 |
+| the inner corners and the bridge | 0.75 / 0.53 / 1.06 px | 2.0%; +0.36 |
+
+- All seven move least on the training split and the selection clip. The test clip is the reported one and is not used to choose.
+- Whatever the set, the scale follows the opening about as much. The inner corners and the bridge alone span too little of the face to fix the scale: its sd rises to 2.5% on the training split and the selection clip, and its r falls (+0.20 and +0.29).
+
+**Step 1.2, the coupling.** The first reading holds with the stable points:
+
+| Reading | `obama_bench_test` (706) | `obama_bench_select` (1,488) | `obama_bench_train`, training split (5,688) |
+|---|---|---|---|
+| Distance between the eye centres: sd; r with `jawOpen` | 1.7 px (1.9%); −0.51 | 1.7 px (1.9%); −0.49 | 1.8 px (2.1%); −0.40 |
+| Re-alignment scale: sd; r with `jawOpen`; r with the lip gap | 1.8%; **+0.51**; +0.52 | 1.8%; **+0.49**; +0.32 | 2.0%; **+0.41**; +0.34 |
+| Its change from `jawOpen`'s 5th percentile to its 95th (fitted line) | +3.1% | +2.8% | +2.6% |
+| Vertical shift of the crop centre: sd; r | 1.5 px; +0.21 | 1.6 px; +0.29 | 1.8 px; +0.16 |
+| Horizontal shift: sd; r | 1.0 px; +0.07 | 1.2 px; +0.17 | 1.2 px; +0.11 |
+| Angle: sd; r | 0.7°; −0.06 | 0.8°; −0.15 | 0.7°; −0.04 |
+| `jawOpen` from the four parameters, fitted on the training split: R² (scale alone) | 0.24 (0.24) | 0.21 (0.21) | |
+
+- The re-alignment on the eye contours gives the ticket's first reading again (test: scale sd 1.9%, r +0.52; held-out R² 0.25 from the four parameters, 0.25 from the scale). On the test clip the stable points move the scale's r by 0.005.
+- Arm 1 warps each crop by exactly this re-alignment, so in its crops the scale no longer follows the opening: on the test clip its warp's scale has sd 1.8% (0.92-1.07) and r +0.52 with `jawOpen`. Arm 2's warp has sd 2.6% (0.91-1.09), r +0.36.
+- Under both, no lip landmark leaves the hole on the test clip. The lowest lip row is 239.4 as stored, 239.7 under arm 1 and 242.7 under arm 2.
+
+**How Step 1.3 and Step 2 run, where it differs from the plan above.**
+- **One job for both tickets.** `step2_job.sh` runs `leak_arms` once per group of arms, one group per GPU. EX-24's arms run on all 698 frames of `obama_bench_test` and on all 1,485 of `obama_bench_select` (driven by the clip 742 frames later, as DA-03 scores it), so a reading that only the reported clip shows is not taken. The settings are DA-03's and EX-22's (`--face-landmarker`, `--amp --batch-size 4`). EX-25's swaps run on the test clip.
+- **Step 1.3 runs inside arm 4,** on every stored frame of each clip. It needs InsightFace twice over the source video's kept frames: once to fit, once to cut the smoothed crops. `alignment.py transforms` runs it alone. Its report, `source_alignment.json`, holds:
+  - `landmarks_check`: the 106-point landmarks against the stored ones (largest error, mean, frames over 0.5 px); `crop_check`: the crops' mean pixel difference;
+  - `five_points`: each point's residual after the fit (mean, sd, r with `jawOpen`) and how often the fit rests on it, overall and by quartile of `jawOpen`. LMEDS scores a candidate by the median of the five residuals, the third smallest, so the fit rests on the three smallest;
+  - `fit_scale_r_jaw_open`: the five-point fit's own scale against `jawOpen`, raw and smoothed; `realignment_scale`: the stable-point re-alignment's scale against `jawOpen` in the stored, the re-cut and the smoothed crops;
+  - `jitter`: the sd of the frame-to-frame change of the fit's scale, angle and crop centre over consecutive source frames, raw and smoothed (for [EX-16](../EX-16-smoothed-face-alignment/README.md)).
+
+  The transforms, five points and landmarks are saved beside it (`source_alignment.npz`). A stored frame in which InsightFace finds no face stops the arm; the other arms still run.
+- **Arm 4 is one filter:** an exponential moving average, weight 0.3 on the new frame, of the transform's log scale, angle and the crop centre's position in the source frame. 0.3 lags about 2.3 frames, passes 82% of a 1 Hz head motion and 29% of a 5 Hz one. No One Euro filter. The average runs over the stored frames in order and carries on across a gap in the source frames.
+- **The third moment** is ceil(0.5 × the driver's shift): 175 frames on the test clip (driver 349 later), 371 on the selection clip (742).
+- **Arm 3** keeps the stored landmarks: its warp and the inverse cancel.
+- **Every arm is scored twice:** against the driver, as EX-22's Step 3 did, and against the third moment's frames (`other_moment`). So arm 0's reading against the third moment is the floor that arm 2's is read against.
+- **The leak block** (`leak`, FAN and MediaPipe) reads the output's opening against the stored crops' openings: at the edited frame, at the driver and at the third moment, with the standardised least-squares fits on driver and edited frame (and the third moment). Arms 1-4 change the edited frames, so this reads every arm against the same edited frame. `cross.mouth.opening_corr_edited` reads the arm's own frames, as DA-03's scoring does.
+- **The seam split** (`seam_by_disagreement`): the seam ΔE per frame, inside and outside the hole's edge, averaged by quartile of the difference between the driver's FAN opening and the edited frame's (stored crops).
+- **The geometry** (`geometry`): frames with a lip landmark outside the hole, the lowest lip row, and each warp's parameters against `jawOpen`.
+- **For the visual check** the job saves each arm's output with the driver's audio (`<arm>/output.mkv`) and its edited frames (`edited.mkv`). The side-by-side comparison is not part of the job.
+
+**The job.** Fixed mask #1, EMA epoch 29, read from `checkpoints/ex22-stage1-fixed/` under the trainer's data directory; one GPU per group, about 40 min on Trainer-3's four GPUs (the selection clip's groups are the longest, about 10 min per arm by DA-03's scoring time):
+
+```
+python -m scripts.deployment.ec2 job trainer-3 --name ex24-ex25-step2 --gpu 0,1,2,3 -- \
+  bash '{code}/docs/tickets/experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/step2_job.sh' \
+  '{out}' '{python}' '{data}' test-alignment test-swaps select-a select-b
+```
+
+It writes `<out>/test/<arm>.json` and `<out>/select/<arm>.json`, Step 1.3's `source_alignment.json` beside them, and a log per group.
+
+**Reading the job.** Seed noise: r with the edited frame differs by 0.005-0.007 between Fixed mask #1 and #2.
+- Arm 0 (`as_is`) should give r 0.189 (FAN) and 0.222 (MediaPipe) with the edited frame on the test clip (`cross.mouth.opening_corr_edited`, `cross.mouth_mediapipe.opening_corr_edited`). If not, the setting differs from DA-03's scoring.
+- Arm 3 (`resampled`) first. If its `leak.*.r_edited` or `cross.sync.lse_c` moves from arm 0's beyond the floors, arms 1 and 2 are read against arm 3.
+- Arm 1 (`aligned`): `leak.fan.r_edited`, `leak.mediapipe.r_edited` and `cross.mouth.opening_corr_edited` fall beyond seed noise if the scale carries the leak.
+- Arm 2 (`other_alignment`): `other_moment.mouth.opening_corr` and `leak.fan.r_other_moment` rise above arm 0's if the output follows the geometry.
+- Arm 4 (`smoothed`): the same readings as arm 1, beside `source_alignment.json`'s `jitter` and `fit_scale_r_jaw_open` (does the smoothed fit still follow `jawOpen`?).
+- Step 1.3: `landmarks_check.max_error_px` under 0.5 means the re-cut is the stored one; `five_points.*.rests_on_by_jaw_open_quartile` shows whether the fit changes its points as the mouth opens.

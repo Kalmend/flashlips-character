@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | Proposed (2026-12-11) |
+| **Status** | In progress (2026-12-11): Step 1 read (Progress); Step 2 is coded and runs as one job with EX-24's Step 2 |
 
 ## Motivation
 
@@ -129,8 +129,73 @@ EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 
 
 ## Done when
 
-- [ ] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
+- [x] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
 - [ ] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
 - [ ] The arms for step 3 chosen from steps 1 and 2, or none, with the reason.
 - [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Fixed mask #1 and #2 as above, with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: a larger region adopted (Oliver's decision), or the fixed region kept.
+
+## Progress
+
+### 2026-12-11: Step 1 read; Step 2 ready, in EX-24's job
+
+**The code.**
+- `scripts/evaluation/face_parts.py`: the parts, the larger holes, the swap and the probe.
+- `scripts/evaluation/leak_arms.py`: Step 2 here and EX-24's, one run per clip with any of the arms.
+- [EX-24's `step2_job.sh`](../EX-24-an-alignment-that-ignores-the-mouth/step2_job.sh): the job; EX-24's Progress has its command and how its outputs are laid out.
+- Tests: `scripts/tests/test_leak_diagnostics.py`.
+
+**Step 1, the probe.** On the laptop, CPU, 1 min:
+
+`python -m flash_lips.scripts.evaluation.face_parts probe --train data/characters/obama_bench_train --clip data/characters/obama_bench_test`
+
+- The region (`fixed_region` of the training split), the parts and the holes come out as in the tables above: 28.2%, rows 146-255, columns 28-227; beside 5.36%, above 4.88%, the rest 61.55%, all visible 71.79%.
+- Each crop is read grey at 64×64 (area interpolation). A 64-px pixel belongs to a part if at least half of the 4×4 crop pixels under it do. The pixels are standardised over the training split.
+- The ridge penalty is chosen from 0.1 to 10⁶ on the training character's validation split (750 frames). The probe is fitted on the training split (5,688) and scored on the 706 frames of `obama_bench_test`.
+- The second target is EX-24's lip gap: the 106-point inner-lip gap over the outer eye corners' distance.
+- EX-24's alignment parameters are the stable-point re-alignment's four (EX-24, Step 1.2), read by the same ridge.
+
+| Input | Share of the crop | R², `jawOpen` | R², lip gap |
+|---|---|---|---|
+| beside the hole | 5.4% | 0.42 | 0.40 |
+| above the hole | 4.9% | 0.46 | 0.62 |
+| the rest | 61.5% | 0.48 | 0.58 |
+| all visible | 71.8% | 0.53 | 0.68 |
+| EX-24's alignment, four parameters | | 0.24 | 0.25 |
+| its scale alone | | 0.24 | 0.23 |
+
+What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less what the hole leaves; per point, over the share the hole adds to the region:
+
+| Hole | Adds | R² left, `jawOpen` (lip gap) | Taken | Taken per point of crop |
+|---|---|---|---|---|
+| grown by 4 px | 2.2% | 0.53 (0.67) | 0.00 | 0.000 |
+| **A.** grown by 8 px | 4.4% | 0.50 (0.63) | 0.03 | 0.007 |
+| grown by 16 px | 9.2% | 0.46 (0.57) | 0.08 | 0.008 |
+| raised by 8 px | 2.4% | 0.49 (0.63) | 0.04 | 0.018 |
+| **B.** raised by 16 px | 4.9% | 0.46 (0.58) | 0.07 | 0.015 |
+| raised by 24 px | 7.3% | 0.41 (0.51) | 0.13 | 0.017 |
+| **C.** the rectangle | 5.4% | 0.51 (0.66) | 0.03 | 0.005 |
+| **D.** the rectangle up to row 130 | 10.2% | 0.48 (0.58) | 0.05 | 0.005 |
+
+- **Every part shows the opening, each about as well.** `jawOpen`'s R² is 0.42-0.48 from any one part, 0.53 from all of them. The rest of the face, which holds no cheek beside the mouth, reads almost as much as all of it.
+- **So no hole tried hides it.** The largest leaves R² 0.41 (raised by 24 px). What is left is the rest of the face, and D leaves exactly the rest.
+- **Raising the top edge takes the most per point of crop** (0.015-0.018), growing the region all round half that, the rectangle a third. So, for a linear reader, the band above the hole holds more of the opening per pixel than the cheeks beside it. The lip gap says the same: 0.62 from above the hole, 0.40 from beside it.
+- **The pixels read about twice what the alignment's parameters read** (0.48-0.53 against 0.24). Pixels also show where the face sits in the crop, so a part's R² is not the skin's alone. Step 2 separates the two suspects: EX-24's arm 2 moves the geometry alone, arm 3 here moves the rest of the face with its own geometry.
+- **The limits.** The probe works on a 64-px grid, where 4 px is one probe pixel: growing by 4 px is below its resolution. And a linear reader ranks the parts; it does not bound what the editor reads.
+
+**How Step 2 runs, where it differs from the plan above.**
+- **The region** is the one the checkpoint carries (`editor_mask_of(editor).region`), and the parts are cut from it as in Step 1.
+- **The swap.** The part is blended into the edited frame with a weight that fades over 4 px inside the edge of the part and the hole together, times the part. So the blend runs only where the part meets the visible face; where it meets the hole the cut is sharp, and the hole is zeroed anyway.
+- **What stays the edited frame's:** the hole's own pixels, which `run_editor` zeroes, and the landmarks. So the masks, the seam bands and the scoring's edited-frame readings stay where they were.
+- **The moments.** The third moment is the frame ceil(0.5 × 349) = 175 later. Arm 5 (`swap_edge`) takes beside and above from the frame 1 later.
+- **Every arm is scored twice:** against the driver, and against its moment (`other_moment`; arm 5's is the next frame).
+- **Arm 0 is EX-24's,** run once in the job.
+- **The leak block** (`leak`) reads the output's opening against the stored crops' openings at the edited frame, the driver, the third moment and the next frame, with the standardised least-squares fits. Since the swap never changes the hole, these are the openings the editor's hole hides.
+- **The swaps run on the test clip.** The job's `select-swaps` group runs them on `obama_bench_select` too, on a fifth GPU or as a second job.
+
+**Reading the job** (`<out>/test/<arm>.json`; seed noise: r with the edited frame differs by 0.005-0.007 between Fixed mask #1 and #2):
+- **Arm 4 first** (`swap_visible`, the control). `leak.fan.r_edited` should fall to the driver's own level (`leak.fan.r_driver_edited`), and `leak.fan.r_other_moment` and `other_moment.mouth.opening_corr` should rise to about today's leak (0.19). If they do not, something other than the visible face carries the leak, or the scoring misreads it.
+- **Arm 5** (`swap_edge`): any change from arm 0 is the swap's edge. Arms 1 and 2 are read against it.
+- **Arms 1-3** (`swap_beside`, `swap_above`, `swap_rest`): `leak.*.r_edited` falls and `leak.*.r_other_moment` rises, beyond seed noise and beyond arm 5, for the part that carries the leak.
+- **Beside EX-24's arm 2** (`other_alignment.json`): if it and arm 3 here both pull the output, the alignment carries the leak; if arm 1 or 2 here pulls it and EX-24's arm 2 does not, the face around the hole does.
+- With them, `seam_by_disagreement` and `cross.sync`, as in EX-24.

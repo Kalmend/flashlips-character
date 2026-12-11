@@ -8,6 +8,8 @@ reference implementations, so that the numbers compare with the papers' tables.
 from dataclasses import dataclass
 from typing import Tuple
 
+from ..data.config import CONFIG as PIPELINE_CONFIG
+
 
 @dataclass(frozen=True)
 class SyncConfig:
@@ -303,6 +305,56 @@ class CropMarginConfig:
     PERCENTILES: Tuple[float, ...] = (0.0, 5.0, 50.0, 95.0, 100.0)
 
 
+@dataclass(frozen=True)
+class LeakConfig:
+    """EX-24 and EX-25: what of the edited frame outside a fixed-mask editor's hole carries
+    the edited frame's mouth into the output: where the face sits in the crop
+    (scripts/evaluation/alignment.py) and the face around the hole
+    (scripts/evaluation/face_parts.py); scripts/evaluation/leak_arms.py runs the model on
+    edited frames changed either way. The tickets:
+    docs/tickets/experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth and
+    EX-25-a-larger-hole."""
+
+    # The 106-point landmarks the crop is re-aligned on: the eye corners and the top of the
+    # nose bridge, which do not move with the mouth (EX-24's Step 1 reads each against it).
+    # Not the eyelids, which move with blinks, nor the nose below the bridge's top, which
+    # moves with the opening.
+    STABLE_POINTS: Tuple[int, ...] = (
+        PIPELINE_CONFIG.LEFT_EYE_OUTER_IDX, PIPELINE_CONFIG.LEFT_EYE_INNER_IDX,
+        PIPELINE_CONFIG.RIGHT_EYE_INNER_IDX, PIPELINE_CONFIG.RIGHT_EYE_OUTER_IDX,
+        *PIPELINE_CONFIG.NOSE_BRIDGE_TOP_IDX,
+    )
+    # The edited frame's other moment: the frame this share of the cross-driven driver's
+    # shift later (the "third moment", 175 frames on obama_bench_test, whose driver is 349
+    # frames later), rounded up
+    THIRD_MOMENT_FRACTION: float = 0.5
+    # The swap's edge control (EX-25 arm 5): the frame this many frames later
+    NEXT_MOMENT: int = 1
+    # Arm 4 of EX-24: the five-point transform's parameters smoothed by a causal exponential
+    # moving average, this weight on the new frame. 0.3 lags about 2.3 frames, passes 82%
+    # of a 1 Hz head motion and 29% of a 5 Hz one (syllables) at 25 fps.
+    SMOOTHING_ALPHA: float = 0.3
+
+    # EX-25's parts of the visible face, from the fixed region: the band this many rows
+    # above the region's bounding rectangle, over its columns, is "above the hole"
+    ABOVE_PX: int = 16
+    # Its arms: arm A, the region grown by a disc of radius ARM_GROW_PX; arm B, each
+    # column's top edge raised by ARM_RAISE_PX rows; arm C, the region's bounding rectangle;
+    # arm D, the rectangle raised by ABOVE_PX rows. A and B are also read grown and raised
+    # by the other sizes here, for scale.
+    ARM_GROW_PX: int = 8
+    ARM_RAISE_PX: int = 16
+    GROW_PX: Tuple[int, ...] = (4, 8, 16)
+    RAISE_PX: Tuple[int, ...] = (8, 16, 24)
+    # A swapped part is blended into the frame over this many pixels inside its edge
+    SWAP_FEATHER_PX: int = 4
+    # The linear probe (EX-25 Step 1): the grey crop at this size, ridge regression whose
+    # penalty is the one of these that scores best on the trained character's validation
+    # split (on the features standardised over its training split)
+    PROBE_SIZE: int = 64
+    PROBE_ALPHAS: Tuple[float, ...] = (1e-1, 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6)
+
+
 SYNC_CONFIG = SyncConfig()
 MOUTH_CONFIG = MouthConfig()
 SEAM_CONFIG = SeamConfig()
@@ -337,3 +389,4 @@ MOUTH_DETAIL_CONFIG = MouthDetailConfig()
 VALIDITY_CONFIG = ValidityConfig()
 MOUTH_GAIN_CONFIG = MouthGainConfig()
 CROP_MARGIN_CONFIG = CropMarginConfig()
+LEAK_CONFIG = LeakConfig()

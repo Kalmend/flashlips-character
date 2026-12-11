@@ -18,7 +18,7 @@ Definitions and their sources:
 """
 
 from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -316,10 +316,11 @@ def band_colour(output_lab: np.ndarray, source_lab: np.ndarray, band: np.ndarray
     return BandColour(float(np.linalg.norm(shift)), tuple(float(s) for s in shift), n)
 
 
-def seam_colour(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
-                lips_masks: np.ndarray, landmarks_106: np.ndarray) -> Dict[str, object]:
-    """Seam ΔE of every frame, averaged: inside the mask edge (the generated skin next to
-    the seam) and outside it (the context around the seam).
+def seam_band_colours(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
+                      lips_masks: np.ndarray, landmarks_106: np.ndarray) -> Dict[str, List[BandColour]]:
+    """Each frame's seam colour: {"inside": [BandColour per frame], "outside": [...]},
+    inside the mask edge (the generated skin next to the seam) and outside it (the context
+    around the seam).
 
     Args:
         output, source: (T, H, W, 3) RGB uint8.
@@ -327,12 +328,20 @@ def seam_colour(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
         landmarks_106: (T, 106, 2) InsightFace landmarks of the source frames.
     """
     shape = output.shape[1:3]
-    per_side = {"inside": [], "outside": []}
+    per_side: Dict[str, List[BandColour]] = {"inside": [], "outside": []}
     for o, s, m, lm, lips in zip(output, source, mouth_masks, landmarks_106, lips_masks):
         inside, outside = seam_bands(m, lips, face_region(lm, shape))
         o_lab, s_lab = rgb_to_lab(o), rgb_to_lab(s)
         per_side["inside"].append(band_colour(o_lab, s_lab, inside))
         per_side["outside"].append(band_colour(o_lab, s_lab, outside))
+    return per_side
+
+
+def seam_colour(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
+                lips_masks: np.ndarray, landmarks_106: np.ndarray) -> Dict[str, object]:
+    """seam_band_colours averaged over the frames: the ΔE, the L*a*b* shift and the band's
+    skin pixels on each side."""
+    per_side = seam_band_colours(output, source, mouth_masks, lips_masks, landmarks_106)
     out: Dict[str, object] = {}
     for side, colours in per_side.items():
         out[f"de_{side}"] = float(np.mean([c.delta_e for c in colours]))
