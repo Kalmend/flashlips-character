@@ -7,7 +7,7 @@
 | **Source** | Oliver (2026-12-11): he compares Stage 1 models by watching their cross-driven renders side by side over the whole test clip (28 s). When two models are close, he cannot tell them apart |
 | **Related** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), whose renders it reads; the pick ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), whose candidates it compares |
 | **Estimate** | Half a day |
-| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, and three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s). Oliver has not watched them yet |
+| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s), and a row of each model against the driver (Oliver's request). The defaults of `--measure` and `--seconds` wait for Oliver's choice |
 
 ## Motivation
 
@@ -165,3 +165,80 @@ The lips region is 5064 px a frame on average, 27% of the hole.
 - `_lips-1.5s`: on the lips, with shorter windows. They stand further above the median, and each plays in 1.5 s.
 
 His choice sets the defaults of `--measure` and `--seconds`.
+
+### 2026-12-11: a row against the driver, and three models compared
+
+**Oliver's request** (after watching Fixed mask #1 against Shape-judged 25%): the models are hard to tell apart
+by eye, and the difference seems to be mostly in the teeth, which are blurry anyway. Under the mouths, show each
+model's difference from the driver's mouth beside their difference from each other. And add Cross-share 75%,
+which has the best appearance scores (DA-03, "Every scored run, pooled").
+
+**The change** (`scripts/evaluation/tools/compare_videos/build.py`, guide updated):
+- **A row against the driver,** between the mouths and the differences from A: each model's mean absolute
+  difference from the driving frame, on the frame's lips region alone (the region of `--measure lips`, whatever the
+  measure). Cross-driven, the driver is another moment, whose face around the mouth sits and moves otherwise; only
+  on the lips should the output take the driver's shape.
+- **Its own gain,** `--driver-gain` (default 4, `CompareSettings.DRIVER_GAIN`). A model is about 8 levels from the
+  driver on the lips on average, and 18 at the 90th percentile of the pixels; two close models differ by 2-3.
+- **Numbers:** each model's distance from the driver, in the frame and in the window, under the driver's mouth;
+  in the window and over the clip on the title cards; in the JSON summary (`to_driver`: mean, median, and the
+  share of frames in which each model is the closest).
+- The lips region is computed for every comparison now, not only with `--measure lips`.
+- Tests: the distance, the row's pixels (the heat map inside the region, the background outside, the green
+  outline), and the summary's closest shares (`scripts/tests/test_compare_videos.py`, 55 pass).
+
+**What the distance is and is not.** It mixes shape (where the lips and teeth are) with appearance (their colour
+and sharpness), it reads the driver's pixels at another moment's head position, and it is not validated
+(EX-21's criteria). It compares models on the same edited frames, so its differences between models are fair
+to read; its absolute level is not a metric.
+
+**The renders.** Cross-share 75%, EMA epoch 64 (its best place by DA-03's rule, 105th) had no render of the
+test clip: job `cs75-ema64-test` on Trainer-2, from `4de27a5`, 11:46-11:51 UTC, scored it as DA-03 scored the
+pick there. Before it, Trainer-2's GPU had failed to initialise ("GPU may be in a bad state and may need to be
+reset", after 56 h up and idle); a reboot fixed it.
+
+**The distance on `obama_bench_test`, every cross-driven render on the laptop** (mean over the 698 frames, levels
+of 0-255; lower is closer to the driver):
+
+| Render | Distance from the driver on the lips |
+|---|---|
+| The edited frame, unedited | 14.31 |
+| Landmark mask #1 / #2, `best` | 10.20 / 10.22 |
+| Fixed mask #1, `final` (epoch 99) / Fixed mask #2, `final` | 8.96 / 8.93 |
+| Fixed mask #2: `best_sync` (epoch 15), `ema_best_sync`, `best` (epoch 33) | 8.72, 8.60, 8.58 |
+| Fixed mask #1: `best` (epoch 33), `best_sync`, EMA epoch 39, EMA epoch 34 | 8.54, 8.54, 8.53, 8.47 |
+| Fixed mask #1: `ema_best_sync`, **EMA epoch 29 (the pick)** | 8.43, **8.43** |
+| Cross-share 75%, EMA epoch 64 | 8.33 |
+| **Shape-judged 25%, EMA epoch 29** | **8.23** |
+
+- **The measure orders what is known.** The leaking landmark-mask models are furthest, the memorised epoch-99
+  models next, and the EMA models of epochs 29-39 nearest among the self-reconstruction runs.
+- **Between the two seeds of self-reconstruction, comparable checkpoints differ by up to about 0.17**
+  (Fixed mask #1, EMA epoch 29, 8.43; Fixed mask #2, `ema_best_sync`, 8.60).
+- **Shape-judged 25% is 0.20 nearer than the pick,** and the nearest in 66% of frames head to head. That is about the
+  spread between seeds, so one seed of it does not separate from the pick, as DA-03's rule found.
+
+**The video:** `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_vs_cs75-ema64_cross_lips-3s.mp4`, with its
+plot, spec and JSON summary beside it (gitignored). A: Fixed mask #1, EMA epoch 29; B: Shape-judged 25%, EMA
+epoch 29; C: Cross-share 75%, EMA epoch 64. Measured on the lips, 5 windows of 3 s; 2610 × 1230 px.
+- **Disagreement on the lips** (largest pair): median 3.17, mean 3.43. The windows reach 1.12-1.24 times the
+  median: 20.28-23.28 s, 11.32-14.32 s, 6.88-9.88 s, 24.44-27.44 s, 14.80-17.80 s.
+- **Against the driver over the clip:** A 8.43, B 8.23, C 8.33 (medians 8.04, 7.95, 7.86). The nearest in a frame:
+  A in 15% of frames, B in 45%, C in 40%. B is nearest in all five windows, by 0.06-0.25 over the next.
+- **By eye** (frame 545, window 1): the driver shows its upper and lower teeth; all three models keep the lips
+  nearly closed, and the brightest band of every panel against the driver is the teeth none of them shows. B and C
+  differ from A mostly in the lip line and the teeth; C also along the cheek's fold on the right, and both at the
+  collar in the hole's bottom corners.
+- **The other readings on this clip** (EX-01's harness, all 698 frames):
+
+| Model | Cross Sync-C / Sync-D | Self Sync-C | Spread ratio | r with driver / edited frame | Blur σ (px) | Lip ΔE | Teeth r | Seam ΔE in / out |
+|---|---|---|---|---|---|---|---|---|
+| A: Fixed mask #1, EMA 29 | 6.59 / 8.48 | 8.09 | 0.830 | 0.886 / 0.189 | 0.746 | 1.56 | 0.741 | 1.24 / 0.85 |
+| B: Shape-judged 25%, EMA 29 | 6.77 / 8.28 | 7.87 | 0.815 | 0.877 / 0.210 | 0.765 | 1.59 | 0.752 | 1.28 / 0.94 |
+| C: Cross-share 75%, EMA 64 | 6.09 / 9.01 | 7.77 | 0.756 | 0.851 / 0.240 | 0.793 | 1.60 | 0.747 | 1.16 / 0.87 |
+
+  Cross-share 75%'s lead in appearance on the selection clip does not show here. On this clip it has the lowest
+  sync, the smallest range and the most leak, and the softest mouth of the three.
+
+The two-model video with the new row, for the comparison Oliver watched:
+`output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_lips-3s_vs-driver.mp4`.

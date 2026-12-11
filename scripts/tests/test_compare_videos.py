@@ -382,6 +382,8 @@ _SMALL = dataclasses.replace(S, FONT_PX=7, TITLE_FONT_PX=8, PAD_PX=2, CARD_MARGI
 
 
 def _material(n=40, burst=range(20, 30), labels=(("Model one",), ("Model two", "second line"))):
+    """B differs from A by 2 everywhere in the hole, by 40 more in the burst's frames; the
+    driver is A, and the lips region rows 40-50, columns 24-39 of every frame."""
     rng = np.random.default_rng(3)
     hole = np.zeros((64, 64), dtype=bool)
     hole[30:, 8:56] = True
@@ -390,9 +392,11 @@ def _material(n=40, burst=range(20, 30), labels=(("Model one",), ("Model two", "
     b[:, hole] += 2
     for t in burst:
         b[t, hole] += 40
+    lips = np.zeros((n, 64, 64), dtype=bool)
+    lips[:, 40:51, 24:40] = True
     audio = (1000 * np.sin(np.arange(n * SPF) / 10)).astype(np.int16)
     return C.Material(title=("A test",), labels=labels, renders=(a, b), driver=a, driver_lines=("Driver",),
-                      audio=audio, hole=hole)
+                      audio=audio, hole=hole, lips=lips, lips_description="a test region")
 
 
 def _decoded(path: Path):
@@ -443,12 +447,10 @@ def _lips_material():
     material = _material(burst=())
     a, b = material.renders
     b = b.copy()
-    lips = np.zeros((len(a), 64, 64), dtype=bool)
-    lips[:, 40:51, 24:40] = True
     b[5:15, 55:, 8:56] += 40
     for t in range(25, 35):
-        b[t, lips[t]] += 30
-    return dataclasses.replace(material, renders=(a, b), lips=lips, lips_description="a test region")
+        b[t, material.lips[t]] += 30
+    return dataclasses.replace(material, renders=(a, b))
 
 
 @pytest.mark.parametrize("measure, frames", [("hole", [5, 14]), ("lips", [25, 34])])
@@ -459,12 +461,16 @@ def test_the_measure_picks_its_own_windows(tmp_path, measure, frames):
     assert report["windows"][0]["frames"] == frames
 
 
-def test_the_lips_measure_needs_the_lips_region(tmp_path):
-    options = C.Options(windows=1, seconds=0.2, zoom=5, threads=1, measure="lips")
+def test_the_lips_region_must_fit_the_frames(tmp_path):
+    material = _material()
+    material = dataclasses.replace(material, lips=material.lips[:-1])
+    options = C.Options(windows=1, seconds=0.2, zoom=5, threads=1)
     with pytest.raises(ValueError, match="lips region"):
-        C.make_comparison(_material(), tmp_path / "x.mp4", options, _SMALL)
+        C.make_comparison(material, tmp_path / "x.mp4", options, _SMALL)
     with pytest.raises(ValueError, match="measure must be one of"):
         C.Options(measure="mouth").check()
+    with pytest.raises(ValueError, match="driver_gain must be positive"):
+        C.Options(driver_gain=0).check()
 
 
 @pytest.mark.parametrize("measure", ["hole", "lips"])
@@ -476,13 +482,74 @@ def test_the_lips_region_is_outlined_only_when_it_is_measured(measure):
     windows = C.pick_windows(d, 10, 1)
     composer = C._Composer(material, d, windows, options, _SMALL)
     frame = composer.frame(composer.window_base(windows[0]), 30, windows[0])
-    difference = frame[composer.row1:composer.row1 + composer.ph, composer._x(2):composer._x(2) + composer.pw]
+    difference = frame[composer.row2:composer.row2 + composer.ph, composer._x(2):composer._x(2) + composer.pw]
     green = (difference == np.array(_SMALL.LIPS_EDGE_RGB, dtype=np.uint8)).all(axis=-1)
     if measure == "lips":
         # A 1-px outline round the 11 x 16 region, enlarged 5 times
         assert green.sum() == 2 * (11 * 5 + 16 * 5) - 4
     else:
         assert not green.any()
+
+
+def test_the_distance_from_the_driver_is_the_mean_absolute_difference_on_the_region():
+    driver = np.full((3, 8, 8, 3), 100, dtype=np.uint8)
+    a, b = driver.copy(), driver.copy()
+    region = np.zeros((3, 8, 8), dtype=bool)
+    region[:, 2:4, 2:6] = True
+    region[2, 6, 6] = True
+    a[:, 2:4, 2:6] += 10          # inside the region
+    b[:, 6:, :] += 50             # outside it, but for frame 2's one pixel
+    b[1, 2, 2] = (130, 100, 100)  # one pixel, one channel: 30 / 3 over 8 pixels
+    d = C.driver_distance((a, b), driver, region)
+    assert d.shape == (2, 3)
+    np.testing.assert_allclose(d[0], [10, 10, 80 / 9])
+    np.testing.assert_allclose(d[1], [0, 10 / 8, 50 / 9])
+    with pytest.raises(ValueError, match="empty in frames"):
+        C.driver_distance((a,), driver, np.zeros((3, 8, 8), dtype=bool))
+    with pytest.raises(ValueError, match="driver's shape"):
+        C.driver_distance((a[:2],), driver, region)
+
+
+def test_the_row_against_the_driver_shows_the_lips_region_alone():
+    material = _lips_material()
+    a, b = material.renders
+    driver = a.copy()
+    driver[:, 40:51, 24:40] += 20  # the driver's lips differ from A's by 20, from B's by 22 elsewhere than 25-34
+    material = dataclasses.replace(material, driver=driver)
+    z = 5
+    options = C.Options(windows=1, seconds=0.4, margin=0, zoom=z, gain=4.0, driver_gain=2.0, threads=1)
+    d = C.frame_disagreement(material.renders, material.hole)
+    windows = C.pick_windows(d, 10, 1)
+    composer = C._Composer(material, d, windows, options, _SMALL)
+    np.testing.assert_allclose(composer.to_driver[0], 20.0)
+    frame = composer.frame(composer.window_base(windows[0]), 3, windows[0])
+    y0, y1, x0, x1 = composer.box
+    lips = material.lips[3, y0:y1, x0:x1]
+    big = C._enlarge(lips, z)
+    inner = big & ~C._edge(lips, z) & ~composer.edge
+    outside = ~big & ~composer.edge
+    for i in range(2):
+        cell = frame[composer.row1:composer.row1 + composer.ph, composer._x(i + 1):composer._x(i + 1) + composer.pw]
+        expected = C._enlarge(C.difference_heat(material.renders[i][3, y0:y1, x0:x1], driver[3, y0:y1, x0:x1], 2.0,
+                                                composer.lut), z)
+        np.testing.assert_array_equal(cell[inner], expected[inner])
+        assert (cell[outside] == np.array(_SMALL.BACKGROUND_RGB, dtype=np.uint8)).all()
+        green = (cell == np.array(_SMALL.LIPS_EDGE_RGB, dtype=np.uint8)).all(axis=-1)
+        assert green.sum() == 2 * (11 * z + 16 * z) - 4
+
+
+def test_the_report_names_the_render_closest_to_the_driver(tmp_path):
+    material = _material(burst=())
+    a, b = material.renders
+    driver = b.copy()
+    driver[:10, 40:51, 24:40] = a[:10, 40:51, 24:40]  # A is the driver's lips in frames 0-9, B in 10-39
+    material = dataclasses.replace(material, driver=driver)
+    report = C.make_comparison(material, tmp_path / "x.mp4", C.Options(windows=1, seconds=0.2, zoom=5, threads=1),
+                               _SMALL)
+    renders = report["to_driver"]["renders"]
+    assert [r["letter"] for r in renders] == ["A", "B"]
+    assert renders[0]["closest_share"] == pytest.approx(0.25) and renders[1]["closest_share"] == pytest.approx(0.75)
+    assert renders[0]["mean"] == pytest.approx(0.75 * 2) and renders[1]["mean"] == pytest.approx(0.25 * 2)
 
 
 def test_identical_renders_are_refused(tmp_path):

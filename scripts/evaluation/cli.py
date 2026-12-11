@@ -377,7 +377,8 @@ def cmd_compare(args) -> Dict[str, object]:
     from .tools.compare_videos import Options, build_comparison
 
     options = Options(windows=args.windows, seconds=args.seconds, margin=args.margin, zoom=args.zoom,
-                      gain=args.gain, slow=args.slow, threads=args.threads, measure=args.measure)
+                      gain=args.gain, driver_gain=args.driver_gain, slow=args.slow, threads=args.threads,
+                      measure=args.measure)
     return build_comparison(args.spec, args.out, options)
 
 
@@ -489,7 +490,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"Pixels of the crop around the hole's bounding box (default: {COMPARE.MARGIN_PX})")
     p.add_argument("--zoom", type=int, default=COMPARE.ZOOM, help=f"Enlargement, a whole factor (default: {COMPARE.ZOOM})")
     p.add_argument("--gain", type=float, default=COMPARE.GAIN,
-                   help=f"The difference panels' gain: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
+                   help=f"The gain of the panels against A: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
+    p.add_argument("--driver-gain", type=float, default=COMPARE.DRIVER_GAIN,
+                   help=f"The gain of the panels against the driver, on the lips (default: {COMPARE.DRIVER_GAIN:g})")
     p.add_argument("--slow", type=int, default=COMPARE.SLOW,
                    help=f"Slow motion: each frame shown this many times, without sound above 1 (default: {COMPARE.SLOW})")
     p.add_argument("--threads", type=int, default=COMPARE.THREADS,
