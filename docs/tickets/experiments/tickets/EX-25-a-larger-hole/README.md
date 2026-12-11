@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-11): Step 1 read (Progress); Step 2 is coded and runs as one job with EX-24's Step 2 |
+| **Status** | In progress (2026-12-11): Steps 1 and 2 read on the test clip (Progress). The band above the hole carries about half the leak, the cheeks beside it none. The swaps on the selection clip are queued; Step 3 (Stage 1 runs) waits for Oliver's decision on more footage (EX-27) |
 
 ## Motivation
 
@@ -199,3 +199,37 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 - **Arms 1-3** (`swap_beside`, `swap_above`, `swap_rest`): `leak.*.r_edited` falls and `leak.*.r_other_moment` rises, beyond seed noise and beyond arm 5, for the part that carries the leak.
 - **Beside EX-24's arm 2** (`other_alignment.json`): if it and arm 3 here both pull the output, the alignment carries the leak; if arm 1 or 2 here pulls it and EX-24's arm 2 does not, the face around the hole does.
 - With them, `seam_by_disagreement` and `cross.sync`, as in EX-24.
+
+### 2026-12-11: Step 2 read, on the test clip
+
+**The job:** EX-24's `ex24-ex25-step2`, from `cfe4c10` (EX-24, Progress, has the check that arm 0 reproduces DA-03's reading). Fixed mask #1, EMA epoch 29, on `obama_bench_test`. "r edited" and "r 3rd" are the output's opening against the edited frame's and against the frame 175 later, FAN / MediaPipe. The driver's own r with the edited frame is 0.006 / 0.058.
+
+| Arm | Part taken from another moment | r edited | r 3rd | Cross Sync-C | Seam ΔE in / out |
+|---|---|---|---|---|---|
+| 0 | none | 0.187 / 0.223 | −0.018 / −0.012 | 6.59 | 1.24 / 0.85 |
+| 5 | beside and above, from the next frame (edge control) | 0.168 / 0.201 | −0.019 / −0.020 | 6.65 | 1.31 / 0.85 |
+| 1 | beside the hole (5.4% of the crop) | 0.187 / 0.207 | −0.026 / 0.005 | 6.76 | 1.58 / 0.85 |
+| 2 | above the hole (4.9%) | **0.068 / 0.114** | **0.095 / 0.092** | 6.71 | 1.50 / 0.90 |
+| 3 | the rest (61.5%) | 0.110 / 0.164 | 0.011 / 0.038 | 6.79 | 1.53 / 0.97 |
+| 4 | all visible (control) | −0.004 / 0.047 | 0.191 / 0.203 | 6.41 | 2.17 / 0.84 |
+
+- **The control passes (arm 4).**
+  - With nothing of the edited frame visible, the output's r with it falls to the driver's own level: −0.004 against 0.006 (MediaPipe 0.047 against 0.058).
+  - The whole leak moves to the third moment: r 0.191 and 0.203.
+  - So the visible face carries all of the leak, and the scoring reads it.
+- **The swap's edge alone lowers r by about 0.02** (arm 5: 0.019 FAN, 0.022 MediaPipe). Arms 1-3 are read against it.
+- **The band above the hole carries the most (arm 2).** It is rows 130-145: the nose's base and tip and the cheeks beside them.
+  - r with the edited frame falls from 0.168 to 0.068, and r with the third moment rises from −0.019 to 0.095.
+  - That is half the leak, from 4.9% of the crop. MediaPipe agrees: 0.201 → 0.114, and 0.092.
+- **The rest of the face carries some (arm 3).** r falls from 0.168 to 0.110, but the output barely follows the third moment (0.011; MediaPipe 0.038).
+- **Beside the hole carries nothing (arm 1).** r stays at 0.187, above arm 5's, and its r with the third moment is −0.026. Step 1's linear probe read R² 0.42 from this part, so the cheeks and folds show the opening, but this editor does not read it from them.
+- **The parts about add up.** Above (0.10), the rest (0.06) and beside (0) together lower r about as much as all visible does (0.17).
+- **Sync:** arms 1, 2, 3 and 5 have cross Sync-C 6.65-6.79, at or above arm 0's 6.59.
+- **The swap's edge shows in the seam ΔE inside** (1.50-1.58; 2.17 for arm 4). That is the swap's seam, not a trained hole's.
+
+**Beside EX-24's Step 2.**
+- **The alignment carries part of the leak.** EX-24's arm 2 pulls the output toward the third moment (FAN +0.08 on this clip), and arm 3 here pulls it a little (+0.03; MediaPipe +0.05).
+- **Arm 2 here pulls the most, and it mixes the two causes.** Its band comes in the third moment's alignment, so it shows where the nose and upper lip sit, which the alignment moves with the opening, as well as how the skin stretches. This step cannot separate the two in that band.
+- **For Step 3, this points to the arms that cover rows 130-145:** D, or B, which raises the whole upper edge. It does not point to C, the rectangle beside the hole.
+- **An alignment without the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md), Step 3) acts on the same band.** Both are Stage 1 runs, and they wait for Oliver's decision on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)).
+- **The swaps on the selection clip** (the job's `select-swaps` group) run when a GPU on Trainer-3 is free. EX-24's arm 2 followed the third moment less there, so the second clip is worth reading before an arm is chosen.

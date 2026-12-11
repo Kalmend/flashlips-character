@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-11): Steps 1.1 and 1.2 read (Progress); Step 1.3 and Step 2 are coded and run as one job with EX-25's Step 2 |
+| **Status** | In progress (2026-12-11): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (a Stage 1 run) waits for Oliver's decision on more footage (EX-27); the visual check of Step 2 is open |
 
 ## Motivation
 
@@ -126,7 +126,7 @@ EX-01 on all 698 frames of `obama_bench_test`, cross-driven by the clip 349 fram
 
 ## Done when
 
-- [ ] Step 1: the alignment's parameters and the five points' residuals against the opening on `obama_bench_test`, the held-out R², and the stable points chosen, recorded here.
+- [x] Step 1: the alignment's parameters and the five points' residuals against the opening on `obama_bench_test`, the held-out R², and the stable points chosen, recorded here.
 - [ ] Step 2: arms 0 to 4, at a recorded commit, measured as above, with the visual check of arms 0, 1 and 2.
 - [ ] Step 3 run or not, with the reason. If run: the re-prepared clips, the run at a recorded commit, its pick by DA-03's rule, measured against Fixed mask #1 and #2 with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: the alignment adopted (Oliver's decision) or the five-point fit kept.
@@ -214,3 +214,78 @@ It writes `<out>/test/<arm>.json` and `<out>/select/<arm>.json`, Step 1.3's `sou
 - Arm 2 (`other_alignment`): `other_moment.mouth.opening_corr` and `leak.fan.r_other_moment` rise above arm 0's if the output follows the geometry.
 - Arm 4 (`smoothed`): the same readings as arm 1, beside `source_alignment.json`'s `jitter` and `fit_scale_r_jaw_open` (does the smoothed fit still follow `jawOpen`?).
 - Step 1.3: `landmarks_check.max_error_px` under 0.5 means the re-cut is the stored one; `five_points.*.rests_on_by_jaw_open_quartile` shows whether the fit changes its points as the mouth opens.
+
+### 2026-12-11: Step 1.3 and Step 2 read
+
+**The job.** `ex24-ex25-step2` on Trainer-3's four GPUs, from `cfe4c10`, 02:44-03:06 UTC (22 min). The reports are in `output/ec2/trainer-3/ex24-ex25-step2/output/` (gitignored). The arms' videos stay on Trainer-3, in the job's `output/<clip>/<arm>/`.
+
+**The check.** Arm 0 gives r 0.187 (FAN) and 0.223 (MediaPipe) with the edited frame on the test clip, against DA-03's 0.189 and 0.222. So the setting is DA-03's.
+
+**Step 1.3.**
+- **The re-cut is the stored crop.** Its landmarks are within 0.075 px of the stored ones on the test clip and 0.046 px on the selection clip; no frame is over 0.5 px.
+- **The five-point fit rests on the mouth corners.** LMEDS rests on the three points with the smallest residuals:
+
+| Point | Frames the fit rests on it: test (selection) | Its residual's r with `jawOpen`: test (selection) |
+|---|---|---|
+| left eye | 87% (87%) | +0.37 (+0.20) |
+| right eye | 19% (30%) | +0.27 (+0.20) |
+| nose tip | 23% (23%) | −0.09 (−0.02) |
+| left mouth corner | 86% (89%) | +0.23 (+0.33) |
+| right mouth corner | 85% (71%) | +0.23 (+0.35) |
+
+  - In most frames, two of the three points the fit rests on are the mouth corners.
+  - The fit's own scale reads r −0.44 with `jawOpen` on the test clip (selection −0.30).
+- **Smoothing cuts the jitter but not the coupling** (for [EX-16](../EX-16-smoothed-face-alignment/README.md)). Arm 4's filter, on the test clip:
+  - the frame-to-frame sd of the fit's scale falls from 1.21% to 0.42%, of its angle from 0.59° to 0.20°, and of the crop centre from 1.8-2.1 px to 1.0-1.3 px; the selection clip reads the same;
+  - the stable-point re-alignment's scale still follows the opening: r +0.42 with `jawOpen` (stored crops +0.51); on the selection clip +0.47 (+0.49).
+
+**Step 2.** Fixed mask #1, EMA epoch 29, cross-driven:
+- "r edited" is the output's opening against the stored edited frame's (`leak.*.r_edited`), FAN / MediaPipe.
+- "r 3rd" is the same against the frame 175 later (371 on the selection clip).
+- Seed noise: 0.005-0.007 for r with the edited frame, 0.27 for cross Sync-C and 0.031 for the spread ratio.
+
+`obama_bench_test` (698 frames, driver 349 later):
+
+| Arm | r edited | r 3rd | r driver (FAN) | Cross Sync-C / Sync-D | Spread, FAN / MediaPipe | Seam ΔE in / out |
+|---|---|---|---|---|---|---|
+| 0. As is | 0.187 / 0.223 | −0.018 / −0.012 | 0.886 | 6.59 / 8.43 | 0.831 / 0.874 | 1.24 / 0.85 |
+| 3. Resampled | 0.198 / 0.227 | −0.020 / −0.010 | 0.883 | 6.53 / 8.54 | 0.843 / 0.873 | 1.37 / 0.92 |
+| 1. Aligned without the mouth | **0.109** / 0.198 | −0.005 / −0.004 | 0.881 | **6.85** / 8.19 | 0.841 / 0.885 | 1.25 / 0.87 |
+| 2. Another moment's alignment | 0.090 / 0.192 | **0.062 / 0.037** | 0.865 | 6.38 / 8.69 | 0.850 / 0.881 | 1.26 / 0.90 |
+| 4. Smoothed | 0.141 / 0.203 | 0.022 / 0.027 | 0.858 | 6.67 / 8.50 | 0.859 / 0.916 | 1.29 / 0.89 |
+
+`obama_bench_select` (1,485 frames, driver 742 later):
+
+| Arm | r edited | r 3rd | r driver (FAN) | Cross Sync-C / Sync-D | Spread, FAN / MediaPipe | Seam ΔE in / out |
+|---|---|---|---|---|---|---|
+| 0. As is | 0.147 / 0.125 | −0.061 / −0.044 | 0.857 | 6.33 / 8.80 | 0.825 / 0.878 | 2.95 / 1.58 |
+| 3. Resampled | 0.142 / 0.133 | −0.063 / −0.044 | 0.864 | 6.29 / 8.84 | 0.826 / 0.872 | 3.19 / 1.66 |
+| 1. Aligned without the mouth | **0.068** / 0.098 | −0.090 / −0.054 | 0.847 | **6.54** / 8.60 | 0.834 / 0.885 | 3.15 / 1.63 |
+| 2. Another moment's alignment | 0.051 / 0.085 | −0.039 / −0.041 | 0.850 | 6.18 / 9.06 | 0.890 / 0.916 | 3.20 / 1.64 |
+| 4. Smoothed | 0.092 / 0.095 | −0.065 / −0.033 | 0.820 | 6.41 / 8.70 | 0.882 / 0.903 | 3.27 / 1.63 |
+
+- **Resampling alone (arm 3) moves little.**
+  - FAN r with the edited frame: +0.011 on the test clip, −0.005 on the selection clip.
+  - Cross Sync-C: −0.06 and −0.04.
+  - Seam ΔE inside: +0.12 and +0.24 (the frames are resampled twice).
+  - Arms 1 and 2 are read against it.
+- **Aligned without the mouth (arm 1), the leak about halves and sync rises, on both clips.**
+  - FAN r with the edited frame falls from 0.198 to 0.109 (test) and from 0.142 to 0.068 (selection). MediaPipe falls less: 0.227 → 0.198 and 0.133 → 0.098.
+  - The other readings against the edited frame fall with it. On the test clip, blendshape r goes from 0.197 to 0.156, and width r from 0.317 to 0.228.
+  - Cross Sync-C rises by 0.32 (test) and 0.25 (selection), and Sync-D falls. These are one model's outputs on two inputs, so the noise to read them against is the scoring's (0.02 for Sync-C), not the seeds'.
+  - The spread and the seam do not change. The r with the driver falls by 0.017 on the selection clip.
+- **With another moment's alignment (arm 2), the output follows that moment on the test clip.**
+  - FAN r with the third moment goes from −0.020 to +0.062, MediaPipe from −0.010 to +0.037.
+  - On the selection clip it rises only by 0.024 (FAN) and 0.003 (MediaPipe).
+  - Its r with the edited frame falls as far as arm 1's, or further, and its Sync-C falls by 0.15 and 0.11.
+- **Smoothing (arm 4) removes part of the leak and some of the sync.**
+  - FAN r with the edited frame: 0.141 and 0.092.
+  - r with the driver: 0.858 and 0.820, against 0.883 and 0.864 for arm 3.
+- **The seam is flat against the disagreement.** By quartile of the difference between the driver's opening and the edited frame's, each arm's seam ΔE varies by under 0.1 (test) and 0.2 (selection). No arm's seam is worse where the two disagree most.
+
+**What it means.**
+- **By the reading rule above, Step 2 points to Step 3.** Arm 1 lowers the following of the edited frame far beyond the floors on both clips. Arm 2 makes the output follow the third moment on the test clip, though weakly on the selection clip.
+- **The geometry is not the whole leak.** Arm 1 leaves FAN r 0.109 and 0.068. [EX-25](../EX-25-a-larger-hole/README.md)'s swaps, in the same job, place most of the rest in the band above the hole.
+- **The limit stated under Step 2 holds.** This model never saw re-aligned crops, so a model trained on them (Step 3) may read the band above the hole more, or less.
+- **Step 3 waits.** It is a Stage 1 run, and Oliver decides on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)) before the next training batch.
+- **Still open: the visual check** of arms 0, 1 and 2, from the videos on Trainer-3.
