@@ -33,28 +33,46 @@ Usage:
     # Stage 1 splits, references and latents stay as they are
     python -m flash_lips.scripts.preprocessing.prepare_character --name c --audio-only
 
+    # Cut the crops on the points that do not move with the mouth (default: five_points,
+    # InsightFace's detector points, mouth corners included)
+    python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c_stable --alignment stable_points
+
+    # Prepare the frames of a prepared character again, cut another way: the frames it
+    # kept, its recorded offsets and its reference pool; the Stage 1 splits follow from the
+    # frames. Ends with an error if the frames, splits or reference pool differ from its
+    python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c_stable \\
+        --alignment stable_points --same-frames-as data/characters/c
+
 Every video's audio-video offset is measured with SyncNet before any face is extracted
-(preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it or
---av-offsets-dir holds its measurement; a measurement that cannot be trusted stops the
-run and says how to state the offset.
+(preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it,
+--av-offsets-dir holds its measurement or --same-frames-as records it; a measurement that
+cannot be trusted stops the run and says how to state the offset.
 """
 
 import argparse
+import json
 import logging
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
+import numpy as np
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
 from ..data.character_metadata import source_videos
-from ..data.config import CONFIG, VIDEO_EXTENSIONS
+from ..data.config import CONFIG, FACE_ALIGNMENTS, FILES, VIDEO_EXTENSIONS
 from .av_offset import AvOffset, read_measured_offsets
-from .character_data_pipeline import CharacterDataPipeline, ProcessingStats
+from .character_data_pipeline import (
+    CharacterDataPipeline,
+    ProcessingStats,
+    preparation_differences,
+    recorded_videos,
+    reference_pool_indices,
+)
 
 # Set up rich console
 console = Console()
@@ -166,6 +184,39 @@ def known_offsets(
             f"{measured_dir}; state it or measure it, not both"
         )
     return {**measured, **stated}
+
+
+def same_frames_plan(
+    videos: List[Path], reference: Path, face_size: int, target_fps: float, with_audio: bool,
+) -> Dict[str, Tuple[np.ndarray, Optional[AvOffset]]]:
+    """For --same-frames-as: each video's (kept frames, recorded offset), by video path, from
+    the prepared character `reference`, whose videos they must be, by file name and in the
+    same order (the frame numbers follow the videos' order).
+
+    Raises:
+        SystemExit: the videos, the crop size or the frame rate are not the reference's, or
+            (with audio) the reference records no offset for a video.
+    """
+    recorded = recorded_videos(reference)
+    given_names = [v.name for v in videos]
+    recorded_names = [r.video.name for r in recorded]
+    if given_names != recorded_names:
+        raise SystemExit(
+            f"--same-frames-as {reference} was prepared from {', '.join(recorded_names)}, in this order; "
+            f"the videos given are {', '.join(given_names)}"
+        )
+    metadata = json.loads((Path(reference) / FILES.METADATA_FILE).read_text(encoding="utf-8"))
+    if metadata.get("face_size") != face_size:
+        raise SystemExit(f"--same-frames-as {reference} has {metadata.get('face_size')} px crops: give --face-size "
+                         f"{metadata.get('face_size')}")
+    if abs(float(metadata.get("target_fps", 0.0)) - target_fps) > CONFIG.FPS_TOLERANCE * target_fps:
+        raise SystemExit(f"--same-frames-as {reference} was prepared at {metadata.get('target_fps')} fps: give "
+                         f"--target-fps {metadata.get('target_fps')}")
+    without_offset = [r.video.name for r in recorded if r.av_offset is None]
+    if with_audio and without_offset:
+        raise SystemExit(f"--same-frames-as {reference} records no audio-video offset for "
+                         f"{', '.join(without_offset)}: redo its audio first (--audio-only)")
+    return {str(v): (r.kept_frames, r.av_offset) for v, r in zip(videos, recorded)}
 
 
 def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Path]) -> None:
@@ -349,6 +400,23 @@ Examples:
         default=None,
         help="Maximum frames to process per video (default: all)"
     )
+    proc_group.add_argument(
+        "--alignment",
+        choices=FACE_ALIGNMENTS,
+        default=CONFIG.DEFAULT_FACE_ALIGNMENT,
+        help="What each crop is fitted on: InsightFace's five detector points, mouth corners "
+             "included (five_points), or the 106-point landmarks that do not move with the mouth, "
+             f"the eye corners and the top of the nose bridge (stable_points). Default: {CONFIG.DEFAULT_FACE_ALIGNMENT}"
+    )
+    proc_group.add_argument(
+        "--same-frames-as",
+        type=Path,
+        metavar="DIR",
+        help="A prepared character of the same videos (matched by file name, in its order) to "
+             "prepare again, cut another way: only the frames it kept are cut, each video takes "
+             "its recorded audio-video offset, and its reference pool is used instead of selecting "
+             "one. Ends with an error if the frames, Stage 1 splits or reference pool differ from its"
+    )
     
     # Flags
     flags_group = parser.add_argument_group("Flags")
@@ -442,7 +510,20 @@ Examples:
         sys.exit(1)
     if args.audio_only and (args.clean or args.validate_only or args.skip_audio):
         raise SystemExit("--audio-only re-does the audio of a prepared character: not with --clean, --validate-only or --skip-audio")
-    
+    same_frames = args.same_frames_as
+    if same_frames is not None:
+        clashes = [flag for flag, given in (
+            ("--validate-only", args.validate_only), ("--audio-only", args.audio_only),
+            ("--max-frames", args.max_frames is not None), ("--skip-splits", args.skip_splits),
+            ("--skip-references", args.skip_references), ("--av-offset", args.av_offset is not None),
+            ("--av-offset-video", bool(args.av_offset_video)), ("--av-offsets-dir", args.av_offsets_dir is not None),
+        ) if given]
+        if clashes:
+            raise SystemExit(f"--same-frames-as takes the frames, offsets and reference pool of {same_frames}: "
+                             f"not with {', '.join(clashes)}")
+        if Path(args.output_dir).resolve() / args.name == Path(same_frames).resolve():
+            raise SystemExit(f"--same-frames-as {same_frames} is the character being prepared: give another --name")
+
     # Create pipeline
     pipeline = CharacterDataPipeline(
         character_name=args.name,
@@ -450,6 +531,7 @@ Examples:
         face_size=args.face_size,
         mel_n_mels=args.mel_n_mels,
         target_fps=args.target_fps,
+        face_alignment=args.alignment,
     )
     
     # Validate only mode
@@ -468,10 +550,18 @@ Examples:
     # Every video's audio-video offset before anything is cleared or extracted: a
     # measurement that cannot be trusted stops the run here
     offsets: Dict[str, AvOffset] = {}
+    kept_frames: Dict[str, np.ndarray] = {}
+    if same_frames is not None:
+        plan = same_frames_plan(videos, same_frames, args.face_size, args.target_fps, not args.skip_audio)
+        kept_frames = {video: kept for video, (kept, _) in plan.items()}
+        if not args.skip_audio:
+            offsets = {video: offset for video, (_, offset) in plan.items()}
+        console.print(f"  The frames of {same_frames}: {sum(len(k) for k in kept_frames.values())} frames")
     if not args.skip_audio:
-        offsets = known_offsets(
-            [str(v) for v in videos], args.av_offset, _parse_video_offsets(args.av_offset_video), args.av_offsets_dir,
-        )
+        if same_frames is None:
+            offsets = known_offsets(
+                [str(v) for v in videos], args.av_offset, _parse_video_offsets(args.av_offset_video), args.av_offsets_dir,
+            )
         for video in videos:
             if str(video) not in offsets:
                 offsets[str(video)] = pipeline.measure_av_offset(str(video))
@@ -489,6 +579,7 @@ Examples:
     console.print(f"  Videos: [cyan]{len(videos)}[/cyan]")
     console.print(f"  Face size: [cyan]{args.face_size}x{args.face_size}[/cyan]")
     console.print(f"  Target FPS: [cyan]{args.target_fps}[/cyan]")
+    console.print(f"  Face alignment: [cyan]{args.alignment}[/cyan]")
     console.print()
     
     # Process videos
@@ -504,6 +595,7 @@ Examples:
             max_frames=args.max_frames,
             skip_audio=args.skip_audio,
             av_offset=offsets.get(str(video)),
+            kept_frames=kept_frames.get(str(video)),
         )
         stats_dict[str(video)] = stats
     
@@ -534,7 +626,10 @@ Examples:
                 console.print_exception()
     
     # Select reference pool (from the Stage 1 training split)
-    if not args.skip_references:
+    if same_frames is not None:
+        refs = pipeline.use_reference_pool(reference_pool_indices(same_frames))
+        console.print(f"[green]Reference pool of {same_frames}: {len(refs)} frames[/green]")
+    elif not args.skip_references:
         console.print(f"\n[bold]Selecting reference pool ({args.n_references} frames)...[/bold]")
         try:
             refs = pipeline.select_reference_pool(
@@ -557,12 +652,21 @@ Examples:
     console.print(f"\n[bold]Validating output...[/bold]")
     validation = pipeline.validate_output()
     display_validation(validation)
-    
+
+    same = True
+    if same_frames is not None:
+        differences = preparation_differences(pipeline.output_dir, same_frames)
+        same = not differences
+        if same:
+            console.print(f"[green]The frames, Stage 1 splits and reference pool are {same_frames}'s[/green]")
+        for difference in differences:
+            console.print(f"[red]Not as in {same_frames}: {difference}[/red]")
+
     # Summary
     console.print(f"\n[bold green]Done![/bold green]")
     console.print(f"Output directory: [cyan]{pipeline.output_dir}[/cyan]")
-    
-    sys.exit(0 if validation["valid"] else 1)
+
+    sys.exit(0 if validation["valid"] and same else 1)
 
 
 if __name__ == "__main__":

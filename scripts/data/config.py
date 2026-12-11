@@ -7,6 +7,17 @@ Centralizes magic numbers, file paths, and default values.
 from dataclasses import dataclass
 from typing import Tuple
 
+# What FaceExtractor fits each frame's similarity transform on (preprocessing/face_extraction.py):
+# - five_points: InsightFace's five detector points (the eye centres, the nose tip and the
+#   two mouth corners) onto a fixed template, least-median (cv2.LMEDS). The mouth corners
+#   drop as the mouth opens, so the face's scale in the crop follows the opening (EX-24).
+# - stable_points: the 106-point landmarks that do not move with the mouth
+#   (PipelineConfig.STABLE_LANDMARK_IDX) onto fixed positions (STABLE_LANDMARKS_NORMALIZED),
+#   least squares.
+FACE_ALIGNMENT_FIVE_POINTS = "five_points"
+FACE_ALIGNMENT_STABLE_POINTS = "stable_points"
+FACE_ALIGNMENTS = (FACE_ALIGNMENT_FIVE_POINTS, FACE_ALIGNMENT_STABLE_POINTS)
+
 
 @dataclass(frozen=True)
 class PipelineConfig:
@@ -17,6 +28,7 @@ class PipelineConfig:
     DEFAULT_DET_SIZE: Tuple[int, int] = (640, 640)
     DEFAULT_FACE_MODEL: str = "buffalo_l"
     MIN_FACE_CONFIDENCE: float = 0.8  # Reject detections below this threshold
+    DEFAULT_FACE_ALIGNMENT: str = FACE_ALIGNMENT_FIVE_POINTS
     
     # Landmark configuration
     # Using InsightFace native 106-point format (no conversion needed)
@@ -32,6 +44,28 @@ class PipelineConfig:
     # The top of the nose bridge, between the eyes: its centre, then beside it on the
     # image's left and right
     NOSE_BRIDGE_TOP_IDX: Tuple[int, ...] = (72, 75, 81)
+    # The points that do not move with the mouth: the four eye corners and the top of the
+    # nose bridge. Not the eyelids, which move with blinks, nor the nose below the bridge's
+    # top, which moves with the opening (EX-24, Step 1)
+    STABLE_LANDMARK_IDX: Tuple[int, ...] = (
+        LEFT_EYE_OUTER_IDX, LEFT_EYE_INNER_IDX, RIGHT_EYE_INNER_IDX, RIGHT_EYE_OUTER_IDX,
+        *NOSE_BRIDGE_TOP_IDX,
+    )
+    # Where the stable_points alignment puts STABLE_LANDMARK_IDX (in that order), as (x, y)
+    # fractions of the crop's size: their mean position in the five-point crops of
+    # obama_bench_train's training split (5,688 frames, split SHA-256 7d724e5a…), so that the
+    # face sits where the five-point fit puts it on average and the fixed editor region keeps
+    # its place. They are this character's; another face would want its own. Printed by:
+    #   python -m flash_lips.scripts.evaluation.alignment target --train data/characters/obama_bench_train
+    STABLE_LANDMARKS_NORMALIZED: Tuple[Tuple[float, float], ...] = (
+        (0.245327, 0.362742),
+        (0.396271, 0.361065),
+        (0.592875, 0.359886),
+        (0.739290, 0.359912),
+        (0.498500, 0.330914),
+        (0.439005, 0.361283),
+        (0.556236, 0.360479),
+    )
     # The points around each eye (corners, lids and centre), on the image's left and right
     LEFT_EYE_IDX: Tuple[int, ...] = tuple(range(33, 43))
     RIGHT_EYE_IDX: Tuple[int, ...] = tuple(range(87, 97))
@@ -199,6 +233,11 @@ class FileNames:
     BLENDSHAPE_NAMES_FILE: str = "blendshapes_names.json"  # column names of blendshapes.npy
     CONFIDENCES_FILE: str = "confidences.npy"
     SOURCE_INDICES_FILE: str = "source_indices.npy"  # Maps output frame → source video frame
+    # (N_frames, 2, 3) each frame's similarity transform from its source video frame's
+    # pixels to the crop's (the paste-back inverts it), and (N_frames, 5, 2) InsightFace's
+    # five detector points in the source frame's pixels
+    TRANSFORMS_FILE: str = "transforms.npy"
+    KEYPOINTS_FILE: str = "keypoints.npy"
     MEL_SPECTROGRAMS_FILE: str = "mel_spectrograms.npy"
     WAVEFORM_FILE: str = "waveform_16khz.npy"  # (N_frames, samples per frame) Stage 2 audio
     # (N_frames,) bool: the frame's audio window lies wholly inside its video's audio track

@@ -16,7 +16,7 @@ import json
 import logging
 import shutil
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from datetime import datetime
 from pathlib import Path
 
@@ -28,7 +28,7 @@ import numpy as np
 from tqdm import tqdm
 
 from ..data.character_metadata import SourceVideo, character_frame_rate, source_videos
-from ..data.config import CONFIG, FILES
+from ..data.config import CONFIG, FACE_ALIGNMENT_FIVE_POINTS, FILES
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from .av_offset import AvOffset, audio_windows, frames_without_audio_error, measure_av_offset
 from .face_extraction import FaceExtractor
@@ -149,9 +149,132 @@ class CharacterMetadata:
     mel_n_mels: int
     target_fps: float
     processing_stats: Dict
+    face_alignment: str  # what the crops' transforms are fitted on (data/config.py, FACE_ALIGNMENTS)
     train_frames: int = 0
     val_frames: int = 0
     test_frames: int = 0
+
+
+@dataclass
+class _VideoFaces:
+    """The faces found in one video's kept frames (_extract_faces_from_video), one entry per
+    frame written, in frame order; the failed frames by their index in the video."""
+    landmarks: List[np.ndarray] = field(default_factory=list)
+    confidences: List[float] = field(default_factory=list)
+    transforms: List[np.ndarray] = field(default_factory=list)
+    keypoints: List[np.ndarray] = field(default_factory=list)
+    source_indices: List[int] = field(default_factory=list)
+    failed_indices: List[int] = field(default_factory=list)
+
+    @property
+    def processed(self) -> int:
+        return len(self.source_indices)
+
+    @property
+    def failed(self) -> int:
+        return len(self.failed_indices)
+
+
+def recorded_face_alignment(character_dir: Path) -> Optional[str]:
+    """The face alignment a prepared character's crops were cut with, None when it has no
+    metadata.json. A metadata.json without face_alignment was written by a pipeline that
+    knew only the five-point fit."""
+    metadata_path = Path(character_dir) / FILES.METADATA_FILE
+    if not metadata_path.exists():
+        return None
+    return json.loads(metadata_path.read_text(encoding="utf-8")).get("face_alignment", FACE_ALIGNMENT_FIVE_POINTS)
+
+
+@dataclass(frozen=True)
+class RecordedVideo:
+    """One source video of a prepared character: where its frames are (video), the index
+    among the video's kept frames of each of its frames (kept_frames), and its audio-video
+    offset as recorded, None when none is."""
+    video: SourceVideo
+    kept_frames: np.ndarray
+    av_offset: Optional[AvOffset]
+
+
+def recorded_videos(character_dir: Path) -> List[RecordedVideo]:
+    """The source videos of a prepared character, in frame order, with the frames it kept
+    of each and their recorded offsets: what preparing the same frames again needs
+    (prepare_character --same-frames-as).
+
+    Raises:
+        FileNotFoundError: no metadata.json or no source indices.
+        ValueError: the source indices do not match the videos metadata.json records.
+    """
+    character_dir = Path(character_dir)
+    videos = source_videos(character_dir)
+    path = character_dir / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: {character_dir} is not a prepared character")
+    source_indices = np.load(path)
+    if len(source_indices) != sum(v.n_frames for v in videos):
+        raise ValueError(
+            f"{path} has {len(source_indices)} frames; {FILES.METADATA_FILE} records "
+            f"{sum(v.n_frames for v in videos)}"
+        )
+    stats = json.loads((character_dir / FILES.METADATA_FILE).read_text(encoding="utf-8"))["processing_stats"]
+    recorded = []
+    for video in videos:
+        offset = None
+        if video.av_offset_frames is not None:
+            offset = AvOffset(video.av_offset_frames, video.av_offset_method, stats[video.path].get("av_sync"))
+        kept = source_indices[video.first_frame:video.first_frame + video.n_frames] - video.source_index_offset
+        recorded.append(RecordedVideo(video=video, kept_frames=kept.astype(np.int64), av_offset=offset))
+    return recorded
+
+
+def reference_pool_indices(character_dir: Path) -> List[int]:
+    """The frame numbers of a prepared character's Stage 1 reference pool.
+
+    Raises:
+        FileNotFoundError: the character has no reference pool.
+    """
+    path = Path(character_dir) / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
+    if not path.exists():
+        raise FileNotFoundError(f"No reference pool at {path}: select it first (prepare_character)")
+    return [int(line) for line in path.read_text().split()]
+
+
+def preparation_differences(prepared: Path, reference: Path) -> List[str]:
+    """How two preparations of the same videos differ in what Stage 1 reads besides the
+    pixels: the frames (frame files and source indices), the Stage 1 splits and the
+    reference pool. Empty when they are the same.
+
+    Raises:
+        FileNotFoundError: either lacks its source indices, a split or its reference pool.
+    """
+    prepared, reference = Path(prepared), Path(reference)
+    differences = []
+    stems = {}
+    for name, directory in (("prepared", prepared), ("reference", reference)):
+        stems[name] = sorted(int(p.stem) for p in (directory / FILES.FRAMES_DIR).glob("*.png"))
+    if stems["prepared"] != stems["reference"]:
+        differences.append(f"frames: {len(stems['prepared'])} frame files against {len(stems['reference'])}, "
+                           f"or other numbers")
+
+    def load(directory: Path, *parts: str) -> Path:
+        path = directory.joinpath(*parts)
+        if not path.exists():
+            raise FileNotFoundError(f"{path} not found")
+        return path
+
+    a = np.load(load(prepared, FILES.LANDMARKS_DIR, FILES.SOURCE_INDICES_FILE))
+    b = np.load(load(reference, FILES.LANDMARKS_DIR, FILES.SOURCE_INDICES_FILE))
+    if not np.array_equal(a, b):
+        differ = "lengths differ" if len(a) != len(b) else f"first at frame {int(np.flatnonzero(a != b)[0])}"
+        differences.append(f"{FILES.SOURCE_INDICES_FILE}: {len(a)} against {len(b)} frames, {differ}")
+    for split in (FILES.TRAIN_SPLIT, FILES.VAL_SPLIT, FILES.TEST_SPLIT):
+        parts = (FILES.STAGE1_DIR, FILES.SPLITS_DIR, split)
+        ours = [int(line) for line in load(prepared, *parts).read_text().split()]
+        theirs = [int(line) for line in load(reference, *parts).read_text().split()]
+        if ours != theirs:
+            differences.append(f"split {split}: {len(ours)} frames against {len(theirs)}, or other frames")
+    if reference_pool_indices(prepared) != reference_pool_indices(reference):
+        differences.append(f"reference pool: {FILES.REFERENCE_INDICES_FILE} differs")
+    return differences
 
 
 class CharacterDataPipeline:
@@ -171,7 +294,9 @@ class CharacterDataPipeline:
     ├── landmarks/                 # Facial landmarks [shared]
     │   ├── landmarks.npy          # (N_frames, 106, 2) facial landmarks (InsightFace 106-point)
     │   ├── confidences.npy        # (N_frames,) detection confidences
-    │   └── source_indices.npy     # (N_frames,) maps output→source video frame
+    │   ├── source_indices.npy     # (N_frames,) maps output→source video frame
+    │   ├── transforms.npy         # (N_frames, 2, 3) source frame pixels → crop pixels
+    │   └── keypoints.npy          # (N_frames, 5, 2) InsightFace's five points, source frame pixels
     ├── stage1/                    # Stage 1 specific outputs
     │   ├── reference_pool/        # Diverse reference images for Visual Editor
     │   │   ├── ref_000.png
@@ -204,6 +329,10 @@ class CharacterDataPipeline:
     A frame's audio is its video's audio at the frame's time, moved by the video's
     audio-video offset (preprocessing/av_offset.py): measured with SyncNet before the
     faces are extracted, or stated by the caller.
+
+    Each crop is cut by a similarity transform fitted as the face alignment says
+    (FaceExtractor); the transform and the five detector points are saved beside the
+    landmarks, and the alignment in metadata.json.
     """
     
     def __init__(
@@ -214,10 +343,11 @@ class CharacterDataPipeline:
         mel_n_mels: int = CONFIG.DEFAULT_N_MELS,
         target_fps: float = CONFIG.DEFAULT_TARGET_FPS,
         mel_sample_rate: int = CONFIG.DEFAULT_SAMPLE_RATE,
+        face_alignment: str = CONFIG.DEFAULT_FACE_ALIGNMENT,
     ):
         """
         Initialize character data pipeline.
-        
+
         Args:
             character_name: Name of the character (used for directory naming)
             output_dir: Base directory for character data
@@ -225,15 +355,22 @@ class CharacterDataPipeline:
             mel_n_mels: Number of mel frequency bins
             target_fps: Target frames per second for processing
             mel_sample_rate: Audio sample rate for mel extraction
+            face_alignment: what each crop's transform is fitted on (FaceExtractor's
+                alignment, one of data/config.py's FACE_ALIGNMENTS); recorded in
+                metadata.json. Every video of a character is cut with the same one.
+
+        Raises:
+            ValueError: an unknown face alignment.
         """
         self.character_name = character_name
         self.output_dir = Path(output_dir) / character_name
         self.face_size = face_size
         self.mel_n_mels = mel_n_mels
         self.target_fps = target_fps
-        
+        self.face_alignment = face_alignment
+
         # Initialize extractors
-        self.face_extractor = FaceExtractor(target_size=face_size)
+        self.face_extractor = FaceExtractor(target_size=face_size, alignment=face_alignment)
         self.mel_extractor = MelExtractor(
             n_mels=mel_n_mels, 
             sample_rate=mel_sample_rate
@@ -328,10 +465,11 @@ class CharacterDataPipeline:
         max_frames: Optional[int] = None,
         skip_audio: bool = False,
         av_offset: Optional[AvOffset] = None,
+        kept_frames: Optional[Sequence[int]] = None,
     ) -> ProcessingStats:
         """
         Process a single video into training data.
-        
+
         Args:
             video_path: Path to video file
             max_frames: Maximum frames to process (None = all)
@@ -339,18 +477,24 @@ class CharacterDataPipeline:
             av_offset: The video's audio-video offset; None measures it with SyncNet
                 (measure_av_offset) before the faces are extracted. AvOffset.manual(0)
                 states deliberately that the audio stays as it is.
-            
+            kept_frames: the frames to cut, by their index among the video's kept frames
+                (at the target rate), as another preparation of the video kept them
+                (recorded_videos); None cuts every frame with a face. Each of them is cut
+                whatever its detection confidence, and one without a face is an error.
+
         Returns:
             ProcessingStats with processing information
 
         Raises:
-            ValueError: the video is already part of the character, its rate is not a
-                whole multiple of target_fps, or its offset cannot be trusted
-                (av_offset.AvOffsetUntrusted).
+            ValueError: the video is already part of the character, the character's other
+                videos were cut with another face alignment or before transforms were
+                saved, its rate is not a whole multiple of target_fps, its offset cannot be
+                trusted (av_offset.AvOffsetUntrusted), kept_frames comes with max_frames,
+                or a frame of kept_frames has no face or is beyond the video's end.
             RuntimeError: its audio cannot be read.
         """
         start_time = time.time()
-        
+
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(f"Video not found: {video_path}")
@@ -359,7 +503,10 @@ class CharacterDataPipeline:
                 f"{video_path} is already part of '{self.character_name}'. To prepare it again, "
                 "start from an empty character (prepare_character --clean)."
             )
-        
+        if kept_frames is not None and max_frames is not None:
+            raise ValueError("kept_frames names the frames to cut: not with max_frames")
+        self._check_appendable()
+
         logger.info(f"Processing video: {video_path}")
         # The offset first: an untrusted measurement stops the run before the faces are extracted
         if not skip_audio and av_offset is None:
@@ -370,18 +517,18 @@ class CharacterDataPipeline:
         first_frame = self._frame_count
         
         try:
-            # Extract faces from video frames
-            processed_count, failed_count, all_landmarks, all_confidences, failed_indices, source_indices = \
-                self._extract_faces_from_video(cap, video_info, max_frames)
-            
-            # Save landmarks, confidences, and source frame indices
-            source_index_offset = self._save_landmarks(all_landmarks, all_confidences, source_indices)
-            
+            faces = self._extract_faces_from_video(cap, video_info, max_frames, kept_frames)
+            processed_count, failed_count = faces.processed, faces.failed
+            source_indices = faces.source_indices
+
+            # Save landmarks, confidences, source frame indices, transforms and five points
+            source_index_offset = self._save_landmarks(faces)
+
             # Log failed frames
-            if failed_indices:
-                logger.warning(f"Failed to extract faces from {len(failed_indices)} frames")
-                if len(failed_indices) <= 20:
-                    logger.warning(f"Failed frame indices: {failed_indices}")
+            if faces.failed_indices:
+                logger.warning(f"Failed to extract faces from {faces.failed} frames")
+                if faces.failed <= 20:
+                    logger.warning(f"Failed frame indices: {faces.failed_indices}")
         finally:
             cap.release()
         
@@ -475,6 +622,30 @@ class CharacterDataPipeline:
             recorded += list(json.loads(metadata_path.read_text(encoding="utf-8")).get("processing_stats", {}))
         return recorded
 
+    def _check_appendable(self) -> None:
+        """A video's frames join the frames already on disk only if those were cut the same
+        way and their transforms were saved, so that every row of the landmark arrays lines
+        up with every row of transforms.npy and keypoints.npy.
+
+        Raises:
+            ValueError: the character's frames were cut with another face alignment, or
+                before transforms were saved.
+        """
+        recorded = recorded_face_alignment(self.output_dir)
+        if recorded is not None and recorded != self.face_alignment:
+            raise ValueError(
+                f"'{self.character_name}' was cut with the {recorded} face alignment, this pipeline "
+                f"cuts with {self.face_alignment}: one character takes one alignment. Prepare it "
+                "again from an empty character (prepare_character --clean) or pass "
+                f"--alignment {recorded}."
+            )
+        if self._frame_count > 0 and not (self.landmarks_dir / FILES.TRANSFORMS_FILE).exists():
+            raise ValueError(
+                f"'{self.character_name}' has {self._frame_count} frames without saved transforms: "
+                "the new video's transforms would not line up with its frames. Prepare it again "
+                "from an empty character (prepare_character --clean)."
+            )
+
     def _frames_at_target_rate(self, video_path: Path) -> Iterator[np.ndarray]:
         """The video's frames that preprocessing keeps (one in frame_skip), as RGB, in order:
         frame t of the iterator is the frame with source index t."""
@@ -521,86 +692,106 @@ class CharacterDataPipeline:
         cap: cv2.VideoCapture,
         video_info: dict,
         max_frames: Optional[int],
-    ) -> Tuple[int, int, List[np.ndarray], List[float], List[int], List[int]]:
-        """Extract faces from video frames.
-        
-        Returns:
-            Tuple of (processed_count, failed_count, landmarks, confidences, 
-                     failed_frame_indices, source_frame_indices)
-            
-            source_frame_indices maps each output frame to its source video frame index,
-            enabling correct audio alignment when faces are missing in some frames.
+        kept_frames: Optional[Sequence[int]] = None,
+    ) -> _VideoFaces:
+        """Extract faces from video frames, writing each crop as the next frame file.
+
+        Each frame written gets its source index, its index among the video's kept frames
+        (at the target rate), so the audio is cut at its own time when faces are missing in
+        some frames.
+
+        Args:
+            kept_frames: the kept-frame indices to cut (process_video); None cuts every
+                frame with a face of at least MIN_FACE_CONFIDENCE.
+
+        Raises:
+            ValueError: a frame of kept_frames has no face, or the video ends before one.
         """
         frame_skip = video_info['frame_skip']
         total_frames = video_info['total_frames']
-        
+        wanted = None if kept_frames is None else {int(i) for i in kept_frames}
+        # The frames another preparation kept are cut whatever their confidence now: the
+        # choice of frames is that preparation's
+        min_confidence = CONFIG.MIN_FACE_CONFIDENCE if wanted is None else 0.0
+
         frame_idx = 0
-        processed_count = 0
-        failed_count = 0
-        
-        all_landmarks = []
-        all_confidences = []
-        failed_frame_indices = []
-        source_frame_indices = []  # Track which video frame each output comes from
-        
+        faces = _VideoFaces()
+
         frames_to_process = min(total_frames, max_frames or total_frames)
         pbar = tqdm(total=frames_to_process // frame_skip, desc="Extracting faces")
-        
+
         try:
             while cap.isOpened():
                 ret, frame = cap.read()
                 if not ret:
                     break
-                
+
                 # Skip frames for target FPS
                 if frame_idx % frame_skip != 0:
                     frame_idx += 1
                     continue
-                
+
                 # The index among the kept frames (at the target rate): the frame's time
                 # is logical_frame_idx / effective_fps
                 logical_frame_idx = frame_idx // frame_skip
-                
+                if wanted is not None and logical_frame_idx not in wanted:
+                    frame_idx += 1
+                    pbar.update(1)
+                    continue
+
                 # Extract face
-                result = self.face_extractor.extract(frame)
-                
+                result = self.face_extractor.extract(frame, min_confidence=min_confidence)
+
                 if result.success:
                     # Save face crop
-                    output_idx = self._frame_count + processed_count
+                    output_idx = self._frame_count + faces.processed
                     frame_path = self.frames_dir / FILES.FRAME_PATTERN.format(output_idx)
                     cv2.imwrite(str(frame_path), result.face_crop)
-                    
+
                     # Store landmarks
                     if result.landmarks is not None:
-                        all_landmarks.append(result.landmarks)
+                        faces.landmarks.append(result.landmarks)
                     else:
                         # Placeholder if landmarks not available
-                        all_landmarks.append(np.zeros((CONFIG.N_LANDMARKS, 2)))
-                    
-                    all_confidences.append(result.confidence)
-                    source_frame_indices.append(logical_frame_idx)  # Track source frame
-                    processed_count += 1
+                        faces.landmarks.append(np.zeros((CONFIG.N_LANDMARKS, 2)))
+
+                    faces.confidences.append(result.confidence)
+                    faces.transforms.append(np.asarray(result.transform, dtype=np.float64))
+                    faces.keypoints.append(np.asarray(result.keypoints, dtype=np.float64))
+                    faces.source_indices.append(logical_frame_idx)  # Track source frame
+                elif wanted is not None:
+                    raise ValueError(
+                        f"No face in kept frame {logical_frame_idx} (source frame {frame_idx}), which "
+                        "the other preparation of this video kept: the frames cannot be the same"
+                    )
                 else:
-                    failed_count += 1
-                    failed_frame_indices.append(frame_idx)
-                
+                    faces.failed_indices.append(frame_idx)
+
                 frame_idx += 1
                 pbar.update(1)
-                
-                if max_frames and processed_count >= max_frames:
+
+                if max_frames and faces.processed >= max_frames:
                     break
         finally:
             pbar.close()
-        
-        return processed_count, failed_count, all_landmarks, all_confidences, failed_frame_indices, source_frame_indices
-    
-    def _save_landmarks(
-        self,
-        all_landmarks: List[np.ndarray],
-        all_confidences: List[float],
-        source_indices: List[int],
-    ) -> int:
-        """Append the video's landmarks, confidences and source frame indices to disk.
+
+        if wanted is not None:
+            missing = sorted(wanted - set(faces.source_indices))
+            if missing:
+                raise ValueError(
+                    f"The video ends before kept frames {missing[:10]} ({len(missing)} in all): "
+                    "is it the video the other preparation was made from?"
+                )
+            confidences = np.asarray(faces.confidences)
+            below = int((confidences < CONFIG.MIN_FACE_CONFIDENCE).sum())
+            if below:
+                logger.info(f"{below} of the kept frames detect below {CONFIG.MIN_FACE_CONFIDENCE} now "
+                            f"(lowest {confidences.min():.3f}); they are cut as the other preparation kept them")
+        return faces
+
+    def _save_landmarks(self, faces: _VideoFaces) -> int:
+        """Append the video's landmarks, confidences, source frame indices, transforms and
+        five detector points to disk.
 
         The video's source indices are moved past the previous videos' with a gap of
         VIDEO_SOURCE_INDEX_GAP, so that no frame of this video is consecutive with a frame
@@ -609,38 +800,29 @@ class CharacterDataPipeline:
         Returns:
             The video's source_index_offset: what was added to its source indices.
         """
-        landmarks_path = self.landmarks_dir / FILES.LANDMARKS_FILE
-        confidences_path = self.landmarks_dir / FILES.CONFIDENCES_FILE
         source_indices_path = self.landmarks_dir / FILES.SOURCE_INDICES_FILE
 
         existing_source_indices = np.load(source_indices_path) if source_indices_path.exists() else None
         offset = 0
         if existing_source_indices is not None and len(existing_source_indices) > 0:
             offset = int(existing_source_indices.max()) + 1 + CONFIG.VIDEO_SOURCE_INDEX_GAP
-        if not all_landmarks:
+        if not faces.landmarks:
             return offset
-        
-        landmarks_array = np.array(all_landmarks)
-        confidences_array = np.array(all_confidences)
-        source_indices_array = np.array(source_indices, dtype=np.int32) + offset
-        
-        # Load existing data and append
-        if landmarks_path.exists():
-            existing_landmarks = np.load(landmarks_path)
-            landmarks_array = np.concatenate([existing_landmarks, landmarks_array], axis=0)
-        
-        if confidences_path.exists():
-            existing_confidences = np.load(confidences_path)
-            confidences_array = np.concatenate([existing_confidences, confidences_array], axis=0)
-        
-        if existing_source_indices is not None:
-            source_indices_array = np.concatenate([existing_source_indices, source_indices_array], axis=0)
-        
-        np.save(landmarks_path, landmarks_array)
-        np.save(confidences_path, confidences_array)
-        np.save(source_indices_path, source_indices_array)
-        logger.info(f"Saved landmarks: {landmarks_array.shape}, confidences: {confidences_array.shape}, "
-                    f"source_indices: {source_indices_array.shape}")
+
+        arrays = {
+            FILES.LANDMARKS_FILE: np.array(faces.landmarks),
+            FILES.CONFIDENCES_FILE: np.array(faces.confidences),
+            FILES.SOURCE_INDICES_FILE: np.array(faces.source_indices, dtype=np.int32) + offset,
+            FILES.TRANSFORMS_FILE: np.array(faces.transforms),
+            FILES.KEYPOINTS_FILE: np.array(faces.keypoints),
+        }
+        # Append to the frames of the character's earlier videos
+        for name, rows in arrays.items():
+            path = self.landmarks_dir / name
+            if path.exists():
+                arrays[name] = np.concatenate([np.load(path), rows], axis=0)
+            np.save(path, arrays[name])
+        logger.info("Saved " + ", ".join(f"{Path(name).stem}: {rows.shape}" for name, rows in arrays.items()))
         return offset
     
     def _video_audio(
@@ -925,8 +1107,42 @@ class CharacterDataPipeline:
         )].tolist()
         
         logger.info(f"Selected {len(reference_indices)} reference frames")
-        
-        # Copy reference frames to reference_pool directory, replacing an earlier pool
+        self._write_reference_pool(reference_indices)
+        return reference_indices
+
+    def use_reference_pool(self, reference_indices: Sequence[int]) -> List[int]:
+        """Make these frames the Stage 1 reference pool instead of selecting it: the pool of
+        another preparation of the same frames (reference_pool_indices), which selection
+        would not reproduce, since it clusters the landmarks in the crop.
+
+        Returns:
+            The frame numbers, as written.
+
+        Raises:
+            FileNotFoundError: no training split yet (create_train_val_split first).
+            ValueError: a frame is not in the training split, or has no frame file.
+        """
+        train_path = self.splits_dir / FILES.TRAIN_SPLIT
+        if not train_path.exists():
+            raise FileNotFoundError(
+                f"Training split not found: {train_path}. The reference pool comes from the "
+                "training split: run create_train_val_split() before use_reference_pool()."
+            )
+        reference_indices = [int(i) for i in reference_indices]
+        train = {int(line) for line in train_path.read_text().split()}
+        outside = [i for i in reference_indices if i not in train]
+        if outside:
+            raise ValueError(f"Reference frames {outside[:10]} ({len(outside)} in all) are not in the training split")
+        missing = [i for i in reference_indices if not (self.frames_dir / FILES.FRAME_PATTERN.format(i)).exists()]
+        if missing:
+            raise ValueError(f"Reference frames {missing[:10]} ({len(missing)} in all) have no frame file")
+        self._write_reference_pool(reference_indices)
+        logger.info(f"Reference pool: {len(reference_indices)} given frames")
+        return reference_indices
+
+    def _write_reference_pool(self, reference_indices: Sequence[int]) -> None:
+        """Copy the reference frames to reference_pool/ and write their numbers, replacing an
+        earlier pool."""
         for old in self.reference_dir.glob("ref_*.png"):
             old.unlink()
         for i, frame_idx in enumerate(reference_indices):
@@ -934,14 +1150,12 @@ class CharacterDataPipeline:
             if src_path.exists():
                 dst_path = self.reference_dir / FILES.REFERENCE_PATTERN.format(i)
                 shutil.copy(src_path, dst_path)
-        
+
         # Save reference indices
         ref_indices_path = self.reference_dir / FILES.REFERENCE_INDICES_FILE
         with open(ref_indices_path, 'w') as f:
             for idx in reference_indices:
                 f.write(f"{idx}\n")
-        
-        return reference_indices
     
     def create_train_val_split(
         self,
@@ -1108,10 +1322,19 @@ class CharacterDataPipeline:
         
         Preserves the original `created_at` timestamp if metadata already exists,
         only updating `updated_at` on subsequent saves.
-        
+
         Returns:
             CharacterMetadata object that was saved
+
+        Raises:
+            ValueError: the metadata records another face alignment than this pipeline's.
         """
+        recorded_alignment = recorded_face_alignment(self.output_dir)
+        if recorded_alignment is not None and recorded_alignment != self.face_alignment:
+            raise ValueError(
+                f"'{self.character_name}' records the {recorded_alignment} face alignment; this "
+                f"pipeline's is {self.face_alignment}: its metadata would misstate how the crops were cut"
+            )
         # Count reference frames
         n_refs = len(list(self.reference_dir.glob("ref_*.png")))
         
@@ -1168,6 +1391,7 @@ class CharacterDataPipeline:
             mel_n_mels=self.mel_n_mels,
             target_fps=self.target_fps,
             processing_stats=merged_stats,
+            face_alignment=self.face_alignment,
             train_frames=split_counts["train"],
             val_frames=split_counts["val"],
             test_frames=split_counts["test"],
@@ -1281,7 +1505,22 @@ class CharacterDataPipeline:
         else:
             # Not a hard failure for backwards compatibility, but note it
             results["issues"].append("Source indices not found (audio sync may be affected)")
-        
+
+        # Each frame's transform and five detector points: the paste-back into the source
+        # frame needs them, Stage 1 does not
+        results["stats"]["face_alignment"] = recorded_face_alignment(self.output_dir)
+        for name, shape in ((FILES.TRANSFORMS_FILE, (2, 3)), (FILES.KEYPOINTS_FILE, (CONFIG.N_LANDMARKS_5, 2))):
+            path = self.landmarks_dir / name
+            if not path.exists():
+                results["issues"].append(f"{name} not found: the frames cannot be pasted back into their "
+                                         "source frames (prepare the character again to save it)")
+                continue
+            rows = np.load(path, mmap_mode="r")
+            results["stats"][f"{Path(name).stem}_shape"] = rows.shape
+            if rows.shape != (n_frames, *shape):
+                results["valid"] = False
+                results["issues"].append(f"{name} has shape {rows.shape}, not ({n_frames}, {', '.join(map(str, shape))})")
+
         # Check reference pool
         n_refs = len(list(self.reference_dir.glob("ref_*.png")))
         results["stats"]["n_references"] = n_refs

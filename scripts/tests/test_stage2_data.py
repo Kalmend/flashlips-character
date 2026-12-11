@@ -82,14 +82,14 @@ class _Faces:
     def __init__(self, missing=()):
         self.calls, self.missing = 0, set(missing)
 
-    def extract(self, frame):
+    def extract(self, frame, min_confidence=CONFIG.MIN_FACE_CONFIDENCE):
         call, self.calls = self.calls, self.calls + 1
         if call in self.missing:
             return FaceExtractionResult(None, None, None, None, 0.0, False)
         size = CONFIG.DEFAULT_FACE_SIZE
         return FaceExtractionResult(
             np.zeros((size, size, 3), np.uint8), np.zeros((CONFIG.N_LANDMARKS, 2), np.float32),
-            None, None, 0.99, True,
+            np.eye(2, 3), None, 0.99, True, keypoints=np.zeros((CONFIG.N_LANDMARKS_5, 2)),
         )
 
 

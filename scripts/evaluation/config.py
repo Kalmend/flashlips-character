@@ -316,15 +316,10 @@ class LeakConfig:
     docs/tickets/experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth and
     EX-25-a-larger-hole."""
 
-    # The 106-point landmarks the crop is re-aligned on: the eye corners and the top of the
-    # nose bridge, which do not move with the mouth (EX-24's Step 1 reads each against it).
-    # Not the eyelids, which move with blinks, nor the nose below the bridge's top, which
-    # moves with the opening.
-    STABLE_POINTS: Tuple[int, ...] = (
-        PIPELINE_CONFIG.LEFT_EYE_OUTER_IDX, PIPELINE_CONFIG.LEFT_EYE_INNER_IDX,
-        PIPELINE_CONFIG.RIGHT_EYE_INNER_IDX, PIPELINE_CONFIG.RIGHT_EYE_OUTER_IDX,
-        *PIPELINE_CONFIG.NOSE_BRIDGE_TOP_IDX,
-    )
+    # The 106-point landmarks the crop is re-aligned on: those the stable_points alignment
+    # fits (the eye corners and the top of the nose bridge; EX-24's Step 1 reads each
+    # against the opening)
+    STABLE_POINTS: Tuple[int, ...] = PIPELINE_CONFIG.STABLE_LANDMARK_IDX
     # The edited frame's other moment: the frame this share of the cross-driven driver's
     # shift later (the "third moment", 175 frames on obama_bench_test, whose driver is 349
     # frames later), rounded up

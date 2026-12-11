@@ -11,7 +11,9 @@ the mouth's opening. Here:
   bridge) on fixed positions, their mean over the trained character's training frames
   (training_target). The saved 106-point landmarks were moved into the crop by the
   transform that cut it, so the re-alignment of a stored crop is exact, and warping the
-  crop with it is exact but for a second interpolation.
+  crop with it is exact but for a second interpolation. Preprocessing's stable_points
+  alignment (face_extraction.FaceExtractor) cuts crops this way from the source frames, onto
+  the positions `target` prints.
 - coupling (Step 1.1-1.2): the re-alignment's four parameters (scale, rotation, the shift of
   the crop's centre) and each stable point after it, against the frame's jawOpen and lip
   gap, from the saved landmarks and blendshapes alone; and jawOpen of held-out frames
@@ -26,6 +28,8 @@ the mouth's opening. Here:
     # Step 1.1-1.2 (CPU, seconds)
     python -m flash_lips.scripts.evaluation.alignment coupling --train data/characters/obama_bench_train \\
         --clips data/characters/obama_bench_test data/characters/obama_bench_select --out <dir>/coupling.json
+    # The stable_points alignment's fixed positions (data/config.py, STABLE_LANDMARKS_NORMALIZED)
+    python -m flash_lips.scripts.evaluation.alignment target --train data/characters/obama_bench_train
     # Step 1.3 (InsightFace on every frame; a GPU when one is visible)
     python -m flash_lips.scripts.evaluation.alignment transforms --train data/characters/obama_bench_train \\
         --clip data/characters/obama_bench_test --video <Obama_test.mp4> --out-dir <dir>
@@ -46,11 +50,11 @@ from PIL import Image
 from ..data.character_metadata import source_videos
 from ..data.config import CONFIG as PIPELINE_CONFIG
 from ..data.config import FILES
+from ..utils.geometry import similarity_matrix
 from .clip import HeldOutClip
 from .config import LEAK_CONFIG
 from .crop_margin import inner_lip_gap
 from .gain import blendshape_names
-from .mouth_metrics import similarity_transform
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +110,7 @@ def realignment(landmarks: np.ndarray, target: np.ndarray,
         target: (len(points), 2) where the points go (training_target).
         points: the 106-point indices fitted on.
     """
-    source = np.asarray(landmarks, dtype=np.float64)[:, list(points)]
-    target = np.broadcast_to(np.asarray(target, dtype=np.float64), source.shape)
-    scale, rotation, translation = similarity_transform(source, target)
-    return np.concatenate([scale[:, None, None] * rotation, translation[:, :, None]], axis=2)
+    return similarity_matrix(np.asarray(landmarks, dtype=np.float64)[:, list(points)], target)
 
 
 def crop_centre(crop_size: int) -> np.ndarray:
@@ -648,6 +649,20 @@ def cmd_coupling(args) -> None:
     _write(coupling_report(train, [saved_frames(c) for c in args.clips]), args.out)
 
 
+def cmd_target(args) -> None:
+    """The stable points' mean positions over the training split, as fractions of the crop
+    (PipelineConfig.STABLE_LANDMARKS_NORMALIZED's form), and how far the recorded ones lie
+    from them in pixels."""
+    size = saved_frames(args.train, split_stems(args.train, "train")).crop_size
+    target = training_target(args.train) / size
+    recorded = np.asarray(PIPELINE_CONFIG.STABLE_LANDMARKS_NORMALIZED, dtype=np.float64)
+    print(f"# {len(split_stems(args.train, 'train'))} training frames of {args.train}, points "
+          f"{list(LEAK_CONFIG.STABLE_POINTS)}, {size} px crops")
+    for x, y in target:
+        print(f"        ({x:.6f}, {y:.6f}),")
+    print(f"# the recorded positions lie up to {size * np.abs(recorded - target).max():.4f} px from these")
+
+
 def cmd_transforms(args) -> None:
     from ..preprocessing.face_extraction import FaceExtractor
 
@@ -667,6 +682,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--clips", type=Path, nargs="+", required=True, help="Held-out clips (all their frames)")
     p.add_argument("--out", type=Path, help="Write the JSON report here")
     p.set_defaults(run=cmd_coupling)
+    p = sub.add_parser("target", help="The fixed positions of the stable_points alignment: the stable points' "
+                                      "mean over the training split")
+    p.add_argument("--train", type=Path, required=True, help="The trained character (its training split)")
+    p.set_defaults(run=cmd_target)
     p = sub.add_parser("transforms", help="Step 1.3: every stored frame cut again from its source video")
     p.add_argument("--train", type=Path, required=True, help="The trained character (the stable points' target)")
     p.add_argument("--clip", type=Path, required=True, help="A prepared one-video clip")

@@ -66,6 +66,7 @@ from typing import Dict, Iterable, Optional, Tuple
 import cv2
 import numpy as np
 
+from ..utils.geometry import similarity_transform
 from .config import FAN_MOUTH_POINTS, IMAGE_CONFIG, MEDIAPIPE_MOUTH_POINTS, MOUTH_DETAIL_CONFIG, MouthPoints
 from .metrics import mediapipe_mouth_opening, mouth_opening, rgb_to_lab
 
@@ -117,25 +118,6 @@ def polygon_area(polygons: np.ndarray) -> np.ndarray:
 def inner_area(points: np.ndarray, mp: MouthPoints) -> np.ndarray:
     """(T,) the area inside the inner-lip contour over the eye distance squared."""
     return polygon_area(points[:, list(mp.INNER_CONTOUR)]) / eye_distance(points, mp) ** 2
-
-
-def similarity_transform(source: np.ndarray, target: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The least-squares similarity transform (no reflection) carrying each frame's (T, N, 2)
-    source points onto its target points (Umeyama 1991).
-
-    Returns:
-        (scale (T,), rotation (T, 2, 2), translation (T, 2)): target ≈ scale R source + t.
-    """
-    n = source.shape[1]
-    source_mean, target_mean = source.mean(1), target.mean(1)
-    s, t = source - source_mean[:, None], target - target_mean[:, None]
-    u, d, vt = np.linalg.svd(np.einsum("tni,tnj->tij", t, s) / n)
-    sign = np.ones((len(source), 2))
-    sign[:, 1] = np.sign(np.linalg.det(u) * np.linalg.det(vt))
-    rotation = (u * sign[:, None, :]) @ vt
-    scale = (d * sign).sum(1) / ((s ** 2).sum((1, 2)) / n)
-    translation = target_mean - scale[:, None] * np.einsum("tij,tj->ti", rotation, source_mean)
-    return scale, rotation, translation
 
 
 def contour_distance(points: np.ndarray, target: np.ndarray, mp: MouthPoints) -> np.ndarray:

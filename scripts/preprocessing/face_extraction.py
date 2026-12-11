@@ -3,11 +3,17 @@ Face extraction and alignment module for character-specific lip-sync.
 
 Provides face detection, alignment, and landmark extraction using InsightFace.
 
+Each crop is cut with a similarity transform (scale, rotation, translation) fitted on the
+points the extractor's alignment names (data/config.py, FACE_ALIGNMENTS): InsightFace's
+five detector points (the default), or the 106-point landmarks that do not move with the
+mouth.
+
 Usage:
-    from flash_lips.scripts.data.face_extraction import FaceExtractor
-    
+    from flash_lips.scripts.preprocessing.face_extraction import FaceExtractor
+
     extractor = FaceExtractor(target_size=256)
     face_crop, landmarks, transform = extractor.extract(frame)
+    extractor = FaceExtractor(target_size=256, alignment="stable_points")
 """
 
 import logging
@@ -17,9 +23,13 @@ from typing import Optional, Sequence, Tuple, List
 import cv2
 import numpy as np
 
-from ..data.config import CONFIG
+from ..data.config import CONFIG, FACE_ALIGNMENT_STABLE_POINTS, FACE_ALIGNMENTS
+from ..utils.geometry import similarity_matrix
 
 logger = logging.getLogger(__name__)
+
+# The InsightFace task that gives the 106-point landmarks (FaceAnalysis's module name)
+LANDMARK_106_MODULE = "landmark_2d_106"
 
 
 @dataclass
@@ -96,6 +106,7 @@ class FaceExtractor:
         model_name: str = CONFIG.DEFAULT_FACE_MODEL,
         providers: Optional[List[str]] = None,
         allowed_modules: Optional[Sequence[str]] = None,
+        alignment: str = CONFIG.DEFAULT_FACE_ALIGNMENT,
     ):
         """
         Initialize face extractor.
@@ -110,20 +121,36 @@ class FaceExtractor:
             allowed_modules: the InsightFace tasks to load (FaceAnalysis's
                 allowed_modules), None for all of the model's. extract needs "detection"
                 and "landmark_2d_106"; "landmark_3d_68" gives each face its head pose.
+            alignment: what each crop's transform is fitted on, one of FACE_ALIGNMENTS
+                (fit_transform).
+
+        Raises:
+            ValueError: an unknown alignment, or the stable_points alignment without the
+                106-point landmarks among allowed_modules.
         """
+        if alignment not in FACE_ALIGNMENTS:
+            raise ValueError(f"Unknown face alignment {alignment!r}: one of {', '.join(FACE_ALIGNMENTS)}")
+        if (alignment == FACE_ALIGNMENT_STABLE_POINTS and allowed_modules is not None
+                and LANDMARK_106_MODULE not in allowed_modules):
+            raise ValueError(
+                f"The {alignment} alignment is fitted on the 106-point landmarks: allowed_modules "
+                f"{list(allowed_modules)} must include {LANDMARK_106_MODULE!r}"
+            )
         self.target_size = target_size
         self.det_size = det_size
         self.model_name = model_name
+        self.alignment = alignment
 
         # Scale canonical landmarks to target size
         self.canonical_landmarks = CANONICAL_LANDMARKS_5_NORMALIZED * target_size
+        self.stable_landmarks = np.asarray(CONFIG.STABLE_LANDMARKS_NORMALIZED, dtype=np.float64) * target_size
 
         # Initialize face analyzer (lazy load to avoid import overhead)
         self._face_analyzer = None
         self._providers = providers
         self._allowed_modules = None if allowed_modules is None else list(allowed_modules)
         
-        logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}")
+        logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}, alignment={alignment}")
     
     def _init_face_analyzer(self):
         """Lazy initialization of InsightFace analyzer."""
@@ -207,16 +234,10 @@ class FaceExtractor:
                     bbox=face.bbox, confidence=face.det_score, success=False
                 )
             
-            # Get 5-point landmarks for alignment
             landmarks_5 = face.kps  # Shape: (5, 2)
-            
-            # Compute similarity transform to canonical pose
-            transform, _ = cv2.estimateAffinePartial2D(
-                landmarks_5.astype(np.float32),
-                self.canonical_landmarks,
-                method=cv2.LMEDS
-            )
-            
+            landmarks_106 = getattr(face, LANDMARK_106_MODULE, None)
+            transform = self.fit_transform(landmarks_5, landmarks_106)
+
             if transform is None:
                 logger.warning("Failed to compute alignment transform")
                 return FaceExtractionResult(
@@ -264,7 +285,43 @@ class FaceExtractor:
                 face_crop=None, landmarks=None, transform=None,
                 bbox=None, confidence=0.0, success=False
             )
-    
+
+    def fit_transform(
+        self,
+        keypoints: np.ndarray,
+        landmarks_106: Optional[np.ndarray],
+    ) -> Optional[np.ndarray]:
+        """The similarity transform of the extractor's alignment, source-frame pixels to crop
+        pixels.
+
+        five_points: the detector's five points onto CANONICAL_LANDMARKS_5_NORMALIZED,
+        least-median (cv2.LMEDS: each candidate is scored by the third-smallest of the five
+        residuals). stable_points: the 106-point landmarks STABLE_LANDMARK_IDX onto
+        STABLE_LANDMARKS_NORMALIZED, least squares (utils/geometry.similarity_matrix), so
+        every one of them counts in every frame.
+
+        Args:
+            keypoints: (5, 2) the detector's five points in the source frame.
+            landmarks_106: (106, 2) the 106-point landmarks in the source frame, None when
+                InsightFace gave none.
+
+        Returns:
+            (2, 3) the transform, or None when it cannot be fitted (no 106-point landmarks
+            for stable_points; cv2 finds none for five_points).
+        """
+        if self.alignment == FACE_ALIGNMENT_STABLE_POINTS:
+            if landmarks_106 is None:
+                logger.warning("No 106-point landmarks for the face: the stable_points alignment cannot be fitted")
+                return None
+            stable = np.asarray(landmarks_106, dtype=np.float64)[list(CONFIG.STABLE_LANDMARK_IDX)]
+            return similarity_matrix(stable[None], self.stable_landmarks[None])[0]
+        transform, _ = cv2.estimateAffinePartial2D(
+            np.asarray(keypoints).astype(np.float32),
+            self.canonical_landmarks,
+            method=cv2.LMEDS
+        )
+        return transform
+
     def _apply_transform(
         self,
         landmarks: np.ndarray,

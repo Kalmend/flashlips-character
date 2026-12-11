@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-11): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (a Stage 1 run) waits for Oliver's decision on more footage (EX-27); the visual check of Step 2 is open |
+| **Status** | In progress (2026-12-11): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Oliver approved Step 3 on the current footage (2026-12-11): its code and data job are ready (Progress), the data job and the run are next; the visual check of Step 2 is open |
 
 ## Motivation
 
@@ -289,3 +289,83 @@ It writes `<out>/test/<arm>.json` and `<out>/select/<arm>.json`, Step 1.3's `sou
 - **The limit stated under Step 2 holds.** This model never saw re-aligned crops, so a model trained on them (Step 3) may read the band above the hole more, or less.
 - **Step 3 waits.** It is a Stage 1 run, and Oliver decides on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)) before the next training batch.
 - **Still open: the visual check** of arms 0, 1 and 2, Oliver's. The video shows the driver, the edited frame and the three arms side by side, with the driver's audio: `output/ec2/trainer-3/ex24-ex25-visual/output/ex24_step2_arms.mp4` (gitignored; job `ex24-ex25-visual`, from `cfe4c10`).
+
+### 2026-12-11: Step 3: the code and the data job
+
+Oliver approved the Stage 1 run on the current footage (2026-12-11), so Step 3 does not wait for EX-27.
+
+**The code.**
+- `FaceExtractor(alignment=...)` (`scripts/preprocessing/face_extraction.py`), one of `FACE_ALIGNMENTS` in `scripts/data/config.py`:
+  - `five_points`, the default: the five detector points onto the five-point template with `cv2.LMEDS`, as before;
+  - `stable_points`: the 106-point landmarks `STABLE_LANDMARK_IDX` (35, 39, 89, 93, 72, 75, 81, the points Step 1.1 chose) onto `STABLE_LANDMARKS_NORMALIZED`, by least squares (Umeyama, no reflection), so every point counts in every frame.
+  - An unknown alignment is refused, and so is `stable_points` with `allowed_modules` that leave out the 106-point landmarks.
+- **The fixed positions** are in `data/config.py`: the seven points' mean over the training split of today's `obama_bench_train` (5,688 frames, split SHA-256 `7d724e5a…`, the one Fixed mask #1 trained on), as fractions of the crop. `python -m flash_lips.scripts.evaluation.alignment target --train data/characters/obama_bench_train` prints them; the recorded values are within 0.0001 px of its output, and a test checks them against the local copy.
+- The least-squares fit moved from `evaluation/mouth_metrics.py` to `scripts/utils/geometry.py`, so the evaluation's re-alignment (`alignment.realignment`) and the crop use the same code.
+- **Preprocessing** (`character_data_pipeline.py`, `prepare_character.py`):
+  - `--alignment five_points|stable_points`; `metadata.json` records it as `face_alignment`. A character takes one alignment: appending a video cut another way, or saving metadata that says otherwise, is an error. A `metadata.json` without the field is read as `five_points`.
+  - Each frame's transform (source pixels to crop pixels) and its five detector points (source pixels) are saved beside the landmarks: `landmarks/transforms.npy` (N, 2, 3) and `landmarks/keypoints.npy` (N, 5, 2). Validation checks their shapes when present and notes their absence (the characters prepared before have none). For EX-07's paste-back and EX-16.
+  - `--same-frames-as DIR` prepares the frames of another character of the same videos again (below).
+- Tests: `scripts/tests/test_face_alignment.py` (24): a known similarity recovered from synthetic landmarks, unchanged by the mouth corners' drop; the fit is the least-squares one of all seven points; the five-point default is still the least-median fit of the detector points, whatever the 106 points say; the refusals; the recorded positions against `obama_bench_train`; the transforms and five points saved per frame and appended per video; one alignment per character; the kept frames, the same-frames preparation end to end on a synthetic clip, and the named differences.
+
+**How the frames, splits and reference pool are chosen, and how they are kept.**
+- **Frames:** a kept frame (one in `frame_skip` at 25 fps) is written when InsightFace finds a face with a detection score of at least 0.8. The alignment does not enter. But the scores sit close to the threshold: on the laptop's GPU, the stored test clip's lowest score is 0.80010, and 53 of its 728 frames score within 0.01 of 0.8. A run on another GPU could gain or lose a frame. So `--same-frames-as` cuts only the frames the original kept (its `source_indices.npy`), whatever their score now; a kept frame without a face, or beyond the video's end, is an error.
+- **Splits:** `segment_split` draws whole 5 s segments from each video's frame count with seed 42, so the same frames give the same splits. Checked on the laptop: from their frame counts it gives the stored splits of all three originals exactly.
+- **Reference pool:** k-means on the training frames' landmarks in the crop, normalised by the eye distance but not by rotation. The landmarks change with the alignment, and so would the pool. So `--same-frames-as` takes the original's `reference_indices.txt` (and copies the new crops of those frames into `reference_pool/`).
+- **Offsets:** `--same-frames-as` carries each video's recorded offset over as recorded: SyncNet's, with its statistics (train −6, test −6, select −3), not measured again.
+- Then `prepare_character` compares the new character with the original: frame files, `source_indices.npy`, the three Stage 1 splits and `reference_indices.txt`. It exits 1 if any differs, and the job checks them again at the end (`preparation_differences`).
+
+**The names:** `obama_bench_train_stable`, `obama_bench_select_stable`, `obama_bench_test_stable`. The suffix is the alignment's name (`stable_points`). The originals keep their names and are only read, so Fixed mask #1's data and every score of it stay as they are, and each new character sorts beside its original.
+
+**The data job:** `step3_data_job.sh` in this folder. For test, select, then train:
+- `prepare_character --alignment stable_points --same-frames-as {data}/characters/obama_bench_<clip>`, from `{data}/obama/benchmark/25fps/Obama_<clip>.mp4`;
+- `extract_blendshapes` on the new crops;
+- for the training character, `precompute_latents --editor-mask fixed`: the fixed region of its new training crops (Step 1 estimates 28.1% of the crop, rows 143-255) and the full and fixed-mask latents (no landmark-mask latents: the fixed-mask run does not read them);
+- `prepare_character --validate-only`, and the same-frames check;
+- then `alignment coupling` on the new characters and on the originals (Step 1.2's readings, for the record).
+
+It checks every input before writing anything, and refuses to overwrite a `_stable` character. In `{out}` it leaves each new character's `metadata.json`, `landmarks/` and validation, the fixed region's record, and `coupling_stable.json` and `coupling_five_points.json`. Trainer-1 has all three videos and originals (DA-01, DA-03); on another host the job names what is missing. The run must train where the data is.
+
+```
+python -m scripts.deployment.ec2 job trainer-1 --name ex24-stable-data --gpu auto -- \
+  bash '{code}/docs/tickets/experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/step3_data_job.sh' \
+  '{out}' '{python}' '{data}'
+```
+
+**The run:** Fixed mask #1's recipe, with the new characters in place of the originals; the alignment is the only difference:
+
+```
+python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- --config l40s run.character=obama_bench_train_stable training.editor_mask=fixed "training.sync_val_clip={data}/characters/obama_bench_test_stable" training.keep_ema_every_n_epochs=5
+```
+
+- The sync check reads the clip's source video from the path its `metadata.json` records: the host's `{data}/obama/benchmark/25fps/Obama_test.mp4`, where the job reads it.
+- The pick (DA-03's rule) scores `--clip {data}/characters/obama_bench_select_stable --audio {data}/obama/benchmark/25fps/Obama_select.mp4`, and the report `obama_bench_test_stable` the same way. No `evaluation/` copy is needed on the host that prepared them.
+
+**Checked on the laptop** (`obama_bench_test`, every one of the 728 frames of `Obama_test.mp4` through InsightFace on the laptop's GPU once, cut both ways; a scratch script, not committed; no preparation run):
+- With the score threshold, InsightFace keeps exactly the stored 706 frames here. The five-point re-cut reproduces the stored landmarks within 0.07 px on 705 frames. Frame 198 is 4.3 px off: its 106-point landmarks are reproduced within 0.05 px, so the least-median fit settled on other points. The least-squares fit has no such ambiguity: its crop of frame 198 matches arm 1's, like every other frame (below).
+- **The stable points after the fit:** each point's mean over the clip lies 0.11-0.44 px from its fixed position. In single frames they are 0.88 px off (RMS) and 3.3 px at most: least squares cannot place seven points of a moving face exactly.
+- **The stable crops have arm 1's geometry:** their landmarks lie within 0.12 px (mean 0.013 px) of Step 2's arm 1, the stored crops re-aligned. So the new crops are arm 1's, cut once from the source instead of resampled.
+- **The scale no longer follows the opening:**
+
+| `obama_bench_test`, 706 frames | Five-point crops (stored) | Stable-point crops |
+|---|---|---|
+| Distance between the eye centres: sd; r with `jawOpen` | 1.71 px; −0.51 | 0.19 px; −0.28 |
+| Its change from `jawOpen`'s 5th percentile to its 95th (fitted line) | −2.88 px | −0.17 px |
+| Eye-contour re-alignment (the first reading's), scale: sd; r with `jawOpen` | 1.94%; +0.52 | 0.28%; +0.23 |
+| Its change from `jawOpen`'s 5th to 95th percentile | +3.3% | +0.21% |
+| Frames 13 (`jawOpen` 0.002) and 505 (0.49): eye centres apart | 91.0 and 84.4 px | 89.3 and 88.9 px |
+| The lowest lip landmark's row; sd of the lips' centre row | 239.4; 1.7 px | 239.7; 3.2 px |
+
+  - What remains is a fifteenth of the five-point crops' change in the eyes' spacing, in a reading that includes the eyelids.
+  - The lips stay inside the fixed region (rows 146-255). The mouth moves more in the crop, as Step 1 expected (3.3 px).
+  - The scale of the stable fit against the five-point fit reads r +0.51 with `jawOpen`: the part the five-point fit added.
+
+**What is open.**
+- The data job and the run, both from a committed revision recorded here; then the pick by DA-03's rule on `obama_bench_select_stable`, the report on `obama_bench_test_stable` against Fixed mask #1 and #2, the gain sweep and the visual check, as planned above.
+- **The shortcut (re-warping the stored crops) was considered and not taken.**
+  - The full preparation costs one GPU for about half an hour.
+  - It resamples once. Resampling twice moved the seam ΔE inside the hole by +0.12 and +0.24 in Step 2's arm 3. The re-warp would also replicate up to about 3 px of border at the crop's edges.
+  - It is the crop the product's `FaceExtractor` cuts live.
+  - It saves the transforms and five points that EX-07 and EX-16 need.
+  - The laptop check above shows the two paths differ only in that resampling: their geometry agrees within 0.12 px.
+- Whether the training and selection clips reproduce their frames on the trainer's GPU is checked by the job, not here. With `--same-frames-as` a score that moves across 0.8 cannot change them; a kept frame with no face at all would stop the job.
+- The new characters' transforms are saved; the originals have none. The paste-back (EX-07) of Fixed mask #1's outputs would need the five-point transforms cut again (`alignment.py transforms`, Step 1.3's).
