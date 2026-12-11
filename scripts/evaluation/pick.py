@@ -280,6 +280,27 @@ def counted_metrics(select: dict, test: dict) -> Tuple[List[Metric], Dict[str, s
     return out, left_out
 
 
+def with_floors(metrics: Sequence[Metric], matrix: dict) -> List[Metric]:
+    """The metrics with another clip's tie thresholds: that clip's floor (its matrix) plus the
+    same between-process difference, which EX-23 measured on obama_bench_test. A leak reading
+    takes its base metric's floor, as on the selection clip.
+
+    Raises:
+        KeyError: the matrix has no floor for a metric.
+    """
+    floors = matrix["noise_floor"]["full"]["metrics"]
+    out = []
+    for m in metrics:
+        base = m.key[:-len("_edited")] if m.family == "leakage" and m.key.endswith("_edited") else m.key
+        if base not in floors:
+            raise KeyError(f"{base}: no floor in the matrix of {matrix['clip']['directory']}")
+        floor = float(floors[base]["half_width"])
+        if base in WHOLE_FRAMES:
+            floor = max(floor, 1.0)
+        out.append(replace(m, floor=floor, threshold=floor + m.between))
+    return out
+
+
 # --------------------------------------------------------------------------- the runs and their reports
 
 @dataclass(frozen=True)

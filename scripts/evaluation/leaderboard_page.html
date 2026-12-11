@@ -367,11 +367,15 @@ function Board(opts) {
     document.getElementById("about-test").innerHTML = `
       <p><code>${esc(T.clip)}</code>, ${fmt(T.frames)} frames, the clip every result is reported on; cross-driven:
         ${esc(T.driver)}. The clip's own Sync-C: ${T.gt_sync_c.map(x => x.toFixed(2)).join(", ")}. These are the
-        checkpoints scored on it so far. They are not ranked here: picking on the clip one reports on would read its
-        noise as skill (DA-03). The place column is the checkpoint's place by the rule on the selection clip.</p>
-      <p>"–": the report has no such reading (scored by an earlier version of the harness, before EX-23's metrics).
-        Test-clip and selection-clip readings do not compare with each other: blur σ and lip ΔE are read against
-        each clip's own frames.</p>`;
+        checkpoints scored on it so far.</p>
+      <p><b>DA-03's rule on this clip</b> ranks the ${T.ranked} checkpoints whose reports hold all ${T.metrics} counted
+        metrics among themselves, the same way as on the selection clip, with this clip's tie thresholds: its own
+        floor (EX-23's matrix on this clip) plus the same between-process difference. It is a reading, not the pick:
+        picking on the clip one reports on would read its noise as skill (DA-03). The pick is made on the selection
+        clip; "Place on the selection clip" is the checkpoint's place there, among all checkpoints.</p>
+      <p>"–": the report has no such reading. Those reports were scored by an earlier version of the harness, before
+        EX-23's metrics, so the rule cannot rank them. Test-clip and selection-clip readings do not compare with each
+        other: blur σ and lip ΔE are read against each clip's own frames.</p>`;
   }
 
   const files = S.files.map(f => `<tr><td>${esc(f.run)}</td><td><code>${esc(f.path)}</code></td><td><code>${f.md5}</code></td></tr>`).join("");
@@ -390,7 +394,7 @@ function Board(opts) {
          controls: document.getElementById("controls-select"), sortKey: "place"});
   if (T) {
     Board({columns: T.columns, extra: T.extra, rows: T.rows, table: document.getElementById("table-test"),
-           controls: document.getElementById("controls-test"), sortKey: "select_place"});
+           controls: document.getElementById("controls-test"), sortKey: "place"});
   }
   document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll("nav.tabs button").forEach(o => o.setAttribute("aria-selected", String(o === b)));

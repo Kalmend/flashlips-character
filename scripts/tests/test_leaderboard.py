@@ -82,11 +82,18 @@ def clip_report(q: float, folder: str, tag: str) -> dict:
     return r
 
 
+def matrix_of_the_test_clip() -> dict:
+    """The test clip's matrix: its own clip, and floors other than the selection clip's."""
+    m = matrix(floors={"lip_de": 0.4, "contour": 0.05})
+    m["clip"] = {"directory": "/data/evaluation/obama_bench_test", "frames": 698}
+    return m
+
+
 def setup(tmp: Path, **changes) -> Path:
     """Two runs of one recipe (seeds 42 and 43) and their test-clip reports under tmp; returns
     the run list. changes: run A's entry fields to replace."""
     (tmp / "select.json").write_text(json.dumps(matrix()))
-    (tmp / "test.json").write_text(json.dumps(matrix()))
+    (tmp / "test.json").write_text(json.dumps(matrix_of_the_test_clip()))
     (tmp / "a.log").write_text(LOG)
     scores = {
         "a": {"best": quality(0.9, "run-a", "best"), "best_sync": quality(0.9, "run-a", "best_sync"),
@@ -97,6 +104,7 @@ def setup(tmp: Path, **changes) -> Path:
         (tmp / f"scores_{label}.json").write_text(json.dumps(reports))
     (tmp / "test_a_best.json").write_text(json.dumps(clip_report(0.9, "run-a", "best")))
     (tmp / "test_b_best.json").write_text(json.dumps(old_report(0.3, "run-b", "best")))
+    (tmp / "test_b_ema_epoch002.json").write_text(json.dumps(clip_report(0.6, "run-b", "ema_epoch002")))
     run_a = {"label": "a", "name": "Recipe #1", "folder": "run-a", "recipe": "Recipe", "seed": 42,
              "scores": str(tmp / "scores_a.json"), "train_log": str(tmp / "a.log"), "same": [["best", "best_sync"]],
              "left_out": {"ema_epoch000": "degenerate"}}
@@ -106,7 +114,8 @@ def setup(tmp: Path, **changes) -> Path:
                  {"label": "b", "name": "Recipe #2", "folder": "run-b", "recipe": "Recipe", "seed": 43,
                   "scores": str(tmp / "scores_b.json"), "train_log": None}],
         "test_clip": [{"run": "a", "tag": "best", "report": str(tmp / "test_a_best.json")},
-                      {"run": "b", "tag": "best", "report": str(tmp / "test_b_best.json")}],
+                      {"run": "b", "tag": "best", "report": str(tmp / "test_b_best.json")},
+                      {"run": "b", "tag": "ema_epoch002", "report": str(tmp / "test_b_ema_epoch002.json")}],
     }
     path = tmp / "runs.json"
     path.write_text(json.dumps(spec))
@@ -190,15 +199,41 @@ def test_test_clip_tab(tmp_path):
     t = build(tmp_path)["test"]
     assert t["clip"] == "obama_bench_test" and t["frames"] == 698 and t["gt_sync_c"] == [8.378]
     keys = [c["key"] for c in t["columns"]]
-    assert keys[:3] == ["run", "checkpoint", "select_place"]
+    assert keys[:4] == ["run", "checkpoint", "place", "final"]
+    assert {"fam_" + f for f in P.FAMILIES} | {"sys_" + k for k, *_ in L.SYSTEMS} | {"select_place"} <= set(keys)
     i = {c["key"]: c["i"] for c in t["columns"] + t["extra"] if "i" in c}
     rows = {r["id"]: r for r in t["rows"]}
+    numeric = [c for c in t["columns"] + t["extra"] if c["dir"] != "text"]
+    assert all(len(r["v"]) == len(numeric) for r in t["rows"])
     assert rows["a:best"]["v"][i["select_place"]] == 1
     assert rows["a:best"]["v"][i["raw_lip_de"]] == pytest.approx(6 - 4 * 0.9)
     # The earlier harness's report: no lip ΔE or teeth r, the readings it has kept
     assert rows["b:best"]["v"][i["raw_lip_de"]] is None and rows["b:best"]["v"][i["m_teeth_corr"]] is None
     assert rows["b:best"]["v"][i["raw_opening_corr"]] == pytest.approx(0.3)
-    assert len(t["files"]) == 2
+    assert len(t["files"]) == 3
+
+
+def test_the_test_clip_tab_ranks_the_complete_reports_with_its_own_thresholds(tmp_path):
+    t = build(tmp_path)["test"]
+    assert t["ranked"] == 2 and t["metrics"] == len(P.counted_metrics(matrix(), matrix())[0])
+    i = {c["key"]: c["i"] for c in t["columns"] if "i" in c}
+    rows = {r["id"]: r for r in t["rows"]}
+    # The rule among the two reports that hold every metric, with the test clip's floors
+    ms = P.with_floors(P.counted_metrics(matrix(), matrix())[0], matrix_of_the_test_clip())
+    es = [P.Entry("a", "best", clip_report(0.9, "run-a", "best")),
+          P.Entry("b", "ema_epoch002", clip_report(0.6, "run-b", "ema_epoch002"))]
+    res = P.score(es, ms)
+    for n, name in enumerate(res["names"]):
+        assert rows[name]["v"][i["place"]] == P.places(res["final"])[n]
+        assert rows[name]["v"][i["final"]] == pytest.approx(res["final"][n])
+        assert rows[name]["v"][i["fam_shape"]] == pytest.approx(res["family"]["shape"][n])
+    assert rows["a:best"]["v"][i["place"]] == 1 and rows["b:ema_epoch002"]["v"][i["place"]] == 2
+    assert set(rows["a:best"]["places"]) == {k for k, *_ in L.SYSTEMS}
+    # The report without EX-23's metrics is not ranked
+    assert rows["b:best"]["v"][i["place"]] is None and rows["b:best"]["v"][i["fam_leakage"]] is None
+    assert rows["b:best"]["places"] == {}
+    # Its place on the selection clip stays beside
+    assert rows["b:ema_epoch002"]["v"][i["select_place"]] is not None
 
 
 def test_the_page_is_self_contained(tmp_path):

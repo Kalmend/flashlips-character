@@ -406,6 +406,12 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
   - A view of each run's best checkpoint by the rule, and a filter by name.
   - A second tab holds the 18 checkpoints scored on `obama_bench_test`. EX-22's six per seed predate EX-23's
     metrics, so their lip ΔE, teeth r and cavity ratio are blank.
+  - On that tab the rule ranks the checkpoints whose reports hold every counted metric among themselves, with the
+    test clip's tie thresholds: its own floor (EX-23's matrix on the test clip) plus the same between-process
+    difference (`pick.with_floors`). It shows the same breakdown as the selection tab: place, final and family
+    scores, and the competing readings (Oliver's request, 2026-12-11). It is a reading, not the pick. Six reports
+    qualify today, each run's pick: Fixed mask #1, EMA 29 is first (1.38), Shape-judged 25%, EMA 29 second (1.65),
+    as on the selection clip. EX-22's other twelve need scoring again with the current harness to be ranked.
   - The page records the score files' MD5s and the commit of the code that made it.
 - **DA-04's open question 7 is answered:** the pick script is committed.
 

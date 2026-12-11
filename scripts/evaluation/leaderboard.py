@@ -226,6 +226,43 @@ def table(columns: Sequence[Column], extra: Sequence[Column]) -> Tuple[List[dict
     return out
 
 
+def rule_and_competitors(entries: Sequence[P.Entry], metrics: Sequence[P.Metric], blur_threshold: float
+                         ) -> Tuple[dict, Dict[str, np.ndarray], np.ndarray, Dict[str, np.ndarray]]:
+    """The rule's result (P.score), each competing system's scores by SYSTEMS' keys, the rule's
+    places, and each system's places."""
+    main = P.score(entries, metrics)
+    alts = P.variants(entries, metrics)
+    blur = P.score(entries, list(metrics) + [P.blur_trial_metric(blur_threshold)])
+    systems = {"midrank": alts["mid-rank (ties share half a place)"]["final"],
+               "plain": alts["plain ranks, no threshold"]["final"],
+               "copeland": P.pairwise(main, metrics)["copeland"].astype(float),
+               "blur": blur["final"]}
+    system_place = {k: P.places(v, higher_better=(k == "copeland")) for k, v in systems.items()}
+    return main, systems, P.places(main["final"]), system_place
+
+
+def rule_columns(metrics: Sequence[P.Metric], blur_threshold: float, group: str, place_about: str) -> List[Column]:
+    """The columns of the rule (place, final and family scores) and of its competing systems."""
+    return [
+        Column("place", "Place", group, "low", 0, place_about),
+        Column("final", "Final", group, "low", 2, "the rule's final score: the mean of the four family scores "
+                                                  "(lowest best)"),
+        *(Column("fam_" + f, f.capitalize(), group, "low", 2,
+                 f"{f}: the mean rank of its {sum(m.family == f for m in metrics)} metrics (lowest best)")
+          for f in P.FAMILIES),
+        *(Column("sys_" + key, label, "Competing readings: place, then score", direction,
+                 0 if key == "copeland" else 2, about.format(t=blur_threshold))
+          for key, label, direction, about in SYSTEMS),
+    ]
+
+
+def rule_values(main: dict, systems: Dict[str, np.ndarray], rule_place: np.ndarray, i: int) -> List[Optional[float]]:
+    """Checkpoint i's values in rule_columns' order."""
+    return [int(rule_place[i]), rounded(main["final"][i]),
+            *(rounded(main["family"][f][i]) for f in P.FAMILIES),
+            *(rounded(systems[k][i]) for k, *_ in SYSTEMS)]
+
+
 def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_matrix: Path = P.TEST_MATRIX,
           blur_threshold: float = P.BLUR_TRIAL_THRESHOLD, now: Optional[dt.datetime] = None,
           rev: Optional[Dict[str, object]] = None) -> dict:
@@ -261,15 +298,7 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
         check_checkpoint(e.report, run_by_label[e.run].folder, e.tag, e.name)
 
     # The rule and its competitors
-    main = P.score(entries, metrics)
-    alts = P.variants(entries, metrics)
-    blur = P.score(entries, list(metrics) + [P.blur_trial_metric(blur_threshold)])
-    systems = {"midrank": alts["mid-rank (ties share half a place)"]["final"],
-               "plain": alts["plain ranks, no threshold"]["final"],
-               "copeland": P.pairwise(main, metrics)["copeland"].astype(float),
-               "blur": blur["final"]}
-    rule_place = P.places(main["final"])
-    system_place = {k: P.places(v, higher_better=(k == "copeland")) for k, v in systems.items()}
+    main, systems, rule_place, system_place = rule_and_competitors(entries, metrics, blur_threshold)
 
     raw = raw_columns(metrics)
     columns = [
@@ -277,15 +306,7 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
         Column("checkpoint", "Checkpoint", "Checkpoint", "text", 0,
                "EMA epoch N: the EMA model after epoch N (0-based, as the files count); a named checkpoint with "
                "its epoch from the run's train.log"),
-        Column("place", "Place", "DA-03's rule", "low", 0, "place by the rule (1: its pick)"),
-        Column("final", "Final", "DA-03's rule", "low", 2,
-               "the rule's final score: the mean of the four family scores (lowest best)"),
-        *(Column("fam_" + f, f.capitalize(), "DA-03's rule", "low", 2,
-                 f"{f}: the mean rank of its {sum(m.family == f for m in metrics)} metrics (lowest best)")
-          for f in P.FAMILIES),
-        *(Column("sys_" + key, label, "Competing readings: place, then score", direction,
-                 0 if key == "copeland" else 2, about.format(t=blur_threshold))
-          for key, label, direction, about in SYSTEMS),
+        *rule_columns(metrics, blur_threshold, "DA-03's rule", "place by the rule (1: its pick)"),
         *(c for c, _ in raw),
     ]
     columns_out, extra_out = table(columns, metric_columns(metrics))
@@ -296,9 +317,7 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
     for i, e in enumerate(entries):
         run = run_by_label[e.run]
         ck, epoch = checkpoint_name(e.tag, epochs[e.run])
-        values = [int(rule_place[i]), rounded(main["final"][i]),
-                  *(rounded(main["family"][f][i]) for f in P.FAMILIES),
-                  *(rounded(systems[k][i]) for k, *_ in SYSTEMS),
+        values = [*rule_values(main, systems, rule_place, i),
                   *(rounded(P.reading(e.report, *path)) for _, path in raw),
                   *(rounded(main["values"][m.key][i]) for m in metrics)]
         rows.append({
@@ -350,25 +369,31 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
             "columns": columns_out, "extra": extra_out, "rows": rows,
         },
         "test": test_clip(spec.get("test_clip", []), run_by_label, epochs, raw, metrics,
-                          {name: int(rule_place[i]) for name, i in index.items()}),
+                          {name: int(rule_place[i]) for name, i in index.items()}, test, blur_threshold),
     }
 
 
 def test_clip(items: Sequence[dict], runs: Dict[str, P.Run], epochs: Dict[str, Optional[Dict[str, int]]],
               raw: Sequence[Tuple[Column, Tuple[str, str, str]]], metrics: Sequence[P.Metric],
-              select_place: Dict[str, int]) -> Optional[dict]:
+              select_place: Dict[str, int], matrix: dict, blur_threshold: float = P.BLUR_TRIAL_THRESHOLD
+              ) -> Optional[dict]:
     """The checkpoints scored on the test clip, with the same raw readings (None for a reading
     a report does not hold), or None without any.
 
+    The checkpoints whose reports hold every counted metric are ranked by the rule and its
+    competitors among themselves, with the test clip's tie thresholds (P.with_floors over the
+    test clip's *matrix*). That is a reading, not a pick: the pick stays on the selection clip
+    (DA-03). The others' rule columns are None.
+
     Raises:
         FileNotFoundError: a report is missing.
-        ValueError: the reports are of different clips or drivers, or a report is not of the
-            checkpoint the run list names.
+        ValueError: the reports are of different clips or drivers, a report is not of the
+            checkpoint the run list names, or the complete reports are not of the matrix's clip.
     """
     if not items:
         return None
     labels = list(runs)
-    rows, files, clips, drivers, gt = [], [], set(), set(), set()
+    loaded, files, clips, drivers, gt = [], [], set(), set(), set()
     for item in items:
         run = runs[item["run"]]
         path = Path(item["report"])
@@ -379,27 +404,50 @@ def test_clip(items: Sequence[dict], runs: Dict[str, P.Run], epochs: Dict[str, O
         clips.add((Path(report["clip"]["directory"].replace("\\", "/")).name, report["clip"]["frames"]))
         drivers.add(report["cross"]["driver"])
         gt.add(rounded(report["ground_truth"]["sync"]["lse_c"]))
-        name = f"{run.label}:{item['tag']}"
-        ck, epoch = checkpoint_name(item["tag"], epochs[run.label])
-        rows.append({
-            "id": name, "run": run.name, "run_order": labels.index(run.label), "checkpoint": ck, "epoch": epoch,
-            "v": [select_place.get(name),
-                  *(rounded(P.reading(report, *p)) for _, p in raw),
-                  *(rounded(P.reading(report, "cross", m.block, m.name)) for m in metrics)],
-        })
+        loaded.append(P.Entry(run.label, item["tag"], report))
         files.append({"path": repo_relative(path), "md5": P.md5(path)})
     if len(clips) != 1 or len(drivers) != 1:
         raise ValueError(f"The test-clip reports differ in clip {clips} or driver {drivers}")
     clip, frames = clips.pop()
+
+    # The rule on the test clip, among the reports that hold every counted metric
+    test_metrics = P.with_floors(metrics, matrix)
+    complete = [e for e in loaded if all(P.reading(e.report, "cross", m.block, m.name) is not None
+                                         for m in test_metrics)]
+    ranked: Dict[str, Tuple[List[Optional[float]], Dict[str, int]]] = {}
+    if len(complete) > 1:
+        P.check_entries(complete, matrix)
+        main, systems, rule_place, system_place = rule_and_competitors(complete, test_metrics, blur_threshold)
+        for i, e in enumerate(complete):
+            ranked[e.name] = (rule_values(main, systems, rule_place, i),
+                              {k: int(system_place[k][i]) for k, *_ in SYSTEMS})
+    unranked = ([None] * (2 + len(P.FAMILIES) + len(SYSTEMS)), {})
+
+    rows = []
+    for e in loaded:
+        run = runs[e.run]
+        ck, epoch = checkpoint_name(e.tag, epochs[run.label])
+        values, places = ranked.get(e.name, unranked)
+        rows.append({
+            "id": e.name, "run": run.name, "run_order": labels.index(run.label), "checkpoint": ck, "epoch": epoch,
+            "places": places,
+            "v": [*values, select_place.get(e.name),
+                  *(rounded(P.reading(e.report, *p)) for _, p in raw),
+                  *(rounded(P.reading(e.report, "cross", m.block, m.name)) for m in metrics)],
+        })
     columns = [
         Column("run", "Run", "Checkpoint", "text", 0, "the run's plain name"),
         Column("checkpoint", "Checkpoint", "Checkpoint", "text", 0, "named as on the selection clip's tab"),
-        Column("select_place", "Place on the selection clip", "DA-03's rule", "low", 0,
-               "the checkpoint's place by the rule on the selection clip"),
+        *rule_columns(test_metrics, blur_threshold, "DA-03's rule on this clip: a reading, not the pick",
+                      f"place by the rule among the {len(ranked)} checkpoints whose reports hold every counted "
+                      "metric, with this clip's tie thresholds"),
+        Column("select_place", "Place on the selection clip", "The pick", "low", 0,
+               "the checkpoint's place by the rule on the selection clip, where the pick is made"),
         *(c for c, _ in raw),
     ]
     columns_out, extra_out = table(columns, metric_columns(metrics))
     return {"clip": clip, "frames": frames, "driver": drivers.pop(), "gt_sync_c": sorted(gt),
+            "ranked": len(ranked), "metrics": len(test_metrics),
             "columns": columns_out, "extra": extra_out, "rows": rows, "files": files}
 
 

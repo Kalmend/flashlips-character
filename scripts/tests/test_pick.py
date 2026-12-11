@@ -187,6 +187,22 @@ def test_a_metric_that_fails_on_either_clip_does_not_count():
     assert "opening_std_ratio" in names
 
 
+def test_another_clips_thresholds_are_its_floors_plus_the_between_process_difference():
+    counted = metrics()
+    other = P.with_floors(counted, matrix(floors={"lip_de": 0.4, "contour": 0.05, "lag": 0.2}))
+    by_key = {m.key: m for m in other}
+    assert by_key["lip_de"].threshold == pytest.approx(0.4 + P.BETWEEN_PROCESS["lip_de"])
+    assert by_key["lip_de"].floor == pytest.approx(0.4)
+    # A leak reading takes its base metric's floor; a whole-frame reading's floor is at least 1
+    assert by_key["contour_edited"].threshold == pytest.approx(0.05 + P.BETWEEN_PROCESS["contour"])
+    assert by_key["lag"].floor == 1.0
+    # Everything else as the selection clip has it
+    assert [(m.key, m.family, m.direction, m.path) for m in other] == [(m.key, m.family, m.direction, m.path)
+                                                                       for m in counted]
+    with pytest.raises(KeyError, match="lmd"):
+        P.with_floors(counted, matrix(keys=tuple(k for k in KEYS if k != "lmd")))
+
+
 def test_a_threshold_that_does_not_round_to_ex23s_is_an_error():
     with pytest.raises(ValueError, match="does not round"):
         P.counted_metrics(matrix(floors={"lip_de": 0.5}), matrix())
