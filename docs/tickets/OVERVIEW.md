@@ -82,6 +82,12 @@ The order is Oliver's (December 2026). No ticket records it.
    - source latents outside the mouth ([EX-05][ex05]);
    - compositing, with the seam away from the lips ([EX-07][ex07]).
 
+**Added by Oliver (2026-12-11):**
+- **Now, beside the order above** (neither trains anything):
+  - held-out addresses as extra test clips, from other days than the speech every model trains on ([DA-04][da04]);
+  - comparison videos that cut to where two models differ most, zoomed on the mouth ([EX-26][ex26]).
+- **Before the next batch of training runs** (the Stage 1 runs of EX-24 and EX-25): decide whether Stage 1 trains on more footage of the same character ([EX-27][ex27], parked). Until then, the experiments stay on the 4.7 minutes of `obama_bench_train`, so that they compare with every model trained so far.
+
 **Against the tickets:**
 - The experiments index ([Order](experiments/README.md#order)) also puts the steps without retraining first. It lists the gain test with EX-04, EX-05 and the first steps of EX-06, EX-10 and EX-22, and the seamless face's step 1 beside them. Oliver's order puts that step before the colour work.
 - Compositing (EX-07) runs at inference too, but the index's list of cheap steps leaves it out.
@@ -242,6 +248,7 @@ Each reuses a trained model, or none.
   - a second run of each cross share at seed 43, on hold ([EX-18][ex18]);
   - the form of the cross samples' reference for production: blanked, blurred, or another frame of the pool, left as "a later choice" ([EX-19][ex19]).
 - **The edited frame's remaining leak** (r 0.17-0.23 with the edited frame for Fixed mask #1 and #2). The suspect is the crop's alignment, fitted on five points of which two are the mouth corners. Two experiments are proposed: [an alignment that ignores the mouth (EX-24)](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), and [a larger hole (EX-25)](experiments/tickets/EX-25-a-larger-hole/README.md), which first finds which visible part of the face carries the leak. Neither aims at zero leak: each change is judged on sync, the mouth's range, the seam and a visual check, because the new mouth must still fit the head around it (Oliver, 2026-12-11).
+- **More footage for Stage 1** ([EX-27][ex27]): every model memorises its 4.7 minutes from about epoch 33 on (Fixed mask #1: training loss −18% from there to epoch 99, validation loss +3.5%), and every clip it is measured on comes from the same speech. Parked by Oliver (2026-12-11) until the experiments on the current footage are done. The decision is due before the next batch of training runs.
 - **The fixed mask's cost in self-driven image fidelity:** whole-crop PSNR 1.6-1.7 dB lower, LPIPS 0.005-0.006 higher. Left to later tickets ([EX-22][ex22]).
 - **The colour on the selection clip:** lip ΔE 3.3-4.4 cross-driven and as high self-driven, against about 1.6 on the test clip ([DA-03][da03]). No ticket looks into it.
 - **A per-model gain tool**, set on the selection clip, "likely to be built". No ticket yet ([EX-09][ex09]).
@@ -264,9 +271,12 @@ Each reuses a trained model, or none.
 [ex21]: experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md
 [ex22]: experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md
 [ex23]: experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md
+[ex26]: experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md
+[ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
 [da01]: data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md
 [da02]: data/tickets/DA-02-each-videos-audio-video-offset/README.md
 [da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md
+[da04]: data/tickets/DA-04-held-out-addresses-as-test-clips/README.md
 [dp01]: deployment/tickets/DP-01-an-ec2-host-as-a-second-training-target/README.md
 [dp02]: deployment/tickets/DP-02-training-throughput-on-the-t4-hosts/README.md
 [dp03]: deployment/tickets/DP-03-a-better-gpu-for-the-money/README.md

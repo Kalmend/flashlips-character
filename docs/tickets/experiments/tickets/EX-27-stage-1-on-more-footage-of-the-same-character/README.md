@@ -1,0 +1,66 @@
+# EX-27: Stage 1 on more footage of the same character
+
+| | |
+|---|---|
+| **Type** | Experiment (Stage 1 runs on a larger training set; variants with a warm-up on other faces) |
+| **Category** | Data and generalisation |
+| **Source** | Oliver (2026-12-11): one character per model was meant to be the project's advantage; could it cause the leak through overfitting, or slow learning, and would a second character or a simulated face rig help as a warm-up? The evidence below; [COHESION.md](../../../research/COHESION.md) §6 (StyleSync's personalised model, KeySync's leak across published models); [PAPER.md](../../../research/PAPER.md) (the paper's §5 borrows lips poses "across identities"); [DATASET.md](../../../research/DATASET.md) (MEAD, HDTF); [LANDSCAPE.md](../../../research/LANDSCAPE.md) §3.4 and [COHESION.md](../../../research/COHESION.md) §6 (a lip-sync model fine-tuned on one rendered character) |
+| **Depends on** | The addresses ([DA-01](../../../data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md)), held-out addresses as test clips ([DA-04](../../../data/tickets/DA-04-held-out-addresses-as-test-clips/README.md)), the preparation of the 310 training addresses for Stage 2 ([EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md)), the pick rule ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)) |
+| **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
+| **Baseline** | Fixed mask #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
+| **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Fixed mask #1's length |
+| **Status** | Parked (2026-12-11). Decided by Oliver: finish the experiments on the current footage first. Whether to switch is decided before the next batch of training runs |
+
+## Motivation
+
+**The footage is small, and the models memorise it.** Every Stage 1 model trains on `obama_bench_train`: 7,104 frames, about 4.7 minutes of one speech. Fixed mask #1's log (`output/ec2/trainer-2/ex22-stage1-fixed/train.log`):
+
+| Epoch | Training loss | Validation loss |
+|---|---|---|
+| 0 | 91.8 | 75.1 |
+| 33 | 50.7 | 57.1 (the lowest) |
+| 99 | 41.7 | 59.1 |
+
+After epoch 33 the training loss falls by 18% more, and the validation loss rises by 3.5%. That is the model memorising its training frames. It is also why every checkpoint the pick ranks high comes from epochs 27 to 39 ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)). The validation frames, the test clip and the selection clip all come from the same speech, with the same room, light, suit and camera. So these numbers cannot show how far a model has fitted that one session.
+
+**The leak comes from the training task, not from the single character.** In self-reconstruction, the face around the hole always belongs to the same frame as the mouth, so any cue in it is a free answer. Models trained on many people leak too: KeySync's LipLeak, the share of frames that open the mouth on silent audio, is 0.16 to 0.66 across six published editors ([COHESION.md](../../../research/COHESION.md) §6). One character makes such a cue more exact (for one face, a given cheek shading always goes with the same mouth), so it may strengthen the leak. By how much is not measured.
+
+**The muted mouth has one published parallel.** After personalised training on one video, StyleSync's mouth opens less than its general model's: Syncconf 8.25 → 7.26, with lip landmarks closer (LMD 1.47 → 1.15) ([COHESION.md](../../../research/COHESION.md) §6). The paper does not say why.
+
+**The model's size does not depend on its training set.** The architecture sets it. A model warmed up on other faces and fine-tuned on the character is as small, and as single-character, as one trained on the character alone. The FlashLips paper trains across identities: its §5 borrows lips poses "across identities" ([PAPER.md](../../../research/PAPER.md)); training on one character is this project's own choice, and it stays until an experiment shows it is worse.
+
+**More footage costs less training time than it seems.** A run's compute depends on its length, not on the size of the training set. Fixed mask #1's 100 epochs are about 570,000 samples (356 batches of 16 per epoch), about 10 h on Trainer-2. The same run on more footage sees fewer repeats, not more work. The costs are the preparation, the disk, and possibly longer runs, since a model that does not start memorising at epoch 30 can keep improving.
+
+## Why it is parked (Oliver, 2026-12-11)
+
+The experiments in flight and the next ones on the roadmap are about the training task (the mask, the alignment, the hole, the cross samples, the gain). They are fast on 4.7 minutes, and each changes one thing against the same baselines. Switching the footage now would break the comparison with every model trained so far.
+
+**When to decide:** before the next batch of training runs (the Stage 1 runs of EX-24 and EX-25). The inference-only diagnostics that come before them do not depend on the training footage. The signal to switch is that the experiments stop beating Fixed mask #1, EMA epoch 29: then the footage is the limit.
+
+**What the cost is then:** a pair of baseline runs on the new footage, and the preparation, which Stage 2 needs anyway.
+
+**What carries over from the experiments on 4.7 minutes:** the mask's shape, the alignment, the hole's size, the cross samples and the gain change the training task, so their conclusions should hold on more footage. The best epoch (about 30) and anything that mainly fights memorising may not. So their tickets record why a change works, not only its tuned numbers.
+
+## What changes (when it is taken up)
+
+1. **The training sets:**
+   - about an hour of the training addresses (about 15 of the 310) with the 4.7 minutes;
+   - all 310 training addresses (20.1 h) with the 4.7 minutes.
+
+   With the current 4.7 minutes, that gives three points on how much footage matters. The 77 held-out addresses stay out of both.
+2. **Runs:** the recipe of the model current at that time, at two seeds per training set. They start at Fixed mask #1's length in samples, and run longer if the validation loss is still falling at the end. The split must not let neighbouring frames of one address fall on both sides of training and validation ([BUG-20](../../../bugs/tickets/BUG-20-the-videos-of-a-character-run-into-each-other/README.md) tracks which video a frame comes from).
+3. **Scoring** with the pick rule on the selection clip, and reported on the test clip and on DA-04's held-out addresses. Both kinds are needed: the speech's own clips favour models trained on that speech, and the held-out addresses favour models trained on many sessions.
+4. **Variants, chosen when the ticket is taken up:**
+   - **A warm-up on other faces, then a fine-tune on the character:** HDTF, or one MEAD actor (about 39 minutes per camera view and 8 emotions, so more extreme mouth shapes; [DATASET.md](../../../research/DATASET.md)). Their licences need checking; MEAD states none. The deployed model keeps its size.
+   - **A warm-up on a second character or a simulated face** (Oliver's idea). Another real face adds a general sense of mouths, but not a fix for the leak. A rendered face can add something real footage never has: the same frame with a different mouth, so the cross-driven case gets a correct answer to train against. Today the cross samples either copy the reference's mouth (Cross-share 100%) or are judged by the mouth's shape alone (the Shape-judged runs, [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)). The risks:
+     - Rendered skin, teeth and mouth interiors look different from video. A model fine-tuned on one rendered character produced nearly black mouth interiors ([COHESION.md](../../../research/COHESION.md) §6; [LANDSCAPE.md](../../../research/LANDSCAPE.md) §3.4).
+     - When the jaw opens, the chin and cheeks move outside the hole too.
+     - A convincing rig is a project of its own.
+
+     So a rendered face would only be used for the warm-up or as a small share of the data, and it needs a research ticket first.
+
+## Done when
+
+- [ ] Oliver decides, before the next batch of training runs, whether and when to switch.
+- [ ] If taken up: a baseline pair on each new training set, scored with the pick rule and reported on the test clip and on the held-out addresses, against Fixed mask #1 and #2.
+- [ ] The result says whether the footage is what limits the model, and whether the experiments' conclusions held on it.
