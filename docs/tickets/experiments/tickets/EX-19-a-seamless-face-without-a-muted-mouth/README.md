@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | Running (2026-12-10: variant 1's arms done; variant 2's four arms run on Trainer-3). Incumbent: the whole-image perceptual term |
+| **Status** | In progress (2026-12-11): variants 1 and 2 measured. Neither beats the incumbent, which stays: the whole-image perceptual term (Fixed mask #1, EMA epoch 29). Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -304,3 +304,105 @@ python -m scripts.deployment.ec2 train trainer-3 --run ex19-v2-p075-s42 -- <the 
 ```
 
 The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in the cross targets alone. Every kept checkpoint gets the sweep with both references when the arms end.
+
+### 2026-12-11: variant 2's arms scored: the incumbent stays
+
+**DA-03's pick on the selection clip.**
+- Jobs `da03-score-t3-<arm>` on Trainer-3, from `0eb7d55`, 00:18-02:43 UTC.
+- Each arm's 26 checkpoints, scored as DA-03 scored EX-22's.
+- The epoch-4 EMA models of all four arms render no teeth, so their teeth r cannot be computed. They are left out, as EX-22's degenerate epoch-4 models ranked last.
+- The result: `output/evaluation/da03/pick_ex19-v2.md` and `pick_fixed_vs_v2.md` (gitignored).
+- Each arm alone picks:
+  - 25%: EMA epoch 29;
+  - 50% #1: EMA epoch 44;
+  - 50% #2: EMA epoch 39;
+  - 75%: EMA epoch 69.
+- **Pooled with Fixed mask #1 and #2** (148 checkpoints, 51 metrics), each run's best place:
+
+| Place | Checkpoint | Final | Shape / motion / appearance / leakage |
+|---|---|---|---|
+| 1 | Fixed mask #1, EMA epoch 29 (the pick) | 14.04 | 6.70 / 6.00 / 18.80 / 24.67 |
+| 2 | Shape-judged 25%, EMA epoch 29 | 14.98 | 8.60 / 11.45 / 25.80 / 14.07 |
+| 15 | Fixed mask #2, EMA epoch 44 | 21.67 | 21.65 / 9.09 / 39.80 / 16.13 |
+| 26 | Shape-judged 50% #2, EMA epoch 39 | 27.05 | 25.95 / 13.45 / 46.40 / 22.40 |
+| 31 | Shape-judged 50% #1, EMA epoch 44 | 28.19 | 27.70 / 23.00 / 28.60 / 33.47 |
+| 121 | Shape-judged 75%, `best` (epoch 90) | 69.34 | 80.55 / 38.27 / 95.80 / 62.73 |
+
+- **The more cross samples, the worse.** The Shape-judged arms rank 25%, then 50%, then 75%.
+- **Shape-judged 25% is 0.94 behind the pick.**
+  - Head to head, it is better on 15 metrics and worse on 11. It wins leakage 8 to 1 and appearance 2 to 1; it loses motion 0 to 3 and shape 5 to 6.
+  - Its cross Sync-C on this clip is 6.52 against 6.35.
+  - Every variant of the rule keeps the pick first, except plain ranks without a threshold, which put the 25% arm first.
+- **The seeds differ more than the arms.** Fixed mask #1 and #2 place 1st and 15th, so a single-seed 25% arm in 2nd place does not separate from the incumbent.
+
+**On `obama_bench_test`.**
+- Jobs `ex19-v2-follow-<arm>` on Trainer-3, from `0eb7d55`. Each arm's pick is scored as DA-03 scored Fixed mask #1, EMA epoch 29, on all 698 frames.
+- Seed noise: cross Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Checkpoint | Self Sync-C | Self PSNR / LPIPS | Cross Sync-C / Sync-D | Cross opening | Cross spread, FAN / MediaPipe | Cross r | r with the edited frame, FAN / MediaPipe | Seam ΔE in / out | Lip ΔE |
+|---|---|---|---|---|---|---|---|---|---|
+| Fixed mask #1, EMA epoch 29 | 8.09 | 32.53 / 0.0288 | 6.59 / 8.48 | 0.954 | 0.830 / 0.874 | 0.886 | 0.189 / 0.222 | 1.24 / 0.85 | 1.56 |
+| Shape-judged 25%, EMA 29 | 7.87 | 32.63 / 0.0294 | 6.77 / 8.28 | 0.957 | 0.815 / 0.835 | 0.877 | 0.210 / 0.239 | 1.28 / 0.94 | 1.59 |
+| Shape-judged 50% #1, EMA 44 | 7.85 | 32.89 / 0.0293 | 6.49 / 8.53 | 0.939 | 0.833 / 0.847 | 0.875 | 0.193 / 0.263 | 1.16 / 0.86 | 1.68 |
+| Shape-judged 50% #2, EMA 39 | 7.99 | 32.84 / 0.0298 | 6.75 / 8.24 | 0.934 | 0.804 / 0.835 | 0.861 | 0.207 / 0.247 | 1.26 / 0.90 | 1.60 |
+| Shape-judged 75%, EMA 69 | 7.75 | 32.69 / 0.0300 | 5.96 / 9.04 | 0.944 | 0.757 / 0.804 | 0.832 | 0.231 / 0.289 | 1.10 / 0.82 | 1.52 |
+
+- **Every Shape-judged pick leaks a little more than the incumbent:** r with the edited frame 0.193-0.231 against 0.189, and 0.239-0.289 against 0.222 by MediaPipe.
+- **None opens the mouth more.** Spread is 0.757-0.833 against 0.830.
+- **The 25% arm's cross Sync-C is 0.18 higher,** within the seed noise. Its self Sync-C is 0.22 lower.
+- **The 75% arm is worse on every sync reading.**
+
+**Both references.**
+- The sync check ran on every kept EMA checkpoint and `ema_best_sync`, 21 per arm.
+- It reads the first 250 frames, as every sweep above did; the trainer's check reads the same.
+- Fixed mask #1, EMA epoch 29, was read the same way. Below, the picks:
+
+| Checkpoint | Reference | Self Sync-C | Cross Sync-C | Opening | Spread | r | r with edited frame | r with reference |
+|---|---|---|---|---|---|---|---|---|
+| Fixed mask #1, EMA epoch 29 | pool | 7.84 | 6.71 | 0.944 | 0.801 | 0.894 | 0.152 | 0.055 |
+| | blanked | 7.90 | 6.64 | 0.944 | 0.791 | 0.892 | 0.156 | |
+| Shape-judged 25%, EMA 29 | pool | 7.81 | 6.56 | 0.953 | 0.764 | 0.899 | 0.136 | 0.039 |
+| | blanked | 5.20 | 4.61 | 0.719 | 1.044 | 0.761 | 0.028 | |
+| Shape-judged 50% #1, EMA 44 | pool | 7.91 | 6.52 | 0.933 | 0.750 | 0.881 | 0.146 | 0.006 |
+| | blanked | 4.15 | 3.71 | 0.380 | 0.745 | 0.133 | −0.034 | |
+| Shape-judged 50% #2, EMA 39 | pool | 8.11 | 6.60 | 0.917 | 0.729 | 0.879 | 0.155 | 0.040 |
+| | blanked | 5.11 | 4.74 | 0.223 | 0.240 | −0.043 | 0.018 | |
+| Shape-judged 75%, EMA 69 | pool | 7.68 | 6.05 | 0.954 | 0.712 | 0.833 | 0.171 | 0.053 |
+| | blanked | 1.91 | 1.08 | 0.246 | 0.217 | 0.027 | −0.131 | |
+
+- **With the reference blanked, no arm leans to the edited frame.**
+  - From epoch 15 to 100, r with the edited frame stays between −0.16 and 0.20. Variant 1's 0.5 arm read 0.59-0.66 the same way.
+  - So, by the test the entry on variant 1's 0.5 arm set, the perceptual terms caused variant 1's lean.
+- **With the reference blanked, only the 25% arm follows the driver** (r 0.59-0.79 from epoch 15).
+  - The 50% arms keep the mouth almost shut and still: opening 0.18-0.46 of the driver's, r −0.12 to 0.27.
+  - The 75% arm does the same: opening 0.22-0.26, spread 0.21-0.26.
+  - This is the caveat named under variant 2: nothing on a cross sample judges the hole's appearance, so the editor may paint whatever reads as A's mouth to the judge. Not checked: what the judge reads from those outputs.
+- **With the pool's reference, as in use, every arm follows the driver like the incumbent.**
+- **Its first 250 frames favour the 25% arm.** There its r with the edited frame is below the incumbent's, 0.136 against 0.152. Over all 698 frames it is above, 0.210 against 0.189. The trainer's check reads those 250 frames; the whole clip decides.
+
+**The gain sweep.** EX-09's sweep on each pick and on Fixed mask #1, EMA epoch 29, all 698 frames, pool reference:
+
+| Checkpoint | Gain | Self Sync-C | Self spread | Cross Sync-C | Cross spread | Cross peaks | r | r with edited frame |
+|---|---|---|---|---|---|---|---|---|
+| Fixed mask #1, EMA epoch 29 | none | 8.06 | 1.009 | 6.66 | 0.825 | 0.884 | 0.884 | 0.191 |
+| | z_lips ×1.5 | 8.17 | 1.107 | 7.01 | 0.938 | 0.936 | 0.901 | 0.162 |
+| | z_lips ×2 | 8.19 | 1.151 | 7.23 | 0.989 | 0.968 | 0.903 | 0.148 |
+| Shape-judged 25%, EMA 29 | none | 7.93 | 0.979 | 6.79 | 0.807 | 0.871 | 0.890 | 0.204 |
+| | z_lips ×1.5 | 8.05 | 1.071 | 7.06 | 0.901 | 0.912 | 0.897 | 0.183 |
+| | z_lips ×2 | 8.06 | 1.119 | 7.22 | 0.959 | 0.957 | 0.900 | 0.167 |
+| Shape-judged 50% #1, EMA 44 | none | 7.91 | 0.987 | 6.53 | 0.826 | 0.884 | 0.875 | 0.193 |
+| | z_lips ×2 | 8.03 | 1.126 | 7.11 | 0.962 | 0.931 | 0.893 | 0.161 |
+| Shape-judged 50% #2, EMA 39 | none | 7.96 | 0.974 | 6.76 | 0.799 | 0.858 | 0.870 | 0.209 |
+| | z_lips ×2 | 8.08 | 1.110 | 7.03 | 0.930 | 0.963 | 0.880 | 0.181 |
+| Shape-judged 75%, EMA 69 | none | 7.81 | 0.961 | 6.05 | 0.765 | 0.847 | 0.834 | 0.216 |
+| | z_lips ×2 | 7.89 | 1.095 | 6.67 | 0.913 | 0.899 | 0.843 | 0.181 |
+
+- **No arm needs less gain than the incumbent.** At z_lips ×2 the arms' cross spreads are 0.91-0.96, against 0.99, so the shape term did not widen the mouth's range.
+- The full sweeps (mouth and jawOpen gains too) are in `output/ec2/trainer-3/ex19-v2-follow-<arm>/output/` (gitignored).
+
+**What it says.**
+- **The incumbent stays.** DA-03's rule puts Fixed mask #1, EMA epoch 29, first among 148 checkpoints, and no variant opens the mouth more (this ticket's "Done when").
+- **The leak in use does not come from the loss.**
+  - With the pool's reference, every arm of both variants leaks about as much as the incumbent: 0.19-0.23 on the test clip.
+  - It comes from the face around the hole, which EX-24 and EX-25 measured on 2026-12-11. Without training, about half of it comes from the band just above the hole, and the crop's alignment carries part of it.
+- **Variants 3-7 are untested.** Whether to run them is Oliver's call.

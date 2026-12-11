@@ -33,7 +33,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - **The mask leaked the mouth** ([the fixed mask, EX-22][ex22]). The hole the editor fills followed the edited frame's jaw, so the editor partly copied that frame's mouth. One fixed region for every frame removes most of the leak. Cross-driven Sync-C (SyncNet's lip-sync confidence; the real footage scores 8.38) rises from 4.25 and 4.51 for Landmark-mask baseline #1 and #2 (`ex02-stage1`, `ex02-stage1-seed43`) to 6.45 and 6.59 for Fixed mask #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), each at its lowest-validation-loss epoch.
   - **The mouth code is too weak, not the editor** ([the gain test, EX-09][ex09]). With z_lips pushed twice as far from its mean, Fixed mask #1 and #2 reach the driver's full range of motion, and lip sync improves. The crop leaves room too: the lips never leave it.
   - **The range is still short.** With the fixed mask the spread ratio (the output's range of mouth opening over the driver's; 1 is the full range) is 0.79, a range about 18% smaller than the driver's.
-  - **Cross-reconstruction does not help in its present form** ([the cross-reconstruction sweep, EX-18][ex18]; [the seamless face, EX-19][ex19]). None of Cross-share 25% to 100% (`ex18-p025-s42` to `ex18-p100-s42`) beats Fixed mask #1, which trains on self-reconstruction alone. Cross-share 100% copies the reference's mouth. With the reference's mouth blanked, Blanked reference 50% and 100% (`ex19-v1-p050-s42`, `ex19-v1-p100-s42`) lean to the edited frame's mouth. The Shape-judged runs (`ex19-v2-*`, variant 2) are training.
+  - **Cross-reconstruction does not help in its present form** ([the cross-reconstruction sweep, EX-18][ex18]; [the seamless face, EX-19][ex19]). None of Cross-share 25% to 100% (`ex18-p025-s42` to `ex18-p100-s42`) beats Fixed mask #1, which trains on self-reconstruction alone. Cross-share 100% copies the reference's mouth. With the reference's mouth blanked, Blanked reference 50% and 100% (`ex19-v1-p050-s42`, `ex19-v1-p100-s42`) lean to the edited frame's mouth. The Shape-judged runs (variant 2: `ex19-v2-p025-s42`, `-p050-s42`, `-p050-s43`, `-p075-s42`) no longer lean to it with the reference blanked, but none beats Fixed mask #1 by DA-03's rule or on the test clip. Shape-judged 25% comes closest: second of 148 checkpoints.
   - **Neither the LipsChange fine-tune nor longer training widens the mouth.** LipsChange #1 (`ex02-lipschange`) scores no better cross-driven than Landmark-mask baseline #1, which it starts from ([EX-02][ex02]; [training length, EX-17][ex17]).
 - **The colour mismatch is small where it has been measured:**
   - On the test clip the seam ΔE (a colour difference; about 1 to 2 is just noticeable) is about 1 to 1.8 for every editor scored with the mask it was trained with. It is not lower with the fixed mask, and colour does not separate the models ([EX-02][ex02], [EX-22][ex22], [EX-23][ex23]).
@@ -62,13 +62,17 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The fixed mask:** Fixed mask #1 and #2, adopted ([EX-22][ex22]).
 - **The cross-reconstruction sweep:** Cross-share 25%, 50%, 75% and 100% ([EX-18][ex18]).
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
+- **The seamless face, variant 2:** Shape-judged 25%, 50% #1, 50% #2 and 75%, picked and measured; the incumbent stays ([EX-19][ex19]).
+- **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
+- **The held-out addresses screened** for extra test clips ([DA-04][da04]); the choice of addresses is Oliver's.
 - **The gain test** on Fixed mask #1 and #2 ([EX-09][ex09]).
 - **The pick** among Fixed mask #1's and #2's checkpoints ([DA-03][da03]).
 
-### Running (2026-12-10, 22:00 UTC)
+### Running (2026-12-11, 04:10 UTC)
 
-- **The seamless face, variant 2** ([EX-19][ex19]): Shape-judged 25%, 50% #1, 50% #2 and 75% (`ex19-v2-p025-s42`, `ex19-v2-p050-s42`, `ex19-v2-p050-s43`, `ex19-v2-p075-s42`) on Trainer-3, at epoch 79 of 100, due about 00:30 UTC on 2026-12-11.
-- **The selection-clip scoring of the finished Cross-share and Blanked reference runs** ([DA-03][da03]), on Trainer-1 and Trainer-2. Preliminary results are in section 4.
+- **The selection-clip scoring of the finished Cross-share and Blanked reference runs** ([DA-03][da03]): Trainer-1's part is done; Trainer-2's ends about 05:00 UTC.
+- **EX-25's swaps on the selection clip** ([EX-25](experiments/tickets/EX-25-a-larger-hole/README.md)), on Trainer-1, about 40 minutes.
+- Trainer-3 is stopped: nothing left to run until the next training runs, which wait for the decision on more footage ([EX-27][ex27]).
 - **Paused: the audio offsets of the 310 training addresses,** for Stage 2's data ([EX-02][ex02]). 70 of 310 are recorded. The pass stopped on 2026-12-08 for the fixed-mask runs, to resume after them. No ticket records that it resumed.
 
 ### Next
@@ -131,10 +135,10 @@ The order is Oliver's (December 2026). No ticket records it.
 | Cross-share 100% (`ex18-p100-s42`) | Cross-reconstruction only ([EX-18][ex18]) | fixed | 1 | | 42 | 100 | `bed983f` | Trainer-2 | Finished | The six and the EMA of every 5th epoch |
 | Blanked reference 100% (`ex19-v1-p100-s42`) | Variant 1, cross only: B's mouth blanked in the reference ([EX-19][ex19]) | fixed | 1 | 1 (reference blanked) | 42 | 100 | `a5a8cde` | Trainer-1 | Finished | The EMA of every 5th epoch (epochs 5 to 100), the best checkpoints |
 | Blanked reference 50% (`ex19-v1-p050-s42`) | Variant 1 with half the batches cross ([EX-19][ex19]) | fixed | 0.5 | 1 (reference blanked) | 42 | 100 | `b428133` | Trainer-2 | Finished; the final save was cut short when the disk filled, and deleted | The EMA of every 5th epoch, the best checkpoints, and the latest epoch's weights (`latest_epoch099`), which stand in for the final ones |
-| Shape-judged 50% #1 (`ex19-v2-p050-s42`) | Variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]) | fixed | 0.5 | 2 (reference blanked, shape targets) | 42 | 100 | `0eb7d55` | Trainer-3 | Running: epoch 79 at 22:00 UTC | In training |
-| Shape-judged 50% #2 (`ex19-v2-p050-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.5 | 2 | 43 | 100 | `0eb7d55` | Trainer-3 | Running, as above | In training |
-| Shape-judged 25% (`ex19-v2-p025-s42`) | Variant 2, a quarter cross ([EX-19][ex19]) | fixed | 0.25 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Running, as above | In training |
-| Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Running, as above | In training |
+| Shape-judged 50% #1 (`ex19-v2-p050-s42`) | Variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]) | fixed | 0.5 | 2 (reference blanked, shape targets) | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
+| Shape-judged 50% #2 (`ex19-v2-p050-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.5 | 2 | 43 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
+| Shape-judged 25% (`ex19-v2-p025-s42`) | Variant 2, a quarter cross ([EX-19][ex19]) | fixed | 0.25 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
+| Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
 
@@ -244,7 +248,9 @@ Each reuses a trained model, or none.
 ## Open questions and decisions waiting on Oliver
 
 - **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
-- **What the Shape-judged runs show** ([EX-19][ex19]). If their mouth still leans to the edited frame with the reference blanked, the pull comes from the face around the hole, not from the loss. Waiting on it:
+- **After the Shape-judged runs** ([EX-19][ex19]). With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Fixed mask #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
+  - why the 50% and 75% arms keep the mouth almost shut and still when the reference is blanked. The ticket's guess is that the editor paints, for the shape judge alone, what reads as A's mouth; that is not checked;
+  - whether variants 3-7 run at all;
   - a second run of each cross share at seed 43, on hold ([EX-18][ex18]);
   - the form of the cross samples' reference for production: blanked, blurred, or another frame of the pool, left as "a later choice" ([EX-19][ex19]).
 - **The edited frame's remaining leak** (r 0.17-0.23 with the edited frame for Fixed mask #1 and #2). Two experiments ran their steps without training on 2026-12-11, with Fixed mask #1, EMA epoch 29:

@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | Running: variant 1's arms done; variant 2's four arms run on Trainer-3. Incumbent: the whole-image perceptual term |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-11): variants 1 and 2 measured; neither beats the incumbent (the whole-image perceptual term), which stays. Variant 2 removes variant 1's lean to the edited frame, but leaks as much in use. Variants 3-7 untested |
 
 ### Colour seam
 

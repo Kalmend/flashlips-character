@@ -288,4 +288,4 @@ It writes `<out>/test/<arm>.json` and `<out>/select/<arm>.json`, Step 1.3's `sou
 - **The geometry is not the whole leak.** Arm 1 leaves FAN r 0.109 and 0.068. [EX-25](../EX-25-a-larger-hole/README.md)'s swaps, in the same job, place most of the rest in the band above the hole.
 - **The limit stated under Step 2 holds.** This model never saw re-aligned crops, so a model trained on them (Step 3) may read the band above the hole more, or less.
 - **Step 3 waits.** It is a Stage 1 run, and Oliver decides on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)) before the next training batch.
-- **Still open: the visual check** of arms 0, 1 and 2, from the videos on Trainer-3.
+- **Still open: the visual check** of arms 0, 1 and 2, Oliver's. The video shows the driver, the edited frame and the three arms side by side, with the driver's audio: `output/ec2/trainer-3/ex24-ex25-visual/output/ex24_step2_arms.mp4` (gitignored; job `ex24-ex25-visual`, from `cfe4c10`).

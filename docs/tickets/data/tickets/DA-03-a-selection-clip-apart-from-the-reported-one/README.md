@@ -277,6 +277,17 @@ Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_b
 - **The rule does not read sharpness,** which is what the eye judged here. The harness measures it (`mouth_blur_matched`), but EX-23 did not validate it. Whether it joins the appearance family is open.
 - **The videos** are in `output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/` (gitignored): `weighting_first_places.mp4`, `weighting_second_places.mp4`, `weighting_fourth_places.mp4` and `weighting_sixth_places.mp4`.
 
+### The Shape-judged runs' pick (2026-12-11)
+
+- **Scoring.** Jobs `da03-score-t3-<arm>` on Trainer-3, from `0eb7d55`, 00:18-02:43 UTC. Each run's 26 checkpoints were scored as above, two processes per GPU at once. About 11 minutes per checkpoint per process.
+- **A checkpoint the rule cannot rank.** The four runs' epoch-4 EMA models render no teeth on this clip, so their teeth r is not a number. The rule's script stops on such a reading.
+  - They are left out, as EX-22's degenerate epoch-4 models ranked last anyway.
+  - The rule does not say what to do with an undefined reading. This is the first time one occurred.
+- **The result** is in [EX-19](../../../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) (2026-12-11).
+  - Pooled with Fixed mask #1 and #2 (148 checkpoints), the pick stays Fixed mask #1, EMA epoch 29.
+  - Shape-judged 25%, EMA epoch 29 is second, 0.94 behind.
+  - The reports: `output/evaluation/da03/scores_ex19-v2-<arm>.json`, with `-no4` copies without the epoch-4 EMA models. The results: `pick_ex19-v2.md` (the four runs) and `pick_fixed_vs_v2.md` (pooled with Fixed mask #1 and #2). All gitignored.
+
 ## Out of scope
 
 - Another speaker or another setting. The editor is trained on one character, and the selection clip matches the reported one.
