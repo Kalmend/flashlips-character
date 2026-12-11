@@ -29,6 +29,10 @@ SU-02 (2026-12-07) fixed items 4 and 5 (commit `f31f6a9`) and found three more o
 7. **`prepare_character` carries on after other failed steps.** Reference selection, the Stage 1 and Stage 2 splits and the metadata still log an error and go on (`character_data_pipeline.py:623`, `prepare_character.py:358`).
 8. **Validation passes a character with 0 Stage 2 training chunks.** It only warns (`character_data_pipeline.py:837-838`, `:1052`). SU-02's test clip had 0, because the Stage 1 split is random per frame ([BUG-07](../BUG-07-validation-is-neither-fixed-nor-held-out/README.md)).
 
+Found on 2026-12-11, reading the training strategies:
+
+9. **`create_strategy` ignores a keyword it does not know** (`training_strategy.py:760`, `**kwargs` read with `kwargs.get`). A misspelt or unsupported keyword builds the strategy with that setting's default, without a word. Its one caller (`Stage1Trainer`, `stage1_trainer.py:237`) passes only names it knows, so no run has been affected.
+
 **Example.** LipsChange with a random-weight lips encoder trains to completion with a falling loss: z_lips is noise, so the editor learns to ignore it, and the mouth stops following anything.
 
 ## What changes
@@ -37,11 +41,13 @@ SU-02 (2026-12-07) fixed items 4 and 5 (commit `f31f6a9`) and found three more o
 2. A frame with no face is dropped from the dataset (its index recorded), not given zero landmarks.
 3. A failed audio step stops `prepare_character` with the error. `extract_blendshapes` re-raises the original exception instead of naming a version. (Done in SU-02.)
 4. A face-model error stops face extraction; a frame without a face is still a normal result. The steps in item 7 raise. Validation fails a character with no Stage 2 training chunk.
+5. `create_strategy` raises `TypeError` on a keyword outside the ones its docstring lists.
 
 ## Tests
 
 - Each of the three missing inputs raises with that message.
 - A video whose audio cannot be read stops `prepare_character`; a MediaPipe import or runtime error reaches the caller unchanged.
+- `create_strategy` with an unknown keyword raises.
 
 ## Done when
 
