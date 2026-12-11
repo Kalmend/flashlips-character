@@ -2,10 +2,12 @@
 Mask generation utilities for training data augmentation.
 
 Generates mouth region masks from InsightFace 106-pt facial landmarks, and the region of
-a fixed editor mask (fixed_region).
+a fixed editor mask: the union of the training frames' masks (fixed_region), shaped by
+its FixedRegionShape (shaped_region, editor_region).
 """
 
 import logging
+from typing import Tuple
 
 import cv2
 import numpy as np
@@ -13,6 +15,7 @@ import torch
 
 from ..data.config import CONFIG as PIPELINE_CONFIG
 from ..models.config import VISUAL_EDITOR_CONFIG
+from ..models.editor_mask import EDITOR_MASK_FIXED, FIXED_REGIONS, FixedRegionShape, kind_of
 
 logger = logging.getLogger(__name__)
 
@@ -200,3 +203,75 @@ def fixed_region(
     for frame_idx in frame_indices:
         union |= generator.create_mouth_mask(frame_idx)[0].numpy() > 0.5
     return union | union[:, ::-1]
+
+
+def as_region(region: np.ndarray) -> np.ndarray:
+    """(H, W) bool of a region.
+
+    Raises:
+        ValueError: the region is not a non-empty 2-D mask.
+    """
+    region = np.asarray(region, dtype=bool)
+    if region.ndim != 2 or not region.any():
+        raise ValueError(f"A region is a non-empty (H, W) mask, got shape {region.shape}")
+    return region
+
+
+def rectangle_bounds(region: np.ndarray) -> Tuple[int, int, int, int]:
+    """(top, bottom, left, right), inclusive: the region's bounding rectangle."""
+    rows, cols = np.nonzero(as_region(region))
+    return int(rows.min()), int(rows.max()), int(cols.min()), int(cols.max())
+
+
+def bounding_rectangle(region: np.ndarray, raise_px: int = 0) -> np.ndarray:
+    """(H, W) bool: the region's bounding rectangle, its top raised by raise_px rows."""
+    top, bottom, left, right = rectangle_bounds(region)
+    out = np.zeros(region.shape, dtype=bool)
+    out[max(top - raise_px, 0):bottom + 1, left:right + 1] = True
+    return out
+
+
+def grown(region: np.ndarray, radius: int) -> np.ndarray:
+    """(H, W) bool: the region dilated by a disc of the radius."""
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    return cv2.dilate(as_region(region).astype(np.uint8), disc).astype(bool)
+
+
+def raised(region: np.ndarray, height: int) -> np.ndarray:
+    """(H, W) bool: the region with each of its columns' top edge raised by `height` rows."""
+    region = as_region(region)
+    out = region.copy()
+    for col in np.nonzero(region.any(0))[0]:
+        top = int(np.argmax(region[:, col]))
+        out[max(top - height, 0):top, col] = True
+    return out
+
+
+def shaped_region(region: np.ndarray, shape: FixedRegionShape) -> np.ndarray:
+    """(H, W) bool: a region (fixed_region's union) shaped by a FixedRegionShape's steps, in
+    its order: grown, raised, then its bounding rectangle."""
+    region = as_region(region)
+    if shape.grow_px:
+        region = grown(region, shape.grow_px)
+    if shape.raise_px:
+        region = raised(region, shape.raise_px)
+    if shape.rectangle:
+        region = bounding_rectangle(region)
+    return region
+
+
+def editor_region(
+    name: str,
+    landmarks: np.ndarray,
+    frame_indices,
+    image_size: tuple[int, int] = (PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
+) -> np.ndarray:
+    """(H, W) bool: the region of the fixed editor mask of a name (models/editor_mask.py
+    FIXED_REGIONS), made from the given frames: fixed_region, then shaped_region.
+
+    Raises:
+        ValueError: the name is not a fixed mask's, or no frame is given.
+    """
+    if kind_of(name) != EDITOR_MASK_FIXED:
+        raise ValueError(f"The editor mask {name!r} has no fixed region: each frame has its own")
+    return shaped_region(fixed_region(landmarks, frame_indices, image_size), FIXED_REGIONS[name])

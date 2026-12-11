@@ -12,7 +12,8 @@ LEAK_CONFIG's sizes:
     rest     the visible face less those two: eyes, brows, forehead, ears, background
     visible  everything outside the region: the editor's whole view of the edited frame
 
-The larger holes (the ticket's arms):
+The larger holes (the ticket's arms; in Stage 1 training, the fixed editor masks of
+ARM_EDITOR_MASKS, made by the same operations, mask_generator.shaped_region):
     grown_<r>         the region dilated by a disc of radius r (arm A: 8)
     raised_<h>        each column's top edge raised by h rows (arm B: 16)
     rectangle         the region's bounding rectangle (arm C)
@@ -39,7 +40,7 @@ import numpy as np
 from PIL import Image
 
 from ..data.config import FILES
-from ..training.mask_generator import fixed_region
+from ..training.mask_generator import as_region, bounding_rectangle, fixed_region, grown, raised, rectangle_bounds
 from .alignment import SavedFrames, parameter_matrix, realignment, saved_frames, split_stems, training_target
 from .config import LEAK_CONFIG
 from .perturbations import feather_weight
@@ -47,53 +48,18 @@ from .perturbations import feather_weight
 logger = logging.getLogger(__name__)
 
 PARTS = ("beside", "above", "rest", "visible")
-# The ticket's arms among the larger holes
+# The ticket's arms among the larger holes, and the fixed editor mask of each in training
+# (models/editor_mask.FIXED_REGIONS, training.editor_mask)
 ARMS = {"A": f"grown_{LEAK_CONFIG.ARM_GROW_PX}", "B": f"raised_{LEAK_CONFIG.ARM_RAISE_PX}",
         "C": "rectangle", "D": "rectangle_raised"}
+ARM_EDITOR_MASKS = {"A": "fixed_grown8", "B": "fixed_raised16", "C": "fixed_rectangle", "D": "fixed_rectangle_raised16"}
 
 
 # --------------------------------------------------------------------------- regions
 
-def _check(region: np.ndarray) -> np.ndarray:
-    region = np.asarray(region, dtype=bool)
-    if region.ndim != 2 or not region.any():
-        raise ValueError(f"A region is a non-empty (H, W) mask, got shape {region.shape}")
-    return region
-
-
-def rectangle_bounds(region: np.ndarray) -> Tuple[int, int, int, int]:
-    """(top, bottom, left, right), inclusive: the region's bounding rectangle."""
-    rows, cols = np.nonzero(_check(region))
-    return int(rows.min()), int(rows.max()), int(cols.min()), int(cols.max())
-
-
-def bounding_rectangle(region: np.ndarray, raise_px: int = 0) -> np.ndarray:
-    """(H, W) bool: the region's bounding rectangle, its top raised by raise_px rows."""
-    top, bottom, left, right = rectangle_bounds(region)
-    out = np.zeros(region.shape, dtype=bool)
-    out[max(top - raise_px, 0):bottom + 1, left:right + 1] = True
-    return out
-
-
-def grown(region: np.ndarray, radius: int) -> np.ndarray:
-    """(H, W) bool: the region dilated by a disc of the radius."""
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
-    return cv2.dilate(_check(region).astype(np.uint8), disc).astype(bool)
-
-
-def raised(region: np.ndarray, height: int) -> np.ndarray:
-    """(H, W) bool: the region with each of its columns' top edge raised by `height` rows."""
-    region = _check(region)
-    out = region.copy()
-    for col in np.nonzero(region.any(0))[0]:
-        top = int(np.argmax(region[:, col]))
-        out[max(top - height, 0):top, col] = True
-    return out
-
-
 def visible_parts(region: np.ndarray, above_px: int = LEAK_CONFIG.ABOVE_PX) -> Dict[str, np.ndarray]:
     """{part: (H, W) bool} of PARTS: the visible face around a fixed region, cut in parts."""
-    region = _check(region)
+    region = as_region(region)
     rectangle = bounding_rectangle(region)
     beside = rectangle & ~region
     above = bounding_rectangle(region, above_px) & ~rectangle
@@ -104,7 +70,7 @@ def visible_parts(region: np.ndarray, above_px: int = LEAK_CONFIG.ABOVE_PX) -> D
 def larger_holes(region: np.ndarray) -> Dict[str, np.ndarray]:
     """{name: (H, W) bool} of the larger holes made from a fixed region (the module's
     docstring names them)."""
-    region = _check(region)
+    region = as_region(region)
     holes = {f"grown_{r}": grown(region, r) for r in sorted({*LEAK_CONFIG.GROW_PX, LEAK_CONFIG.ARM_GROW_PX})}
     holes.update({f"raised_{h}": raised(region, h) for h in sorted({*LEAK_CONFIG.RAISE_PX, LEAK_CONFIG.ARM_RAISE_PX})})
     holes["rectangle"] = bounding_rectangle(region)

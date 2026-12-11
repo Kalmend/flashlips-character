@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Tuple
 
 from ..data.config import CONFIG as PIPELINE_CONFIG
+from ..models.editor_mask import FIXED_REGIONS
 
 
 @dataclass(frozen=True)
@@ -336,14 +337,17 @@ class LeakConfig:
     SMOOTHING_ALPHA: float = 0.3
 
     # EX-25's parts of the visible face, from the fixed region: the band this many rows
-    # above the region's bounding rectangle, over its columns, is "above the hole"
-    ABOVE_PX: int = 16
-    # Its arms: arm A, the region grown by a disc of radius ARM_GROW_PX; arm B, each
-    # column's top edge raised by ARM_RAISE_PX rows; arm C, the region's bounding rectangle;
-    # arm D, the rectangle raised by ABOVE_PX rows. A and B are also read grown and raised
-    # by the other sizes here, for scale.
-    ARM_GROW_PX: int = 8
-    ARM_RAISE_PX: int = 16
+    # above the region's bounding rectangle, over its columns, is "above the hole": what
+    # arm D adds to arm C
+    ABOVE_PX: int = FIXED_REGIONS["fixed_rectangle_raised16"].raise_px
+    # Its arms, the larger fixed editor masks a Stage 1 editor trains with
+    # (models/editor_mask.FIXED_REGIONS): arm A, the region grown by a disc of radius
+    # ARM_GROW_PX (fixed_grown8); arm B, each column's top edge raised by ARM_RAISE_PX rows
+    # (fixed_raised16); arm C, the region's bounding rectangle (fixed_rectangle); arm D, the
+    # rectangle raised by ABOVE_PX rows (fixed_rectangle_raised16). A and B are also read
+    # grown and raised by the other sizes here, for scale.
+    ARM_GROW_PX: int = FIXED_REGIONS["fixed_grown8"].grow_px
+    ARM_RAISE_PX: int = FIXED_REGIONS["fixed_raised16"].raise_px
     GROW_PX: Tuple[int, ...] = (4, 8, 16)
     RAISE_PX: Tuple[int, ...] = (8, 16, 24)
     # A swapped part is blended into the frame over this many pixels inside its edge

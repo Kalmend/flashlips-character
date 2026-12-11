@@ -86,8 +86,13 @@ training:
   # The editor's input mask (models/editor_mask.py), recorded in its checkpoints:
   #   landmarks  each frame's own mouth mask, whose outline follows the frame's jaw
   #   fixed      one region for every frame: the union of the training frames' mouth masks
-  #              (and their mirror images). Needs its latents:
-  #              python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask fixed
+  #              (and their mirror images)
+  #   fixed_grown8, fixed_raised16, fixed_rectangle, fixed_rectangle_raised16
+  #              larger fixed regions made from that union, which hide more of the face
+  #              around the mouth (models/editor_mask.FIXED_REGIONS;
+  #              docs/tickets/experiments/tickets/EX-25-a-larger-hole)
+  # A fixed mask needs its latents:
+  #   python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask <name>
   # The lips encoder crops the mouth from the landmark mask whichever is set. The fixed mask
   # is the default: the landmark mask's outline tells the editor the edited frame's mouth
   # (docs/tickets/experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth).

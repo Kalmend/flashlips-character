@@ -84,8 +84,9 @@ class VisualEditorDataset(Dataset):
         frame_idx       integer index of this frame in the character data
 
     The editor mask (models/editor_mask.py) is each frame's landmark mouth mask, or with
-    editor_mask="fixed" the character's fixed region for every frame, read from beside
-    the pre-computed latents (data/editor_mask_files.py).
+    the name of a fixed mask (editor_mask="fixed", "fixed_raised16", ...) the character's
+    region of that mask for every frame, read from beside the pre-computed latents
+    (data/editor_mask_files.py).
 
     On the training split, each sample draws its reference from the pool and a
     horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
@@ -106,14 +107,14 @@ class VisualEditorDataset(Dataset):
         data_root:       Root directory containing character subdirectories.
         split:           "train", "val", or "test".
         rng_seed:        Seed of the reference and flip draws.
-        editor_mask:     The editor mask's kind, models.editor_mask.EDITOR_MASK_KINDS;
-                         the loaded mask is self.editor_mask.
+        editor_mask:     The editor mask's name, models.editor_mask.EDITOR_MASKS; the
+                         loaded mask is self.editor_mask.
 
     Raises:
-        FileNotFoundError: a required file is missing; for the fixed mask, its region or
-            record (precompute_latents --editor-mask fixed writes them).
-        ValueError: the fixed mask's record does not match its region or the training
-            split (data/editor_mask_files.load_editor_mask).
+        FileNotFoundError: a required file is missing; for a fixed mask, its region or
+            record (precompute_latents --editor-mask <name> writes them).
+        ValueError: an unknown editor mask, or a fixed mask's record does not match its
+            shape, its region or the training split (data/editor_mask_files.load_editor_mask).
     """
 
     def __init__(
@@ -193,7 +194,7 @@ class VisualEditorDataset(Dataset):
         self._latents_full_file   = latents_dir / FILES.LATENTS_FILE
         self._latents_full_flipped_file   = latents_dir / FILES.LATENTS_FLIPPED_FILE
         self._latents_masked_file, self._latents_masked_flipped_file = masked_latent_files(
-            latents_dir, self.editor_mask.kind,
+            latents_dir, self.editor_mask.name,
         )
         latent_files = [
             self._latents_full_file, self._latents_masked_file,
@@ -203,7 +204,7 @@ class VisualEditorDataset(Dataset):
         if 0 < len(missing_latents) < len(latent_files):
             raise FileNotFoundError(
                 f"Incomplete pre-computed latents in {latents_dir}: missing {missing_latents}. "
-                f"Run: {precompute_command(character_name, self.editor_mask.kind, overwrite=True)}"
+                f"Run: {precompute_command(character_name, self.editor_mask.name, overwrite=True)}"
             )
         self.has_precomputed_latents = not missing_latents
         if self.has_precomputed_latents:
@@ -214,7 +215,7 @@ class VisualEditorDataset(Dataset):
         else:
             logger.info(
                 f"No pre-computed latents for '{character_name}'. "
-                f"Run: {precompute_command(character_name, self.editor_mask.kind)}"
+                f"Run: {precompute_command(character_name, self.editor_mask.name)}"
             )
         self._latents = None  # lazy-loaded: {flipped: (full, masked)}
 

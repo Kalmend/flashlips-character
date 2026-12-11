@@ -3,6 +3,7 @@ Tests for the Stage 1 editor's input mask (models/editor_mask.py): the landmark 
 each frame, or one fixed region per character made from its training frames.
 
 Covers the region (mask_generator.fixed_region, precompute_latents --editor-mask fixed),
+the larger fixed regions made from it (FIXED_REGIONS, mask_generator.shaped_region; EX-25),
 the files beside the latents and the dataset's checks of them (data/editor_mask_files.py),
 the record in visual editor checkpoints, and the uses of the mask: the training
 strategies, LipsChange's R_φ, the evaluation harness, and the periodic EMA checkpoints of
@@ -19,15 +20,19 @@ import pytest
 import torch
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
-from flash_lips.scripts.data.editor_mask_files import load_editor_mask, masked_latent_files
+from flash_lips.scripts.data.editor_mask_files import load_editor_mask, masked_latent_files, region_files
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
 from flash_lips.scripts.models.editor_mask import (
     CHECKPOINT_KIND_KEY,
+    CHECKPOINT_NAME_KEY,
     CHECKPOINT_REGION_KEY,
     EDITOR_MASK_FIXED,
     EDITOR_MASK_LANDMARKS,
+    EDITOR_MASKS,
+    FIXED_REGIONS,
     LANDMARK_EDITOR_MASK,
     EditorMask,
+    FixedRegionShape,
     editor_mask_of,
 )
 from flash_lips.scripts.preprocessing.precompute_latents import precompute_latents
@@ -65,18 +70,18 @@ def _write_split(char_dir, split_file, indices):
     (char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / split_file).write_text("".join(f"{i}\n" for i in indices))
 
 
-def _region_file(char_dir):
-    return char_dir / FILES.LATENTS_DIR / FILES.EDITOR_MASK_REGION_FILE
+def _region_file(char_dir, name=EDITOR_MASK_FIXED):
+    return region_files(char_dir / FILES.LATENTS_DIR, name)[0]
 
 
-def _record_file(char_dir):
-    return char_dir / FILES.LATENTS_DIR / FILES.EDITOR_MASK_RECORD_FILE
+def _record_file(char_dir, name=EDITOR_MASK_FIXED):
+    return region_files(char_dir / FILES.LATENTS_DIR, name)[1]
 
 
-def _fixed_character(tmp_path):
-    """A synthetic character with its fixed-mask latents (and no landmark-mask ones)."""
+def _fixed_character(tmp_path, name=EDITOR_MASK_FIXED):
+    """A synthetic character with the latents of a fixed mask (and no landmark-mask ones)."""
     char_dir = make_character(tmp_path, NAME, frames=FRAMES)
-    precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+    precompute_latents(NAME, tmp_path, device=CPU, editor_mask=name)
     return char_dir
 
 
@@ -604,3 +609,305 @@ class TestRunSettings:
         assert not fetched("ema-epochs", "visual_editor_latest_epoch004.pt")
         for selection in ("ema-best", "best", "best-final"):
             assert not fetched(selection, "visual_editor_ema_epoch004.pt")
+
+
+# --------------------------------------------------------------------------- the larger fixed masks
+
+ARM_NAMES = tuple(name for name in FIXED_REGIONS if name != EDITOR_MASK_FIXED)
+RAISED, RECTANGLE_RAISED = "fixed_raised16", "fixed_rectangle_raised16"
+OBAMA_TRAIN = Path(__file__).parents[2] / "data" / "characters" / "obama_bench_train"
+# The data EX-25's table was computed from (docs/tickets/experiments/tickets/EX-25-a-larger-hole,
+# "The parts and the arms"): the SHA-256 of its landmarks.npy and of its training split's indices
+OBAMA_TRAIN_LANDMARKS_SHA256 = "faed6484f083955e9284fa0507f19c65ec01569b5afeeb1e77e23f31a8db592e"
+OBAMA_TRAIN_SPLIT_SHA256 = "7d724e5a"
+
+
+def _sloped_region():
+    """A region like the fixed one: its top edge slopes down away from the middle."""
+    region = np.zeros((SIZE, SIZE), dtype=bool)
+    for col in range(30, SIZE - 30):
+        region[150 + abs(col - SIZE // 2) // 3:, col] = True
+    return region | region[:, ::-1]
+
+
+class TestLargerFixedRegions:
+
+    def test_every_fixed_mask_holds_the_union_and_the_names_are_distinct(self):
+        from flash_lips.scripts.training.mask_generator import shaped_region
+
+        region = _sloped_region()
+        np.testing.assert_array_equal(shaped_region(region, FIXED_REGIONS[EDITOR_MASK_FIXED]), region)
+        for name in ARM_NAMES:
+            shaped = shaped_region(region, FIXED_REGIONS[name])
+            assert (shaped >= region).all() and shaped.sum() > region.sum(), name
+            np.testing.assert_array_equal(shaped, shaped[:, ::-1])
+        assert len(set(EDITOR_MASKS)) == len(EDITOR_MASKS) == len(FIXED_REGIONS) + 1
+
+    def test_each_shape_does_what_its_name_says(self):
+        from flash_lips.scripts.training.mask_generator import rectangle_bounds, shaped_region
+
+        region = _sloped_region()
+        top, bottom, left, right = rectangle_bounds(region)
+        raise_px = FIXED_REGIONS[RAISED].raise_px
+        raised = shaped_region(region, FIXED_REGIONS[RAISED])
+        for col in range(left, right + 1):
+            assert np.argmax(raised[:, col]) == np.argmax(region[:, col]) - raise_px
+        np.testing.assert_array_equal(raised[:, :left], False)
+        rectangle = np.zeros_like(region)
+        rectangle[top:bottom + 1, left:right + 1] = True
+        np.testing.assert_array_equal(shaped_region(region, FIXED_REGIONS["fixed_rectangle"]), rectangle)
+        rectangle[top - FIXED_REGIONS[RECTANGLE_RAISED].raise_px:top] = rectangle[top]
+        np.testing.assert_array_equal(shaped_region(region, FIXED_REGIONS[RECTANGLE_RAISED]), rectangle)
+        grow = FIXED_REGIONS["fixed_grown8"].grow_px
+        grown = shaped_region(region, FIXED_REGIONS["fixed_grown8"])
+        assert rectangle_bounds(grown) == (top - grow, bottom, left - grow, right + grow)
+
+    def test_the_probes_arms_are_the_trained_regions(self):
+        from flash_lips.scripts.evaluation import face_parts
+        from flash_lips.scripts.training.mask_generator import shaped_region
+
+        region = _sloped_region()
+        holes = face_parts.larger_holes(region)
+        assert set(face_parts.ARM_EDITOR_MASKS.values()) == set(ARM_NAMES)
+        for letter, name in face_parts.ARM_EDITOR_MASKS.items():
+            np.testing.assert_array_equal(holes[face_parts.ARMS[letter]], shaped_region(region, FIXED_REGIONS[name]))
+
+    @pytest.mark.skipif(not (OBAMA_TRAIN / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE).exists(),
+                        reason="obama_bench_train is not prepared in data/characters")
+    def test_the_arms_of_obama_bench_train_are_the_tickets(self):
+        """EX-25's table: each arm's share of the crop, rows and columns."""
+        import hashlib
+
+        from flash_lips.scripts.data.editor_mask_files import split_digest, train_split_file
+        from flash_lips.scripts.training.mask_generator import editor_region, rectangle_bounds
+
+        landmarks_file = OBAMA_TRAIN / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE
+        if (hashlib.sha256(landmarks_file.read_bytes()).hexdigest() != OBAMA_TRAIN_LANDMARKS_SHA256
+                or not split_digest(train_split_file(OBAMA_TRAIN)).startswith(OBAMA_TRAIN_SPLIT_SHA256)):
+            pytest.skip("obama_bench_train's landmarks or training split are not those of EX-25's table")
+        landmarks = np.load(landmarks_file)
+        train = [int(i) for i in train_split_file(OBAMA_TRAIN).read_text().split()]
+        expected = {  # name: (percent, rows, columns)
+            EDITOR_MASK_FIXED: (28.2, (146, 255), (28, 227)),
+            "fixed_grown8": (32.6, (138, 255), (20, 235)),
+            RAISED: (33.1, (130, 255), (28, 227)),
+            "fixed_rectangle": (33.6, (146, 255), (28, 227)),
+            RECTANGLE_RAISED: (38.5, (130, 255), (28, 227)),
+        }
+        assert set(expected) == set(FIXED_REGIONS)
+        for name, (percent, rows, columns) in expected.items():
+            region = editor_region(name, landmarks, train)
+            top, bottom, left, right = rectangle_bounds(region)
+            assert (round(100 * region.mean(), 1), (top, bottom), (left, right)) == (percent, rows, columns), name
+
+    def test_the_landmark_mask_has_no_region(self):
+        from flash_lips.scripts.training.mask_generator import editor_region
+
+        with pytest.raises(ValueError, match="no fixed region"):
+            editor_region(EDITOR_MASK_LANDMARKS, np.zeros((1, 106, 2)), [0])
+        with pytest.raises(ValueError, match="editor mask must be one of"):
+            editor_region("fixed_raised99", np.zeros((1, 106, 2)), [0])
+
+
+class TestLargerFixedMaskFiles:
+
+    def test_the_plain_unions_files_keep_their_names(self):
+        latents_dir = Path("latents")
+        assert [p.name for p in region_files(latents_dir, EDITOR_MASK_FIXED)] == \
+            ["editor_mask_fixed.npy", "editor_mask_fixed.json"]
+        assert [p.name for p in masked_latent_files(latents_dir, EDITOR_MASK_FIXED)] == \
+            ["latents_masked_fixed.npy", "latents_masked_fixed_flipped.npy"]
+        assert [p.name for p in masked_latent_files(latents_dir, EDITOR_MASK_LANDMARKS)] == \
+            [FILES.LATENTS_MASKED_FILE, FILES.LATENTS_MASKED_FLIPPED_FILE]
+
+    def test_every_mask_has_files_of_its_own(self):
+        latents_dir = Path("latents")
+        names = [p.name for mask in EDITOR_MASKS for p in masked_latent_files(latents_dir, mask)]
+        names += [p.name for mask in FIXED_REGIONS for p in region_files(latents_dir, mask)]
+        assert len(set(names)) == len(names)
+        assert all(RAISED in name for name in
+                   [p.name for p in (*masked_latent_files(latents_dir, RAISED), *region_files(latents_dir, RAISED))])
+
+    @pytest.mark.parametrize("name", ["fixed_raised99", "rectangle"])
+    def test_unknown_names_are_refused(self, name):
+        with pytest.raises(ValueError, match="editor mask must be one of"):
+            masked_latent_files(Path("latents"), name)
+        with pytest.raises(ValueError, match="fixed editor masks are"):
+            region_files(Path("latents"), name)
+
+    def test_an_arms_latents_sit_beside_the_unions(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.training.mask_generator import editor_region
+
+        char_dir = _fixed_character(tmp_path)
+        latents_dir = char_dir / FILES.LATENTS_DIR
+        union_files = [*region_files(latents_dir, EDITOR_MASK_FIXED), *masked_latent_files(latents_dir, EDITOR_MASK_FIXED)]
+        before = [path.read_bytes() for path in union_files]
+
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=RAISED)
+
+        assert [path.read_bytes() for path in union_files] == before, "the union's files are kept as they are"
+        train = _split(char_dir, FILES.TRAIN_SPLIT)
+        region = np.load(_region_file(char_dir, RAISED)).astype(bool)
+        np.testing.assert_array_equal(region, editor_region(RAISED, _landmarks(char_dir), train))
+        record = json.loads(_record_file(char_dir, RAISED).read_text())
+        assert record["editor_mask"] == RAISED
+        assert record["shape"] == FIXED_REGIONS[RAISED].as_record()
+        masked, masked_flipped = (np.load(p) for p in masked_latent_files(latents_dir, RAISED))
+        encode = lambda image: mirror_blind_vae.encode(image[None])[0].numpy().astype(np.float16)
+        mask = torch.from_numpy(region.astype(np.float32))
+        for stem in (0, 7, 19):
+            frame_masked = _load_frame(char_dir, stem) * (1.0 - mask)
+            np.testing.assert_array_equal(masked[stem], encode(frame_masked))
+            np.testing.assert_array_equal(masked_flipped[stem], encode(frame_masked.flip(-1)))
+        assert load_editor_mask(char_dir, EDITOR_MASK_FIXED) == EditorMask.fixed(
+            editor_region(EDITOR_MASK_FIXED, _landmarks(char_dir), train))
+        assert load_editor_mask(char_dir, RAISED) == EditorMask.fixed(region, RAISED)
+
+    def test_the_dataset_of_an_arm_masks_with_the_arms_region(self, tmp_path, mirror_blind_vae):
+        char_dir = _fixed_character(tmp_path, RECTANGLE_RAISED)
+        region = np.load(_region_file(char_dir, RECTANGLE_RAISED)).astype(bool)
+        masked = np.load(masked_latent_files(char_dir / FILES.LATENTS_DIR, RECTANGLE_RAISED)[0])
+        dataset = _dataset(tmp_path, RECTANGLE_RAISED, split="val")
+        assert dataset.editor_mask == EditorMask.fixed(region, RECTANGLE_RAISED)
+        expected = torch.from_numpy(region.astype(np.float32))[None]
+        for i in range(len(dataset)):
+            item = dataset[i]
+            assert torch.equal(item["editor_mask"], expected)
+            assert torch.equal(item["reference_editor_mask"], expected)
+            assert torch.equal(item["target_masked"], item["target"] * (1.0 - expected))
+            assert torch.equal(item["z_target_masked"], torch.from_numpy(masked[item["frame_idx"]].astype(np.float32)))
+
+    def test_an_arm_without_its_files_is_refused_with_the_command(self, tmp_path, mirror_blind_vae):
+        _fixed_character(tmp_path)  # the union's files only
+        with pytest.raises(FileNotFoundError, match=f"--editor-mask {RAISED}$"):
+            _dataset(tmp_path, RAISED)
+
+    def test_a_record_of_another_shape_is_refused(self, tmp_path, mirror_blind_vae):
+        char_dir = _fixed_character(tmp_path, RAISED)
+        record = json.loads(_record_file(char_dir, RAISED).read_text())
+        record["shape"] = FixedRegionShape(raise_px=8).as_record()
+        _record_file(char_dir, RAISED).write_text(json.dumps(record))
+        with pytest.raises(ValueError, match=f"shape.*--editor-mask {RAISED} --overwrite"):
+            load_editor_mask(char_dir, RAISED)
+
+    def test_a_record_without_the_shape_is_the_plain_unions(self, tmp_path, mirror_blind_vae):
+        """Records written before the larger masks have no shape: the union's still loads."""
+        char_dir = _fixed_character(tmp_path)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=RAISED)
+        for name in (EDITOR_MASK_FIXED, RAISED):
+            record = json.loads(_record_file(char_dir, name).read_text())
+            del record["shape"]
+            _record_file(char_dir, name).write_text(json.dumps(record))
+        assert load_editor_mask(char_dir, EDITOR_MASK_FIXED).name == EDITOR_MASK_FIXED
+        with pytest.raises(ValueError, match="shape"):
+            load_editor_mask(char_dir, RAISED)
+
+    def test_precompute_refuses_an_unknown_mask(self, tmp_path):
+        make_character(tmp_path, NAME, frames=20)
+        with pytest.raises(ValueError, match="editor mask must be one of"):
+            precompute_latents(NAME, tmp_path, device=CPU, editor_mask="fixed_raised99")
+
+
+class TestLargerFixedMaskSettings:
+
+    def test_training_refuses_an_unknown_mask_before_reading_data(self, tmp_path):
+        from flash_lips.scripts.training.train_config import load_config
+        from flash_lips.scripts.training.train_stage1 import make_datasets
+
+        cfg = load_config(overrides=[f"run.data_root={tmp_path.as_posix()}", "run.character=missing",
+                                     "training.editor_mask=fixed_raised99"])
+        with pytest.raises(ValueError, match="editor mask must be one of"):
+            make_datasets(cfg)
+
+    @pytest.mark.parametrize("name", ARM_NAMES)
+    def test_training_takes_each_arm(self, tmp_path, name):
+        from flash_lips.scripts.training.train_config import load_config
+        from flash_lips.scripts.training.train_stage1 import make_datasets
+
+        cfg = load_config(overrides=[f"run.data_root={tmp_path.as_posix()}", "run.character=missing",
+                                     f"training.editor_mask={name}"])
+        assert cfg.training.editor_mask == name
+        with pytest.raises(FileNotFoundError):  # past the name's check, at the missing character
+            make_datasets(cfg)
+
+    def test_masks_of_one_region_and_two_names_differ(self):
+        region = _region()
+        assert EditorMask.fixed(region, RAISED) == EditorMask.fixed(region, RAISED)
+        assert EditorMask.fixed(region, RAISED) != EditorMask.fixed(region)
+        assert EditorMask.fixed(region, RAISED).describe().startswith(f"{RAISED} (")
+
+    @pytest.mark.parametrize("kind,name", [
+        (EDITOR_MASK_FIXED, EDITOR_MASK_LANDMARKS),
+        (EDITOR_MASK_LANDMARKS, RAISED),
+        (EDITOR_MASK_FIXED, "fixed_raised99"),
+    ])
+    def test_a_name_of_another_kind_is_refused(self, kind, name):
+        region = _region() if kind == EDITOR_MASK_FIXED else None
+        with pytest.raises(ValueError):
+            EditorMask(kind, region, name)
+
+
+class TestLargerFixedMaskCheckpoints:
+
+    def test_a_checkpoint_records_the_arms_region_and_name(self, tmp_path, tiny_editor):
+        from flash_lips.scripts.models.visual_editor import load_checkpoint, read_editor_mask, save_visual_editor
+
+        mask = EditorMask.fixed(_sloped_region(), RAISED)
+        path = save_visual_editor(tiny_editor(mask), None, 0, tmp_path, filename="visual_editor_ema_epoch004.pt")
+
+        saved = torch.load(path, map_location="cpu", weights_only=False)
+        assert saved["model_config"][CHECKPOINT_KIND_KEY] == EDITOR_MASK_FIXED
+        assert saved[CHECKPOINT_NAME_KEY] == RAISED
+        np.testing.assert_array_equal(saved[CHECKPOINT_REGION_KEY].numpy().astype(bool), mask.region)
+        loaded = load_checkpoint(path, device=CPU).model.editor_mask
+        assert loaded == mask and loaded.name == RAISED
+        assert read_editor_mask(path) == mask
+
+    def test_a_fixed_checkpoint_without_the_name_is_the_plain_unions(self, tmp_path, tiny_editor):
+        from flash_lips.scripts.models.visual_editor import load_checkpoint, save_visual_editor
+
+        path = save_visual_editor(tiny_editor(EditorMask.fixed(_region())), None, 0, tmp_path, filename="v.pt")
+        checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+        del checkpoint[CHECKPOINT_NAME_KEY]
+        torch.save(checkpoint, path)
+        assert load_checkpoint(path, device=CPU).model.editor_mask == EditorMask.fixed(_region())
+
+    def test_the_compare_tool_reads_the_arms_hole_from_its_checkpoint(self, tmp_path, tiny_editor):
+        from flash_lips.scripts.evaluation.tools.compare_videos.build import load_hole
+        from flash_lips.scripts.models.visual_editor import save_visual_editor
+
+        mask = EditorMask.fixed(_sloped_region(), RECTANGLE_RAISED)
+        path = save_visual_editor(tiny_editor(mask), None, 0, tmp_path, filename="visual_editor_ema_epoch004.pt")
+        np.testing.assert_array_equal(load_hole(path), mask.region)
+
+    def test_the_harness_zeroes_and_scores_the_arms_hole(self, tmp_path):
+        from flash_lips.scripts.evaluation import metrics as M
+        from flash_lips.scripts.evaluation.clip import load_clip
+        from flash_lips.scripts.evaluation.stage1 import run_editor, self_driver
+        from flash_lips.scripts.tests.test_evaluation import _RecordingEncoder, _fake_clip
+
+        clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2], 3), with_blendshapes=True)
+        mask = EditorMask.fixed(_sloped_region(), RAISED)
+        pool = np.full((1, SIZE, SIZE, 3), 200, dtype=np.uint8)
+        out = run_editor(_RecordingEncoder(), _FixedMaskPassThrough(mask), clip, self_driver(clip), pool, "stage1")
+        np.testing.assert_allclose(out, np.round(clip.frames * (1.0 - mask.region[None, ..., None])), atol=1)
+        seam_masks, _ = M.masks_of(clip.landmarks, (SIZE, SIZE), mask)
+        np.testing.assert_array_equal(seam_masks, np.broadcast_to(mask.region, seam_masks.shape).astype(np.float32))
+
+    def test_resuming_with_another_fixed_mask_is_refused(self, tmp_path, monkeypatch):
+        """build_trainer resumes a run's editor only with the mask it was trained with, by
+        name as well as by region."""
+        from flash_lips.scripts.training import train_stage1
+        from flash_lips.scripts.training.train_config import load_config
+
+        region = _sloped_region()
+        trainer = MagicMock()
+        trainer.visual_editor.editor_mask = EditorMask.fixed(region, RAISED)
+        trainer.current_epoch = 3
+        monkeypatch.setattr(train_stage1.Stage1Trainer, "from_checkpoints", MagicMock(return_value=trainer))
+        cfg = load_config(overrides=[f"run.resume={(tmp_path / 'visual_editor_latest_epoch003.pt').as_posix()}"])
+        with pytest.raises(ValueError, match=rf"{RAISED} \(.*training\.editor_mask"):
+            train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path, editor_mask=EditorMask.fixed(region))
+        _, start_epoch = train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path,
+                                                    editor_mask=EditorMask.fixed(region, RAISED))
+        assert start_epoch == 4

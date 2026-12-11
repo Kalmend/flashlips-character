@@ -46,7 +46,7 @@ from flash_lips.scripts.models.config import (
     FLASHLIPS_ENCODER_CONFIG,
     get_z_lips_dim,
 )
-from flash_lips.scripts.models.editor_mask import EditorMask
+from flash_lips.scripts.models.editor_mask import EditorMask, check_editor_mask_name
 from flash_lips.scripts.training.losses import VisualEditorLoss
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 from flash_lips.scripts.training.train_config import (
@@ -112,15 +112,18 @@ def resolve_output_dirs(cfg: DictConfig) -> tuple[Path, Path]:
 
 
 def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, VisualEditorDataset]:
-    """Return the (train, val) datasets of cfg.run.character, with the editor mask of
-    cfg.training.editor_mask.
+    """Return the (train, val) datasets of cfg.run.character, with the editor mask
+    cfg.training.editor_mask names (models/editor_mask.EDITOR_MASKS).
 
     The training dataset's reference and flip draws are seeded per rank, so the ranks
     of a distributed run do not repeat each other's draws; rank 0 draws as a
     single-process run does.
+
+    Raises:
+        ValueError: an unknown editor mask, before any data is read.
     """
     data_root = _resolve_path(cfg.run.data_root)
-    editor_mask = cfg.training.editor_mask
+    editor_mask = check_editor_mask_name(cfg.training.editor_mask)
     train_dataset = VisualEditorDataset(
         cfg.run.character, data_root, split="train", rng_seed=DEFAULT_RNG_SEED + rank,
         editor_mask=editor_mask,

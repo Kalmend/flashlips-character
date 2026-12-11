@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-11): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3 (Stage 1 runs) waits for Oliver's decision on more footage (EX-27) |
+| **Status** | In progress (2026-12-11): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arms B (raised by 16 px) and D (the rectangle up to row 130) chosen, Oliver approved the runs (2026-12-11); their code and job are ready, the runs not yet launched (Progress) |
 
 ## Motivation
 
@@ -131,7 +131,7 @@ EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 
 
 - [x] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
 - [x] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
-- [ ] The arms for step 3 chosen from steps 1 and 2, or none, with the reason.
+- [x] The arms for step 3 chosen from steps 1 and 2, or none, with the reason: B, raised by 16 px (`fixed_raised16`, the primary arm), and D, the rectangle up to row 130 (`fixed_rectangle_raised16`). Both hide the band above the hole (rows 130-145), which carried most of the leak on both clips in Step 2 (half on the test clip, almost all on the selection clip). B hides its middle, over the nose's base and tip, and adds 4.9% of the crop to the hole; D hides all of it and the cheeks beside the hole, 10.2%. C is not run: beside the hole carried none of the leak. A, a uniform margin, runs only if a GPU is free (2026-12-11).
 - [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Fixed mask #1 and #2 as above, with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: a larger region adopted (Oliver's decision), or the fixed region kept.
 
@@ -255,3 +255,62 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 - **Arm 2's seam ΔE inside is 3.63, against 2.99 for the edge control.** That is the swap's own edge, where two moments' skin meet along the top of the hole.
 
 **For Step 3**, the two clips point the same way: a hole that covers rows 130-145, arm D or arm B, not arm C. An alignment without the mouth (EX-24, Step 3) halves the leak by a different route. Both are Stage 1 runs and wait for Oliver's decision on more footage (EX-27).
+
+### 2026-12-11: Step 3: the arms chosen (B and D, from Steps 1-2) and their code
+
+**The arms.** Oliver approved the Stage 1 runs (2026-12-11).
+- **B, raised by 16 px** (`fixed_raised16`), the primary arm: each column's top edge of the region raised by 16 rows, 4.9% of the crop added.
+  - It hides the middle of the band above the hole (rows 130-145), which carried most of the leak in Step 2: the nose's base and tip. That is all of the band in columns 96-159, part of it in columns 71-184, and 45% of the band in all.
+  - At the sides it hides a 16-row strip of cheek and fold along the sloping edge, half of the part beside the hole.
+- **D, the rectangle up to row 130** (`fixed_rectangle_raised16`): all of the band above the hole and all of the part beside it, 10.2% of the crop added. It is the largest hole Steps 1 and 2 point to. Read beside B, it shows whether the band's ends over the cheeks, and the cheeks beside the hole, matter once the nose is hidden.
+- **Not C**, the rectangle alone: beside the hole carried none of the leak on either clip.
+- **A**, grown by 8 px (`fixed_grown8`), runs for comparison only if a GPU is free; its code is the same as the others'.
+
+**The code** (each run records the commit it ran from):
+- **The names.** `training.editor_mask` and `precompute_latents --editor-mask` take `landmarks`, `fixed` (Fixed mask #1's region, unchanged) or one of the larger fixed masks: `fixed_grown8` (A), `fixed_raised16` (B), `fixed_rectangle` (C), `fixed_rectangle_raised16` (D). Each name maps to a shape in `models/editor_mask.FIXED_REGIONS` (grown by a disc, then each column's top raised, then the bounding rectangle). An unknown name is refused (`ValueError`) before any data is read.
+- **The region**: `fixed_region` of the training split, then the name's shape (`mask_generator.shaped_region`, `editor_region`). The operations moved from `evaluation/face_parts.py` to `training/mask_generator.py`, so the probe's holes and the trained regions are made by the same code; `LEAK_CONFIG`'s arm sizes are read from `FIXED_REGIONS`.
+- **The files**, side by side in `latents/`: `editor_mask_<name>.npy`, `latents_masked_<name>.npy`, `latents_masked_<name>_flipped.npy` and the record `editor_mask_<name>.json`. For `fixed` these are the names Fixed mask #1 already uses, so existing characters load unchanged. The record also holds the shape the region was made with; a record without one (written before the larger masks) is the plain union's.
+- **The trainer** fails fast without an arm's files, with the command: `python -m flash_lips.scripts.preprocessing.precompute_latents --name obama_bench_train --editor-mask fixed_raised16`. It refuses a record of another shape, region or training split, as it did for `fixed`.
+- **The checkpoints** record the kind `fixed`, the region, and the name (`editor_mask_name`); a fixed-mask checkpoint without the name (Fixed mask #1, #2 and every earlier run) loads as `fixed`. A run resumes only with the mask it was trained with, name and region.
+- **What reads the region.** Every user of a trained editor reads it from the checkpoint, so each arm's own hole is used unchanged:
+  - the trainer's sync check on `obama_bench_test` (`stage1.run_editor`, with the editor's mask);
+  - the harness, its seam bands (`metrics.masks_of` with the editor's mask), `leak_arms` and inference;
+  - the compare tool's `load_hole` when it is given the checkpoint. Given a character's directory, it reads the plain union.
+
+  The validation loss reads the arm's region from the validation dataset, which takes the same setting.
+- **Tests** (`scripts/tests/test_editor_mask.py`, the classes `TestLargerFixed*`): each shape on a synthetic region; the probe's arm holes against the trained regions; the shares of `obama_bench_train` (below, run only where its data is present); the file names, the plain union's included; an arm's latents and region beside the union's, the union's files untouched; the dataset's masking with an arm; the refusals (unknown name, missing files with the command, another shape); the checkpoint round trip with the name; the harness and the compare tool reading an arm's hole.
+
+**The shares**, checked on the laptop (CPU, `editor_region` on `obama_bench_train`'s training split, 5,688 frames, split SHA-256 `7d724e5a…`). The plain union's digest is `fc25e226…`, which both trainers recorded in EX-22, so the trainers' data gives the same regions:
+
+| Arm | Name | Share | Rows | Columns | Region SHA-256 |
+|---|---|---|---|---|---|
+| 0 | `fixed` | 28.21% | 146-255 | 28-227 | `fc25e226…` |
+| A | `fixed_grown8` | 32.64% | 138-255 | 20-235 | `94c51a5d…` |
+| **B** | `fixed_raised16` | **33.09%** | 130-255 | 28-227 | `2734ba66…` |
+| C | `fixed_rectangle` | 33.57% | 146-255 | 28-227 | `b90d2b58…` |
+| **D** | `fixed_rectangle_raised16` | **38.45%** | 130-255 | 28-227 | `f1d132ce…` |
+
+They are the table's (The parts and the arms), and each equals the probe's hole of the same arm pixel for pixel.
+
+**The job: the arms' latents** ([`step3_latents_job.sh`](step3_latents_job.sh)), on the host that trains them, about 2 min per arm. It skips an arm whose files already match their record:
+
+```
+python -m scripts.deployment.ec2 job trainer-3 --name ex25-step3-latents --gpu auto -- bash '{code}/docs/tickets/experiments/tickets/EX-25-a-larger-hole/step3_latents_job.sh' '{out}' '{python}' '{data}' fixed_raised16 fixed_rectangle_raised16
+```
+
+Add `fixed_grown8` to the list for arm A. Its records (`<out>/editor_mask_<name>.json`, printed in the log) should show the digests and shares above.
+
+**The runs**: Fixed mask #1's recipe (`l40s.yaml`, seed 42, 100 epochs, sync validation on `obama_bench_test`, `keep_ema_every_n_epochs=5`), with the arm's `training.editor_mask` the only difference:
+
+```
+python -m scripts.deployment.ec2 train trainer-3 --run ex25-b-raised16-s42 -- --config l40s run.character=obama_bench_train training.editor_mask=fixed_raised16 "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
+python -m scripts.deployment.ec2 train trainer-3 --run ex25-d-rect130-s42 -- --config l40s run.character=obama_bench_train training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
+```
+
+Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_grown8`. Compared with Fixed mask #1's resolved config (its `train.log`), each run's config differs only in `editor_mask`, its `output_dir` and three settings added since (`cross_fraction` null, `cross_reference` visible, `cross_targets` appearance), which `self_recon` does not read.
+
+**Open.**
+- The runs' commit, start times and host are recorded when they start.
+- Each run's checkpoint is picked by DA-03's rule on `obama_bench_select` and reported on `obama_bench_test`, as planned.
+- The compare tool takes a checkpoint to show an arm's hole: given `obama_bench_train`'s directory, it shows the plain union.
+- EX-24's Step 3 runs may want Trainer-3's GPUs as well.
