@@ -71,7 +71,6 @@ This page lists what ran, what each trained model scored, and what comes next. E
 ### Running (2026-12-11, 04:10 UTC)
 
 - **The selection-clip scoring of the finished Cross-share and Blanked reference runs** ([DA-03][da03]): Trainer-1's part is done; Trainer-2's ends about 05:00 UTC.
-- **EX-25's swaps on the selection clip** ([EX-25](experiments/tickets/EX-25-a-larger-hole/README.md)), on Trainer-1, about 40 minutes.
 - Trainer-3 is stopped: nothing left to run until the next training runs, which wait for the decision on more footage ([EX-27][ex27]).
 - **Paused: the audio offsets of the 310 training addresses,** for Stage 2's data ([EX-02][ex02]). 70 of 310 are recorded. The pass stopped on 2026-12-08 for the fixed-mask runs, to resume after them. No ticket records that it resumed.
 
@@ -255,7 +254,7 @@ Each reuses a trained model, or none.
   - the form of the cross samples' reference for production: blanked, blurred, or another frame of the pool, left as "a later choice" ([EX-19][ex19]).
 - **The edited frame's remaining leak** (r 0.17-0.23 with the edited frame for Fixed mask #1 and #2). Two experiments ran their steps without training on 2026-12-11, with Fixed mask #1, EMA epoch 29:
   - **The visible face carries all of it.** With the whole visible face swapped for another moment's, the leak moves to that moment ([EX-25](experiments/tickets/EX-25-a-larger-hole/README.md)).
-  - **About half comes from the band just above the hole** (the nose's base, 4.9% of the crop); the cheeks beside the hole carry none (EX-25).
+  - **Most of it comes from the band just above the hole** (the nose's base, 4.9% of the crop): about half on the test clip, almost all on the selection clip. The cheeks beside the hole carry none (EX-25).
   - **The crop's alignment carries part of it.** The crop's fit rests on the mouth corners in most frames, and re-aligned on the eyes and the nose bridge, the leak about halves and cross Sync-C rises by 0.25-0.32 on both clips ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md)).
   - **Training is next:** a model trained on crops aligned without the mouth, or with a hole raised over the nose's base. Both are Stage 1 runs and wait for the decision on more footage ([EX-27][ex27]).
   - Neither aims at zero leak: each change is judged on sync, the mouth's range, the seam and a visual check, because the new mouth must still fit the head around it (Oliver, 2026-12-11).

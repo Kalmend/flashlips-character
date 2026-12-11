@@ -406,3 +406,4 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
   - With the pool's reference, every arm of both variants leaks about as much as the incumbent: 0.19-0.23 on the test clip.
   - It comes from the face around the hole, which EX-24 and EX-25 measured on 2026-12-11. Without training, about half of it comes from the band just above the hole, and the crop's alignment carries part of it.
 - **Variants 3-7 are untested.** Whether to run them is Oliver's call.
+- **For the eye:** EX-26's comparison of Fixed mask #1, EMA epoch 29 and Shape-judged 25%, EMA epoch 29, cross-driven on the test clip, cut to the five 3-second windows where they differ most in the hole: `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_hole-3s.mp4` (gitignored). Their mean difference in the hole is 2.36 levels of 255. By the same measure, Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 differ by 2.73 (DA-03).

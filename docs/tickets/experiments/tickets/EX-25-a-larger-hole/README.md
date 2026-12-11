@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-11): Steps 1 and 2 read on the test clip (Progress). The band above the hole carries about half the leak, the cheeks beside it none. The swaps on the selection clip are queued; Step 3 (Stage 1 runs) waits for Oliver's decision on more footage (EX-27) |
+| **Status** | In progress (2026-12-11): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3 (Stage 1 runs) waits for Oliver's decision on more footage (EX-27) |
 
 ## Motivation
 
@@ -130,7 +130,7 @@ EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 
 ## Done when
 
 - [x] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
-- [ ] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
+- [x] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
 - [ ] The arms for step 3 chosen from steps 1 and 2, or none, with the reason.
 - [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Fixed mask #1 and #2 as above, with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: a larger region adopted (Oliver's decision), or the fixed region kept.
@@ -233,4 +233,25 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 - **For Step 3, this points to the arms that cover rows 130-145:** D, or B, which raises the whole upper edge. It does not point to C, the rectangle beside the hole.
 - **An alignment without the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md), Step 3) acts on the same band.** Both are Stage 1 runs, and they wait for Oliver's decision on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)).
 - **The video:** the driver, the edited frame, arm 0, the swap above the hole and the swap of all visible, side by side with the driver's audio: `output/ec2/trainer-3/ex24-ex25-visual/output/ex25_step2_swaps.mp4` (gitignored). The swap's edge shows on the cheek.
-- **The swaps on the selection clip** (the job's `select-swaps` group) run on Trainer-1: job `ex25-step2-select`, from `cfe4c10`, with Fixed mask #1, EMA epoch 29 copied there. EX-24's arm 2 followed the third moment less there, so the second clip is worth reading before an arm is chosen.
+
+### 2026-12-11: Step 2 on the selection clip
+
+**The job:** `ex25-step2-select` on Trainer-1, from `cfe4c10`, 04:00-04:31 UTC, the job's `select-swaps` group. Fixed mask #1, EMA epoch 29 was copied to Trainer-1 for it (`checkpoints/ex22-stage1-fixed/`, checksums checked). On `obama_bench_select` (1,485 frames, driver 742 later), the third moment is the frame 371 later. Arm 0 is EX-24's, from Trainer-3's job. The driver's own r with the edited frame is −0.102 (FAN) and −0.065 (MediaPipe).
+
+| Arm | Part taken from another moment | r edited, FAN / MediaPipe | r 3rd, FAN / MediaPipe | r driver (FAN) | Cross Sync-C | Seam ΔE in / out |
+|---|---|---|---|---|---|---|
+| 0 | none | 0.147 / 0.125 | −0.061 / −0.044 | 0.857 | 6.33 | 2.95 / 1.58 |
+| 5 | beside and above, from the next frame (edge control) | 0.128 / 0.094 | −0.059 / −0.042 | 0.853 | 6.47 | 2.99 / 1.58 |
+| 1 | beside the hole | 0.138 / 0.105 | −0.054 / −0.040 | 0.867 | 6.57 | 3.03 / 1.65 |
+| 2 | above the hole | **−0.043 / −0.008** | **0.112 / 0.075** | 0.863 | 6.53 | 3.63 / 1.68 |
+| 3 | the rest | 0.094 / 0.086 | −0.044 / −0.033 | 0.870 | 6.41 | 3.11 / 1.60 |
+| 4 | all visible (control) | −0.081 / −0.049 | 0.180 / 0.122 | 0.873 | 6.10 | 3.67 / 1.56 |
+
+- **The control passes again.** With all of the visible face from another moment, the output's r with the edited frame falls to about the driver's own level (−0.081 against −0.102), and its r with the third moment rises to 0.180.
+- **On this clip the band above the hole carries almost all of the leak.** Against the edge control, r with the edited frame falls by 0.17 (all visible: 0.21), and the output follows the third moment at 0.112.
+- **The rest of the face carries a little** (0.128 → 0.094), and the output hardly follows its moment. **Beside the hole carries nothing** (0.138).
+- **The two clips agree on the order:** above the hole, then the rest, then nothing beside.
+- **The geometry alone does less on this clip.** EX-24's arm 2, which moves only the alignment, pulled the output toward the third moment by 0.024 here (0.08 on the test clip). The band above the hole pulls it by 0.17. So on this clip, more of that band's pull comes from how the skin and nose look than from where they sit.
+- **Arm 2's seam ΔE inside is 3.63, against 2.99 for the edge control.** That is the swap's own edge, where two moments' skin meet along the top of the hole.
+
+**For Step 3**, the two clips point the same way: a hole that covers rows 130-145, arm D or arm B, not arm C. An alignment without the mouth (EX-24, Step 3) halves the leak by a different route. Both are Stage 1 runs and wait for Oliver's decision on more footage (EX-27).
