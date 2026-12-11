@@ -377,7 +377,7 @@ def cmd_compare(args) -> Dict[str, object]:
     from .tools.compare_videos import Options, build_comparison
 
     options = Options(windows=args.windows, seconds=args.seconds, margin=args.margin, zoom=args.zoom,
-                      gain=args.gain, slow=args.slow, threads=args.threads)
+                      gain=args.gain, slow=args.slow, threads=args.threads, measure=args.measure)
     return build_comparison(args.spec, args.out, options)
 
 
@@ -474,7 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--changes", nargs="+", help="Only these changes, e.g. warp delay (default: all)")
     p.set_defaults(run=cmd_validity_preview)
 
-    from .tools.compare_videos.build import SETTINGS as COMPARE
+    from .tools.compare_videos.build import MEASURES, SETTINGS as COMPARE
     p = sub.add_parser("compare",
                        help="2-4 renders of a clip compared by eye: the windows where they disagree most, the mouth "
                             "enlarged, their difference amplified; a plot of the disagreement beside the video")
@@ -494,6 +494,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"Slow motion: each frame shown this many times, without sound above 1 (default: {COMPARE.SLOW})")
     p.add_argument("--threads", type=int, default=COMPARE.THREADS,
                    help=f"The video encoder's threads (default: {COMPARE.THREADS})")
+    p.add_argument("--measure", choices=MEASURES, default=COMPARE.MEASURE,
+                   help="Where the disagreement that picks the windows is measured: the editor's whole hole, or the "
+                        f"lips alone (the edited frame's and the driver's lips masks) (default: {COMPARE.MEASURE})")
     p.set_defaults(run=cmd_compare)
 
     p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")

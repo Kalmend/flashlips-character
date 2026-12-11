@@ -7,7 +7,7 @@
 | **Source** | Oliver (2026-12-11): he compares Stage 1 models by watching their cross-driven renders side by side over the whole test clip (28 s). When two models are close, he cannot tell them apart |
 | **Related** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), whose renders it reads; the pick ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), whose candidates it compares |
 | **Estimate** | Half a day |
-| **Status** | Built (2026-12-11): the tool, its tests and a first example. Oliver has not watched the example yet |
+| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, and three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s). Oliver has not watched them yet |
 
 ## Motivation
 
@@ -27,8 +27,8 @@ look alike. Watching both renders through, nobody can say where to look. The too
 2. **Checks before anything is drawn:** each render must have the clip's length and frame rate. It must carry the
    driver's audio, which the harness writes into every render, so a self-driven render among cross-driven ones is
    refused. And it must match the clip above the hole, which no editor regenerates.
-3. **Disagreement of a frame:** the mean absolute difference between two renders inside the editor's hole, in levels
-   of 0-255; with three or four renders, the largest pair.
+3. **Disagreement of a frame:** the mean absolute difference between two renders inside the editor's hole (by
+   default) or on the lips (item 8), in levels of 0-255; with three or four renders, the largest pair.
    - The hole is the fixed mask's region, read from the trained character's latents or from a fixed-mask checkpoint
      that records it. It is the union of the training frames' landmark masks, so it also covers a landmark-mask
      editor's hole.
@@ -47,6 +47,21 @@ look alike. Watching both renders through, nobody can say where to look. The too
 7. **The MP4 writer** of the validity preview moved to `scripts/evaluation/tools/mp4.py` for both tools, with an
    optional sound track and a thread cap. `media.py` was left alone, because the validity preview hashes it as one of
    its sources.
+8. **A lips measure,** `--measure lips`. The default stays `hole` until Oliver chooses.
+   - **The region:** each frame's lips region is the edited frame's lips mask together with the driver's
+     (self-driven: the edited frame's alone), grown 4 px with a disc, inside the hole. The masks are
+     `MaskGenerator.create_lips_mask`, the training's lips masks: the hull of InsightFace's mouth points, grown 6 px.
+   - **Why the driver's mask too:** cross-driven, the output's lips take the driver's shape, so the edited frame's
+     mask alone can miss them.
+   - **What shows the measure:** the cards and the plot's title name it, and the difference panels outline the lips
+     region in green, 1 px wide.
+   - **The growth, 4 px** (`CompareSettings.LIPS_DILATION_PX`), because a model's lips can open wider than both
+     frames'. It is the smallest whole growth that covers, in every frame, the outer lips MediaPipe reads on renders of
+     `obama_bench_test`. Past the two masks, they reach at most:
+     - 2 px for Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 (best sync), cross-driven;
+     - 3.0 px and 3.6 px for Fixed mask #2, epoch 33 with EX-09's gains of 2 on z_lips and on the mouth blendshapes,
+       which open the mouth wider than the driver;
+     - 3 px self-driven.
 
 ## Done when
 
@@ -54,8 +69,10 @@ look alike. Watching both renders through, nobody can say where to look. The too
   (`scripts/tests/test_compare_videos.py`).
 - [x] A first example from the existing renders, its frames looked at for label collisions, the zoom's framing and
   the difference panel's visibility.
-- [ ] Oliver has watched the example and says whether it shows him the difference, and whether the disagreement
-  should be measured on the lips rather than the whole hole (below).
+- [x] The lips measure as an option, with tests of its region on synthetic landmarks (cross- and self-driven, the
+  growth, the hole) and of the windows it picks; two examples with it beside the hole's.
+- [ ] Oliver has watched the three examples and chosen between them: the hole's or the lips' measure, 3-s or 1.5-s
+  windows (below). His choice sets the defaults.
 
 ## Progress
 
@@ -65,8 +82,9 @@ Made from `dev` @ `7d51b89` with this ticket's changes before they were committe
 
 **The example.** Fixed mask #1, EMA epoch 29 against Fixed mask #2, epoch 15 (best sync), cross-driven on
 `obama_bench_test`. The files are in `output/evaluation/compare/`:
-- the video, `fixed1-ema29_vs_fixed2-best-sync_cross.mp4`: 5 windows of 3 s, 27.4 s in all;
-- the plot beside it, `fixed1-ema29_vs_fixed2-best-sync_cross_disagreement.png`;
+- the video, `fixed1-ema29_vs_fixed2-best-sync_cross_hole-3s.mp4`: 5 windows of 3 s, 27.4 s in all (re-made with
+  the next step's code, so that its cards name the measure; the windows are the same);
+- the plot beside it, `fixed1-ema29_vs_fixed2-best-sync_cross_hole-3s_disagreement.png`;
 - the spec, `fixed1-ema29_vs_fixed2-best-sync_cross.json`.
 
 The hole came from Fixed mask #1's `visual_editor_ema_best_sync.pt`: rows 146-255, columns 28-227, 28.2% of the
@@ -96,9 +114,54 @@ driver's audio sample for sample.
 A run with three renders checked the wider layout: Fixed mask #1 at EMA epochs 29 and 34, and Fixed mask #2,
 epoch 15 (best sync), one window, slowed 2×. It is 2610 px wide and has no sound track.
 
-**Open:**
-- Measure on the lips rather than the whole hole, so that the collar does not pick the windows? The lips mask would
-  be the edited frame's and the driver's lips masks together, inside the hole.
-- Shorter default windows, to catch the spikes?
+This left two questions: measure on the lips rather than the whole hole, so that the collar does not pick the
+windows? And shorter windows, to catch the spikes? The next step made examples of both.
 
-These are Oliver's calls.
+### 2026-12-11: the lips measure and two more examples
+
+Made from `dev` @ `fbdc8ef` with this step's changes before they were committed. The commits after `44310cb` touch
+no code the tool runs. 42-51 s each on the laptop.
+
+**The examples.** The same two models and spec as the first, in `output/evaluation/compare/`; each video has its
+plot beside it, `<name>_disagreement.png`:
+
+| Video | Measure | Windows | Length |
+|---|---|---|---|
+| `fixed1-ema29_vs_fixed2-best-sync_cross_hole-3s.mp4` | the hole | 5 of 3 s | 27.4 s |
+| `fixed1-ema29_vs_fixed2-best-sync_cross_lips-3s.mp4` | the lips | 5 of 3 s | 27.4 s |
+| `fixed1-ema29_vs_fixed2-best-sync_cross_lips-1.5s.mp4` | the lips | 5 of 1.5 s | 20.0 s |
+
+The lips region is 5064 px a frame on average, 27% of the hole.
+
+**What they showed:**
+- **The lips measure moves the windows.**
+  - Its strongest 3-s window, 11.04-14.04 s, holds frames 297-299, as the hole's third does.
+  - Its third, 6.44-9.44 s, holds frames 172-174, which no window of the hole's holds.
+  - It drops the hole's strongest window, 24.92-27.92 s, where the collar differs (frames 653-673).
+  - Its other three overlap the hole's windows by 1.6-2.8 s: 2.80-5.80, 14.08-17.08 and 20.20-23.20 s.
+- **How far above the median.** On the lips the median is 3.19 levels and the mean 3.41.
+  - The 3-s windows reach 1.04 to 1.26 times the median; the hole's 3-s windows reached 1.02 to 1.16.
+  - The 1.5-s windows reach 1.16 to 1.32 times: 11.88-13.40, 3.12-4.64, 6.88-8.40, 4.76-6.28 and 10.08-11.60 s.
+  - Single frames reach 3.08 times: 9.84 levels at frame 174 and 9.69 at frame 299, where the hole's measure reads
+    5.51 and 5.26.
+  - 11 frames are above twice the median on the lips, 3 in the hole.
+- **The two measures go together only loosely:** per frame they correlate at r 0.64.
+- **By eye** (frames 174, 299 and 95):
+  - In a still at frames 174 and 299, the difference is plain. A parts the lips and shows the teeth, nearer to the
+    driver's open mouth; B keeps them almost closed. The heat map is brightest between the lips, inside the green
+    outline.
+  - In playback it is a flicker: each moment is above twice the median for 3 frames (172-174 and 297-299, 120 ms).
+    `--slow 4` would hold it for half a second (not tried).
+  - At frame 95 (the 1.5-s video's second window) the driver pouts and neither model does, so they agree. The brightest
+    strokes are at the collar, outside the green outline. The lips measure finds where the models differ from each
+    other, not where they miss the driver.
+  - The green outline is 1 px wide and hides none of the heat map.
+- **A peak in no window:** frames 16-17 (0.68 s, 8.35 at most) fall in no window of either length. It is a 2-frame
+  spike in an otherwise quiet second.
+
+**Open, for Oliver:** which of the three examples shows him the difference best?
+- `_hole-3s`: the default, on the whole hole. The collar and the jaw can pick the windows.
+- `_lips-3s`: on the lips. Its windows hold both of the lips' largest moments.
+- `_lips-1.5s`: on the lips, with shorter windows. They stand further above the median, and each plays in 1.5 s.
+
+His choice sets the defaults of `--measure` and `--seconds`.

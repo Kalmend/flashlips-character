@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from PIL import ImageFont
 
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
 from flash_lips.scripts.evaluation.config import SYNC_CONFIG
 from flash_lips.scripts.evaluation.tools.compare_videos import build as C
 
@@ -127,7 +128,96 @@ def test_disagreement_rejects_mismatched_inputs():
     with pytest.raises(ValueError, match="does not fit"):
         C.frame_disagreement([a, a], _hole(8, 8))
     with pytest.raises(ValueError, match="does not fit"):
+        C.frame_disagreement([a, a], np.ones((3, 16, 16), dtype=bool))
+    with pytest.raises(ValueError, match=r"empty in frames \[0, 1\]"):
         C.frame_disagreement([a, a], np.zeros((16, 16), dtype=bool))
+    region = np.ones((2, 16, 16), dtype=bool)
+    region[1] = False
+    with pytest.raises(ValueError, match=r"empty in frames \[1\]"):
+        C.frame_disagreement([a, a], region)
+
+
+def test_disagreement_follows_a_region_per_frame():
+    a = np.zeros((2, 16, 16, 3), dtype=np.uint8)
+    b = a.copy()
+    b[:, :8] = 10   # the top half differs by 10
+    region = np.zeros((2, 16, 16), dtype=bool)
+    region[0, :8] = True          # frame 0: the top half only
+    region[1, 4:12] = True        # frame 1: half top, half bottom
+    np.testing.assert_allclose(C.frame_disagreement([a, b], region), [10.0, 5.0])
+
+
+# --------------------------------------------------------------------------- the lips region
+
+_MOUTH = slice(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END)
+
+
+def _landmarks(n: int, centre_y: float, half_height: float) -> np.ndarray:
+    """(n, 106, 2) landmarks whose mouth points lie on an ellipse 60 px wide around
+    (128, centre_y); the other points, which the lips mask does not read, at the crop's centre."""
+    lm = np.full((n, 106, 2), 128.0, dtype=np.float32)
+    k = _MOUTH.stop - _MOUTH.start
+    angles = np.linspace(0, 2 * np.pi, k, endpoint=False)
+    lm[:, _MOUTH, 0] = 128 + 30 * np.cos(angles)
+    lm[:, _MOUTH, 1] = centre_y + half_height * np.sin(angles)
+    return lm
+
+
+def _lips_mask(landmarks: np.ndarray, t: int = 0) -> np.ndarray:
+    from flash_lips.scripts.training.mask_generator import MaskGenerator
+
+    return MaskGenerator(image_size=(256, 256), landmarks=landmarks).create_lips_mask(t)[0].numpy() > 0.5
+
+
+def test_the_self_driven_lips_region_is_the_edited_frames_lips_mask():
+    edited = _landmarks(2, 190, 8)
+    hole = np.ones((256, 256), dtype=bool)
+    region = C.lips_region(edited, None, hole, dilation_px=0)
+    assert region.shape == (2, 256, 256)
+    np.testing.assert_array_equal(region[0], _lips_mask(edited))
+
+
+def test_the_cross_driven_lips_region_joins_the_edited_and_the_driving_frames_lips():
+    edited, driver = _landmarks(1, 185, 5), _landmarks(1, 200, 15)  # the driver's mouth lower and open
+    hole = np.ones((256, 256), dtype=bool)
+    region = C.lips_region(edited, driver, hole, dilation_px=0)[0]
+    np.testing.assert_array_equal(region, _lips_mask(edited) | _lips_mask(driver))
+    alone = C.lips_region(edited, None, hole, dilation_px=0)[0]
+    assert region.sum() > alone.sum() and not alone[_lips_mask(driver) & ~_lips_mask(edited)].any()
+
+
+def test_the_lips_region_grows_by_the_dilation():
+    edited = _landmarks(1, 190, 8)
+    hole = np.ones((256, 256), dtype=bool)
+    tight = C.lips_region(edited, None, hole, dilation_px=0)[0]
+    grown = C.lips_region(edited, None, hole, dilation_px=4)[0]
+    assert grown[tight].all()
+    rows = np.flatnonzero(tight.any(axis=1))
+    column = int(np.flatnonzero(tight[rows[0]])[0])
+    top = rows[0]
+    # Straight up from the mask's top, the disc reaches exactly 4 px
+    assert grown[top - 4, column] and not grown[top - 5, column]
+
+
+def test_the_lips_region_stays_inside_the_hole():
+    edited = _landmarks(1, 190, 8)
+    hole = np.zeros((256, 256), dtype=bool)
+    hole[190:] = True  # the hole cuts the lips in half
+    region = C.lips_region(edited, None, hole, dilation_px=4)[0]
+    assert region.any() and not region[:190].any()
+    np.testing.assert_array_equal(region, C.lips_region(edited, None, np.ones_like(hole), 4)[0] & hole)
+
+
+def test_the_lips_region_refuses_what_it_cannot_make():
+    edited = _landmarks(2, 190, 8)
+    far = np.zeros((256, 256), dtype=bool)
+    far[:20] = True  # nowhere near the lips
+    with pytest.raises(ValueError, match="empty in 2 frames"):
+        C.lips_region(edited, None, far)
+    with pytest.raises(ValueError, match="differ in length"):
+        C.lips_region(edited, edited[:1], np.ones((256, 256), dtype=bool))
+    with pytest.raises(ValueError, match="0 or more"):
+        C.lips_region(edited, None, np.ones((256, 256), dtype=bool), dilation_px=-1)
 
 
 def test_difference_heat_runs_from_the_maps_first_colour_to_its_last():
@@ -345,6 +435,54 @@ def test_a_label_too_wide_for_its_panel_is_refused(tmp_path):
     material = _material(labels=(("Model one",), ("A label far too long to fit above a panel this narrow, however small its letters are",)))
     with pytest.raises(ValueError, match="px wide"):
         C.make_comparison(material, tmp_path / "x.mp4", options, _SMALL)
+
+
+def _lips_material():
+    """B differs from A by 2 everywhere in the hole; in frames 5-14 by 40 more on the hole's
+    bottom rows, away from the lips; in frames 25-34 by 30 more on the lips alone."""
+    material = _material(burst=())
+    a, b = material.renders
+    b = b.copy()
+    lips = np.zeros((len(a), 64, 64), dtype=bool)
+    lips[:, 40:51, 24:40] = True
+    b[5:15, 55:, 8:56] += 40
+    for t in range(25, 35):
+        b[t, lips[t]] += 30
+    return dataclasses.replace(material, renders=(a, b), lips=lips, lips_description="a test region")
+
+
+@pytest.mark.parametrize("measure, frames", [("hole", [5, 14]), ("lips", [25, 34])])
+def test_the_measure_picks_its_own_windows(tmp_path, measure, frames):
+    options = C.Options(windows=1, seconds=0.4, margin=2, zoom=5, gain=4.0, threads=1, measure=measure)
+    report = C.make_comparison(_lips_material(), tmp_path / f"{measure}.mp4", options, _SMALL)
+    assert report["disagreement"]["measure"] == measure
+    assert report["windows"][0]["frames"] == frames
+
+
+def test_the_lips_measure_needs_the_lips_region(tmp_path):
+    options = C.Options(windows=1, seconds=0.2, zoom=5, threads=1, measure="lips")
+    with pytest.raises(ValueError, match="lips region"):
+        C.make_comparison(_material(), tmp_path / "x.mp4", options, _SMALL)
+    with pytest.raises(ValueError, match="measure must be one of"):
+        C.Options(measure="mouth").check()
+
+
+@pytest.mark.parametrize("measure", ["hole", "lips"])
+def test_the_lips_region_is_outlined_only_when_it_is_measured(measure):
+    material = _lips_material()
+    options = C.Options(windows=1, seconds=0.4, margin=2, zoom=5, gain=4.0, threads=1, measure=measure)
+    region = material.lips if measure == "lips" else material.hole
+    d = C.frame_disagreement(material.renders, region)
+    windows = C.pick_windows(d, 10, 1)
+    composer = C._Composer(material, d, windows, options, _SMALL)
+    frame = composer.frame(composer.window_base(windows[0]), 30, windows[0])
+    difference = frame[composer.row1:composer.row1 + composer.ph, composer._x(2):composer._x(2) + composer.pw]
+    green = (difference == np.array(_SMALL.LIPS_EDGE_RGB, dtype=np.uint8)).all(axis=-1)
+    if measure == "lips":
+        # A 1-px outline round the 11 x 16 region, enlarged 5 times
+        assert green.sum() == 2 * (11 * 5 + 16 * 5) - 4
+    else:
+        assert not green.any()
 
 
 def test_identical_renders_are_refused(tmp_path):

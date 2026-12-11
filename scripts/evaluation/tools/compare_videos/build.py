@@ -13,12 +13,18 @@ regenerates, it matches the clip.
 The editor's hole is the fixed editor mask's region (models/editor_mask.py), read from the
 trained character's latents (data/editor_mask_files.load_editor_mask) or from a fixed-mask
 checkpoint that records it. It is the union of the training frames' landmark masks, so it
-also bounds a landmark-mask editor's hole. The disagreement is read inside it, and its
-bounding box, grown by a margin, frames the enlarged mouths.
+also bounds a landmark-mask editor's hole. Its bounding box, grown by a margin, frames the
+enlarged mouths.
 
 Disagreement of a frame (frame_disagreement): the mean absolute difference between two
-renders over the hole's pixels and the three channels, in levels of 0-255. With three or four
-renders, the largest over all pairs: a frame counts as soon as any two models differ.
+renders over a region's pixels and the three channels, in levels of 0-255. With three or four
+renders, the largest over all pairs: a frame counts as soon as any two models differ. The
+region is one of MEASURES:
+- "hole": the editor's hole, everything the editor generates, the chin, the jaw's edge and
+  the collar included;
+- "lips": the lips alone (lips_region): the edited frame's lips mask and, cross-driven, the
+  driver's, grown by LIPS_DILATION_PX and kept inside the hole. A model's lips lie between
+  the edited frame's and the driver's, or open a little past them.
 
 Windows (pick_windows): the disagreement averaged over every run of a window's length; the
 strongest run is taken, then the strongest that does not overlap it, and so on. The video
@@ -27,8 +33,8 @@ plays them strongest first.
 Each window gets a title card (its rank, where it sits in the clip, its disagreement against
 the clip's median), then plays: the driver's mouth and each model's, enlarged, on top; below,
 each model's difference from the first as a heat map (the mean |difference| over the
-channels, times the gain), with the hole's outline. At normal speed the renders' audio plays;
-slowed, the video has no sound.
+channels, times the gain), with the hole's outline and, measured on the lips, the lips
+region's. At normal speed the renders' audio plays; slowed, the video has no sound.
 
     python -m flash_lips.scripts.evaluation compare --spec spec.json \\
         --out output/evaluation/compare/name.mp4
@@ -59,6 +65,10 @@ _REPO_ROOT = Path(__file__).parents[4]
 DRIVEN_CROSS = "cross"
 DRIVEN_SELF = "self"
 DRIVEN = (DRIVEN_CROSS, DRIVEN_SELF)
+# Where the disagreement is measured (the module's docstring)
+MEASURE_HOLE = "hole"
+MEASURE_LIPS = "lips"
+MEASURES = (MEASURE_HOLE, MEASURE_LIPS)
 # The models' letters, in the spec's order: the differences are read against A
 LETTERS = "ABCD"
 
@@ -73,6 +83,16 @@ class CompareSettings:
     GAIN: float = 8.0
     SLOW: int = 1
     THREADS: int = 8
+    # The default is Oliver's choice (EX-26)
+    MEASURE: str = MEASURE_HOLE
+    # The lips region: the lips masks (MaskGenerator.create_lips_mask, already grown 6 px past
+    # the lip landmarks' hull) grown by this many pixels more, with a disc. Chosen as the
+    # smallest whole growth that covers every frame of the outer lips MediaPipe reads on
+    # renders of obama_bench_test: beyond the edited frame's and the driver's masks, Fixed
+    # mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 (best sync) reach at most 2 px
+    # cross-driven; Fixed mask #2, epoch 33 with EX-09's gains of 2 on z_lips or the mouth
+    # blendshapes, which open wider than the driver, at most 3.0 and 3.6 px
+    LIPS_DILATION_PX: int = 4
     # Renders compared at once
     MIN_PANELS: int = 2
     MAX_PANELS: int = 4
@@ -96,8 +116,10 @@ class CompareSettings:
     INK_RGB: Tuple[int, int, int] = (235, 235, 235)
     INK_2_RGB: Tuple[int, int, int] = (150, 150, 150)
     TIMELINE_RGB: Tuple[int, int, int] = (60, 60, 60)
-    # The hole's outline on the difference panels
+    # The hole's and the lips region's outlines on the difference panels, 1 px wide; green is
+    # not in the heat map
     HOLE_EDGE_RGB: Tuple[int, int, int] = (80, 170, 220)
+    LIPS_EDGE_RGB: Tuple[int, int, int] = (90, 210, 120)
     # matplotlib's colour map of the difference panels: black for no difference
     HEAT_MAP: str = "inferno"
     LEGEND_BAR_PX: int = 22
@@ -226,7 +248,8 @@ def load_spec(path: Path, s: CompareSettings = SETTINGS) -> Spec:
 class Options:
     """The command's options: how many windows of how many seconds, the margin (px of the
     crop) around the hole's bounding box, the enlargement, the difference panels' gain, the
-    slow-motion factor (each frame shown that many times) and the encoder's threads."""
+    slow-motion factor (each frame shown that many times), the encoder's threads, and where
+    the disagreement that picks the windows is measured (one of MEASURES)."""
     windows: int = SETTINGS.WINDOWS
     seconds: float = SETTINGS.WINDOW_SECONDS
     margin: int = SETTINGS.MARGIN_PX
@@ -234,10 +257,12 @@ class Options:
     gain: float = SETTINGS.GAIN
     slow: int = SETTINGS.SLOW
     threads: int = SETTINGS.THREADS
+    measure: str = SETTINGS.MEASURE
 
     def check(self) -> None:
         """Raises ValueError naming every option out of its range."""
         problems = [text for bad, text in (
+            (self.measure not in MEASURES, f"measure must be one of {MEASURES}, got {self.measure!r}"),
             (self.windows < 1, f"windows must be at least 1, got {self.windows}"),
             (not self.seconds > 0, f"seconds must be positive, got {self.seconds}"),
             (self.margin < 0, f"margin must be 0 or more, got {self.margin}"),
@@ -369,30 +394,82 @@ def check_renders(renders: Sequence[Render], clip_frames: np.ndarray, driver_aud
 
 # --------------------------------------------------------------------------- disagreement and windows
 
-def frame_disagreement(renders: Sequence[np.ndarray], hole: np.ndarray,
-                       chunk: int = SETTINGS.CHUNK_FRAMES) -> np.ndarray:
-    """(T,) float64: per frame, the mean absolute difference between two renders over the
-    hole's pixels and the three channels, in levels of 0-255; with more than two renders,
-    the largest over all pairs.
+def lips_region(edited_landmarks: np.ndarray, driver_landmarks: Optional[np.ndarray], hole: np.ndarray,
+                dilation_px: int = SETTINGS.LIPS_DILATION_PX) -> np.ndarray:
+    """(T, H, W) bool, each frame's lips region: the edited frame's lips mask
+    (MaskGenerator.create_lips_mask) together with the driving frame's, grown by
+    *dilation_px* with a disc, inside the hole.
+
+    Args:
+        edited_landmarks: (T, 106, 2) InsightFace landmarks of the edited frames, in crop pixels.
+        driver_landmarks: the driving frames' (cross-driven), or None: self-driven, the
+            edited frame drives itself.
+        hole: (H, W) the editor's hole.
 
     Raises:
-        ValueError: fewer than two renders, renders of different shapes, or a hole that is
-            empty or does not fit the frames.
+        ValueError: the landmarks differ in length, the growth is negative, or a frame's
+            region is empty (its lips masks fall under the masks' area threshold, or
+            outside the hole).
+    """
+    from ....training.mask_generator import MaskGenerator
+
+    if dilation_px < 0:
+        raise ValueError(f"The lips region's growth must be 0 or more pixels, got {dilation_px}")
+    landmark_sets = [edited_landmarks] if driver_landmarks is None else [edited_landmarks, driver_landmarks]
+    if len({len(lm) for lm in landmark_sets}) != 1:
+        raise ValueError(f"The edited and the driving frames' landmarks differ in length: {[len(lm) for lm in landmark_sets]}")
+    generators = [MaskGenerator(image_size=hole.shape, landmarks=lm) for lm in landmark_sets]
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dilation_px + 1, 2 * dilation_px + 1))
+    out = np.empty((len(edited_landmarks),) + hole.shape, dtype=bool)
+    for t in range(len(out)):
+        lips = np.zeros(hole.shape, dtype=np.uint8)
+        for generator in generators:
+            lips |= (generator.create_lips_mask(t)[0].numpy() > 0.5).astype(np.uint8)
+        out[t] = (cv2.dilate(lips, disc) > 0) & hole
+    empty = np.flatnonzero(~out.any(axis=(1, 2)))
+    if empty.size:
+        raise ValueError(
+            f"The lips region is empty in {empty.size} frames ({empty[:20].tolist()}): their lips masks fall "
+            "under the masks' area threshold, or outside the hole"
+        )
+    return out
+
+
+def frame_disagreement(renders: Sequence[np.ndarray], region: np.ndarray,
+                       chunk: int = SETTINGS.CHUNK_FRAMES) -> np.ndarray:
+    """(T,) float64: per frame, the mean absolute difference between two renders over the
+    region's pixels and the three channels, in levels of 0-255; with more than two renders,
+    the largest over all pairs.
+
+    Args:
+        region: (H, W) bool, the same in every frame (the hole), or (T, H, W), one per
+            frame (lips_region).
+
+    Raises:
+        ValueError: fewer than two renders, renders of different shapes, or a region that
+            does not fit the frames or is empty in a frame.
     """
     if len(renders) < 2:
         raise ValueError(f"The disagreement needs two renders or more, got {len(renders)}")
     shapes = {r.shape for r in renders}
     if len(shapes) != 1:
         raise ValueError(f"The renders differ in shape: {sorted(shapes)}")
-    if hole.shape != renders[0].shape[1:3] or not hole.any():
-        raise ValueError(f"The hole ({hole.shape}, {int(hole.sum())} pixels) does not fit frames of {renders[0].shape[1:3]}")
-    n = len(renders[0])
+    n, frame = len(renders[0]), renders[0].shape[1:3]
+    if region.shape not in (frame, (n,) + frame):
+        raise ValueError(f"The region {region.shape} does not fit {n} frames of {frame}")
+    per_frame = region if region.ndim == 3 else np.broadcast_to(region, (n,) + frame)
+    pixels = per_frame.sum(axis=(1, 2))
+    if not pixels.all():
+        raise ValueError(f"The region is empty in frames {np.flatnonzero(pixels == 0)[:20].tolist()}")
     out = np.empty(n, dtype=np.float64)
     pairs = list(itertools.combinations(range(len(renders)), 2))
     for start in range(0, n, chunk):
-        inside = [r[start:start + chunk][:, hole].astype(np.int16) for r in renders]
-        out[start:start + chunk] = np.max(
-            [np.abs(inside[i] - inside[j]).mean(axis=(1, 2)) for i, j in pairs], axis=0)
+        stop = min(start + chunk, n)
+        mask = per_frame[start:stop]
+        frames = [r[start:stop].astype(np.int16) for r in renders]
+        out[start:stop] = np.max([
+            (np.abs(frames[i] - frames[j]).mean(axis=-1) * mask).sum(axis=(1, 2)) / pixels[start:stop]
+            for i, j in pairs], axis=0)
     return out
 
 
@@ -484,37 +561,55 @@ def _ratio(value: float, median: float) -> str:
     return f"{value / median:.2f}× the clip's median" if median > 0 else "over a median of 0"
 
 
+def _edge(region: np.ndarray, zoom: int) -> np.ndarray:
+    """The 1-px inner outline of a region enlarged by *zoom*; a region running off the crop
+    is left open there."""
+    up = _enlarge(region.astype(np.uint8), zoom)
+    inner = cv2.erode(up, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE)
+    return (up > 0) & (inner == 0)
+
+
+def measure_words(measure: str) -> str:
+    """Where the disagreement is measured, as the video and the plot say it."""
+    return "in the hole" if measure == MEASURE_HOLE else "on the lips"
+
+
 class _Composer:
     """The video's frames: a title card per window, then the window's frames."""
 
-    def __init__(self, renders: Sequence[np.ndarray], labels: Sequence[Tuple[str, ...]], driver: np.ndarray,
-                 driver_lines: Tuple[str, ...], title: Tuple[str, ...], hole: np.ndarray, disagreement: np.ndarray,
-                 windows: List[Window], options: Options, s: CompareSettings):
-        self.renders, self.labels, self.driver, self.title = renders, labels, driver, title
+    def __init__(self, material: "Material", disagreement: np.ndarray, windows: List[Window], options: Options,
+                 s: CompareSettings):
+        m = material
+        self.renders, self.labels, self.driver, self.title = m.renders, m.labels, m.driver, m.title
         self.d, self.windows, self.o, self.s = disagreement, windows, options, s
+        # Measured on the lips, the difference panels outline each frame's lips region
+        self.lips = m.lips if options.measure == MEASURE_LIPS else None
+        self.where = measure_words(options.measure)
+        self.definition = ("the mean |difference| " + (
+            "in the editor's hole" if options.measure == MEASURE_HOLE else f"on the lips: {m.lips_description}, inside the hole")
+            + ", in levels of 0-255" + ("; the most different pair" if len(m.renders) > 2 else ""))
         self.median = float(np.median(disagreement))
-        self.n = len(driver)
+        self.n = len(m.driver)
         self.fps = SYNC_CONFIG.FPS
         self.font, self.bold = load_font(s.FONT_PX), load_font(s.FONT_PX, bold=True)
         self.big = load_font(s.TITLE_FONT_PX, bold=True)
         self.line = round(s.FONT_PX * s.LINE_SPACING)
         self.lut = heat_lut(s.HEAT_MAP)
 
-        self.box = hole_box(hole, options.margin)
+        self.box = hole_box(m.hole, options.margin)
         y0, y1, x0, x1 = self.box
         z = options.zoom
         self.pw, self.ph = (x1 - x0) * z, (y1 - y0) * z
-        up = _enlarge(hole[y0:y1, x0:x1].astype(np.uint8), z)
-        inner = cv2.erode(up, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE)
-        self.edge = (up > 0) & (inner == 0)
+        self.edge = _edge(m.hole[y0:y1, x0:x1], z)
 
         # Each row of panels has its labels above it: the mouths' as many lines as the longest
         # label, the differences' one line
+        driver_lines, labels = m.driver_lines, m.labels
         top_lines = max(len(driver_lines), *(len(l) for l in labels))
         self.header1 = 2 * s.PAD_PX + self.line * top_lines + self.ph + s.GAP_PX
         self.row0 = 2 * s.PAD_PX + self.line * top_lines
         self.row1 = self.header1 + 2 * s.PAD_PX + self.line
-        cols = len(renders) + 1
+        cols = len(m.renders) + 1
         width, height = cols * self.pw + (cols - 1) * s.GAP_PX, self.row1 + self.ph
         self.width, self.height = width + width % 2, height + height % 2
 
@@ -524,7 +619,7 @@ class _Composer:
         for i, lines in enumerate(labels):
             self._header(draw, i + 1, 0, (f"{LETTERS[i]}  {lines[0]}",) + tuple(lines[1:]))
         self._header(draw, 1, self.header1, (f"Difference from A, × {options.gain:g}",))
-        for i in range(1, len(renders)):
+        for i in range(1, len(m.renders)):
             self._header(draw, i + 1, self.header1, (f"|{LETTERS[i]} − A| × {options.gain:g}",))
         self._legend(base, draw)
         self.base = np.asarray(base).copy()
@@ -561,8 +656,9 @@ class _Composer:
         self._text(draw, (x, y), "0", self.font, s.INK_2_RGB, room)
         draw.text((x + room - draw.textlength(top, font=self.font), y), top, font=self.font, fill=s.INK_2_RGB)
         y += self.line + pad
-        for text in ("mean |difference| over R, G and B,", "in levels of 0-255, times the gain;",
-                     "outline: the editor's hole"):
+        outlines = (("blue outline: the editor's hole;", "green: the lips region, measured")
+                    if self.lips is not None else ("outline: the editor's hole",))
+        for text in ("mean |difference| over R, G and B,", "in levels of 0-255, times the gain;") + outlines:
             self._text(draw, (x, y), text, self.font, s.INK_2_RGB, room)
             y += self.line
 
@@ -576,14 +672,14 @@ class _Composer:
         rows: List[Tuple[str, object, Tuple[int, int, int], int]] = []
         rows += [(t, self.big, s.INK_RGB, big_line) for t in self.title]
         rows.append(("", self.font, s.INK_RGB, self.line))
-        rows.append((f"Window {w.rank} of {len(self.windows)}" + (", where they differ most" if w.rank == 1 else ""),
+        rows.append((f"Window {w.rank} of {len(self.windows)}"
+                     + (f", where they differ most {self.where}" if w.rank == 1 else f", picked {self.where}"),
                      self.big, s.INK_RGB, big_line))
         rows.append((f"{w.start / self.fps:.2f} s to {w.stop / self.fps:.2f} s of the clip's {self.n / self.fps:.2f} s "
                      f"(frames {w.start} to {w.stop - 1})", self.font, s.INK_RGB, self.line))
-        rows.append((f"Disagreement {w.disagreement:.2f}, {_ratio(w.disagreement, self.median)} of {self.median:.2f}",
-                     self.font, s.INK_RGB, self.line))
-        rows.append(("the mean |difference| in the editor's hole, in levels of 0-255"
-                     + ("; the most different pair" if len(self.renders) > 2 else ""), self.font, s.INK_2_RGB, self.line))
+        rows.append((f"Disagreement {self.where} {w.disagreement:.2f}, {_ratio(w.disagreement, self.median)} "
+                     f"of {self.median:.2f}", self.font, s.INK_RGB, self.line))
+        rows.append((self.definition, self.font, s.INK_2_RGB, self.line))
         rows.append((self._speed(), self.font, s.INK_2_RGB, self.line))
         rows.append(("", self.font, s.INK_RGB, self.line))
         rows += [(f"{LETTERS[i]}  {lines[0]}", self.font, s.INK_RGB, self.line) for i, lines in enumerate(self.labels)]
@@ -607,7 +703,8 @@ class _Composer:
         """The static canvas with the window's header over the information cell."""
         image = Image.fromarray(self.base)
         self._header(ImageDraw.Draw(image), 0, self.header1,
-                     (f"Window {w.rank} of {len(self.windows)}: {w.start / self.fps:.2f}-{w.stop / self.fps:.2f} s",))
+                     (f"Window {w.rank} of {len(self.windows)}, {self.o.measure}: "
+                      f"{w.start / self.fps:.2f}-{w.stop / self.fps:.2f} s",))
         return np.asarray(image).copy()
 
     def frame(self, base: np.ndarray, t: int, w: Window) -> np.ndarray:
@@ -615,6 +712,7 @@ class _Composer:
         y0, y1, x0, x1 = self.box
         out = base.copy()
         crops = [r[t, y0:y1, x0:x1] for r in self.renders]
+        lips_edge = None if self.lips is None else _edge(self.lips[t, y0:y1, x0:x1], z)
         out[self.row0:self.row0 + self.ph, :self.pw] = _enlarge(self.driver[t, y0:y1, x0:x1], z)
         for i, crop in enumerate(crops):
             x = self._x(i + 1)
@@ -622,6 +720,8 @@ class _Composer:
             if i > 0:
                 heat = _enlarge(difference_heat(crop, crops[0], self.o.gain, self.lut), z)
                 heat[self.edge] = s.HOLE_EDGE_RGB
+                if lips_edge is not None:
+                    heat[lips_edge] = s.LIPS_EDGE_RGB
                 out[self.row1:self.row1 + self.ph, x:x + self.pw] = heat
         out[self.row1:self.row1 + self.ph, :self.pw] = self._info(t, w)
         return out
@@ -635,7 +735,7 @@ class _Composer:
         room = self.pw - 2 * pad
         lines = (
             (f"{t / self.fps:.2f} s of {self.n / self.fps:.2f} s, frame {t}", self.bold, s.INK_RGB),
-            (f"Disagreement {self.d[t]:.2f} in this frame,", self.font, s.INK_RGB),
+            (f"Disagreement {self.where} {self.d[t]:.2f} in this frame,", self.font, s.INK_RGB),
             (f"{w.disagreement:.2f} in the window, {_ratio(w.disagreement, self.median)}", self.font, s.INK_RGB),
             (self._speed(), self.font, s.INK_2_RGB),
         )
@@ -656,8 +756,9 @@ class _Composer:
 # --------------------------------------------------------------------------- the plot
 
 def plot_disagreement(path: Path, disagreement: np.ndarray, windows: List[Window], title: Sequence[str],
-                      largest_pair: bool, s: CompareSettings = SETTINGS) -> Path:
-    """The disagreement of every frame against time, the windows as numbered bands."""
+                      largest_pair: bool, measure: str = SETTINGS.MEASURE, s: CompareSettings = SETTINGS) -> Path:
+    """The disagreement of every frame against time, the windows as numbered bands; the title
+    says where the disagreement was measured (one of MEASURES)."""
     from ...validity_figures import INK_2, RAMP, SERIES, _style
 
     plt = _style()
@@ -677,9 +778,10 @@ def plot_disagreement(path: Path, disagreement: np.ndarray, windows: List[Window
     ax.set_xlim(0, len(d) / fps)
     ax.set_ylim(0, top)
     ax.set_xlabel("time in the clip (s)")
-    ax.set_ylabel("mean |difference| in the hole\n(levels of 0-255" + (", largest pair)" if largest_pair else ")"))
-    ax.set_title("\n".join(title) + "\nDisagreement per frame; the numbered bands are the video's windows, 1 the strongest",
-                 loc="left")
+    where = measure_words(measure)
+    ax.set_ylabel(f"mean |difference| {where}\n(levels of 0-255" + (", largest pair)" if largest_pair else ")"))
+    ax.set_title("\n".join(title) + f"\nDisagreement per frame, measured {where}; the numbered bands are the video's "
+                 "windows, 1 the strongest", loc="left")
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
@@ -693,7 +795,9 @@ def plot_disagreement(path: Path, disagreement: np.ndarray, windows: List[Window
 class Material:
     """What a comparison shows: the title; each render's frames (T, H, W, 3) and label
     lines, the first being A; the driver's frames and label lines; the renders' audio (mono
-    int16, T frames' worth at SyncNet's rate); the editor's hole (H, W)."""
+    int16, T frames' worth at SyncNet's rate); the editor's hole (H, W); for the lips
+    measure, each frame's lips region (T, H, W; lips_region) and what it is made of, as the
+    title cards say it."""
     title: Tuple[str, ...]
     labels: Tuple[Tuple[str, ...], ...]
     renders: Tuple[np.ndarray, ...]
@@ -701,6 +805,8 @@ class Material:
     driver_lines: Tuple[str, ...]
     audio: np.ndarray
     hole: np.ndarray
+    lips: Optional[np.ndarray] = None
+    lips_description: str = ""
 
 
 def summary_path(out: Path) -> Path:
@@ -715,8 +821,9 @@ def make_comparison(material: Material, out: Path, options: Options = Options(),
 
     Raises:
         ValueError: an option is out of range, the inputs disagree in length or shape, the
-            renders are identical inside the hole, a window is longer than the clip, or the
-            text does not fit the panels.
+            lips measure has no lips region, the renders are identical where the
+            disagreement is measured, a window is longer than the clip, or the text does
+            not fit the panels.
     """
     options.check()
     out = Path(out)
@@ -734,15 +841,22 @@ def make_comparison(material: Material, out: Path, options: Options = Options(),
     if len(material.audio) != n * spf:
         raise ValueError(f"The audio holds {len(material.audio)} samples; {n} frames need {n * spf}")
 
-    disagreement = frame_disagreement(material.renders, material.hole, s.CHUNK_FRAMES)
+    if options.measure == MEASURE_LIPS:
+        if material.lips is None:
+            raise ValueError("The lips measure needs each frame's lips region (lips_region)")
+        if material.lips.shape != (n,) + material.hole.shape:
+            raise ValueError(f"The lips region is {material.lips.shape}; {n} frames of {material.hole.shape} need one each")
+        region = material.lips
+    else:
+        region = material.hole
+    disagreement = frame_disagreement(material.renders, region, s.CHUNK_FRAMES)
     if not disagreement.any():
-        raise ValueError("The renders are identical inside the hole: there is nothing to compare")
+        raise ValueError(f"The renders are identical {measure_words(options.measure)}: there is nothing to compare")
     length = round(options.seconds * SYNC_CONFIG.FPS)
     windows = pick_windows(disagreement, length, options.windows)
     if len(windows) < options.windows:
         logger.warning(f"Only {len(windows)} windows of {length} frames fit in {n} frames without overlapping")
-    composer = _Composer(material.renders, material.labels, material.driver, material.driver_lines, material.title,
-                         material.hole, disagreement, windows, options, s)
+    composer = _Composer(material, disagreement, windows, options, s)
 
     card_frames = round(s.CARD_SECONDS * SYNC_CONFIG.FPS)
 
@@ -763,7 +877,8 @@ def make_comparison(material: Material, out: Path, options: Options = Options(),
         audio = np.concatenate([part for w in windows for part in (silence, material.audio[w.start * spf:w.stop * spf])])
     mp4.write_mp4(out, frames(), audio, crf=s.VIDEO_CRF, preset=s.VIDEO_PRESET, audio_rate=s.AUDIO_RATE,
                   audio_bitrate=s.AUDIO_BITRATE, threads=options.threads)
-    summary = plot_disagreement(summary_path(out), disagreement, windows, material.title, n_renders > 2, s)
+    summary = plot_disagreement(summary_path(out), disagreement, windows, material.title, n_renders > 2,
+                                options.measure, s)
 
     fps = SYNC_CONFIG.FPS
     median = float(np.median(disagreement))
@@ -777,8 +892,8 @@ def make_comparison(material: Material, out: Path, options: Options = Options(),
         "zoom_box": {"rows": [y0, y1 - 1], "columns": [x0, x1 - 1]},
         "options": asdict(options),
         "disagreement": {
-            "definition": "mean |difference| over the hole's pixels and channels, levels of 0-255"
-                          + ("; the largest pair" if n_renders > 2 else ""),
+            "measure": options.measure,
+            "definition": composer.definition,
             "median": median, "mean": float(disagreement.mean()), "max": float(disagreement.max()),
             "max_frame": int(disagreement.argmax()),
         },
@@ -819,9 +934,16 @@ def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
     top_rms = check_renders(renders, clip.frames, driver.audio, hole, spec.driven, s)
     for panel, value in zip(spec.panels, top_rms):
         logger.info(f"{panel.lines[0]}: {panel.video}, RMS {value:.2f} from the clip above the hole")
+    lips, lips_description = None, ""
+    if options.measure == MEASURE_LIPS:
+        cross = spec.driven == DRIVEN_CROSS
+        lips = lips_region(clip.landmarks, driver.landmarks if cross else None, hole, s.LIPS_DILATION_PX)
+        lips_description = (("the edited frame's and the driver's lips masks" if cross else "the edited frame's lips mask")
+                            + f", grown {s.LIPS_DILATION_PX} px")
     material = Material(
         title=spec.title, labels=tuple(p.lines for p in spec.panels), renders=tuple(r.frames for r in renders),
         driver=driver.frames, driver_lines=driver_lines, audio=driver.audio, hole=hole,
+        lips=lips, lips_description=lips_description,
     )
     report = make_comparison(material, out, options, s)
     rows, cols = np.flatnonzero(hole.any(axis=1)), np.flatnonzero(hole.any(axis=0))
@@ -834,4 +956,7 @@ def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
         "renders": [{"letter": LETTERS[i], "label": list(p.lines), "video": str(p.video), "top_rms": value}
                     for i, (p, value) in enumerate(zip(spec.panels, top_rms))],
     })
+    if lips is not None:
+        report["lips"] = {"made_of": lips_description, "pixels_per_frame": float(lips.sum(axis=(1, 2)).mean()),
+                          "fraction_of_hole": float(lips.sum() / (hole.sum() * len(lips)))}
     return report
