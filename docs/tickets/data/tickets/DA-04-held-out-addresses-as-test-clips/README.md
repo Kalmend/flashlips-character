@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-11): the screen and the cut are written; nothing has run on the trainers |
+| **Status** | In progress (2026-12-11): the 77 held-out addresses are screened (Progress). Only 9 have a clean single-shot stretch of 2 minutes or more, all from 2013-2016. The choice of addresses is Oliver's |
 
 ## Motivation
 
@@ -178,7 +178,7 @@ done'
 
 ## Done when
 
-- [ ] The 77 held-out addresses are screened, and the table and the contact sheets are on the laptop.
+- [x] The 77 held-out addresses are screened, and the table and the contact sheets are on the laptop.
 - [ ] Two or three are chosen and approved by Oliver, with their frame ranges recorded here.
 - [ ] Each is cut, prepared, validated, and checked against the benchmark clips, with the numbers recorded here.
 - [ ] Each has its floors and tie thresholds from EX-23's matrix.
@@ -200,3 +200,37 @@ done'
 - Yaw 0° to 16°, pitch −11° to 6°.
 - Two of the 30 samples score 0.79, just under preprocessing's 0.8. The prepared clip has 8 gaps where no face was kept.
 - Within the shot, the frame changes by up to 3.5 grey levels from one frame to the next, and by up to 10.1 over 10 frames. The thresholds are 6 and 16.
+
+### 2026-12-11: the screen
+
+**The job.** `da04-screen` on Trainer-1's CPU, from `cfe4c10`: 79 videos (the 77 held-out addresses and the two benchmark clips) in 3,373 s (56 min), against the 1.5-2.5 h estimated. The table and the contact sheets are in `output/ec2/trainer-1/da04-screen/output/screen/` (gitignored): `screen.csv`, and per address `<id>.jpg`, `<id>.json` and `<id>.npz`.
+
+- **The known-good rows pass.** `Obama_select` is one shot, 60 s, all clean. `Obama_test` is one shot, 29 s. Both faces have eye corners 118 px apart.
+- **Every address opens and closes on title cards** (13-18 samples with no face), and most cut between several shots: 3-13 per address.
+- **Only 9 of the 77 have a clean stretch of 2 minutes or more, and all of them are from 2013-2016.** The best address from 2009-2011 falls one frame short (2,999 frames, 119.96 s); the next ones reach 114 s.
+
+**Candidates**, by the era step 2 asks for. "Stretch" is the longest clean one, as frames [start, end) of the 25 fps copy. "Eye" is the median distance between the outer eye corners in the source frame (the benchmark clips: 118 px). "Weak" is the number of samples in the stretch that score below 0.8.
+
+| Era | Address | Title | Stretch | Seconds | Eye | Weak | Yaw | Brightness |
+|---|---|---|---|---|---|---|---|---|
+| 2009-2011, 720p | `041010_WeeklyAddress` (2010-04-10) | Recovery Act Benefiting American Families | 4,775-7,774 | 119.96 | 196 | 2 | −16° to 15° | 80 |
+| | `050909_WeeklyAddress` (2009-09-05) | President Obama Announces New Initiatives | 1,750-4,591 | 113.6 | 209 | 0 | −15° to 5° | 68 |
+| | `031310_WeeklyAddress` (2010-03-13) | Updated Elementary and Secondary Education Act | 3,950-6,797 | 113.9 | 123 | 0 | −16° to 7° | 66 |
+| 2012-2013, 1080p | `072713_WeeklyAddress` (2013-07-27) | A Better Bargain for the Middle Class | 3,725-6,817 | 123.7 | 271 | 23 | −11° to 20° | 112 |
+| | `030213_WeeklyAddress` (2013-03-02) | Congress Must Compromise | 2,775-5,742 | 118.7 | 250 | 21 | −18° to 24° | 56 |
+| 2014-2016, 1080p | `20161124_Weekly_Address_HD` (2016-11-24) | Coming Together On Thanksgiving | 275-5,216 | 197.6 | 214 | 11 | −23° to 20° | 71 |
+| | `031216_WeeklyAddress` (2016-03-12) | The Legacy of Nancy Reagan | 275-4,350 | 163.0 | 290 | 15 | −24° to 23° | 82 |
+| | `120614_WeeklyAddress` (2014-12-06) | Ensuring Americans Feel the Gains | 275-4,172 | 155.9 | 219 | 6 | −22° to 19° | 87 |
+| | `20161015_Weekly_Address_HD` (2016-10-15) | Ensuring America Leads the World | 1,775-5,257 | 139.3 | 307 | 0 | −19° to 20° | 71 |
+
+- **Two contact sheets were looked at** (2026-12-11):
+  - `041010_WeeklyAddress`'s stretch is a medium close-up in front of a red curtain. The rest of that address is other shots of the same session, at a wider framing.
+  - `20161124_Weekly_Address_HD` is one shot at a desk, in a darker room lit by lamps. It is a regular address given on Thanksgiving, not a holiday special.
+- **The 2012-2013 candidates have more weak samples** (21-23 of about 120). Preprocessing drops those frames, which leaves gaps in the clip.
+
+**For Oliver: the choice of addresses** (step 2), from the contact sheets. A proposal, as close to step 2's rules as the screen allows:
+- `041010_WeeklyAddress` (2010, 720p), one frame under the 2-minute floor: no 2009-2011 address meets it;
+- `072713_WeeklyAddress` (2013), the only 2012-2013 address over 2 minutes;
+- `20161124_Weekly_Address_HD` (2016), the longest stretch (3.3 min).
+
+Step 2 also asks for other rooms and lights. If the 2-minute floor is relaxed for 2009-2011, `031310_WeeklyAddress` frames the face at the benchmark clips' size (123 px against 118 px).
