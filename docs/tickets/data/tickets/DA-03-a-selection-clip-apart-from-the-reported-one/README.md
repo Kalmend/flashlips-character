@@ -411,7 +411,8 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
     difference (`pick.with_floors`). It shows the same breakdown as the selection tab: place, final and family
     scores, and the competing readings (Oliver's request, 2026-12-11). It is a reading, not the pick. Six reports
     qualify today, each run's pick: Fixed mask #1, EMA 29 is first (1.38), Shape-judged 25%, EMA 29 second (1.65),
-    as on the selection clip. EX-22's other twelve need scoring again with the current harness to be ranked.
+    as on the selection clip. EX-22's other twelve need scoring again with the current harness to be ranked;
+    Oliver approved that (2026-12-11), queued first on each trainer as its training run ends.
   - The page records the score files' MD5s and the commit of the code that made it.
 - **DA-04's open question 7 is answered:** the pick script is committed.
 
