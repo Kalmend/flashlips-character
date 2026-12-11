@@ -48,7 +48,8 @@ slowed, the video has no sound.
     python -m flash_lips.scripts.evaluation compare --spec spec.json \\
         --out output/evaluation/compare/name.mp4
 
-docs/dev/tools/compare-videos.md explains the spec and the options.
+browse.py shows the same spec's renders as stills: the frames where they differ most on the
+lips, on a page. docs/dev/tools/compare-videos.md explains the spec and the options.
 """
 
 import itertools
@@ -597,6 +598,15 @@ def difference_heat(a: np.ndarray, b: np.ndarray, gain: float, lut: np.ndarray) 
     return lut[np.clip(level, 0, 255).astype(np.uint8)]
 
 
+def lips_heat(crop: np.ndarray, driver: np.ndarray, lips: np.ndarray, gain: float, lut: np.ndarray,
+              background: Tuple[int, int, int]) -> np.ndarray:
+    """(H, W, 3) uint8: difference_heat of a crop against the driver's crop on the lips region
+    (H, W) alone; the *background* colour outside it."""
+    heat = difference_heat(crop, driver, gain, lut)
+    heat[~lips] = background
+    return heat
+
+
 def _enlarge(image: np.ndarray, zoom: int) -> np.ndarray:
     """Each pixel as a zoom x zoom block: the pixels as they are, nothing interpolated."""
     return np.repeat(np.repeat(image, zoom, axis=0), zoom, axis=1)
@@ -619,6 +629,13 @@ def measure_words(measure: str) -> str:
     return "in the hole" if measure == MEASURE_HOLE else "on the lips"
 
 
+def disagreement_definition(measure: str, lips_description: str, renders: int) -> str:
+    """What the disagreement measured with *measure* is, as the cards and the summaries say it."""
+    return ("the mean |difference| " + (
+        "in the editor's hole" if measure == MEASURE_HOLE else f"on the lips: {lips_description}, inside the hole")
+        + ", in levels of 0-255" + ("; the most different pair" if renders > 2 else ""))
+
+
 class _Composer:
     """The video's frames: a title card per window, then the window's frames."""
 
@@ -633,9 +650,7 @@ class _Composer:
         self.outline_lips = options.measure == MEASURE_LIPS
         self.to_driver = driver_distance(m.renders, m.driver, m.lips, s.CHUNK_FRAMES)
         self.where = measure_words(options.measure)
-        self.definition = ("the mean |difference| " + (
-            "in the editor's hole" if options.measure == MEASURE_HOLE else f"on the lips: {m.lips_description}, inside the hole")
-            + ", in levels of 0-255" + ("; the most different pair" if len(m.renders) > 2 else ""))
+        self.definition = disagreement_definition(options.measure, m.lips_description, len(m.renders))
         self.median = float(np.median(disagreement))
         self.n = len(m.driver)
         self.fps = SYNC_CONFIG.FPS
@@ -782,9 +797,7 @@ class _Composer:
         for i, crop in enumerate(crops):
             x = self._x(i + 1)
             out[self.row0:self.row0 + self.ph, x:x + self.pw] = _enlarge(crop, z)
-            heat = difference_heat(crop, driver, self.o.driver_gain, self.lut)
-            heat[~lips] = s.BACKGROUND_RGB
-            heat = _enlarge(heat, z)
+            heat = _enlarge(lips_heat(crop, driver, lips, self.o.driver_gain, self.lut, s.BACKGROUND_RGB), z)
             heat[self.edge] = s.HOLE_EDGE_RGB
             heat[lips_edge] = s.LIPS_EDGE_RGB
             out[self.row1:self.row1 + self.ph, x:x + self.pw] = heat
@@ -973,11 +986,11 @@ def make_comparison(material: Material, out: Path, options: Options = Options(),
             "disagreement": w.disagreement, "over_median": w.disagreement / median if median > 0 else None,
             "to_driver": composer.to_driver[:, w.start:w.stop].mean(axis=1).tolist(),
         } for w in windows],
-        "to_driver": _driver_summary(composer.to_driver, material.lips_description),
+        "to_driver": driver_summary(composer.to_driver, material.lips_description),
     }
 
 
-def _driver_summary(to_driver: np.ndarray, region: str) -> Dict[str, object]:
+def driver_summary(to_driver: np.ndarray, region: str) -> Dict[str, object]:
     """Each render's distance from the driver over the clip (driver_distance), and the share
     of frames in which it is the closest (a tie counts for each render in it)."""
     closest = to_driver == to_driver.min(axis=0, keepdims=True)
@@ -989,21 +1002,18 @@ def _driver_summary(to_driver: np.ndarray, region: str) -> Dict[str, object]:
     }
 
 
-def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
-                     s: CompareSettings = SETTINGS) -> Dict[str, object]:
-    """The comparison a spec describes (load_spec), from its renders checked against the clip
-    (check_renders), written to *out* by make_comparison.
+def load_material(spec_path: Path, s: CompareSettings = SETTINGS) -> Tuple[Material, Dict[str, object]]:
+    """What a spec describes (load_spec), its renders checked against the clip (check_renders),
+    as Material; and the inputs as the summaries report them: the spec, the clip and its
+    driver, the hole, each render's RMS from the clip above the hole, and the lips region.
 
     Raises:
         FileNotFoundError: the spec, a render, the clip or the hole's source is missing.
-        ValueError: the spec, an option or a render fails its checks.
+        ValueError: the spec or a render fails its checks, or a frame's lips region is empty.
     """
     from ...clip import load_clip
     from ...stage1 import self_driver, shifted_driver
 
-    options.check()
-    if Path(out).suffix.lower() != ".mp4":
-        raise ValueError(f"The comparison is written as MP4: use a .mp4 path, not {out}")
     spec = load_spec(spec_path, s)
     hole = load_hole(spec.hole)
     clip = load_clip(spec.clip, spec.clip_audio, with_blendshapes=True)
@@ -1028,9 +1038,8 @@ def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
         driver=driver.frames, driver_lines=driver_lines, audio=driver.audio, hole=hole,
         lips=lips, lips_description=lips_description,
     )
-    report = make_comparison(material, out, options, s)
     rows, cols = np.flatnonzero(hole.any(axis=1)), np.flatnonzero(hole.any(axis=0))
-    report.update({
+    return material, {
         "spec": str(spec_path),
         "clip": {"directory": str(clip.directory), "frames": len(clip), "driven": spec.driven,
                  "driver": driver.description},
@@ -1040,5 +1049,21 @@ def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
                     for i, (p, value) in enumerate(zip(spec.panels, top_rms))],
         "lips": {"made_of": lips_description, "pixels_per_frame": float(lips.sum(axis=(1, 2)).mean()),
                  "fraction_of_hole": float(lips.sum() / (hole.sum() * len(lips)))},
-    })
+    }
+
+
+def build_comparison(spec_path: Path, out: Path, options: Options = Options(),
+                     s: CompareSettings = SETTINGS) -> Dict[str, object]:
+    """The comparison a spec describes (load_material), written to *out* by make_comparison.
+
+    Raises:
+        FileNotFoundError: the spec, a render, the clip or the hole's source is missing.
+        ValueError: the spec, an option or a render fails its checks.
+    """
+    options.check()
+    if Path(out).suffix.lower() != ".mp4":
+        raise ValueError(f"The comparison is written as MP4: use a .mp4 path, not {out}")
+    material, inputs = load_material(spec_path, s)
+    report = make_comparison(material, out, options, s)
+    report.update(inputs)
     return report

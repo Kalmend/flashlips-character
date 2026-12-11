@@ -7,7 +7,7 @@
 | **Source** | Oliver (2026-12-11): he compares Stage 1 models by watching their cross-driven renders side by side over the whole test clip (28 s). When two models are close, he cannot tell them apart |
 | **Related** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), whose renders it reads; the pick ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), whose candidates it compares |
 | **Estimate** | Half a day |
-| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s), and a row of each model against the driver (Oliver's request). The defaults of `--measure` and `--seconds` wait for Oliver's choice |
+| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s), a row of each model against the driver (Oliver's request), and a frame browser of stills (Oliver's verdict on the videos). The defaults of `--measure` and `--seconds` wait for Oliver's choice |
 
 ## Motivation
 
@@ -73,6 +73,8 @@ look alike. Watching both renders through, nobody can say where to look. The too
   growth, the hole) and of the windows it picks; two examples with it beside the hole's.
 - [ ] Oliver has watched the three examples and chosen between them: the hole's or the lips' measure, 3-s or 1.5-s
   windows (below). His choice sets the defaults.
+- [x] A frame browser of the frames where the models differ most on the lips, with tests and an example (his verdict
+  on the videos, below).
 
 ## Progress
 
@@ -242,3 +244,61 @@ epoch 29; C: Cross-share 75%, EMA epoch 64. Measured on the lips, 5 windows of 3
 
 The two-model video with the new row, for the comparison Oliver watched:
 `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_lips-3s_vs-driver.mp4`.
+
+### 2026-12-11: a frame browser, stills instead of windows
+
+Made from `dev` @ `1a9fb6f` with this step's changes before they were committed; 74 s on the laptop. Other work,
+not yet committed, was in the working tree too. The hole, the lips region and the distances from the driver came out
+as in the steps above.
+
+**Oliver's verdict** on the videos: "lips are more important. And more context means it's easier to lose the actual
+moment of the differences. Perhaps a program that allows looking at just the frames that differ is better here,
+moving back and forth between the important frames. We are essentially picking between stills here anyway, in motion
+it's not possible to tell the minute differences."
+
+**The change** (`scripts/evaluation/tools/compare_videos/browse.py` and the page's template `browse.html`; guide:
+[compare-videos.md](../../../../dev/tools/compare-videos.md#the-frame-browser)):
+- **A command:** `python -m flash_lips.scripts.evaluation browse --spec <spec.json> --out <folder>`. It reads the
+  video's spec and makes the same checks. `build.load_material` loads the inputs for both commands.
+- **Which frames:** every frame is ranked by the disagreement on the lips (the region of `--measure lips`, the
+  largest pair).
+  - The strongest 40 are kept (`--frames`), each more than 4 frames from every other (`--spacing`), so a flicker of
+    a few frames is kept once.
+  - Each kept frame brings 2 neighbours either side (`--neighbours`).
+- **The page,** `index.html`, holds its data, so it opens from the disk without a server:
+  - a large view of the driver or one model at a time, switched by key: `1`, `2`, ... for the models, `0` for the
+    driver, space for the last two shown. Each pixel of the crop is a square of whole screen pixels;
+  - the video's three rows for the frame, with its colour map, gains and outlines;
+  - the frame's numbers: its rank, its disagreement on the lips against the clip's median, each model's distance
+    from the driver on the lips, and the clip's means;
+  - the kept frames as a list (by rank or by time) and as ticks on a timeline of the disagreement. `←` `→` move
+    between them; `,` `.` step among the neighbours.
+- **The images** are lossless PNGs at the crop's own size, 216 × 118 px, and the page enlarges them. The page draws
+  the outlines over them, along the pixels' edges.
+- **Tests** (`scripts/tests/test_compare_browse.py`, 30 pass; `test_compare_videos.py`'s 55 still pass):
+  - which frames are kept: the ranking, the spacing, ties, and the neighbours at the clip's ends;
+  - the outlines;
+  - the files and their pixels, and the data in the page;
+  - bad inputs refused.
+
+**The example:** `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_frames/` (gitignored), with its JSON
+summary beside it (`fixed1-ema29_vs_sj25-ema29_cross_frames.json`). It uses the spec of the two-model video above:
+A is Fixed mask #1, EMA epoch 29, and B is Shape-judged 25%, EMA epoch 29, cross-driven on `obama_bench_test`.
+- **Size:** 40 frames kept and 200 exported, as 1200 PNGs. The folder holds 26.3 MB, of which the page is 0.4 MB.
+- **Disagreement on the lips** between A and B: median 2.23, mean 2.38.
+  - The kept frames reach 3.01 to 5.56, 1.35 to 2.50 times the median.
+  - The strongest are frames 299 (11.96 s), 574 (22.96 s), 291 (11.64 s) and 7 (0.28 s).
+- **Against the driver over the clip:** A 8.43, B 8.23, as in the table above. B is the nearer in 66% of frames.
+- **By eye** (the four strongest frames): the models differ in the teeth and in the line between the lips.
+  - At frame 291, B shows its lower teeth where A shows a dark gap.
+  - At frames 299, 574 and 7 the band of teeth differs in height and the lip line moves. In these three frames the
+    driver's mouth is open wider than both models'.
+
+**Checked** in headless Chrome, at 1920 × 1080 and at 1280 × 720 scaled 150%:
+- the page loads from the disk;
+- every key and the list do what the guide says;
+- the large view equals the PNG enlarged 5×, pixel for pixel.
+
+Oliver has not yet used the page.
+
+**Open:** the video's `--measure` still defaults to `hole`. Oliver's verdict favours the lips.

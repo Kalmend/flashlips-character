@@ -3,11 +3,14 @@
 The comparison video cuts two to four of the harness's renders of one clip to the few seconds
 where they disagree most. Each model's mouth is enlarged, and heat maps exaggerate how far
 each model's lips are from the driver's and how far the models are from each other. A plot of
-the disagreement over the whole clip is written beside the video.
+the disagreement over the whole clip is written beside the video. The same spec also makes a
+[frame browser](#the-frame-browser): the frames where the models differ most on the lips, as
+stills on a page, with a large view that flips between the models.
 The ticket is [EX-26](../../tickets/experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md).
 
 ```
 python -m flash_lips.scripts.evaluation compare --spec spec.json --out output/evaluation/compare/name.mp4
+python -m flash_lips.scripts.evaluation browse --spec spec.json --out output/evaluation/compare/name_frames
 ```
 
 ## The spec
@@ -116,3 +119,74 @@ Name the videos of one pair of models after the pair and the options, such as
 
 **Time:** about 40 s on the laptop for two renders of `obama_bench_test`. Reading the hole
 from an editor checkpoint loads it once. No GPU is needed.
+
+## The frame browser
+
+Between close models the differences are small and brief, and in motion they cannot be told
+apart. The frame browser shows only the frames where the models differ most, as stills, and
+lets you step between them and flip between the models at the same frame.
+
+```
+python -m flash_lips.scripts.evaluation browse --spec spec.json --out output/evaluation/compare/name_frames
+```
+
+It reads the same spec and makes the same checks as the video (above). Open `index.html` from
+the folder in Chrome. The page holds its data, so it needs no server.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--frames` | 40 | How many frames to keep |
+| `--spacing` | 4 | A frame within this many frames of one already kept is skipped |
+| `--neighbours` | 2 | Frames exported either side of each kept frame, to step around it |
+| `--margin`, `--gain`, `--driver-gain` | 8, 8, 4 | As for the video |
+
+**Which frames.**
+- Every frame is ranked by the disagreement on the lips: the lips region of `--measure lips`,
+  the largest pair with three or four renders.
+- The strongest frame is kept, then the strongest more than `--spacing` frames from every kept
+  frame, and so on. So a flicker of a few frames is kept once.
+- Frames where the renders do not differ on the lips are never kept.
+- Each kept frame brings `--neighbours` frames either side, cut at the clip's ends. With the
+  defaults, the neighbourhoods of two kept frames never overlap.
+
+**The page.**
+- **The list** of kept frames, on the left: rank, time, frame and disagreement. Click a row to go there.
+- **The timeline:** every frame's disagreement, with the kept frames as ticks. Click it to go to
+  the nearest kept frame.
+- **The large view:** the driver or one model at a time, at the same frame. Flip between two of
+  them to see where they differ. Each pixel of the crop is a square of whole screen pixels,
+  nothing is interpolated, and the view fills the space the window leaves.
+- **The numbers** for the frame:
+  - its rank, or which kept frame it neighbours;
+  - its disagreement on the lips, against the clip's median and mean; with three or four
+    renders, each pair's;
+  - each model's distance from the driver on the lips (as in the video), in the frame and as
+    the clip's mean. The nearest model is marked.
+- **Around this frame:** the exported frames around the kept one, each with its disagreement.
+- **The three rows of the video,** below: the mouths; each model's difference from the driver on
+  the lips region; each model's difference from A. They have the video's colour map, gains and
+  outlines (blue: the hole; green: the lips region).
+- The page keeps the frame in its address (`index.html#299`), so a reload comes back to it.
+
+| Key | Does |
+|---|---|
+| `←` `→` | Previous / next kept frame, in the list's order |
+| `T` | List by rank or by time |
+| `,` `.` | One frame back / forward around the kept frame, among its neighbours |
+| `1`-`4` | Show model A-D in the large view |
+| `0` | Show the driver |
+| space | Flip between the last two shown (or click the view) |
+| `O` | The outlines on the large view: the hole and the frame's lips region |
+
+**Outputs:** `index.html` and `frames/`, which holds lossless PNGs at the crop's own size (216 × 118
+px with the default margin). The page enlarges them. Per exported frame there are the driver's
+and each model's mouth, each model's difference from the driver, and each model but A's
+difference from A. That is six PNGs a frame with two models.
+- The outlines are not in the PNGs: the page draws them over the heat maps along the pixels' edges.
+- PNGs in `frames/` that the page does not show (from an earlier run) are deleted.
+- The command prints a JSON summary: the kept frames with their disagreement and distances from
+  the driver, the disagreement's median, mean and maximum on the lips, the folder's size, and
+  the video's checks.
+
+**Time and size:** about 70 s on the laptop for two renders of `obama_bench_test`, 40 frames:
+200 frames exported, 1200 PNGs, 26 MB.

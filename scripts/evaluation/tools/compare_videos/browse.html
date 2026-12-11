@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frames where the models differ</title>
+<style>
+:root {
+  --bg: #121212; --panel: #1b1d20; --line: #33373d; --text: #ebebeb; --muted: #9a9a9a; --accent: #5b9cf5;
+  --hole: #50aadc; --lips: #5ad278; --radius: 6px;
+  --flip-w: 648px; --flip-h: 354px; --cell-w: 432px; --cell-h: 236px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+       display: flex; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+h1 { font-size: 17px; margin: 0; }
+h2 { font-size: 14px; margin: 0; }
+p { margin: 0; }
+button { background: #2a2e33; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px;
+         font: inherit; cursor: pointer; }
+button:hover { border-color: #5a6068; }
+button[aria-pressed="true"] { background: #2f4a6e; border-color: var(--accent); }
+kbd { background: #2a2e33; border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font: 600 12px/1.6 system-ui, sans-serif; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* The list of kept frames */
+aside { width: 250px; flex: 0 0 250px; height: 100vh; position: sticky; top: 0; display: flex; flex-direction: column;
+        border-right: 1px solid var(--line); background: var(--panel); }
+aside header { padding: 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+#list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; font-variant-numeric: tabular-nums; }
+#list li { display: grid; grid-template-columns: 3.2em 4.6em 3.6em 1fr; gap: 4px; padding: 3px 12px; cursor: pointer;
+           border-left: 3px solid transparent; }
+#list li:hover { background: #24282d; }
+#list li[aria-current="true"] { background: #2f4a6e; border-left-color: var(--accent); }
+#list li span:last-child { text-align: right; }
+
+main { flex: 1; min-width: 0; padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+#top { display: flex; gap: 12px; align-items: flex-start; }
+#flip-panel { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+#side { flex: 0 0 380px; display: flex; flex-direction: column; gap: 12px; }
+
+/* Pictures: native-size PNGs enlarged pixel for pixel, outlines drawn over them */
+.pic { position: relative; background: var(--bg); }
+.pic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+.pic svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pic path { fill: none; stroke-width: 1px; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
+.pic path.hole { stroke: var(--hole); }
+.pic path.lips { stroke: var(--lips); }
+#flip { width: var(--flip-w); height: var(--flip-h); cursor: pointer; }
+#flip img { visibility: hidden; }
+#flip img.shown { visibility: visible; }
+#flip svg { display: none; }
+#flip.outlined svg { display: block; }
+#flip-label { font-size: 18px; font-weight: 600; min-height: 1.4em; }
+#flip-label .muted { font-weight: 400; font-size: 14px; }
+
+#numbers table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 6px; }
+#numbers th, #numbers td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+#numbers th:first-child, #numbers td:first-child { text-align: left; }
+#numbers .nearest { font-weight: 600; }
+#numbers .tag { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.big { font-size: 16px; font-weight: 600; }
+#around button { font-variant-numeric: tabular-nums; min-width: 4.4em; }
+#around button small { display: block; font-size: 11px; color: var(--muted); }
+#keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; align-items: baseline; }
+
+#timeline { width: 100%; height: 70px; display: block; cursor: pointer; }
+
+#grid { display: grid; gap: 4px 6px; align-items: end; }
+#grid .pic { width: var(--cell-w); height: var(--cell-h); }
+.hdr { padding: 6px 2px 2px; line-height: 1.3; }
+.hdr b { display: block; }
+.legend { width: var(--cell-w); min-height: var(--cell-h); display: flex; flex-direction: column; gap: 4px; font-size: 12.5px;
+          color: var(--muted); padding: 2px 2px 0; }
+.legend .bar { height: 16px; border-radius: 2px; }
+.legend .ends { display: flex; justify-content: space-between; }
+footer { font-size: 12.5px; line-height: 1.5; }
+footer code { font-size: 12px; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <div class="row" style="justify-content: space-between;">
+      <h2>Kept frames</h2>
+      <button id="order" title="Order of the list and of ← → (T)">by rank</button>
+    </div>
+    <p class="muted" id="list-note"></p>
+    <div class="muted" style="display: grid; grid-template-columns: 3.2em 4.6em 3.6em 1fr; gap: 4px; padding: 0 3px; font-size: 12px;">
+      <span>rank</span><span>time</span><span>frame</span><span style="text-align: right;">on the lips</span>
+    </div>
+  </header>
+  <ol id="list"></ol>
+</aside>
+
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p class="muted" id="subtitle"></p>
+  </header>
+
+  <section class="panel">
+    <canvas id="timeline"></canvas>
+    <p class="muted" id="timeline-note" style="font-size: 12.5px;"></p>
+  </section>
+
+  <section id="top">
+    <div class="panel" id="flip-panel">
+      <div class="row" id="flip-buttons" role="group" aria-label="The large view shows"></div>
+      <div id="flip-label"></div>
+      <div class="pic" id="flip" title="Click: flip between the last two shown (space)"></div>
+      <p class="muted" id="flip-note" style="font-size: 12.5px;"></p>
+    </div>
+    <div id="side">
+      <div class="panel" id="numbers"></div>
+      <div class="panel">
+        <h2>Around this frame</h2>
+        <div class="row" id="around" style="margin-top: 6px;"></div>
+      </div>
+      <div class="panel" id="keys"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="grid-panel">
+    <div id="grid"></div>
+  </section>
+
+  <footer class="muted" id="sources"></footer>
+</main>
+
+<script type="application/json" id="manifest">__MANIFEST__</script>
+<script>
+"use strict";
+const M = JSON.parse(document.getElementById("manifest").textContent);
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const root = document.documentElement;
+root.style.setProperty("--bg", M.colours.background);
+root.style.setProperty("--hole", M.colours.hole_edge);
+root.style.setProperty("--lips", M.colours.lips_edge);
+
+const R = M.models.length, N = M.clip.frames, FPS = M.clip.fps;
+const W = M.crop.width, H = M.crop.height;
+const BY_RANK = M.kept.slice();
+const BY_TIME = M.kept.slice().sort((a, b) => a.frame - b.frame);
+const RANK_OF = new Map(M.kept.map((k) => [k.frame, k.rank]));
+// The large view's sources: 0 the driver, then the models
+const SOURCES = [{ name: "Driver", lines: M.driver_lines }]
+  .concat(M.models.map((m) => ({ name: m.letter, lines: m.lines })));
+
+const state = { order: "rank", pos: 0, frame: BY_RANK.length ? BY_RANK[0].frame : 0, show: 1, prev: 2, outlines: false };
+
+const seconds = (t) => (t / FPS).toFixed(2) + " s";
+const fixed = (v) => v.toFixed(2);
+function el(tag, attrs, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const c of children) e.append(c);
+  return e;
+}
+function lines(texts, prefix) {
+  const box = el("div", { class: "hdr" });
+  texts.forEach((t, i) => box.append(i === 0 ? el("b", { text: (prefix || "") + t }) : el("div", { class: "muted", text: t })));
+  return box;
+}
+function path(d, cls) {
+  const p = document.createElementNS(SVG, "path");
+  p.setAttribute("d", d);
+  p.setAttribute("class", cls);
+  return p;
+}
+// The hole's outline and the frame's lips region's, in the crop's pixels, to lay over a picture
+function outlines() {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  const lips = path("", "lips");
+  svg.append(path(M.hole, "hole"), lips);
+  return { svg, lips };
+}
+// A picture: an image of the crop, with the outlines over it if asked
+function picture(outlined) {
+  const box = el("div", { class: "pic" });
+  const img = el("img", { alt: "" });
+  box.append(img);
+  const over = outlined ? outlines() : null;
+  if (over) box.append(over.svg);
+  return { box, img, lips: over && over.lips };
+}
+
+// ---------------------------------------------------------------- the static parts
+document.title = M.title[0] + " — frames";
+$("title").textContent = M.title.join(" · ");
+$("subtitle").textContent = `The ${M.kept.length} frames where the models differ most on the lips, each with up to `
+  + `${M.options.neighbours} neighbours either side; disagreement: ${M.definition}. Crops of ${W} × ${H} px `
+  + `(rows ${M.crop.rows[0]}-${M.crop.rows[1]}, columns ${M.crop.columns[0]}-${M.crop.columns[1]}), enlarged pixel for pixel.`;
+$("list-note").textContent = `Frames ${M.options.spacing + 1} or more apart; click one, or ← →.`;
+
+const flip = $("flip");
+const flipPics = SOURCES.map(() => { const img = el("img", { alt: "" }); flip.append(img); return img; });
+const flipOutline = outlines();
+flip.append(flipOutline.svg);
+const flipButtons = SOURCES.map((src, i) => {
+  const b = el("button", { title: src.lines.join(" · "), text: `${i}  ${src.name === "Driver" ? "Driver" : src.name + "  " + src.lines[0]}` });
+  b.addEventListener("click", () => show(i));
+  $("flip-buttons").append(b);
+  return b;
+});
+flip.addEventListener("click", () => show(state.prev));
+
+const KEYS = [
+  ["← →", "previous / next kept frame, in the list's order"],
+  ["T", "list by rank or by time"],
+  [", .", `one frame back / forward around it (up to ${M.options.neighbours} either side)`],
+  [SOURCES.map((_, i) => i).slice(1).join(" "), "show model " + M.models.map((m) => m.letter).join(", ") + " in the large view"],
+  ["0", "show the driver"],
+  ["space", "flip between the last two shown (or click the view)"],
+  ["O", "outlines on the large view: the hole (blue), the lips region (green)"],
+];
+for (const [k, text] of KEYS) {
+  const keys = el("span");
+  k.split(" ").forEach((part) => keys.append(el("kbd", { text: part }), " "));
+  $("keys").append(keys, el("span", { class: "muted", text }));
+}
+
+// The three rows: the mouths; each model against the driver on the lips; each model against A
+const grid = $("grid");
+grid.style.gridTemplateColumns = `repeat(${R + 1}, var(--cell-w))`;
+function place(node, row, col) { node.style.gridRow = String(row + 1); node.style.gridColumn = String(col + 1); grid.append(node); }
+function legend(top, notes) {
+  const box = el("div", { class: "legend" });
+  const bar = el("div", { class: "bar" });
+  bar.style.background = `linear-gradient(to right, ${M.scale.lut.join(", ")})`;
+  const ends = el("div", { class: "ends" }, el("span", { text: "0" }), el("span", { text: top }));
+  box.append(bar, ends);
+  for (const n of ["mean |difference| over R, G and B, in levels of 0-255, times the gain;"].concat(notes)) box.append(el("div", { text: n }));
+  return box;
+}
+const cells = { driver: picture(false), mouths: [], toDriver: [], toA: [] };
+place(lines(M.driver_lines), 0, 0);
+place(cells.driver.box, 1, 0);
+place(lines(["Scale against the driver"]), 2, 0);
+place(legend(M.scale.driver_top, ["only on the lips region (green); outside it, the background colour"]), 3, 0);
+M.models.forEach((m, i) => {
+  place(lines(m.lines, `${m.letter}  `), 0, i + 1);
+  cells.mouths.push(picture(false));
+  place(cells.mouths[i].box, 1, i + 1);
+  place(lines([`|${m.letter} − driver| × ${M.options.driver_gain}, on the lips`]), 2, i + 1);
+  cells.toDriver.push(picture(true));
+  place(cells.toDriver[i].box, 3, i + 1);
+  if (i === 0) {
+    place(lines(["Scale against A"]), 4, 1);
+    place(legend(M.scale.top, ["blue outline: the editor's hole; green: the lips region, measured"]), 5, 1);
+    cells.toA.push(null);
+  } else {
+    place(lines([`|${m.letter} − A| × ${M.options.gain}`]), 4, i + 1);
+    cells.toA.push(picture(true));
+    place(cells.toA[i].box, 5, i + 1);
+  }
+});
+
+const foot = $("sources"), inputs = M.inputs;
+if (inputs.renders) {
+  foot.append(el("div", { text: `Spec: ${inputs.spec}. Clip: ${inputs.clip.directory}, ${inputs.clip.frames} frames, `
+    + `${inputs.clip.driven}-driven (${inputs.clip.driver}). Hole: ${inputs.hole.source}.` }));
+  for (const r of inputs.renders) foot.append(el("div", { text: `${r.letter}: ${r.video} (RMS ${r.top_rms.toFixed(2)} from the clip above the hole)` }));
+}
+foot.append(el("div", { text: `Distance from the driver: the mean |difference| from the driving frame on the lips region `
+  + `(${M.lips_description}, inside the hole), in levels of 0-255; not a validated metric.` }));
+
+// ---------------------------------------------------------------- state
+function list() { return state.order === "rank" ? BY_RANK : BY_TIME; }
+function entry() { return list()[state.pos]; }
+function src(i, t) { const f = M.frames[String(t)]; return i === 0 ? f.driver : f.mouths[i - 1]; }
+
+const cache = new Map();
+function preload(t) {
+  const f = M.frames[String(t)];
+  if (!f) return;
+  for (const s of [f.driver].concat(f.mouths, f.to_driver_heat, f.to_a_heat)) {
+    if (s && !cache.has(s)) { const img = new Image(); img.src = s; cache.set(s, img); }
+  }
+}
+
+function select(pos, frame) {
+  const items = list();
+  if (!items.length) return;
+  state.pos = Math.max(0, Math.min(items.length - 1, pos));
+  const e = entry();
+  state.frame = frame === undefined ? e.frame : Math.max(e.around[0], Math.min(e.around[e.around.length - 1], frame));
+  render();
+}
+function step(delta) { select(state.pos, state.frame + delta); }
+function show(i) {
+  if (i < 0 || i >= SOURCES.length) return;
+  if (i !== state.show) { state.prev = state.show; state.show = i; }
+  renderFlip();
+}
+function toggleOrder() {
+  const keep = entry();
+  state.order = state.order === "rank" ? "time" : "rank";
+  buildList();
+  select(list().indexOf(keep), state.frame);
+}
+
+// ---------------------------------------------------------------- drawing
+function renderFlip() {
+  const t = state.frame;
+  flipPics.forEach((img, i) => {
+    const s = src(i, t);
+    if (img.getAttribute("src") !== s) img.src = s;
+    img.classList.toggle("shown", i === state.show);
+  });
+  flipOutline.lips.setAttribute("d", M.frames[String(t)].lips);
+  flip.classList.toggle("outlined", state.outlines);
+  flipButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === state.show)));
+  const s = SOURCES[state.show], p = SOURCES[state.prev];
+  const label = $("flip-label");
+  label.textContent = "";
+  label.append(state.show === 0 ? "Driver" : `${s.name}  ${s.lines[0]}`,
+    el("span", { class: "muted", text: "   " + (state.show === 0 ? s.lines.join(", ") : s.lines.slice(1).join(", ")) }));
+  $("flip-note").textContent = `Frame ${t}. Space flips to ${state.prev === 0 ? "the driver" : p.name}. `
+    + `Each pixel of the crop is ${zoom.flip} × ${zoom.flip} screen pixels`
+    + (state.outlines ? "; outlines: the hole (blue), the frame's lips region (green)." : ".");
+}
+
+function renderNumbers() {
+  const t = state.frame, f = M.frames[String(t)], e = entry();
+  const box = $("numbers");
+  box.textContent = "";
+  const rank = RANK_OF.get(t);
+  const where = rank !== undefined ? `rank ${rank} of ${M.kept.length}`
+    : `${t > e.frame ? "+" : "−"}${Math.abs(t - e.frame)} from rank ${e.rank} (frame ${e.frame})`;
+  box.append(el("div", { class: "big", text: `Frame ${t} · ${seconds(t)} of ${seconds(N)}` }));
+  box.append(el("div", { text: where }));
+  const median = M.disagreement.median;
+  box.append(el("div", { style: "margin-top: 6px;" },
+    el("b", { text: `Disagreement on the lips ${fixed(f.disagreement)}` }),
+    el("span", { class: "muted", text: median > 0 ? `, ${(f.disagreement / median).toFixed(2)}× the clip's median ${fixed(median)}` : "" })));
+  if (R > 2) box.append(el("div", { class: "muted", text: M.pairs.map((p, i) => `${p} ${fixed(f.pairs[i])}`).join(" · ") }));
+  box.append(el("div", { class: "muted", text: `Clip: median ${fixed(median)}, mean ${fixed(M.disagreement.mean)}` }));
+  const table = el("table");
+  table.append(el("tr", {}, el("th", { text: "From the driver, on the lips" }), el("th", { text: "this frame" }), el("th", { text: "clip mean" })));
+  const nearest = Math.min(...f.to_driver);
+  M.models.forEach((m, i) => {
+    const near = f.to_driver[i] === nearest;
+    const name = el("td", { class: near ? "nearest" : "", text: `${m.letter}  ${m.lines[0]}` });
+    if (near) name.append(el("span", { class: "tag", text: "nearest" }));
+    table.append(el("tr", {}, name, el("td", { class: near ? "nearest" : "", text: fixed(f.to_driver[i]) }),
+      el("td", { text: fixed(M.to_driver_mean[i]) })));
+  });
+  box.append(table);
+}
+
+function renderAround() {
+  const box = $("around"), e = entry();
+  box.textContent = "";
+  for (const t of e.around) {
+    const d = t - e.frame;
+    const b = el("button", { "aria-pressed": String(t === state.frame), title: `Frame ${t}, ${seconds(t)}` },
+      String(t), el("small", { text: `${d > 0 ? "+" : d < 0 ? "−" : ""}${d === 0 ? "kept" : Math.abs(d)} · ${fixed(M.frames[String(t)].disagreement)}` }));
+    b.addEventListener("click", () => select(state.pos, t));
+    box.append(b);
+  }
+}
+
+function renderGrid() {
+  const f = M.frames[String(state.frame)];
+  cells.driver.img.src = f.driver;
+  M.models.forEach((m, i) => {
+    cells.mouths[i].img.src = f.mouths[i];
+    cells.toDriver[i].img.src = f.to_driver_heat[i];
+    cells.toDriver[i].lips.setAttribute("d", f.lips);
+    if (cells.toA[i]) { cells.toA[i].img.src = f.to_a_heat[i]; cells.toA[i].lips.setAttribute("d", f.lips); }
+  });
+}
+
+function buildList() {
+  const ol = $("list");
+  ol.textContent = "";
+  list().forEach((k, pos) => {
+    const li = el("li", { title: `Frame ${k.frame}: disagreement on the lips ${fixed(k.disagreement)}` },
+      el("span", { text: `#${k.rank}` }), el("span", { text: seconds(k.frame) }), el("span", { text: String(k.frame) }),
+      el("span", { text: fixed(k.disagreement) }));
+    li.addEventListener("click", () => select(pos));
+    ol.append(li);
+  });
+  $("order").textContent = state.order === "rank" ? "by rank" : "by time";
+}
+
+function renderList() {
+  const items = $("list").children;
+  for (let i = 0; i < items.length; i++) items[i].setAttribute("aria-current", String(i === state.pos));
+  if (items[state.pos]) items[state.pos].scrollIntoView({ block: "nearest" });
+}
+
+// The frame under the pointer, and the plot's horizontal extent, for the pointer's events
+let hover = null;
+const plot = { left: 0, width: 1 };
+function drawTimeline() {
+  const c = $("timeline"), dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(root);
+  const ink = css.getPropertyValue("--text").trim(), muted = css.getPropertyValue("--muted").trim();
+  const line = css.getPropertyValue("--line").trim(), accent = css.getPropertyValue("--accent").trim();
+  const left = 40, right = 8, top = 6, bottom = 18;
+  const pw = w - left - right, ph = h - top - bottom;
+  const vmax = M.disagreement.max * 1.05;
+  const x = (t) => left + (t + 0.5) / N * pw;
+  const y = (v) => top + ph - v / vmax * ph;
+  g.font = "11px system-ui, sans-serif";
+  g.fillStyle = muted; g.textBaseline = "middle"; g.textAlign = "right";
+  g.fillText(fixed(M.disagreement.max), left - 6, y(M.disagreement.max));
+  g.fillText("0", left - 6, y(0));
+  g.strokeStyle = line; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(left, y(0) + 0.5); g.lineTo(left + pw, y(0) + 0.5); g.stroke();
+  g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(left, y(M.disagreement.median)); g.lineTo(left + pw, y(M.disagreement.median)); g.stroke();
+  g.setLineDash([]);
+  g.textAlign = "center"; g.textBaseline = "top";
+  const stepS = N / FPS > 60 ? 10 : 5;
+  for (let s = 0; s <= N / FPS; s += stepS) g.fillText(`${s} s`, x(s * FPS - 0.5), top + ph + 5);
+  g.strokeStyle = accent; g.lineWidth = 1.25;
+  g.beginPath();
+  M.disagreement.values.forEach((v, t) => (t ? g.lineTo(x(t), y(v)) : g.moveTo(x(t), y(v))));
+  g.stroke();
+  const current = entry();
+  for (const k of M.kept) {
+    g.fillStyle = current && k.frame === current.frame ? ink : muted;
+    g.fillRect(Math.round(x(k.frame)) - 1, top + ph + 1, 2, 4);
+  }
+  g.strokeStyle = ink; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(Math.round(x(state.frame)) + 0.5, top); g.lineTo(Math.round(x(state.frame)) + 0.5, top + ph); g.stroke();
+  const t = hover === null ? state.frame : hover;
+  const rank = RANK_OF.get(t);
+  $("timeline-note").textContent = `${hover === null ? "This frame" : "Under the pointer"}: frame ${t}, ${seconds(t)}, `
+    + `disagreement on the lips ${fixed(M.disagreement.values[t])}${rank !== undefined ? `, rank ${rank}` : ""}. `
+    + `The line: every frame's disagreement (dashed: the median); the ticks under it: the kept frames. Click to go to the nearest.`;
+  plot.left = left; plot.width = pw;
+}
+function frameAt(ev) {
+  const r = $("timeline").getBoundingClientRect();
+  const t = Math.floor((ev.clientX - r.left - plot.left) / plot.width * N);
+  return Math.max(0, Math.min(N - 1, t));
+}
+$("timeline").addEventListener("mousemove", (ev) => { hover = frameAt(ev); drawTimeline(); });
+$("timeline").addEventListener("mouseleave", () => { hover = null; drawTimeline(); });
+$("timeline").addEventListener("click", (ev) => {
+  const t = frameAt(ev);
+  const items = list();
+  let best = 0;
+  items.forEach((k, i) => { if (Math.abs(k.frame - t) < Math.abs(items[best].frame - t)) best = i; });
+  select(best, items[best].around.includes(t) ? t : undefined);
+});
+
+function render() {
+  const e = entry();
+  renderFlip();
+  renderNumbers();
+  renderAround();
+  renderGrid();
+  renderList();
+  drawTimeline();
+  // The frame in the address, so that a reload comes back to it; replace() adds no history entry
+  location.replace(location.href.split("#")[0] + "#" + state.frame);
+  for (const t of e.around) preload(t);
+  for (const d of [-1, 1]) { const n = list()[state.pos + d]; if (n) preload(n.frame); }
+}
+
+// Integer enlargement in device pixels, so that every pixel of the crop is a square of the same size
+const zoom = { flip: 1, cell: 1 };
+function fit() {
+  const dpr = window.devicePixelRatio || 1;
+  const flipW = $("flip-panel").clientWidth - 26;
+  const flipH = Math.max(H, window.innerHeight * 0.62);
+  zoom.flip = Math.max(1, Math.floor(Math.min(flipW * dpr / W, flipH * dpr / H)));
+  root.style.setProperty("--flip-w", W * zoom.flip / dpr + "px");
+  root.style.setProperty("--flip-h", H * zoom.flip / dpr + "px");
+  const gridW = $("grid-panel").clientWidth - 26 - R * 6;
+  zoom.cell = Math.max(1, Math.floor(gridW * dpr / ((R + 1) * W)));
+  root.style.setProperty("--cell-w", W * zoom.cell / dpr + "px");
+  root.style.setProperty("--cell-h", H * zoom.cell / dpr + "px");
+}
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const k = ev.key;
+  if (k === "ArrowRight") select(state.pos + 1);
+  else if (k === "ArrowLeft") select(state.pos - 1);
+  else if (k === "," || k === "<") step(-1);
+  else if (k === "." || k === ">") step(1);
+  else if (k === " ") show(state.prev);
+  else if (k === "t" || k === "T") toggleOrder();
+  else if (k === "o" || k === "O") { state.outlines = !state.outlines; renderFlip(); }
+  else if (/^[0-9]$/.test(k) && Number(k) < SOURCES.length) show(Number(k));
+  else return;
+  ev.preventDefault();
+});
+$("order").addEventListener("click", (ev) => { toggleOrder(); ev.currentTarget.blur(); });
+window.addEventListener("resize", () => { fit(); renderFlip(); drawTimeline(); });
+
+buildList();
+fit();
+const asked = Number(location.hash.slice(1));
+const home = location.hash.length > 1 && Number.isInteger(asked) ? BY_RANK.findIndex((k) => k.around.includes(asked)) : -1;
+if (home >= 0) select(home, asked); else select(0);
+</script>
+</body>
+</html>

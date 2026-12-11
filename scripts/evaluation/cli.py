@@ -43,6 +43,11 @@ Command line of the evaluation harness.
     # enlarged, their difference amplified (docs/dev/tools/compare-videos.md)
     python -m flash_lips.scripts.evaluation compare --spec spec.json \\
         --out output/evaluation/compare/name.mp4
+
+    # The same spec's renders in stills: the frames where they differ most on the lips, on a
+    # page with a large view that flips between the models (docs/dev/tools/compare-videos.md)
+    python -m flash_lips.scripts.evaluation browse --spec spec.json \\
+        --out output/evaluation/compare/name_frames
 """
 
 import argparse
@@ -382,6 +387,30 @@ def cmd_compare(args) -> Dict[str, object]:
     return build_comparison(args.spec, args.out, options)
 
 
+def cmd_browse(args) -> Dict[str, object]:
+    from .tools.compare_videos import BrowseOptions, build_browser
+
+    options = BrowseOptions(frames=args.frames, spacing=args.spacing, neighbours=args.neighbours, margin=args.margin,
+                            gain=args.gain, driver_gain=args.driver_gain)
+    return build_browser(args.spec, args.out, options)
+
+
+def _compare_options(p: argparse.ArgumentParser) -> None:
+    """The options the compare and browse commands share: the spec, the crop's margin and the
+    heat maps' gains."""
+    from .tools.compare_videos.build import SETTINGS as COMPARE
+
+    p.add_argument("--spec", type=Path, required=True,
+                   help="JSON: title, clip, driven (cross or self), hole (the trained character's directory or a "
+                        "fixed-mask visual_editor_*.pt), panels [{video, lines}]; docs/dev/tools/compare-videos.md")
+    p.add_argument("--margin", type=int, default=COMPARE.MARGIN_PX,
+                   help=f"Pixels of the crop around the hole's bounding box (default: {COMPARE.MARGIN_PX})")
+    p.add_argument("--gain", type=float, default=COMPARE.GAIN,
+                   help=f"The gain of the panels against A: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
+    p.add_argument("--driver-gain", type=float, default=COMPARE.DRIVER_GAIN,
+                   help=f"The gain of the panels against the driver, on the lips (default: {COMPARE.DRIVER_GAIN:g})")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -479,20 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("compare",
                        help="2-4 renders of a clip compared by eye: the windows where they disagree most, the mouth "
                             "enlarged, their difference amplified; a plot of the disagreement beside the video")
-    p.add_argument("--spec", type=Path, required=True,
-                   help="JSON: title, clip, driven (cross or self), hole (the trained character's directory or a "
-                        "fixed-mask visual_editor_*.pt), panels [{video, lines}]; docs/dev/tools/compare-videos.md")
+    _compare_options(p)
     p.add_argument("--out", type=Path, required=True, help=".mp4 path; the plot goes beside it as <stem>_disagreement.png")
     p.add_argument("--windows", type=int, default=COMPARE.WINDOWS, help=f"How many windows (default: {COMPARE.WINDOWS})")
     p.add_argument("--seconds", type=float, default=COMPARE.WINDOW_SECONDS,
                    help=f"Each window's length in seconds (default: {COMPARE.WINDOW_SECONDS:g})")
-    p.add_argument("--margin", type=int, default=COMPARE.MARGIN_PX,
-                   help=f"Pixels of the crop around the hole's bounding box (default: {COMPARE.MARGIN_PX})")
     p.add_argument("--zoom", type=int, default=COMPARE.ZOOM, help=f"Enlargement, a whole factor (default: {COMPARE.ZOOM})")
-    p.add_argument("--gain", type=float, default=COMPARE.GAIN,
-                   help=f"The gain of the panels against A: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
-    p.add_argument("--driver-gain", type=float, default=COMPARE.DRIVER_GAIN,
-                   help=f"The gain of the panels against the driver, on the lips (default: {COMPARE.DRIVER_GAIN:g})")
     p.add_argument("--slow", type=int, default=COMPARE.SLOW,
                    help=f"Slow motion: each frame shown this many times, without sound above 1 (default: {COMPARE.SLOW})")
     p.add_argument("--threads", type=int, default=COMPARE.THREADS,
@@ -501,6 +522,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Where the disagreement that picks the windows is measured: the editor's whole hole, or the "
                         f"lips alone (the edited frame's and the driver's lips masks) (default: {COMPARE.MEASURE})")
     p.set_defaults(run=cmd_compare)
+
+    from .tools.compare_videos.browse import BROWSE
+    p = sub.add_parser("browse",
+                       help="2-4 renders of a clip compared in stills: the frames where they differ most on the lips, "
+                            "with their neighbours, on a page with a large view that flips between the models")
+    _compare_options(p)
+    p.add_argument("--out", type=Path, required=True, help="A folder: index.html, and its PNGs in frames/")
+    p.add_argument("--frames", type=int, default=BROWSE.FRAMES,
+                   help=f"How many frames to keep, those that differ most on the lips (default: {BROWSE.FRAMES})")
+    p.add_argument("--spacing", type=int, default=BROWSE.SPACING,
+                   help=f"A frame within this many frames of one already kept is skipped (default: {BROWSE.SPACING})")
+    p.add_argument("--neighbours", type=int, default=BROWSE.NEIGHBOURS,
+                   help=f"Frames exported either side of each kept frame, to step around it (default: {BROWSE.NEIGHBOURS})")
+    p.set_defaults(run=cmd_browse)
 
     p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")
     p.add_argument("--clip", type=Path, required=True)
@@ -517,7 +552,7 @@ def main(argv=None) -> None:
     if args.command == "stage1" and args.checkpoint_dir is None and args.editor is None:
         raise SystemExit("stage1 needs --checkpoint-dir, or --editor and --encoder")
     report = args.run(args)
-    if args.command in ("export", "validity", "validity-figures", "validity-preview", "compare"):
+    if args.command in ("export", "validity", "validity-figures", "validity-preview", "compare", "browse"):
         print(json.dumps(report, indent=2))
         return
     _finish(report, args.out)
