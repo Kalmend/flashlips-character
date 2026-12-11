@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-11): the 77 held-out addresses are screened (Progress). Only 9 have a clean single-shot stretch of 2 minutes or more, all from 2013-2016. The choice of addresses is Oliver's |
+| **Status** | In progress (2026-12-11): Oliver approved the three proposed addresses; they are cut on Trainer-1 (Progress). Next: preparation, which waits for Trainer-1's GPU (EX-02's offsets pass) |
 
 ## Motivation
 
@@ -234,3 +234,27 @@ done'
 - `20161124_Weekly_Address_HD` (2016), the longest stretch (3.3 min).
 
 Step 2 also asks for other rooms and lights. If the 2-minute floor is relaxed for 2009-2011, `031310_WeeklyAddress` frames the face at the benchmark clips' size (123 px against 118 px).
+
+### 2026-12-11: the choice and the cut
+
+**Oliver approved the proposal** (2026-12-11): `041010_WeeklyAddress`, `072713_WeeklyAddress` and
+`20161124_Weekly_Address_HD`. The ticket's other proposals stand until he says otherwise: the clips are reported
+beside `obama_bench_test` and the pick stays on `obama_bench_select` (open question 1); the references come from
+`obama_bench_train` (2); the full matrix on each clip (3).
+
+**The cut.** Job `da04-cut` on Trainer-1's CPU, from `3b66045`, 11:58-12:06 UTC (8 min). Whole seconds from each
+stretch's first clean sample:
+
+| Clip | Address | Frames [start, end) of the 25 fps copy | Seconds in the address | Length | Video |
+|---|---|---|---|---|---|
+| `obama_addr_20100410` | `041010_WeeklyAddress` | 4,775-7,750 | 191-310 | 2,975 frames, 119 s | 337 MB |
+| `obama_addr_20130727` | `072713_WeeklyAddress` | 3,725-6,800 | 149-272 | 3,075 frames, 123 s | 711 MB |
+| `obama_addr_20161124` | `20161124_Weekly_Address_HD` | 275-5,200 | 11-208 | 4,925 frames, 197 s | 1,377 MB |
+
+- 10,975 frames in all, 7.3 minutes, against the selection clip's minute and the test clip's 29 s.
+- The files are in `{data}/obama/test_clips/` on Trainer-1, each with its `.m4a`; the `.m4a` files are also in
+  `output/ec2/trainer-1/da04-cut/output/` on the laptop, for Trainer-2.
+- `obama_dataset cut` checks each clip's decoded frames against the 25 fps copy's and its audio against the
+  cut's; it ended without an error on all three.
+
+**Next:** step 4 (prepare) on Trainer-1's GPU, after EX-02's offsets pass (`addr-offsets-3`, about 13:00 UTC).
