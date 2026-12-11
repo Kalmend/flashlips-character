@@ -7,7 +7,7 @@
 | **Source** | Oliver (2026-12-11): he compares Stage 1 models by watching their cross-driven renders side by side over the whole test clip (28 s). When two models are close, he cannot tell them apart |
 | **Related** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), whose renders it reads; the pick ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), whose candidates it compares |
 | **Estimate** | Half a day |
-| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s), a row of each model against the driver (Oliver's request), and a frame browser of stills (Oliver's verdict on the videos). The defaults of `--measure` and `--seconds` wait for Oliver's choice |
+| **Status** | Built (2026-12-11): the tool, its tests, a lips measure as an option, three examples (the hole's measure at 3 s, the lips' at 3 s and 1.5 s), a row of each model against the driver (Oliver's request), and a frame browser of stills (Oliver's verdict on the videos). `--measure` defaults to the lips, Oliver's choice; `--seconds` stays at 3 |
 
 ## Motivation
 
@@ -71,8 +71,8 @@ look alike. Watching both renders through, nobody can say where to look. The too
   the difference panel's visibility.
 - [x] The lips measure as an option, with tests of its region on synthetic landmarks (cross- and self-driven, the
   growth, the hole) and of the windows it picks; two examples with it beside the hole's.
-- [ ] Oliver has watched the three examples and chosen between them: the hole's or the lips' measure, 3-s or 1.5-s
-  windows (below). His choice sets the defaults.
+- [x] Oliver has watched the three examples and chosen between them: the hole's or the lips' measure, 3-s or 1.5-s
+  windows (below). His choice sets the defaults: the lips; for the moments, stills instead of shorter windows.
 - [x] A frame browser of the frames where the models differ most on the lips, with tests and an example (his verdict
   on the videos, below).
 
@@ -301,4 +301,5 @@ A is Fixed mask #1, EMA epoch 29, and B is Shape-judged 25%, EMA epoch 29, cross
 
 Oliver has not yet used the page.
 
-**Open:** the video's `--measure` still defaults to `hole`. Oliver's verdict favours the lips.
+**The video's default measure** is the lips (`--measure lips`), from Oliver's verdict. `--seconds` stays at 3: he
+chose stills over shorter windows for finding the moments.

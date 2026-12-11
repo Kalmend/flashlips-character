@@ -98,8 +98,8 @@ class CompareSettings:
     DRIVER_GAIN: float = 4.0
     SLOW: int = 1
     THREADS: int = 8
-    # The default is Oliver's choice (EX-26)
-    MEASURE: str = MEASURE_HOLE
+    # Oliver's choice (EX-26): the lips matter more than the rest of the hole
+    MEASURE: str = MEASURE_LIPS
     # The lips region: the lips masks (MaskGenerator.create_lips_mask, already grown 6 px past
     # the lip landmarks' hull) grown by this many pixels more, with a disc. Chosen as the
     # smallest whole growth that covers every frame of the outer lips MediaPipe reads on

@@ -50,7 +50,7 @@ Relative paths are taken from the repository's root. Label models by their plain
 |---|---|---|
 | `--windows` | 5 | How many windows. Fewer if no more fit without overlapping |
 | `--seconds` | 3 | Each window's length |
-| `--measure` | `hole` | Where the disagreement is measured: `hole` (the editor's whole hole) or `lips` (the lips region, below) |
+| `--measure` | `lips` | Where the disagreement is measured: `lips` (the lips region, below) or `hole` (the editor's whole hole) |
 | `--margin` | 8 | Pixels of the 256-px crop around the hole's bounding box |
 | `--zoom` | 3 | Enlargement, a whole factor. Each pixel becomes a block, nothing is interpolated |
 | `--gain` | 8 | The gain of the panels against A: a mean difference of 255/gain levels is the brightest colour |
