@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-11): Oliver approved the three proposed addresses; they are cut on Trainer-1 (Progress). Next: preparation, which waits for Trainer-1's GPU (EX-02's offsets pass) |
+| **Status** | In progress (2026-12-11): the three approved addresses are cut, prepared and checked on Trainer-1; all three pass (Progress). Next: the matrices (step 6), which wait for a free GPU behind the training runs |
 
 ## Motivation
 
@@ -258,3 +258,46 @@ stretch's first clean sample:
   cut's; it ended without an error on all three.
 
 **Next:** step 4 (prepare) on Trainer-1's GPU, after EX-02's offsets pass (`addr-offsets-3`, about 13:00 UTC).
+
+### 2026-12-11: prepared and checked
+
+**Prepared** (step 4). Job `da04-prepare` on Trainer-1, from `02b7061`, 12:17-12:31 UTC (14 min). The clips are in
+`{data}/evaluation/` on Trainer-1; they are not yet on Trainer-2 (step 7 needs them there).
+- `prepare_character` measured each clip's audio-video offset with SyncNet and shifted the audio by it: -1 frame
+  (`obama_addr_20100410`), -2 (`obama_addr_20130727`) and -2 (`obama_addr_20161124`). The offsets pass of EX-02
+  covered only the 310 training addresses, so these are the clips' only readings.
+- Face extraction failed on some frames of each clip, which the prepared clip leaves out:
+
+| Clip | Cut | Failed | Kept | Gaps in the kept frames |
+|---|---|---|---|---|
+| `obama_addr_20100410` | 2,975 | 122 (4.1%) | 2,852 (114 s) | 32 |
+| `obama_addr_20130727` | 3,075 | 623 (20.3%) | 2,450 (98 s) | 178 |
+| `obama_addr_20161124` | 4,925 | 351 (7.1%) | 4,574 (183 s) | 104 |
+
+- Validation passed on all three.
+- **Not explained:** a fifth of the 2013 clip failed extraction, though the screen found its stretch clean once a
+  second. The log names the count, not the cause. The clip still holds 98 s, more than the selection clip's 59 s.
+
+**Checked** (step 5). Job `da04-check` on Trainer-1, from `02b7061`, 12:33-13:02 UTC (29 min). Outputs:
+`output/ec2/trainer-1/da04-check/output/` (gitignored). The benchmark clips' values come from their ground-truth
+reports in the scoring runs (the selection clip's report predates the face scale).
+
+| | Cut file, first 1,500 frames | Ground truth: offset | Sync-C | Sync-C, first 250 frames | Eye corners in the crop (px, median, p5-p95) | Lips' sharpness | Opening, mean (std) | Teeth |
+|---|---|---|---|---|---|---|---|---|
+| `obama_addr_20100410` | offset -1, Sync-C 9.18 | 0 | 8.75 | 9.15 | 125 (121-130) | 3,639 | 0.112 (0.044) | 0.138 |
+| `obama_addr_20130727` | -2, 8.61 | 0 | 7.89 | 7.91 | 123 (118-128) | 4,155 | 0.100 (0.048) | 0.169 |
+| `obama_addr_20161124` | -2, 7.97 | 0 | 7.78 | 7.23 | 121 (116-125) | 1,430 | 0.089 (0.044) | 0.053 |
+| `obama_bench_select` | | 0 | 7.95 | | | 2,287 | 0.100 (0.053) | 0.130 |
+| `obama_bench_test` | | 0 | 8.38 | | 126 (121-128) | 1,156 | 0.103 (0.053) | 0.088 |
+
+- **All three pass step 5's test.** The ground truth reads offset 0 on each, so the prepare step's shift is right.
+  Sync-C is 7.78-8.75 against the benchmark clips' 7.95-8.38: the 2016 clip is 0.17 below the lower one, not far below.
+- **The face's scale** in the crop is 121-125 px between the outer eye corners, against the test clip's 126. The
+  crop normalises the face, so the scales agree within 4%.
+- **Sharpness** spans 1,430-4,155, and the benchmark clips' 1,156-2,287 lie inside that span. The 2016 clip is the
+  softest of the three, still sharper than the test clip. Its teeth score (0.053) is the lowest of all five clips.
+- **The mouth moves less** on the new clips: the opening's std is 0.044-0.048 against the benchmark clips' 0.053.
+
+**Next:** step 6, the matrices, about 7 GPU-hours per clip. Trainer-1's one GPU goes first to the training runs that
+wait for Trainer-3 (no capacity since 12:34 UTC); the matrices follow on the first free GPU. Step 7 needs the
+prepared clips pushed to Trainer-2.
