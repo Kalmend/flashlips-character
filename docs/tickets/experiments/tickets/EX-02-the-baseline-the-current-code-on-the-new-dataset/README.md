@@ -252,6 +252,8 @@ So the offsets are measured first, on their own, to find every untrusted address
 
 The pass continues as run `addr-offsets-2` (Trainer-1, from 15:18 UTC, commit `95dac0a`) with DA-02's committed `measure_av_offsets`, which takes the same measurement and record format and skips the 57 addresses already recorded. It was stopped at 15:44 UTC with 70 records for EX-22's run on Trainer-1, and resumes after it, skipping them. Then `prepare_character --av-offsets-dir` prepares the trusted addresses with these offsets, recorded as measured, without measuring them again.
 
+It resumed on 2026-12-11 as run `addr-offsets-3` (Trainer-1, from 04:32 UTC, commit `cfe4c10`), when Trainer-1 was free. It carries the 69 records the two earlier runs wrote (one fewer than counted above) and measures the other 241, about 8 h. It stops and resumes without loss, so it can make way for a short GPU job.
+
 ### Before Stage 2
 
 EX-01 found that SyncNet places the AD-NeRF clip's audio 6 frames (240 ms) behind its video, in the part the benchmark trains on as well as in the test part. Stage 1 does not use audio, but Stage 2 learns z_lips from it: trained on audio 240 ms late, it learns that lag. Settled by [DA-02](../../../data/tickets/DA-02-each-videos-audio-video-offset/README.md): preprocessing measures each video's offset and cuts every frame's audio with it applied, and the harness reads the recorded offset. Before Stage 2 trains (and before any run with `sync_val_clip`), the audio of `obama_bench_train` and `obama_bench_test` must be re-done on the host with DA-02's `prepare_character --audio-only`; the Stage 2 dataset and the harness refuse a character whose offsets are not recorded.

@@ -72,7 +72,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
 
 - **The selection-clip scoring of the finished Cross-share and Blanked reference runs** ([DA-03][da03]): Trainer-1's part is done; Trainer-2's ends about 05:00 UTC.
 - Trainer-3 is stopped: nothing left to run until the next training runs, which wait for the decision on more footage ([EX-27][ex27]).
-- **Paused: the audio offsets of the 310 training addresses,** for Stage 2's data ([EX-02][ex02]). 70 of 310 are recorded. The pass stopped on 2026-12-08 for the fixed-mask runs, to resume after them. No ticket records that it resumed.
+- **The audio offsets of the 310 training addresses,** for Stage 2's data, and for Stage 1 on more footage if Oliver chooses it ([EX-02][ex02], [EX-27][ex27]). Resumed on Trainer-1 at 04:32 UTC (`addr-offsets-3`), with 69 of 310 recorded; about 8 h. It can stop and resume for a short GPU job.
 
 ### Next
 
