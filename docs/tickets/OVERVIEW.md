@@ -64,14 +64,16 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
 - **The seamless face, variant 2:** Shape-judged 25%, 50% #1, 50% #2 and 75%, picked and measured; the incumbent stays ([EX-19][ex19]).
 - **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
-- **The held-out addresses screened** for extra test clips ([DA-04][da04]); the choice of addresses is Oliver's.
+- **The held-out addresses screened and cut** as extra test clips: 2010-04-10, 2013-07-27 and 2016-11-24, 7.3 minutes in all, approved by Oliver ([DA-04][da04]).
+- **The audio offsets of the 310 training addresses** (2026-12-11): 306 trusted, 4 untrusted and left out ([EX-02][ex02]).
+- **Comparison videos** with a row of each model against the driver ([EX-26](experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)): Fixed mask #1, Shape-judged 25% and Cross-share 75% compared.
 - **The gain test** on Fixed mask #1 and #2 ([EX-09][ex09]).
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 284 checkpoints, the pick stays first ([DA-03][da03]).
 
-### Running (2026-12-11, 05:15 UTC)
+### Running (2026-12-11, 12:25 UTC)
 
-- Trainer-3 is stopped: nothing left to run until the next training runs, which wait for the decision on more footage ([EX-27][ex27]).
-- **The audio offsets of the 310 training addresses,** for Stage 2's data, and for Stage 1 on more footage if Oliver chooses it ([EX-02][ex02], [EX-27][ex27]). Resumed on Trainer-1 at 04:32 UTC (`addr-offsets-3`), with 69 of 310 recorded; 88 by 05:15, ending about 13:00 UTC. It can stop and resume for a short GPU job.
+- **The held-out clips' preparation** on Trainer-1 (`da04-prepare`, from 12:18 UTC), then their checks, noise-floor matrices and scores ([DA-04][da04]).
+- Trainer-2 is idle. Trainer-3 is stopped: the next training runs wait for the decision on more footage ([EX-27][ex27]).
 
 ### Next
 
@@ -264,7 +266,7 @@ Each reuses a trained model, or none.
 - **Two metric changes,** batched with the next change to the metrics: a pooled blendshape spread, and teeth and cavity read only where both mouths are open. Each needs the validation rerun on both clips ([EX-23][ex23]).
 - **Which clip the trainer's sync check reads.** DA-03 says runs from there on validate on the selection clip. The Shape-judged runs validate on the test clip, as the Cross-share and Blanked reference runs did.
 - **Which model the colour experiments run on:** EX-04 names the Landmark-mask baselines' checkpoints, which are deleted; EX-05 and EX-07 depend on EX-02 too.
-- **Stage 2** ([EX-02][ex02]): 70 of the 310 addresses' offsets are measured, and untrusted addresses are left out (decided). Preparing all 310 takes about 15 h on one L40S and about 117 GB on Trainer-1. Which fixed-mask Stage 1 it builds on is not recorded.
+- **Stage 2** ([EX-02][ex02]): every training address's offset is measured; 306 are trusted, and the 4 untrusted are left out (decided). Preparing all 310 takes about 15 h on one L40S and about 117 GB on Trainer-1. Which fixed-mask Stage 1 it builds on is not recorded.
 - **The research question** (fix, change or replace this design) has no recorded answer in [DECISIONS.md](research/DECISIONS.md). The work so far fixes and changes this design, as RS-02 recommends.
 
 [ex01]: experiments/tickets/EX-01-an-evaluation-harness/README.md

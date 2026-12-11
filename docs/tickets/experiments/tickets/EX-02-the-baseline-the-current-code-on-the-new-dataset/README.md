@@ -254,6 +254,18 @@ The pass continues as run `addr-offsets-2` (Trainer-1, from 15:18 UTC, commit `9
 
 It resumed on 2026-12-11 as run `addr-offsets-3` (Trainer-1, from 04:32 UTC, commit `cfe4c10`), when Trainer-1 was free. It carries the 69 records the two earlier runs wrote (one fewer than counted above) and measures the other 241, about 8 h. It stops and resumes without loss, so it can make way for a short GPU job.
 
+**The pass is complete** (2026-12-11): `addr-offsets-3` exited 0 at 12:07 UTC, after 7 h 35 min for 241 addresses (1.9 min each). Every one of the 310 training addresses has a record. The records are in `output/ec2/trainer-1/addr-offsets-3/output/offsets/` (gitignored; `summary.json` beside them) and in the run's folder on Trainer-1.
+
+| Offset (frames; negative: the audio is late) | 0 | −1 | −2 | −3 | −4 | −5 | −6 | Untrusted |
+|---|---|---|---|---|---|---|---|---|
+| Addresses | 8 | 168 | 80 | 40 | 8 | 1 | 1 | 4 |
+
+- **306 are trusted.** Their confident windows agree within ±1 frame of the median in 82-100% of cases (median 100%). In 24 of them the two halves of the address read different offsets, each within the agreement.
+- **4 are untrusted** and are left out, as Oliver decided: `021911_WeeklyAddress` (72% of 18 confident windows within ±1 of −1), `052811_WeeklyAddress` (73% of 22, median −1), `081112_WeeklyAddress` (45% of 22: windows at −6, −4, −2 and −1) and `110511_WeeklyAddress` (77% of 22, median −1). That is 1.3%, under the 2% the first 55 suggested.
+- **Almost every address's audio is late:** 298 of 306 by 1 to 6 frames (40-240 ms), most by one frame. Unshifted, Stage 2 would learn that lag.
+
+**Next for Stage 2's data:** `prepare_character --av-offsets-dir` on the 306 trusted addresses, which reads these records instead of measuring again: about 15 h on one L40S and 117 GB on Trainer-1 (the pilot's estimate). It waits for Oliver's decision on more footage for Stage 1 ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)), which would use the same preparation.
+
 ### Before Stage 2
 
 EX-01 found that SyncNet places the AD-NeRF clip's audio 6 frames (240 ms) behind its video, in the part the benchmark trains on as well as in the test part. Stage 1 does not use audio, but Stage 2 learns z_lips from it: trained on audio 240 ms late, it learns that lag. Settled by [DA-02](../../../data/tickets/DA-02-each-videos-audio-video-offset/README.md): preprocessing measures each video's offset and cuts every frame's audio with it applied, and the harness reads the recorded offset. Before Stage 2 trains (and before any run with `sync_val_clip`), the audio of `obama_bench_train` and `obama_bench_test` must be re-done on the host with DA-02's `prepare_character --audio-only`; the Stage 2 dataset and the harness refuse a character whose offsets are not recorded.
