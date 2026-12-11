@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). EX-18's and EX-19's finished arms are being scored |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11) |
 
 ## Motivation
 
@@ -287,6 +287,65 @@ Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_b
   - Pooled with Fixed mask #1 and #2 (148 checkpoints), the pick stays Fixed mask #1, EMA epoch 29.
   - Shape-judged 25%, EMA epoch 29 is second, 0.94 behind.
   - The reports: `output/evaluation/da03/scores_ex19-v2-<arm>.json`, with `-no4` copies without the epoch-4 EMA models. The results: `pick_ex19-v2.md` (the four runs) and `pick_fixed_vs_v2.md` (pooled with Fixed mask #1 and #2). All gitignored.
+
+### Every scored run, pooled (2026-12-11)
+
+**Scoring.**
+- The runs: EX-18's four Cross-share runs and EX-19's two Blanked reference runs, each run's kept checkpoints scored as above.
+- Jobs, all from `0eb7d55`:
+  - `da03-score-t1-arms` on Trainer-1, 2026-12-10 17:33 to 12-11 02:41 UTC: Cross-share 50%, Blanked reference 100%, Cross-share 25%;
+  - `da03-score-t2-arms2` and `da03-score-t2-arms3` on Trainer-2, to 04:59 UTC: Cross-share 75%, Cross-share 100%, Blanked reference 50%.
+- Cross-share 25% stopped at epoch 38 (EX-18), so it has 13 checkpoints: the EMA models to epoch 34, its four named checkpoints, and the epoch-37 weights, live and EMA.
+- **Left out, as before:** every run's epoch-4 EMA model. Cross-share 100%'s renders no teeth, as the Shape-judged runs' did. So does Blanked reference 100%'s `ema_best_sync` (epoch 5), which is left out too.
+- **Pooled with the Shape-judged runs and Fixed mask #1 and #2:** 284 checkpoints of 12 runs, 51 metrics. Each run's best place:
+
+| Place | Checkpoint | Final | Shape / motion / appearance / leakage | Cross Sync-C | Spread ratio | Opening r | r with the edited frame |
+|---|---|---|---|---|---|---|---|
+| 1 | **Fixed mask #1, EMA epoch 29 (the pick)** | **34.59** | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
+| 2 | Shape-judged 25%, EMA epoch 29 | 36.85 | 19.35 / 19.64 / 58.20 / 50.20 | 6.52 | 0.811 | 0.853 | 0.134 |
+| 15 | Fixed mask #2, EMA epoch 44 | 47.39 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
+| 23 | Shape-judged 50% #2, EMA epoch 39 | 51.03 | 37.25 / 21.55 / 84.00 / 61.33 | 6.46 | 0.789 | 0.852 | 0.122 |
+| 28 | Shape-judged 50% #1, EMA epoch 44 | 52.67 | 38.65 / 30.09 / 66.00 / 75.93 | 6.31 | 0.800 | 0.862 | 0.124 |
+| 105 | Cross-share 75%, EMA epoch 64 | 89.30 | 119.40 / 81.73 / 39.20 / 116.87 | 5.88 | 0.737 | 0.848 | 0.145 |
+| 127 | Blanked reference 50%, EMA epoch 54 | 99.51 | 127.05 / 71.18 / 58.60 / 141.20 | 5.70 | 0.746 | 0.830 | 0.167 |
+| 133 | Shape-judged 75%, `best` (epoch 90) | 101.73 | 99.90 / 45.09 / 151.80 / 110.13 | 5.70 | 0.784 | 0.821 | 0.138 |
+| 186 | Cross-share 100%, EMA epoch 69 | 127.73 | 148.75 / 161.36 / 197.60 / 3.20 | 1.94 | 0.904 | 0.121 | −0.020 |
+| 216 | Cross-share 50%, `ema_best` (epoch 62) | 157.99 | 181.05 / 138.09 / 102.80 / 210.00 | 4.95 | 0.674 | 0.702 | 0.262 |
+| 235 | Blanked reference 100%, `best_sync` (epoch 8) | 169.60 | 231.25 / 182.00 / 222.00 / 43.13 | 0.78 | 0.724 | 0.093 | 0.075 |
+| 246 | Cross-share 25%, `ema_best` (epoch 37) | 180.09 | 184.75 / 168.09 / 116.80 / 250.73 | 4.30 | 0.666 | 0.486 | 0.488 |
+
+The family scores are mean ranks of 284, 1 best. The last four columns are cross-driven on this clip; the r with the edited frame is FAN's opening.
+
+**What it says.**
+- **The pick stays Fixed mask #1, EMA epoch 29,** 2.26 ahead of Shape-judged 25%, EMA epoch 29. The first three are the same as among 148.
+  - Every variant of the rule keeps it first except plain ranks without a threshold. Those put Shape-judged 25%, EMA epoch 29 first, as among 148, and the pick third, 0.10 behind.
+  - The pairwise reading again prefers Fixed mask #2, epoch 15 (`best_sync`), which beats all 283 others head to head.
+- **No run with cross samples comes close except the Shape-judged ones.** Every Cross-share and Blanked reference run places 105th or lower.
+- **At the same share, the form of the cross sample orders the runs, but not the same way at every share:**
+
+| Share | Cross-share (EX-18) | Blanked reference (variant 1) | Shape-judged (variant 2) |
+|---|---|---|---|
+| 25% | 246th | | 2nd |
+| 50% | 216th | 127th | 23rd and 28th |
+| 75% | 105th | | 133rd |
+| 100% | 186th | 235th | |
+
+  - Shape-judged helps most at 25% and 50%. At 75% Cross-share places higher.
+  - Cross-share 25% places last of the runs' bests. Its mouth follows the edited frame as much as the driver (r 0.49 with each), the strongest leak of any run (EX-18).
+- **The leakage family does not see a copy of the reference.** The five best leakage scores of all 284 checkpoints are Cross-share 100%'s (2.2-3.0).
+  - It copies the reference's mouth (EX-18: r 0.90 with it). So its mouth follows neither the driver (r 0.12) nor the edited frame (r −0.02).
+  - The leakage family reads only against the edited frame. Shape and motion place the run low anyway, at 186th.
+- **Cross-share 75% has the best appearance scores of any run.** Its EMA epochs 39, 44, 49 and 64 hold the four best of all 284 (37.8-43.8, against the pick's 46.4).
+  - At epoch 64, against the pick: teeth r 0.735 against 0.684, cavity ratio 0.951 against 0.906, lip ΔE 3.48 against 3.59. Its teeth ratio is lower, 0.54 against 0.62.
+  - Its shape and motion are far behind (119.4 and 81.7, against 17.5 and 11.1).
+  - Not followed up: whether its cross samples, judged against B as a whole image, are what improves the colour.
+- **The same weights scored twice differ by 0.02-1.23 in the final score**, in 16 of 17 pairs.
+  - The exception is Blanked reference 100%'s EMA epoch 99: 174.57 against 180.75. Its w/h spread differs by 5.8 times the threshold.
+  - That run's outputs are degenerate: the mouth is blurred (harness σ 1.6-1.8 px; the only other checkpoint above 1.5 is Shape-judged 75%'s EMA epoch 9), shows no teeth (teeth ratio 0.00 at its best) and does not follow the driver (r 0.09). On such an output a ratio of two spreads swings between scorings.
+  - It places 235th or lower under either reading.
+- **Where the results are** (gitignored), in `output/evaluation/da03/`:
+  - the reports `scores_<run>.json`, with `-no4` copies;
+  - the pooled result `pick_pooled.md` and `pick_pooled.json`, with every run ranked alone.
 
 ## Out of scope
 

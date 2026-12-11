@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-11): variants 1 and 2 measured. Neither beats the incumbent, which stays: the whole-image perceptual term (Fixed mask #1, EMA epoch 29). Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-11): variants 1 and 2 measured, and every run ranked together by DA-03's rule. Neither variant beats the incumbent, which stays: the whole-image perceptual term (Fixed mask #1, EMA epoch 29). Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -407,3 +407,22 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
   - It comes from the face around the hole, which EX-24 and EX-25 measured on 2026-12-11. Without training, about half of it comes from the band just above the hole, and the crop's alignment carries part of it.
 - **Variants 3-7 are untested.** Whether to run them is Oliver's call.
 - **For the eye:** EX-26's comparison of Fixed mask #1, EMA epoch 29 and Shape-judged 25%, EMA epoch 29, cross-driven on the test clip, cut to the five 3-second windows where they differ most in the hole: `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_hole-3s.mp4` (gitignored). Their mean difference in the hole is 2.36 levels of 255. By the same measure, Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 differ by 2.73 (DA-03).
+
+### 2026-12-11: variant 1's arms by DA-03's rule, and every run pooled
+
+Variant 1's two arms were scored on the selection clip like variant 2's, and pooled with variant 2's four runs, EX-18's four and Fixed mask #1 and #2: 284 checkpoints. Scoring and the full result: [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md), "Every scored run, pooled".
+
+- **The pick stays Fixed mask #1, EMA epoch 29**, and Shape-judged 25%, EMA epoch 29 stays second, 2.26 behind.
+- **Variant 1's best places:**
+  - Blanked reference 50%, EMA epoch 54: 127th. Cross Sync-C 5.70, spread ratio 0.746, r with the edited frame 0.167.
+  - Blanked reference 100%, `best_sync` (epoch 8): 235th. Its outputs are degenerate: the mouth is blurred (harness σ 1.6-1.8 px), shows no teeth and does not follow the driver (r 0.09).
+- **At the same share, the targets order the runs at 25% and 50%, not at 75%.** Best places:
+
+| Share | Incumbent targets (EX-18's Cross-share) | Variant 1 (reference blanked) | Variant 2 (reference blanked, shape targets) |
+|---|---|---|---|
+| 25% | 246th | | 2nd |
+| 50% | 216th | 127th | 23rd and 28th |
+| 75% | 105th | | 133rd |
+| 100% | 186th | 235th | |
+
+- **No run with cross samples places above Fixed mask #1.** Shape-judged 25% places between the two seeds of self-reconstruction alone (1st and 15th), so one seed of it does not separate from them.

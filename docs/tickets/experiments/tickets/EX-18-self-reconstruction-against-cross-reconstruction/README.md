@@ -8,7 +8,7 @@
 | **Depends on** | [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (each strategy must do what it says before it is compared), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md) (the editor mask, which is the cross sample's mouth region) |
 | **Related** | [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) (the targets of a cross sample, tested on their own), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md) (the same worry, the reference's mouth, handled another way), [D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse) |
 | **Estimate** | 1 day, plus a Stage 1 run per strategy |
-| **Status** | Seed 42 done (2026-12-10): no share of this cross sample beats self-reconstruction alone; the 0.75 arm comes closest, the 1 arm copies the reference's mouth (r 0.90 with it, measured). Seed 43's arms are on hold until [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) says whether the cross sample can be fixed |
+| **Status** | Seed 42 done (2026-12-10): no share of this cross sample beats self-reconstruction alone; the 0.75 arm comes closest, the 1 arm copies the reference's mouth (r 0.90 with it, measured). DA-03's rule agrees (2026-12-11): every arm places 105th or lower of 284 checkpoints, arm 0 1st and 15th. Seed 43's arms are on hold until [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md) says whether the cross sample can be fixed |
 
 ## Motivation
 
@@ -213,6 +213,32 @@ No share of this cross sample does better than self-reconstruction alone. The 0.
 - **The 0.75 arm does not copy, but leans on a reference with a mouth.** Its r with the reference is as low as arm 0's. With the reference blanked it still follows the driver (r 0.60), with half the spread (0.36) and cross-driven Sync-C 4.27. Its cross samples always show B's mouth intact in the reference, so a blanked one is further from what it trained on than for arm 0.
 
 At inference the reference is a frame of the pool with its mouth, so the pool rows are the ones that count for a production model; the blanked rows show what each model takes from the reference. The same check with both references scores [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)'s arms.
+
+### 2026-12-11: the arms by DA-03's rule
+
+Every kept checkpoint of the four arms was scored on the selection clip `obama_bench_select` and ranked by DA-03's rule, pooled with arm 0's two seeds and EX-19's six runs: 284 checkpoints, 51 metrics. Scoring and the full result: [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md), "Every scored run, pooled". Each arm's best place:
+
+| Arm | Best checkpoint | Place of 284 | Shape / motion / appearance / leakage | Cross Sync-C | Spread ratio | Opening r | r with the edited frame |
+|---|---|---|---|---|---|---|---|
+| 0, seed 42 (Fixed mask #1) | EMA epoch 29, DA-03's pick | 1 | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
+| 0, seed 43 (Fixed mask #2) | EMA epoch 44 | 15 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
+| 0.75 | EMA epoch 64 | 105 | 119.40 / 81.73 / 39.20 / 116.87 | 5.88 | 0.737 | 0.848 | 0.145 |
+| 1 | EMA epoch 69 | 186 | 148.75 / 161.36 / 197.60 / 3.20 | 1.94 | 0.904 | 0.121 | −0.020 |
+| 0.5 | `ema_best` (epoch 62) | 216 | 181.05 / 138.09 / 102.80 / 210.00 | 4.95 | 0.674 | 0.702 | 0.262 |
+| 0.25 (to epoch 38) | `ema_best` (epoch 37) | 246 | 184.75 / 168.09 / 116.80 / 250.73 | 4.30 | 0.666 | 0.486 | 0.488 |
+
+The family scores are mean ranks, 1 best; the last four columns are cross-driven on the selection clip.
+
+- **The rule agrees with the sync check above.** Every arm with cross samples places far below both seeds of arm 0, in the order the sync check gave: 0.75, then 0.5 and 0.25. The 1 arm places between them only because its leakage score is the best of all 284 (below).
+- **The 0.75 arm** follows the driver almost as closely as arm 0 (opening r 0.848 against 0.857), but with a smaller spread (0.737 against 0.824) and Sync-C 0.47 lower.
+  - Its appearance family is the best of any arm, arm 0 included: its EMA epochs 39, 44, 49 and 64 hold the four best appearance scores of all 284.
+  - At epoch 64, against the pick: teeth r 0.735 against 0.684, cavity ratio 0.951 against 0.906, lip ΔE 3.48 against 3.59. Its teeth ratio is lower, 0.54 against 0.62.
+  - Not followed up: whether its cross samples, judged against B as a whole image, are what improves the colour.
+- **The 1 arm's leakage score is the rule missing a copy.** Its mouth copies the reference's (r 0.90, above), so it follows neither the driver (r 0.12) nor the edited frame (r −0.02). The leakage family reads only against the edited frame.
+- **The 0.25 arm places last of all runs' bests.** Its mouth follows the edited frame as much as the driver (r 0.49 with each).
+- **What this settles for the Done-when list:** on seed 42, no share of this cross sample beats self-reconstruction alone, on the sync check or on DA-03's rule. Whether the mixed strategy stays available is not decided here (D1: a strategy is removed only if shown worse, and Oliver decides).
+
+**Checkpoints trimmed (approved by Oliver once DA-03 had scored them).** On Trainer-2, the 0.75 and 1 arms keep their six named checkpoints (`best`, `best_sync`, `ema_best`, `ema_best_sync`, `ema_latest_epoch099`, `final`) and their best EMA epoch by the rule (64 and 69). The other 19 EMA epochs of each were deleted on 2026-12-11, 13 GB per arm. Their scores stay in `output/evaluation/da03/` on the laptop (gitignored).
 
 ## What was done
 

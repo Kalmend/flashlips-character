@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-11): variants 1 and 2 measured; neither beats the incumbent (the whole-image perceptual term), which stays. Variant 2 removes variant 1's lean to the edited frame, but leaks as much in use. Variants 3-7 untested |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-11): variants 1 and 2 measured; neither beats the incumbent (the whole-image perceptual term), which stays. Variant 2 removes variant 1's lean to the edited frame, but leaks as much in use. Ranked with every run by DA-03's rule, Shape-judged 25% is second of 284. Variants 3-7 untested |
 
 ### Colour seam
 
@@ -90,7 +90,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
 | [EX-17](tickets/EX-17-train-as-long-as-the-paper/README.md) | Train as long as the paper: about 35k steps here against 1M | EX-01, EX-02 | Half a day + a long run | Proposed |
-| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | Seed 42 done: no share of cross-reconstruction beats self-only (0.75 comes closest); the 1 arm copies the reference's mouth. Seed 43 on hold for EX-19 |
+| [EX-18](tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) | Self-reconstruction, cross-reconstruction and alternating, compared once their bugs are fixed: a sweep over the share of cross-reconstruction batches, 0 to 1 | BUG-06, EX-02, EX-22 | 1 day + training | Seed 42 done: no share of cross-reconstruction beats self-only (0.75 comes closest); the 1 arm copies the reference's mouth. DA-03's rule agrees: every arm 105th or lower of 284 checkpoints. Seed 43 on hold for EX-19 |
 | [EX-20](tickets/EX-20-an-fp16-vae/README.md) | An fp16 VAE (sdxl-vae-fp16-fix): the fp32 decoder is 67% of a T4 training step; same quality at about twice the speed? | DA-01 (step 1), EX-02 | Half a day; a Stage 1 run | Agreed by Oliver: steps 1-2 run once DA-01 has real frames; he decides on the baseline from them. Incumbent: the SDXL VAE in fp32 |
 
 ### Temporal stability
