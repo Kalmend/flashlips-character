@@ -33,12 +33,10 @@ Each version gets:
 """
 
 import hashlib
-import itertools
 import json
 import logging
 import math
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -52,6 +50,7 @@ from ...clip import HeldOutClip, load_clip
 from ...config import SYNC_CONFIG, VALIDITY_CONFIG
 from ...media import read_audio
 from ...metrics import masks_of, mouth_opening
+from .. import mp4
 
 logger = logging.getLogger(__name__)
 
@@ -308,44 +307,9 @@ def compose(clip: np.ndarray, version: np.ndarray, diff: np.ndarray, s: PreviewS
 def write_mp4(path: Path, frames: Iterable[np.ndarray], audio: np.ndarray, fps: int = SYNC_CONFIG.FPS,
               s: PreviewSettings = SETTINGS) -> Path:
     """RGB frames and mono int16 audio at 16 kHz (640 samples a frame) as H.264 (yuv420p) and
-    AAC in MP4, interleaved frame by frame, the index at the front so browsers can seek."""
-    import av
-
-    frames = iter(frames)
-    first = next(frames)
-    height, width = first.shape[:2]
-    if height % 2 or width % 2:
-        raise ValueError(f"H.264 in yuv420p needs even sizes, got {width}x{height}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rate = SYNC_CONFIG.SAMPLE_RATE
-    with av.open(str(path), "w", format="mp4", options={"movflags": "+faststart"}) as out:
-        video = out.add_stream("libx264", rate=fps, options={"crf": str(s.VIDEO_CRF), "preset": s.VIDEO_PRESET})
-        video.width, video.height, video.pix_fmt = width, height, "yuv420p"
-        sound = out.add_stream("aac", rate=s.AUDIO_RATE, layout="mono")
-        sound.bit_rate = s.AUDIO_BITRATE
-        resampler = av.AudioResampler(format="fltp", layout="mono", rate=s.AUDIO_RATE)
-        samples = audio.astype(np.int16)
-
-        def mux_audio(t: Optional[int]) -> None:
-            if t is None:
-                pieces = resampler.resample(None)
-            else:
-                chunk = np.ascontiguousarray(samples[t * _SPF:(t + 1) * _SPF].reshape(1, -1))
-                if chunk.size == 0:
-                    return
-                piece = av.AudioFrame.from_ndarray(chunk, format="s16", layout="mono")
-                piece.sample_rate, piece.pts, piece.time_base = rate, t * _SPF, Fraction(1, rate)
-                pieces = resampler.resample(piece)
-            for p in pieces:
-                out.mux(sound.encode(p))
-
-        for t, frame in enumerate(itertools.chain([first], frames)):
-            out.mux(video.encode(av.VideoFrame.from_ndarray(np.ascontiguousarray(frame), format="rgb24")))
-            mux_audio(t)
-        out.mux(video.encode(None))
-        mux_audio(None)
-        out.mux(sound.encode(None))
-    return path
+    AAC in MP4 (tools/mp4.py), at the preview's quality."""
+    return mp4.write_mp4(path, frames, audio, crf=s.VIDEO_CRF, preset=s.VIDEO_PRESET,
+                         audio_rate=s.AUDIO_RATE, audio_bitrate=s.AUDIO_BITRATE, fps=fps)
 
 
 def version_video(path: Path, clip: HeldOutClip, frames: np.ndarray, audio: np.ndarray, masks: np.ndarray) -> Path:

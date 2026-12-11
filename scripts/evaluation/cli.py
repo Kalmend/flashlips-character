@@ -38,6 +38,11 @@ Command line of the evaluation harness.
         --out-dir output/evaluation/ex21
     python -m flash_lips.scripts.evaluation validity-figures --out-dir output/evaluation/ex21 \\
         --figures-dir docs/tickets/experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim
+
+    # 2-4 renders of a clip compared by eye: the windows where they disagree most, the mouth
+    # enlarged, their difference amplified (docs/dev/tools/compare-videos.md)
+    python -m flash_lips.scripts.evaluation compare --spec spec.json \\
+        --out output/evaluation/compare/name.mp4
 """
 
 import argparse
@@ -368,6 +373,14 @@ def cmd_validity_preview(args) -> Dict[str, object]:
     return build_preview(args.out_dir, args.preview_dir, args.changes)
 
 
+def cmd_compare(args) -> Dict[str, object]:
+    from .tools.compare_videos import Options, build_comparison
+
+    options = Options(windows=args.windows, seconds=args.seconds, margin=args.margin, zoom=args.zoom,
+                      gain=args.gain, slow=args.slow, threads=args.threads)
+    return build_comparison(args.spec, args.out, options)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m flash_lips.scripts.evaluation", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -461,6 +474,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--changes", nargs="+", help="Only these changes, e.g. warp delay (default: all)")
     p.set_defaults(run=cmd_validity_preview)
 
+    from .tools.compare_videos.build import SETTINGS as COMPARE
+    p = sub.add_parser("compare",
+                       help="2-4 renders of a clip compared by eye: the windows where they disagree most, the mouth "
+                            "enlarged, their difference amplified; a plot of the disagreement beside the video")
+    p.add_argument("--spec", type=Path, required=True,
+                   help="JSON: title, clip, driven (cross or self), hole (the trained character's directory or a "
+                        "fixed-mask visual_editor_*.pt), panels [{video, lines}]; docs/dev/tools/compare-videos.md")
+    p.add_argument("--out", type=Path, required=True, help=".mp4 path; the plot goes beside it as <stem>_disagreement.png")
+    p.add_argument("--windows", type=int, default=COMPARE.WINDOWS, help=f"How many windows (default: {COMPARE.WINDOWS})")
+    p.add_argument("--seconds", type=float, default=COMPARE.WINDOW_SECONDS,
+                   help=f"Each window's length in seconds (default: {COMPARE.WINDOW_SECONDS:g})")
+    p.add_argument("--margin", type=int, default=COMPARE.MARGIN_PX,
+                   help=f"Pixels of the crop around the hole's bounding box (default: {COMPARE.MARGIN_PX})")
+    p.add_argument("--zoom", type=int, default=COMPARE.ZOOM, help=f"Enlargement, a whole factor (default: {COMPARE.ZOOM})")
+    p.add_argument("--gain", type=float, default=COMPARE.GAIN,
+                   help=f"The difference panels' gain: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
+    p.add_argument("--slow", type=int, default=COMPARE.SLOW,
+                   help=f"Slow motion: each frame shown this many times, without sound above 1 (default: {COMPARE.SLOW})")
+    p.add_argument("--threads", type=int, default=COMPARE.THREADS,
+                   help=f"The video encoder's threads (default: {COMPARE.THREADS})")
+    p.set_defaults(run=cmd_compare)
+
     p = sub.add_parser("export", help="Write a clip's crops and audio as a lossless .mkv")
     p.add_argument("--clip", type=Path, required=True)
     p.add_argument("--audio", type=Path)
@@ -476,7 +511,7 @@ def main(argv=None) -> None:
     if args.command == "stage1" and args.checkpoint_dir is None and args.editor is None:
         raise SystemExit("stage1 needs --checkpoint-dir, or --editor and --encoder")
     report = args.run(args)
-    if args.command in ("export", "validity", "validity-figures", "validity-preview"):
+    if args.command in ("export", "validity", "validity-figures", "validity-preview", "compare"):
         print(json.dumps(report, indent=2))
         return
     _finish(report, args.out)
