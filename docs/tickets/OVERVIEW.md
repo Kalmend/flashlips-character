@@ -76,10 +76,10 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 10:00 UTC)
+### Running (2026-12-12, 13:40 UTC)
 
-- **Aligned on stable points** (`ex24-stable-align-s42`) on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h ([EX-24][ex24]). Its data job ran first (03:16-03:25 UTC): the three stable-point characters are prepared and checked.
-- **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, Oliver's request ([EX-19][ex19]). Trainer-2 could not be reached from about 07:06 to about 09:50 UTC: AWS's system reachability check failed, a fault on AWS's side. It recovered by itself without a reboot, and the run trained throughout (epoch 37 of 100 at 09:46 UTC, about 11 min an epoch), so it ends at about 21:00 UTC. Its DA-03 scoring is chained again.
+- **Aligned on stable points** (`ex24-stable-align-s42`) trained on Trainer-1 from `297927e`, 03:28-13:33 UTC ([EX-24][ex24]); its data job ran first (03:16-03:25 UTC). Its DA-03 scoring on the stable selection clip runs since 13:35 UTC, about 2.5 h. The non-EMA latest weights are deleted; the final ones stay.
+- **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, Oliver's request ([EX-19][ex19]). Trainer-2 could not be reached from about 07:06 to about 09:50 UTC: AWS's system reachability check failed, a fault on AWS's side. It recovered by itself without a reboot, and the run trained throughout (epoch 71 of 100 at 13:32 UTC, about 6.6 min an epoch), so it ends at about 16:45 UTC. Its DA-03 scoring is chained again.
 - **Trainer-3** started at 04:42 UTC, after about 16 h without AWS capacity. Its four GPUs, all from `598f133`:
   - **EX-25's arm D**, the rectangle raised to row 130 (`ex25-d-rect130-s42`), since 04:57 UTC, about 10 h ([EX-25][ex25]). The latents of arms B and D were built there first.
   - **Shape-judged 20%** (`ex19-v2-p020-s42`), since 04:44 UTC, about 10 h, Oliver's request ([EX-19][ex19]).
