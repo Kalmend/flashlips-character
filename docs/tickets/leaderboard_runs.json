@@ -123,6 +123,7 @@
     }
   ],
   "test_clip": [
+    {"run": "v2-p015-s42", "tag": "ema_epoch034", "report": "output/ec2/trainer-2/ex19-v2-follow-p015-s42/output/ex19-v2-p015-s42/test_ema_epoch034.json"},
     {"run": "v2-p020-s42", "tag": "ema_epoch039", "report": "output/ec2/trainer-3/ex19-v2-follow-p020-s42/output/ex19-v2-p020-s42/test_ema_epoch039.json"},
     {"run": "ex25-d-rect130-s42", "tag": "ema_epoch039", "report": "output/ec2/trainer-3/ex25-d-follow/output/ex25-d-rect130-s42/test_ema_epoch039.json"},
     {"run": "ex25-d-rect130-s42", "tag": "ema_epoch024", "report": "output/ec2/trainer-3/ex25-d-follow/output/ex25-d-rect130-s42/test_ema_epoch024.json"},
