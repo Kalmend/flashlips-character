@@ -88,6 +88,16 @@ def test_an_incomplete_set_is_completed_without_overwrite(tmp_path, mirror_blind
     assert flipped_file.exists()
 
 
+def test_a_frame_that_cannot_be_read_stops_the_run(tmp_path, mirror_blind_vae):
+    char_dir = make_character(tmp_path, NAME, frames=FRAMES)
+    broken = char_dir / FILES.FRAMES_DIR / FILES.FRAME_PATTERN.format(7)
+    broken.write_bytes(b"not a png")
+
+    with pytest.raises(ValueError, match=broken.name):
+        precompute_latents(NAME, tmp_path, device=torch.device("cpu"))
+    assert not (char_dir / FILES.LATENTS_DIR / FILES.LATENTS_FILE).exists()
+
+
 def _psnr(image, target):
     return float(10 * torch.log10(1.0 / ((image.clamp(0, 1) - target) ** 2).mean()))
 

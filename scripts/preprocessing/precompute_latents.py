@@ -84,7 +84,8 @@ def precompute_latents(
     Raises:
         FileNotFoundError: the frames, the landmarks or (fixed mask) the training split
             are missing.
-        ValueError: an unknown editor mask.
+        ValueError: an unknown editor mask, or a frame that cannot be read or masked (it is
+            named): its row would otherwise stay zero.
     """
     from flash_lips.scripts.models import VisualEditor
     from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
@@ -214,7 +215,6 @@ def precompute_latents(
         return z.cpu().float().numpy().astype(np.float16)
 
     n_frames = len(frame_paths)
-    n_failed = 0
 
     with torch.no_grad():
         for batch_start in tqdm(
@@ -234,15 +234,11 @@ def precompute_latents(
                     img = _load_frame(path)
                     editor_mask_of_frame = mask.mask(mask_gen, stem)  # (1, H, W)
                     img_masked = img * (1.0 - editor_mask_of_frame)
-                    imgs_full.append(img)
-                    imgs_masked.append(img_masked)
-                    valid_stems.append(stem)
                 except Exception as exc:
-                    logger.warning(f"Skipping frame {path.name}: {exc}")
-                    n_failed += 1
-
-            if not imgs_full:
-                continue
+                    raise ValueError(f"Frame {path}: {exc}") from exc
+                imgs_full.append(img)
+                imgs_masked.append(img_masked)
+                valid_stems.append(stem)
 
             batch_full   = torch.stack(imgs_full).to(device)    # (B, 3, 256, 256)
             batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, 256, 256)
@@ -277,8 +273,6 @@ def precompute_latents(
         f"Saved latents for '{character_name}' ({editor_mask} editor mask): "
         f"{', '.join(path.name for path, _ in saved)}  ({size_mb:.0f} MB total)"
     )
-    if n_failed:
-        logger.warning(f"{n_failed} frame(s) failed and were skipped (rows left as zeros).")
 
 
 # ---------------------------------------------------------------------------
