@@ -70,7 +70,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The fixed mask:** Union hole #1 and #2, adopted ([EX-22][ex22]).
 - **The cross-reconstruction sweep:** Cross-share 25%, 50%, 75% and 100% ([EX-18][ex18]).
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
-- **The seamless face, variant 2:** Shape-judged 15%, 20%, 25% #1 and #2, 50% #1, 50% #2 and 75%, picked and measured. They train with the same fixed mask as Union hole #1 and add cross samples to its self-reconstruction; none separates from self-reconstruction alone, which stays ([EX-19][ex19]).
+- **The seamless face, variant 2:** Shape-judged 15%, 20%, 25% #1 and #2, 50% #1, 50% #2 and 75%, picked and measured. They train with the same hole and crop as Union hole #1 and add cross samples to its self-reconstruction. Ranked among those runs alone, 15% and 20% place first on both clips, a near-tie with self-reconstruction alone: less leak on the selection clip, a little less motion ([EX-19][ex19]).
 - **A larger hole, arms B and D:** Raised hole and Rectangle hole trained, picked on the selection clip and measured on the test clip. DA-03's rule ranks Rectangle hole, EMA 39 first of 409 checkpoints and Raised hole's best 11th ([EX-25][ex25]).
 - **Crops aligned on stable points:** Aligned on stable points trained, picked on its own crops of the selection clip and measured on the test clip ([EX-24][ex24]).
 - **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
@@ -97,7 +97,9 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **EX-24's visual check:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (the driver, Union hole #1, EMA 29 and Aligned on stable points, EMA best, each on its own crop; 84 s). Then whether the stable-point alignment is adopted, and whether EX-29's crops are fitted on it ([EX-24][ex24]).
 - **EX-25's arm:** Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"). Rectangle hole is now measured: DA-03's rule prefers it on both clips, it has the better seam (test clip inside 0.88 against 1.10), the same leak, sync and range within seed noise, and it regenerates the cheeks (LPIPS +0.002). The comparison: `output/evaluation/compare/raised-ema39_vs_rect-ema39_cross_lips-3s.mp4` and `..._hole-3s.mp4`. The second seeds land by morning ([EX-25][ex25]).
 
-**Next on a GPU:** once Oliver has decided on the alignment and the hole, one run with both (the stable-point crops and the adopted hole), to see whether they add up. Its latents need a short job on the stable-point character first.
+- **The training mix** ([EX-19][ex19]): ranked among the union-hole runs alone, Shape-judged 15% and 20% tie with self-reconstruction alone and place first on both clips. Proposed: the combined run below in two arms, self-reconstruction alone and Shape-judged 15%.
+
+**Next on a GPU:** once Oliver has decided on the alignment and the hole, a run with both (the stable-point crops and the adopted hole), to see whether they add up; in two arms if the training mix is tested too. Its latents need a short job on the stable-point character first.
 
 ### Next
 
@@ -297,7 +299,7 @@ Each reuses a trained model, or none.
 
 - **Which hole replaces Union hole #1, Raised or Rectangle?** ([EX-25][ex25]; Running and Waiting for Oliver.) Raised hole passed Oliver's visual check against Union hole #1. Rectangle hole reads the same on sync and leak within seed noise, has the better seam, and regenerates the cheeks beside the hole. The second seeds of both end on 2026-12-13.
 - **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
-- **After the Shape-judged runs** ([EX-19][ex19]). Shape-judged 15% and 20% end like the others: with the same fixed mask, within seed noise of self-reconstruction alone (Union hole #1). Cross samples with the larger holes or the stable-point crop are not tested. With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Union hole #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
+- **After the Shape-judged runs** ([EX-19][ex19]). With the same hole and crop, Shape-judged 15% and 20% tie with self-reconstruction alone (Union hole #1) and place first among those runs: less leak on the selection clip, a little less motion. Cross samples with the larger holes or the stable-point crop are not tested. With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Union hole #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
   - why the 50% and 75% arms keep the mouth almost shut and still when the reference is blanked. The ticket's guess is that the editor paints, for the shape judge alone, what reads as A's mouth; that is not checked;
   - whether variants 3-7 run at all;
   - a second run of each cross share at seed 43, on hold ([EX-18][ex18]);

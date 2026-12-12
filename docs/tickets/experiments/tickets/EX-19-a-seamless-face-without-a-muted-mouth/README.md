@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-12): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. None separates from self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), which stays. Cross samples with the larger holes ([EX-25](../EX-25-a-larger-hole/README.md)) or the stable-point crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) are not tested. Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-12): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. Ranked among the union-hole runs alone, Shape-judged 15% and 20% place first on both clips, ahead of self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), by less than the two Union hole seeds differ: a near-tie with a trade, less leak against a little shape, motion and appearance. Whether a low share of shape-judged cross samples joins the recipe is Oliver's call. Cross samples with the larger holes ([EX-25](../EX-25-a-larger-hole/README.md)) or the stable-point crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) are not tested. Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -541,3 +541,52 @@ The ×1 column is the sweep's own render, and its readings differ slightly from 
 
 - **Not tested:** cross samples with a larger hole (EX-25) or the stable-point crop (EX-24). Every run of those trains on self-reconstruction alone. Both lower the leak the cross samples were meant to reduce, so there is less left for them to fix, but that is a guess, not a measurement.
 - A second seed of 15% or 20% would only narrow the noise, and is not run: the order Oliver set (OVERVIEW) moves on to the crop rework (EX-29) and the full pipeline.
+
+### 2026-12-12: the fair comparison, the union-hole runs ranked alone
+
+The verdict above was read from the leaderboard's pool, which holds EX-25's runs too (another hole). The fair comparison for the training mix holds the hole and the crop fixed: the 15 runs with the union hole and the five-point crop, Union hole #1 and #2 (self-reconstruction alone) and every cross arm of EX-18 and this ticket, ranked by DA-03's rule among themselves. Run list `output/evaluation/da03/runs_union_hole.json`, page `leaderboard_union_hole.html` (gitignored), from `5c0c4bd`.
+
+**On the selection clip** (359 checkpoints), each run's best. Family scores are mean ranks (lower is better); the readings are cross-driven:
+
+| Place | Run, checkpoint | Final | Shape | Motion | Appearance | Leakage | Sync-C | Spread ratio | r with the edited frame | Lip ΔE | Seam ΔE inside |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Shape-judged 15%, EMA 34 | 42.1 | 32.0 | 23.5 | 66.6 | **46.1** | 6.44 | 0.802 | 0.125 | 3.69 | 2.99 |
+| 2 | Shape-judged 20%, EMA 39 | 42.9 | 35.0 | 20.6 | 64.0 | 51.9 | 6.45 | 0.803 | 0.129 | 3.65 | 2.92 |
+| 8 | Union hole #1, EMA 29 | 48.2 | **26.8** | **15.4** | **54.0** | 96.5 | 6.35 | 0.824 | 0.150 | 3.59 | 2.95 |
+| 11 | Shape-judged 25% #1, EMA 24 | 51.2 | 26.9 | 29.1 | 85.2 | 63.4 | 6.55 | 0.813 | 0.133 | 3.61 | 3.12 |
+| 35 | Shape-judged 25% #2, EMA 49 | 64.3 | 45.4 | 28.1 | 121.2 | 62.5 | 6.37 | 0.782 | 0.107 | 3.53 | 3.00 |
+| 47 | Union hole #2, EMA 29 | 66.5 | 46.0 | 28.7 | 100.8 | 90.3 | 6.32 | 0.797 | 0.156 | 3.74 | 2.96 |
+| 64 | Shape-judged 50% #2, EMA 39 | 73.9 | 60.6 | 31.3 | 115.8 | 88.1 | 6.46 | 0.789 | 0.122 | 3.47 | 2.97 |
+| 68 | Shape-judged 50% #1, EMA 44 | 74.9 | 61.2 | 49.9 | 81.4 | 107.1 | 6.31 | 0.800 | 0.124 | 3.47 | 2.98 |
+| 181 | Cross-share 75%, EMA 64 | 129.9 | 176.7 | 127.1 | 52.4 | 163.3 | 5.88 | 0.737 | 0.145 | 3.48 | 2.91 |
+| 203 | Blanked reference 50%, EMA 34 | 143.6 | 173.4 | 120.9 | 65.4 | 214.7 | 5.63 | 0.752 | 0.180 | 3.45 | 2.88 |
+| 208 | Shape-judged 75%, `best` | 147.3 | 151.7 | 77.5 | 204.2 | 156.1 | 5.70 | 0.784 | 0.138 | 3.43 | 3.01 |
+| 247 | Cross-share 100%, EMA 69 | 166.2 | 196.8 | 209.1 | 255.6 | 3.2 | 1.94 | 0.904 | −0.020 | 4.16 | 3.44 |
+| 291 | Cross-share 50%, `ema_best` | 214.5 | 247.3 | 194.6 | 138.6 | 277.5 | 4.95 | 0.674 | 0.262 | 3.63 | 2.92 |
+| 297 | Blanked reference 100%, `best_sync` | 219.2 | 301.6 | 236.5 | 282.2 | 56.5 | 0.78 | 0.724 | 0.075 | 3.53 | 5.37 |
+| 337 | Cross-share 25%, latest (epoch 37) | 238.6 | 246.4 | 227.4 | 160.0 | 320.5 | 4.32 | 0.665 | 0.485 | 3.53 | 2.89 |
+
+**On the test clip** (22 reports; Union hole #2's own pick, EMA 34, is not scored there yet: DA-04's Trainer-1 job scores it):
+
+| Place | Run, checkpoint | Final | Shape | Motion | Appearance | Leakage |
+|---|---|---|---|---|---|---|
+| 1 | Shape-judged 20%, EMA 39 | 2.88 | 3.25 | 2.73 | **2.80** | 2.73 |
+| 2 | Shape-judged 15%, EMA 34 | 2.99 | **2.65** | 2.36 | 4.40 | **2.53** |
+| 3 | Union hole #1, EMA 29 | 3.10 | 3.80 | **1.82** | 3.00 | 3.80 |
+| 5 | Union hole #2, epoch 15 (best sync) | 4.52 | 2.45 | 1.55 | 11.20 | 2.87 |
+| 6 | Shape-judged 25% #1, EMA 29 | 5.10 | 5.85 | 4.27 | 4.00 | 6.27 |
+| 7 | Shape-judged 25% #2, EMA 49 | 5.10 | 6.05 | 3.55 | 6.60 | 4.20 |
+| 13 | Shape-judged 50% #1, EMA 44 | 6.82 | 7.45 | 4.18 | 7.20 | 8.47 |
+| 20 | Shape-judged 50% #2, EMA 39 | 8.54 | 9.30 | 4.27 | 10.40 | 10.20 |
+| 21 | Cross-share 75%, EMA 64 | 10.71 | 15.65 | 10.27 | 2.80 | 14.13 |
+| 22 | Shape-judged 75%, EMA 69 | 12.62 | 14.25 | 9.64 | 12.40 | 14.20 |
+
+The raw test-clip readings are in the entry above: Sync-C 6.63-6.77 for the 15-25% arms against Union hole #1's 6.59; r with the edited frame 0.185-0.210 against 0.189.
+
+**What it shows:**
+- **By share.** At 15-25%, shape-judged cross samples tie with self-reconstruction alone, and at 15% and 20% they place first on both clips. At 50% they fall back, and at 75% far back. Every other cross recipe (variant 0 at 25-100%, variant 1) is far behind, and at 100% sync collapses (Sync-C 1.94 and 0.78).
+- **The trade, by family.** The low-share arms win leakage: every Shape-judged run from 15% to 50% leaks less on the selection clip than either Union hole run (r 0.107-0.133 against 0.150 and 0.156). Union hole #1 wins motion on both clips, and shape and appearance on the selection clip. On the test clip the leak advantage mostly goes (0.185 against 0.189), and shape and appearance split.
+- **Sync-C** is a little higher for every Shape-judged run from 15% to 50% on the selection clip (6.31-6.55, against 6.32 and 6.35) and on the test clip, each within noise on its own.
+- **The seeds.** Union hole #1 and #2 place 8th and 47th on the selection clip, and Shape-judged 25% #1 and #2 11th and 35th. 15% and 20% ran at one seed each. Their first places are not beyond seed noise, but two neighbouring shares landing first and second, with the leak lower in all six Shape-judged runs at 15-50%, is more than one lucky seed.
+
+**Verdict, corrected.** The training mix is a near-tie, not a loss: a low share of shape-judged cross samples buys a lower leak on the selection clip at a small cost in motion. "Self-reconstruction alone stays" was a tie-break toward the simpler recipe, not a result. EX-24's crop and EX-25's holes lower the leak further than this does (test clip 0.099-0.168, against 0.185-0.189), and whether the two add up is untested. Proposed to Oliver: run the combined model (the adopted crop and hole) twice, with self-reconstruction alone and with Shape-judged 15%, so the interaction is measured before the recipe is locked in for EX-29.
