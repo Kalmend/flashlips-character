@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the stable-point characters are prepared and checked, and the run trains on Trainer-1 since 2026-12-12 03:28 UTC (Progress); the visual check of Step 2 is open |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. There its cross Sync-C is 7.01 against Fixed mask #1's 6.35, its spread ratio 0.906 against 0.824, and its leak (FAN) 0.035 against 0.150 (Progress). The test clip runs; the visual checks are open |
 
 ## Motivation
 
@@ -386,3 +386,43 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- 
   The test clip's reproduce the laptop check above within 0.02.
 
 **The run.** `ex24-stable-align-s42` on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h, with the command above. Then the pick by DA-03's rule on `obama_bench_select_stable` and the report on `obama_bench_test_stable`, as planned.
+
+### 2026-12-12: the run trained and picked on the selection clip
+
+**The run.** `ex24-stable-align-s42` on Trainer-1, from `297927e`, 03:28 to 13:33 UTC, 100 epochs, exit code 0. Its log reads `Editor mask: fixed (28.0% of the 256x256 crop)`. Log and metrics: `output/ec2/trainer-1/ex24-stable-align-s42/` (gitignored); the checkpoints stay on Trainer-1.
+
+**Scoring.** Job `da03-score-t1-ex24` on Trainer-1, from `598f133`, 13:35 to 15:53 UTC: the 26 kept checkpoints on `obama_bench_select_stable` with `Obama_select.mp4` and the pool of `obama_bench_train_stable`, as DA-03 scores every run. The epoch-4 EMA model is left out, as in every run (lip ΔE 14.3: degenerate). Reports: `output/evaluation/da03/scores_ex24-stable-align-s42{,-no4}.json` (gitignored).
+
+**The pick needs another clip's thresholds.** DA-03's tie thresholds come from the validity matrix of `obama_bench_select`; `obama_bench_select_stable` has none. It holds the same 1485 frames, cut another way, so `pick.py --thresholds-for obama_bench_select_stable` (`6ccef30`) ranks its reports with `obama_bench_select`'s thresholds and says so in the report. Without the option the check still refuses a report of another clip.
+
+**DA-03's rule picks `ema_best`,** the EMA weights of the 26th epoch, the lowest EMA validation loss (final 2.31 of 25). EMA epoch 24 is second (2.45) and EMA epoch 29 third (3.03). Pick: `output/evaluation/da03/pick_ex24.md` (gitignored).
+
+**It stays off the pooled leaderboard.** The leaderboard ranks every run on `obama_bench_select`'s images; this run is scored on other images of the same frames. Ranked together, a difference in the crop would count as a difference between models. The comparison below keeps to readings that do not depend on where the face sits in the crop.
+
+**The readings,** cross-driven on each run's own selection clip unless marked. The two Fixed mask seeds' picks show the seed noise:
+
+| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Raised hole, EMA 39 | Aligned on stable points, EMA best | Aligned on stable points, EMA 24 |
+|---|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 7.95 | 7.95 | 7.95 | 8.04 | 8.04 |
+| Sync-C / Sync-D | 6.35 / 8.77 | 6.36 / 8.74 | 6.58 / 8.64 | **7.01 / 8.35** | **6.97 / 8.41** |
+| Opening r with the driver | 0.857 | 0.850 | 0.880 | 0.869 | 0.866 |
+| Spread ratio | 0.824 | 0.801 | 0.830 | **0.906** | **0.902** |
+| Opening r with the edited frame, FAN (the leak) | 0.150 | 0.148 | 0.077 | **0.035** | **0.039** |
+| Opening r with the edited frame, MediaPipe | 0.124 | 0.104 | **0.055** | 0.077 | 0.083 |
+| Area ratio | 0.996 | 0.971 | 0.950 | 0.997 | 1.006 |
+| Teeth ratio | 0.616 | 0.611 | 0.646 | 0.626 | 0.614 |
+| Lip ΔE | 3.59 | 3.79 | 4.04 | 3.79 | 3.77 |
+| Seam ΔE inside / outside, at each run's own edge | 2.95 / 1.58 | 2.96 / 1.58 | 3.30 / 1.74 | 3.08 / 1.69 | 3.10 / 1.70 |
+| Self PSNR / PSNR in the mouth box / LPIPS (other images) | 30.64 / 27.41 / 0.0485 | 30.68 / 27.49 / 0.0478 | 30.16 / 27.09 / 0.0536 | 30.76 / 27.27 / 0.0493 | 30.75 / 27.23 / 0.0493 |
+
+- **Sync and range rise more than with any run so far.** Over Fixed mask #1, cross Sync-C rises by 0.66 and the spread ratio by 0.08. The two seeds differ by 0.01 and 0.023 on this clip (0.27 and 0.031 on the test clip). On the clip's real frames the new crop reads only 0.09 higher, so the crop's images alone do not explain it.
+- **The leak falls on both readers, by different amounts.** FAN's falls from 0.150 to 0.035, lower than Raised hole's. MediaPipe's falls from 0.124 to 0.077, which is not as low as Raised hole's 0.055. Step 2 read the same split on the untrained model: the crop's scale carries part of the leak, and the skin around the hole the rest (EX-25).
+- **No cost to see on this clip.** The area and lip colour are within the seeds' difference, and the seam is 0.13 higher inside. PSNR and LPIPS are of other images, so they do not compare exactly; they are within 0.15 dB and 0.001 of Fixed mask #1.
+- **The two changes are independent.** This run keeps Fixed mask #1's hole on the new crop; Raised hole keeps the old crop. Here the crop moves sync and range most, and the hole moves the MediaPipe leak most. Whether they add up needs a run with both.
+
+**Next.** Job `ex24-stable-follow` on Trainer-1, from `598f133`, since 16:13 UTC, about 40 min. It runs:
+- EMA best and EMA 24 on `obama_bench_test_stable` with videos;
+- the sync check with both references on every kept EMA checkpoint;
+- EX-09's gain sweep on EMA best.
+
+A first launch (`ex24-follow`, 16:12) ended at once: its script's arguments were one place off.
