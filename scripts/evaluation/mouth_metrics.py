@@ -20,9 +20,10 @@ Shape, read by FAN and by MediaPipe (keys prefixed mp_), on the points of FAN_MO
 and MEDIAPIPE_MOUTH_POINTS:
 - width: the outer mouth corners' distance over the outer eye corners'; correlation with
   the target's and spread ratio.
-- aspect: that width over the outer lip's height (its top to bottom midpoint), which never
-  closes: low for a round mouth (pucker, funnel), high for a stretched one; correlation and
-  spread ratio.
+- aspect: that width over the outer lip's height (its top to bottom midpoint), which no
+  face closes: low for a round mouth (pucker, funnel), high for a stretched one; correlation
+  and spread ratio. A degenerate output whose outer lip the landmarker reads as a line has no
+  aspect in that frame (NaN), so its aspect readings are NaN, as other undefined readings are.
 - area: the inner-lip polygon's area over the eye distance squared; ratio of the means,
   spread ratio, correlation.
 - contour: the mean distance of the lip contour's points (outer and inner) from the
@@ -97,16 +98,13 @@ def mouth_width(points: np.ndarray, mp: MouthPoints) -> np.ndarray:
 
 
 def mouth_aspect(points: np.ndarray, mp: MouthPoints) -> np.ndarray:
-    """(T,) the outer mouth corners' distance over the outer lip's height.
-
-    Raises:
-        ValueError: the outer lip has no height in some frames (no face reads so).
-    """
+    """(T,) the outer mouth corners' distance over the outer lip's height; NaN in a frame
+    whose outer lip has no height. No face reads so: a generated mouth that has collapsed to
+    a line does (an early EMA model's), and its aspect is undefined there."""
     top, bottom = mp.OUTER_TOP_BOTTOM
     height = np.linalg.norm(points[:, top] - points[:, bottom], axis=-1)
-    if np.any(height <= 0):
-        raise ValueError(f"The outer lip has no height in frames {np.nonzero(height <= 0)[0][:20].tolist()}")
-    return _corner_distance(points, mp) / height
+    flat = height <= 0
+    return _corner_distance(points, mp) / np.where(flat, np.nan, height)
 
 
 def polygon_area(polygons: np.ndarray) -> np.ndarray:
@@ -548,7 +546,7 @@ def landmark_series(points: np.ndarray, series: str) -> Dict[str, np.ndarray]:
     aspect and area (T,), keyed as frame_series keys them (series "fan_": fan_opening, ...).
 
     Raises:
-        ValueError: an unknown series prefix, or as mouth_aspect.
+        ValueError: an unknown series prefix.
     """
     _, _, mp, opening = _landmarker(series)
     points = np.asarray(points, dtype=np.float64)

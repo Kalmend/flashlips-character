@@ -45,12 +45,16 @@ class TestShape:
         assert aspect[1] < aspect[0]
         assert aspect[2] == pytest.approx(aspect[0])
 
-    def test_a_flat_outer_lip_raises(self):
-        face = _fan_face(5.0)[None].astype(np.float64)
+    def test_a_flat_outer_lip_has_no_aspect(self):
+        """A collapsed generated mouth (an early EMA model's) reads NaN in that frame, and its
+        aspect readings NaN, rather than stopping the trainer's sync check."""
+        faces = np.stack([_fan_face(5.0), _fan_face(5.0), _fan_face(8.0)]).astype(np.float64)
         top, bottom = FAN_MOUTH_POINTS.OUTER_TOP_BOTTOM
-        face[0, bottom] = face[0, top]
-        with pytest.raises(ValueError, match="no height"):
-            MM.mouth_aspect(face, FAN_MOUTH_POINTS)
+        faces[1, bottom] = faces[1, top]
+        aspect = MM.mouth_aspect(faces, FAN_MOUTH_POINTS)
+        assert np.isnan(aspect[1]) and np.isfinite(aspect[[0, 2]]).all()
+        series = MM.landmark_series(faces, "fan_")
+        assert np.isfinite(series["fan_opening"]).all() and np.isnan(series["fan_aspect"][1])
 
     def test_polygon_area(self):
         square = np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.float64)
