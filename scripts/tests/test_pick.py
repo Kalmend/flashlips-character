@@ -264,6 +264,18 @@ def test_check_entries_wants_one_clip_and_one_driver():
         P.check_entries(entries([report({}), report({}, driver="cross (other)")]), sel)
 
 
+def test_check_entries_reads_another_preparation_only_when_named():
+    sel = matrix()
+    stable = entries([report({}, clip="obama_bench_select_stable"), report({}, clip="obama_bench_select_stable")])
+    with pytest.raises(ValueError, match="obama_bench_select_stable"):
+        P.check_entries(stable, sel)
+    notes = P.check_entries(stable, sel, ["obama_bench_select_stable"])
+    assert "obama_bench_select_stable" in notes[0]
+    assert any("thresholds" in n and "obama_bench_select_stable" in n for n in notes[1:])
+    with pytest.raises(ValueError, match="obama_bench_test"):
+        P.check_entries(entries([report({}, clip="obama_bench_test")]), sel, ["obama_bench_select_stable"])
+
+
 def test_pairwise_copeland():
     ms = metrics()
     res = P.score(entries([quality(0.5), quality(0.0), quality(1.0)]), ms)

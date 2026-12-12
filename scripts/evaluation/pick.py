@@ -382,25 +382,36 @@ def value(entry: Entry, block: str, name: str, mode: str = "cross") -> float:
     return v
 
 
-def check_entries(entries: Sequence[Entry], select: dict) -> List[str]:
+def check_entries(entries: Sequence[Entry], select: dict, read_as: Sequence[str] = ()) -> List[str]:
     """Every report is of the selection clip, cross-driven by the same driver.
+
+    read_as: other clips whose reports are ranked with the selection clip's thresholds: the
+    same frames prepared another way (another alignment), whose own matrix has not been
+    run. The report says so.
 
     Raises:
         ValueError: a report is of another clip or length, or the drivers differ.
     """
     clip_name = Path(select["clip"]["directory"].replace("\\", "/")).name
+    accepted = {clip_name, *read_as}
+    seen = set()
     for e in entries:
         c = e.report["clip"]
-        if Path(c["directory"].replace("\\", "/")).name != clip_name or c["frames"] != select["clip"]["frames"]:
+        name = Path(c["directory"].replace("\\", "/")).name
+        if name not in accepted or c["frames"] != select["clip"]["frames"]:
             raise ValueError(f"{e.name} is scored on {c['directory']} ({c['frames']} frames), not {clip_name} "
                              f"({select['clip']['frames']}): the thresholds are that clip's")
         if e.report["cross"]["frames"] != c["frames"]:
             raise ValueError(f"{e.name}: cross section has {e.report['cross']['frames']} frames")
+        seen.add(name)
     drivers = {e.report["cross"].get("driver") for e in entries}
     if len(drivers) != 1:
         raise ValueError(f"Reports are cross-driven by different drivers: {drivers}")
-    return [f"{len(entries)} reports, all of `{clip_name}` ({select['clip']['frames']} frames), "
-            f"driver: {drivers.pop()}"]
+    notes = [f"{len(entries)} reports, all of `{' / '.join(sorted(seen))}` ({select['clip']['frames']} frames), "
+             f"driver: {drivers.pop()}"]
+    for name in sorted(seen - {clip_name}):
+        notes.append(f"`{name}` is ranked with `{clip_name}`'s thresholds: its own matrix has not been run")
+    return notes
 
 
 # --------------------------------------------------------------------------- the ranking
@@ -551,7 +562,8 @@ def top_table(res: dict, n: int) -> List[str]:
 
 def report(entries: Sequence[Entry], metrics: Sequence[Metric], left_out: Dict[str, str], digests: Dict[str, str],
            select: dict, test: dict, matrix_paths: Tuple[Path, Path], pairs: Sequence[Tuple[str, str]],
-           main_res: dict, alts: Dict[str, dict], per_run: bool, top: int, preface: Optional[str]) -> str:
+           main_res: dict, alts: Dict[str, dict], per_run: bool, top: int, preface: Optional[str],
+           read_as: Sequence[str] = ()) -> str:
     """The Markdown report of a pick."""
     by_name = {e.name: e for e in entries}
     idx = {n: i for i, n in enumerate(main_res["names"])}
@@ -570,7 +582,7 @@ def report(entries: Sequence[Entry], metrics: Sequence[Metric], left_out: Dict[s
       f"{select['clip']['frames']} frames); test-clip matrix: `{matrix_paths[1]}` "
       f"(commit `{test['revision']['commit'][:7]}`).")
     w(f"- JSON paths and families: those of `mouth_metrics` ({Path(MM.__file__).name}).")
-    for n in check_entries(entries, select):
+    for n in check_entries(entries, select, read_as):
         w(f"- {n}.")
     w("")
     best = main_res["order"][0]
@@ -765,6 +777,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--blur-trial", type=float, nargs="?", const=BLUR_TRIAL_THRESHOLD, default=None, metavar="PX",
                     help="one more variant: the mouth's blur σ in appearance at this trial tie threshold "
                          f"(default {BLUR_TRIAL_THRESHOLD} px; not the rule)")
+    ap.add_argument("--thresholds-for", action="append", default=[], metavar="CLIP",
+                    help="also rank reports of this clip (its directory's name) with the selection clip's thresholds: "
+                         "the same frames prepared another way, e.g. obama_bench_select_stable (EX-24); the report says so")
     ap.add_argument("--per-run", action="store_true", help="also rank each run alone")
     ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--preface", type=Path, help="Markdown inserted after the title (a reading of the result)")
@@ -802,7 +817,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     alts = variants(entries, metrics, same, args.also_without, args.blur_trial)
     text = report(entries, metrics, left_out, digests, select, test, (args.select_matrix, args.test_matrix), same,
                   main_res, alts, args.per_run, args.top,
-                  args.preface.read_text(encoding="utf-8") if args.preface else None)
+                  args.preface.read_text(encoding="utf-8") if args.preface else None, args.thresholds_for)
     best = main_res["order"][0]
     if args.out:
         args.out.write_text(text, encoding="utf-8")
