@@ -109,6 +109,10 @@ class VisualEditorConfig:
     # ═══════════════════════════════════════════════════════════════════
     LIPS_MASK_THRESHOLD: int = 200
 
+    # Gradients of the editor's trainable parts (Stage 1 and LipsChange) are clipped to
+    # this global norm before each optimizer step
+    GRAD_CLIP_NORM: float = 1.0
+
     # Training strategy
     # Self-reconstruction with optional reference mouth corruption.
     # Corruption blurs the reference mouth with σ ~ Uniform(0, sigma_max) each batch,

@@ -12,18 +12,27 @@ Pair-direction sampling (paper Appendix A.2):
   p = 2/3 : (S → S̃)   real frame as input, synthetic as target
   p = 1/3 : (S̃ → S)   synthetic as input, real as target
 
+Each sample's z_lips_sampled is another sample's z_lips from the same batch (a cyclic shift
+of the batch, so no sample keeps its own).
+
 The loss is identical to §3.1.3 — VisualEditorLoss with mouth_mask / lips_mask
 used only for weighted pixel losses; the UNet input is never zeroed.
 
 R_φ masks S with the editor mask it was trained with (VisualEditor.editor_mask), so S̃
 differs from S inside that mask; the masked losses cover the same region. L_θ records
 R_φ's editor mask: it is the region L_θ learns to edit.
+
+Validation takes the (S̃ → S) direction only, so every target is a real frame: it measures
+how well an editor turns a lip-altered frame back into the real one, not how closely it
+imitates R_φ. Its pairs are drawn from a seeded generator, the same every epoch, and both
+L_θ and its EMA are validated.
 """
 
+import copy
 import logging
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import torch
 import torch.nn as nn
@@ -43,6 +52,22 @@ logger = logging.getLogger(__name__)
 _REAL_TO_SYNTH_PROB: float = 2.0 / 3.0
 
 
+def batch_derangement(batch_size: int, generator: Optional[torch.Generator] = None) -> torch.Tensor:
+    """A permutation of range(batch_size) that moves every index: a cyclic shift by 1 to
+    batch_size - 1. Sample i takes the z_lips of sample perm[i], never its own.
+
+    Raises:
+        ValueError: batch_size < 2 (one sample has no other z_lips to take).
+    """
+    if batch_size < 2:
+        raise ValueError(
+            f"LipsChange takes each sample's z_lips from another sample of its batch: "
+            f"a batch of {batch_size} has none. Use a batch size of at least 2 and drop_last=True."
+        )
+    shift = int(torch.randint(1, batch_size, (1,), generator=generator))
+    return (torch.arange(batch_size) + shift) % batch_size
+
+
 class LipsChangeTrainer:
     """
     Trains the LipsChange editor (L_θ) for maskless inference.
@@ -50,7 +75,8 @@ class LipsChangeTrainer:
     Args:
         reconstruction_editor: Converged R_φ — kept frozen, used only to synthesise S̃.
         lipschange_editor:     L_θ — trainable; initialised from R_φ weights by the caller.
-        lips_encoder:          Frozen lips encoder for computing z_lips_actual per frame.
+        lips_encoder:          Frozen lips encoder for computing z_lips_actual per frame:
+                               the one trained with R_φ.
         criterion:             VisualEditorLoss (same weights as Stage 1).
         optimizer:             Optimiser for L_θ parameters only.
         device:                Torch device.
@@ -58,12 +84,19 @@ class LipsChangeTrainer:
         log_dir:               TensorBoard log directory (defaults to output_dir/logs).
         use_amp:               Automatic mixed precision (auto-detected from CUDA).
         use_ema:               Exponential moving average of L_θ weights.
-        ema_decay:             EMA decay rate (default 0.999).
+        ema_decay:             EMA decay rate; required with use_ema.
         total_epochs:          Total fine-tuning epochs (controls cosine LR decay period).
-        asymmetric_pixel_loss: If True, pixel losses (l1_pixel_masked, l1_pixel_lips) are
-                               only applied in the (S̃→S) direction where the target is a real
-                               frame. Prevents brightness drift when R_φ produces muted mouths
-                               (small-data regime). If False, full paper loss in both directions.
+        asymmetric_pixel_loss: If True, a synthetic target (S → S̃) is scored with the loss's
+                               unmasked terms only: the masked latent and pixel terms and the
+                               lips term get a zero mask. Prevents brightness drift when R_φ
+                               produces muted mouths (small-data regime). If False, the full
+                               paper loss in both directions.
+        val_seed:              Seed of the validation pairs' draws, the same every epoch.
+        keep_ema_every_n_epochs: Keep the EMA weights of every Nth epoch and of the last
+                               (lipschange_ema_epochNNN.pt), for scoring; 0 keeps none.
+        provenance:            Recorded in every checkpoint's extra_state: what L_θ was
+                               trained from (train_lipschange records R_φ, the lips encoder
+                               and the character).
     """
 
     def __init__(
@@ -78,11 +111,17 @@ class LipsChangeTrainer:
         log_dir: Optional[Path] = None,
         use_amp: Optional[bool] = None,
         use_ema: bool = True,
-        ema_decay: float = 0.999,
+        ema_decay: Optional[float] = None,
         total_epochs: int = 10,
         asymmetric_pixel_loss: bool = False,
+        val_seed: int = 0,
+        keep_ema_every_n_epochs: int = 0,
+        provenance: Optional[Dict[str, Any]] = None,
     ):
         self.asymmetric_pixel_loss = asymmetric_pixel_loss
+        self.val_seed = val_seed
+        self.keep_ema_every_n_epochs = keep_ema_every_n_epochs
+        self.provenance = dict(provenance or {})
 
         # R_phi is frozen — only used for pseudo-pair synthesis, with the mask it was trained with
         self.R_phi = reconstruction_editor.to(device)
@@ -107,15 +146,20 @@ class LipsChangeTrainer:
         self.use_amp = use_amp
         self.scaler = torch.amp.GradScaler("cuda") if use_amp else None
 
-        # EMA
+        # EMA: a second editor sharing L_θ's frozen VAE, with copies of its trainable parts
         self.use_ema = use_ema
-        self.ema_decay = ema_decay
         if use_ema:
-            import copy
-            self.ema_editor = copy.deepcopy(lipschange_editor).to(device)
+            if ema_decay is None:
+                raise ValueError("use_ema needs ema_decay (the config's performance.ema_decay)")
+            self.ema_decay = ema_decay
+            self.ema_editor = _copy_sharing_vae(lipschange_editor).to(device)
             self.ema_editor.eval()
-            for p in self.ema_editor.parameters():
-                p.requires_grad_(False)
+            self.ema_editor.requires_grad_(False)
+            ema_names = {name for name, _ in self.ema_editor.named_parameters()}
+            missing = [name for name, p in self.L_theta.named_parameters()
+                       if p.requires_grad and name not in ema_names]
+            if missing:
+                raise ValueError(f"The EMA editor lacks L_θ's trainable parameters {missing[:5]}")
 
         # LR scheduling — cosine decay from base_lr to 0 over total_epochs.
         # ReduceLROnPlateau is unsuitable for short fine-tuning runs because
@@ -123,6 +167,7 @@ class LipsChangeTrainer:
         self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer, T_max=total_epochs, eta_min=0.0
         )
+        self.total_epochs = total_epochs
 
         # TensorBoard
         if log_dir is None:
@@ -133,6 +178,7 @@ class LipsChangeTrainer:
 
         self.current_epoch = 0
         self.best_val_loss = float("inf")
+        self.best_ema_val_loss = float("inf")
 
         logger.info(
             f"LipsChangeTrainer ready: "
@@ -169,47 +215,46 @@ class LipsChangeTrainer:
         ema_params = dict(self.ema_editor.named_parameters())
         with torch.no_grad():
             for name, param in self.L_theta.named_parameters():
-                if not param.requires_grad:
-                    continue
-                ep = ema_params.get(name)
-                if ep is not None:
-                    ep.data.mul_(self.ema_decay).add_(param.data, alpha=1.0 - self.ema_decay)
-
+                if param.requires_grad:
+                    ema_params[name].data.mul_(self.ema_decay).add_(param.data, alpha=1.0 - self.ema_decay)
 
     # ------------------------------------------------------------------
-    # Training step
+    # Pseudo-pairs and losses
     # ------------------------------------------------------------------
 
-    def _train_step(
+    @torch.no_grad()
+    def _pseudo_pairs(
         self,
         batch: Dict[str, torch.Tensor],
+        generator: Optional[torch.Generator] = None,
+        real_targets_only: bool = False,
     ) -> Dict[str, torch.Tensor]:
-        """
-        Single LipsChange training step.
+        """One pseudo-pair per sample of the batch.
 
-        Synthesises a pseudo-pair using frozen R_φ, samples a direction,
-        and runs L_θ without zeroing the mouth region in the input.
+        Args:
+            batch:             A VisualEditorDataset batch (target, reference, mouth_mask,
+                               lips_mask, blendshapes).
+            generator:         CPU generator of the z_lips and direction draws; None draws
+                               from torch's global one.
+            real_targets_only: Every sample takes the (S̃ → S) direction (validation).
+
+        Returns:
+            source, target, z_lips, reference, edit_mask (R_φ's editor mask of S, where S̃
+            differs from S) and lips_mask (the target's lips: for a synthetic target, the
+            union of S's lips and those of the frame its z_lips came from).
         """
         S = batch["target"].to(self.device)
         reference = batch["reference"].to(self.device)
         mouth_mask = batch["mouth_mask"].to(self.device)
-        lips_mask = batch.get("lips_mask")
-        if lips_mask is not None:
-            lips_mask = lips_mask.to(self.device)
-        blendshapes = batch.get("blendshapes")
-        if blendshapes is not None:
-            blendshapes = blendshapes.to(self.device)
-        else:
-            blendshapes = torch.zeros(S.shape[0], 52, device=self.device)
-
+        lips_mask = batch["lips_mask"].to(self.device)
+        blendshapes = batch["blendshapes"].to(self.device)
         B = S.shape[0]
 
         # Actual z_lips from the lips encoder (frozen)
-        with torch.no_grad():
-            z_lips_actual = self.encoder(blendshapes, S, mouth_mask)  # (B, M)
+        z_lips_actual = self.encoder(blendshapes, S, mouth_mask)  # (B, M)
 
-        # Sample different z_lips by permuting within batch
-        perm = torch.randperm(B, device=self.device)
+        # Each sample takes another sample's z_lips
+        perm = batch_derangement(B, generator).to(self.device)
         z_lips_sampled = z_lips_actual[perm]
 
         # Synthesise S̃ with frozen R_φ, masked as R_φ was trained
@@ -220,81 +265,60 @@ class LipsChangeTrainer:
         # Choose direction per element: 2/3 → (S → S̃), 1/3 → (S̃ → S)
         # Per-element mixing ensures both directions appear in every batch,
         # matching the paper's intent more closely than a per-batch coin flip.
-        direction = torch.rand(B, device=self.device) < _REAL_TO_SYNTH_PROB  # (B,)
+        if real_targets_only:
+            direction = torch.zeros(B, dtype=torch.bool)
+        else:
+            direction = torch.rand(B, generator=generator) < _REAL_TO_SYNTH_PROB  # (B,)
+        direction = direction.to(self.device)
         d_img = direction[:, None, None, None]   # broadcast over C, H, W
         d_z = direction[:, None]                 # broadcast over M
-        source = torch.where(d_img, S, S_tilde)
-        target = torch.where(d_img, S_tilde, S)
-        z_lips = torch.where(d_z, z_lips_sampled, z_lips_actual)
+        # S̃'s lips are shaped by the frame its z_lips came from (the same character, in
+        # aligned crops), drawn in S: its lips term covers both frames' lips.
+        synthetic_lips = torch.maximum(lips_mask, lips_mask[perm])
+        return {
+            "source": torch.where(d_img, S, S_tilde),
+            "target": torch.where(d_img, S_tilde, S),
+            "z_lips": torch.where(d_z, z_lips_sampled, z_lips_actual),
+            "reference": reference,
+            "edit_mask": edit_mask,
+            "lips_mask": torch.where(d_img, synthetic_lips, lips_mask),
+            "synthetic_target": direction,
+        }
+
+    def _losses(self, editor: VisualEditor, pairs: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """The loss of one editor (L_θ or its EMA) on a batch of pseudo-pairs."""
+        source, target = pairs["source"], pairs["target"]
+        edit_mask, lips_mask = pairs["edit_mask"], pairs["lips_mask"]
 
         # Target latent for latent-space loss terms
         with torch.no_grad():
-            z_target = self.L_theta.encode(target, deterministic=True)
+            z_target = editor.encode(target, deterministic=True)
 
         # LipsChange forward: source is UNMASKED — no mouth zeroing.
         # The UNet sees the full frame and must learn to localise the edit itself.
-        out = self.L_theta(
+        out = editor(
             target_masked=source,   # full frame (name kept for API compatibility)
-            reference=reference,
-            z_lips=z_lips,
+            reference=pairs["reference"],
+            z_lips=pairs["z_lips"],
             ref_mouth_mask=None,    # reference also unmasked (paper §3.1.1)
             return_latent=True,
         )
 
         if not self.asymmetric_pixel_loss:
             # Paper-faithful: full loss applied uniformly to both directions
-            losses = self.criterion(
-                out.image, target, out.z_out, z_target, edit_mask, lips_mask
-            )
-            return losses
+            return self.criterion(out.image, target, out.z_out, z_target, edit_mask, lips_mask)
 
-        # Asymmetric mode: pixel losses only for real targets to avoid
-        # brightness drift from R_φ's muted synthetic outputs.
-        has_real_target = ~direction  # (B,) — True where target = S (real)
+        # Asymmetric mode: a synthetic target's masked terms get a zero mask
+        synthetic = pairs["synthetic_target"][:, None, None, None]
+        zero = torch.zeros_like(edit_mask)
+        return self.criterion(
+            out.image, target, out.z_out, z_target,
+            torch.where(synthetic, zero, edit_mask), torch.where(synthetic, zero, lips_mask),
+        )
 
-        if has_real_target.any():
-            # Full loss (pixel + latent + perceptual) for real targets
-            real_losses = self.criterion(
-                out.image[has_real_target],
-                target[has_real_target],
-                out.z_out[has_real_target],
-                z_target[has_real_target],
-                edit_mask[has_real_target],
-                lips_mask[has_real_target] if lips_mask is not None else None,
-            )
-        else:
-            real_losses = None
-
-        has_synth_target = direction  # (B,) — True where target = S̃
-        if has_synth_target.any():
-            # Latent + perceptual only (no pixel-level) for synthetic targets
-            synth_losses = self.criterion(
-                out.image[has_synth_target],
-                target[has_synth_target],
-                out.z_out[has_synth_target],
-                z_target[has_synth_target],
-                # Zero mask → pixel losses contribute 0
-                torch.zeros_like(edit_mask[has_synth_target]),
-                None,
-            )
-        else:
-            synth_losses = None
-
-        # Merge: weighted average by proportion in batch
-        n_real = has_real_target.sum().item()
-        n_synth = has_synth_target.sum().item()
-        n_total = n_real + n_synth
-
-        losses: Dict[str, torch.Tensor] = {}
-        if real_losses is not None and synth_losses is not None:
-            for k in real_losses:
-                losses[k] = (real_losses[k] * n_real + synth_losses[k] * n_synth) / n_total
-        elif real_losses is not None:
-            losses = real_losses
-        else:
-            losses = synth_losses
-
-        return losses
+    def _train_step(self, batch: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """L_θ's loss on one batch of freshly drawn pseudo-pairs."""
+        return self._losses(self.L_theta, self._pseudo_pairs(batch))
 
     # ------------------------------------------------------------------
     # Epoch loops
@@ -324,12 +348,12 @@ class LipsChangeTrainer:
             if self.scaler is not None:
                 self.scaler.scale(loss).backward()
                 self.scaler.unscale_(self.optimizer)
-                torch.nn.utils.clip_grad_norm_(self.L_theta.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(self.L_theta.parameters(), max_norm=VISUAL_EDITOR_CONFIG.GRAD_CLIP_NORM)
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
             else:
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(self.L_theta.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(self.L_theta.parameters(), max_norm=VISUAL_EDITOR_CONFIG.GRAD_CLIP_NORM)
                 self.optimizer.step()
 
             self.optimizer.zero_grad()
@@ -347,18 +371,28 @@ class LipsChangeTrainer:
         return {k: v / n_batches for k, v in total_losses.items()}
 
     @torch.no_grad()
-    def val_epoch(self, dataloader: DataLoader) -> Dict[str, float]:
+    def val_epoch(self, dataloader: DataLoader) -> Dict[str, Dict[str, float]]:
+        """Mean losses of L_θ ("live") and of its EMA ("ema") on the (S̃ → S) pairs of the
+        validation set, drawn from val_seed: the same pairs every epoch."""
         self.L_theta.eval()
-        total_losses: Dict[str, float] = {}
+        editors = {"live": self.L_theta}
+        if self.use_ema:
+            editors["ema"] = self.ema_editor
+        generator = torch.Generator().manual_seed(self.val_seed)
+        totals: Dict[str, Dict[str, float]] = {name: {} for name in editors}
         n_batches = 0
 
         for batch in dataloader:
-            losses = self._train_step(batch)
-            for k, v in losses.items():
-                total_losses[k] = total_losses.get(k, 0.0) + v.item()
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=self.use_amp):
+                pairs = self._pseudo_pairs(batch, generator=generator, real_targets_only=True)
+                for name, editor in editors.items():
+                    for k, v in self._losses(editor, pairs).items():
+                        totals[name][k] = totals[name].get(k, 0.0) + v.item()
             n_batches += 1
 
-        return {k: v / n_batches for k, v in total_losses.items()}
+        if n_batches == 0:
+            raise ValueError("The validation loader gave no batch: the val split is smaller than one batch")
+        return {name: {k: v / n_batches for k, v in losses.items()} for name, losses in totals.items()}
 
     # ------------------------------------------------------------------
     # Main train loop
@@ -369,49 +403,49 @@ class LipsChangeTrainer:
         train_loader: DataLoader,
         val_loader: DataLoader,
         epochs: int,
-        start_epoch: int = 0,
     ) -> None:
-        for epoch in range(start_epoch, epochs):
+        for epoch in range(epochs):
             self.current_epoch = epoch
 
             train_losses = self.train_epoch(train_loader)
-            val_losses = self.val_epoch(val_loader)
-
-            val_loss = val_losses["total"]
+            val = self.val_epoch(val_loader)
+            val_loss = val["live"]["total"]
             self.scheduler.step()  # CosineAnnealingLR: step unconditionally each epoch
 
             # TensorBoard
             for k, v in train_losses.items():
                 self.writer.add_scalar(f"lipschange/train/{k}", v, epoch)
-            for k, v in val_losses.items():
-                self.writer.add_scalar(f"lipschange/val/{k}", v, epoch)
+            for name, losses in val.items():
+                for k, v in losses.items():
+                    self.writer.add_scalar(f"lipschange/val_{name}/{k}", v, epoch)
             self.writer.add_scalar(
                 "lipschange/lr", self.optimizer.param_groups[0]["lr"], epoch
             )
 
             logger.info(
-                f"LipsChange epoch {epoch}: "
-                f"train_loss={train_losses['total']:.4f}, "
-                f"val_loss={val_loss:.4f}"
+                f"LipsChange epoch {epoch}: train_loss={train_losses['total']:.4f}, "
+                + ", ".join(f"val_{name}={losses['total']:.4f}" for name, losses in val.items())
             )
 
             # Delete previous latest checkpoints before writing the new one
             for old in self.output_dir.glob("lipschange_latest_epoch*.pt"):
-                try:
-                    old.unlink()
-                except Exception as e:
-                    logger.warning(f"Failed to delete old checkpoint {old.name}: {e}")
+                old.unlink()
+            self._save(f"lipschange_latest_epoch{epoch:03d}.pt", epoch, val["live"])
 
-            # Save latest checkpoint
-            self._save(f"lipschange_latest_epoch{epoch:03d}.pt", epoch)
-
-            # Save best
             if val_loss < self.best_val_loss:
                 self.best_val_loss = val_loss
-                self._save("lipschange_best.pt", epoch)
-                if self.use_ema:
-                    self._save_ema("lipschange_ema_best.pt", epoch)
+                self._save("lipschange_best.pt", epoch, val["live"])
                 logger.info(f"  → New best val loss: {val_loss:.4f}")
+
+            if self.use_ema:
+                ema_loss = val["ema"]["total"]
+                if ema_loss < self.best_ema_val_loss:
+                    self.best_ema_val_loss = ema_loss
+                    self._save_ema("lipschange_ema_best.pt", epoch, val["ema"])
+                    logger.info(f"  → New best EMA val loss: {ema_loss:.4f}")
+                n = self.keep_ema_every_n_epochs
+                if n > 0 and ((epoch + 1) % n == 0 or epoch == epochs - 1):
+                    self._save_ema(f"lipschange_ema_epoch{epoch:03d}.pt", epoch, val["ema"])
 
         self.writer.close()
         logger.info("LipsChange training complete.")
@@ -420,27 +454,33 @@ class LipsChangeTrainer:
     # Checkpointing
     # ------------------------------------------------------------------
 
-    def _save(self, filename: str, epoch: int) -> Path:
-        path = self.output_dir / filename
-        save_visual_editor(
+    def _extra_state(self, val_losses: Dict[str, float]) -> Dict[str, Any]:
+        return {
+            **self.provenance,
+            "val_losses": dict(val_losses),
+            "best_val_loss": self.best_val_loss,
+            "best_ema_val_loss": self.best_ema_val_loss,
+        }
+
+    def _save(self, filename: str, epoch: int, val_losses: Dict[str, float]) -> Path:
+        return save_visual_editor(
             model=self.L_theta,
             optimizer=self.optimizer,
             epoch=epoch,
             checkpoint_dir=self.output_dir,
             filename=filename,
-            extra_state={"best_val_loss": self.best_val_loss},
+            extra_state=self._extra_state(val_losses),
         )
-        return path
 
-    def _save_ema(self, filename: str, epoch: int) -> Path:
-        save_visual_editor(
+    def _save_ema(self, filename: str, epoch: int, val_losses: Dict[str, float]) -> Path:
+        return save_visual_editor(
             model=self.ema_editor,
             optimizer=None,
             epoch=epoch,
             checkpoint_dir=self.output_dir,
             filename=filename,
+            extra_state=self._extra_state(val_losses),
         )
-        return self.output_dir / filename
 
     # ------------------------------------------------------------------
     # Factory
@@ -450,22 +490,21 @@ class LipsChangeTrainer:
     def from_reconstruction_checkpoint(
         cls,
         reconstruction_checkpoint: Path,
+        lips_encoder_checkpoint: Path,
         device: torch.device,
-        lips_encoder_checkpoint: Optional[Path] = None,
-        lr: float = 5e-5,
-        output_dir: Optional[Path] = None,
-        log_dir: Optional[Path] = None,
-        total_epochs: int = 10,
+        lr: float,
+        weight_decay: float,
+        output_dir: Path,
         **kwargs,
     ) -> "LipsChangeTrainer":
         """
         Build a LipsChangeTrainer from a converged Stage 1 checkpoint.
 
-        R_φ is loaded and frozen. L_θ is a fresh copy of R_φ (same weights).
-        The lips encoder is loaded from the matching checkpoint.
+        R_φ is loaded and frozen. L_θ is a fresh copy of R_φ (same weights). The lips
+        encoder is the one trained with R_φ (train_lipschange.paired_lips_encoder).
+        kwargs go to the constructor.
         """
         from ..training.losses import VisualEditorLoss
-        import copy
 
         logger.info(f"Loading R_phi from {reconstruction_checkpoint}")
         R_phi = load_visual_editor(reconstruction_checkpoint, device=device)
@@ -473,33 +512,12 @@ class LipsChangeTrainer:
         R_phi.requires_grad_(False)
 
         logger.info("Cloning R_phi weights into L_theta (initialisation per §3.1.2)")
-        L_theta = VisualEditor(
-            z_lips_dim=R_phi.z_lips_dim,
-            vae_model_id=R_phi.vae_model_id,
-            freeze_vae=True,
-            vae=R_phi.vae,  # share frozen VAE
-            ref_proj_channels=R_phi.ref_proj_channels,
-            editor_mask=R_phi.editor_mask,
-        ).to(device)
-        L_theta.ref_proj.load_state_dict(R_phi.ref_proj.state_dict())
-        L_theta.unet.load_state_dict(R_phi.unet.state_dict())
+        L_theta = _copy_sharing_vae(R_phi).to(device)
+        L_theta.ref_proj.requires_grad_(True)
+        L_theta.unet.requires_grad_(True)
 
-        # Load lips encoder
-        if lips_encoder_checkpoint is not None:
-            logger.info(f"Loading lips encoder from {lips_encoder_checkpoint}")
-            lips_encoder = load_flashlips_encoder(lips_encoder_checkpoint, device=device).model
-        else:
-            from ..models.config import FLASHLIPS_ENCODER_CONFIG
-            lips_encoder = FlashLipsEncoder(
-                z_main_dim=FLASHLIPS_ENCODER_CONFIG.Z_MAIN_DIM,
-                z_add_dim=FLASHLIPS_ENCODER_CONFIG.Z_ADD_DIM,
-                blendshape_dim=FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM,
-                blendshape_hidden_dim=FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_HIDDEN_DIM,
-            ).to(device)
-            logger.warning(
-                "No lips encoder checkpoint provided — using random weights. "
-                "Pass lips_encoder_checkpoint for correct z_lips."
-            )
+        logger.info(f"Loading lips encoder from {lips_encoder_checkpoint}")
+        lips_encoder = load_flashlips_encoder(lips_encoder_checkpoint, device=device).model
 
         criterion = VisualEditorLoss(use_vgg=True, use_vggface=True)
 
@@ -507,11 +525,8 @@ class LipsChangeTrainer:
         optimizer = torch.optim.AdamW(
             [p for p in L_theta.parameters() if p.requires_grad],
             lr=lr,
-            weight_decay=1e-4,
+            weight_decay=weight_decay,
         )
-
-        if output_dir is None:
-            output_dir = reconstruction_checkpoint.parent
 
         return cls(
             reconstruction_editor=R_phi,
@@ -521,7 +536,12 @@ class LipsChangeTrainer:
             optimizer=optimizer,
             device=device,
             output_dir=output_dir,
-            log_dir=log_dir,
-            total_epochs=total_epochs,
             **kwargs,
         )
+
+
+def _copy_sharing_vae(editor: nn.Module) -> nn.Module:
+    """A deep copy of an editor (its weights, configuration and editor mask) that shares
+    its frozen VAE instead of copying it."""
+    vae = getattr(editor, "vae", None)
+    return copy.deepcopy(editor, {} if vae is None else {id(vae): vae})

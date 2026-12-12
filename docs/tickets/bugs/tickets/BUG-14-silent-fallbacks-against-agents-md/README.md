@@ -33,6 +33,16 @@ Found on 2026-12-11, reading the training strategies:
 
 9. **`create_strategy` ignores a keyword it does not know** (`training_strategy.py:760`, `**kwargs` read with `kwargs.get`). A misspelt or unsupported keyword builds the strategy with that setting's default, without a word. Its one caller (`Stage1Trainer`, `stage1_trainer.py:237`) passes only names it knows, so no run has been affected.
 
+The audits of Stage 1.5 and Stage 2 (2026-12-12) found more. Items 1 and 2 are fixed by [BUG-21](../BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md): LipsChange takes R_φ's own encoder or stops, and a batch without blendshapes raises. BUG-21 also made the EMA refuse to start when a trainable parameter has no EMA counterpart. Before, it skipped that parameter silently.
+
+10. **Stage 2's dataset uses Stage 1's splits when its own are missing**, with a warning (`audio_predictor_dataset.py:133-138`). That one is [BUG-24](../BUG-24-stage-2-s-splits-ignore-stage-1-s-and-its-validation-follows-noise/README.md)'s.
+11. **Stage 2 interpolates its targets** when the frame counts of audio and targets differ by up to 2 (`audio_predictor.py:313-326`). The check is an `assert`, which `python -O` removes.
+12. **Stage 2 cuts z_t to the hidden width** with a warning when z_lips is wider (`audio_predictor.py:179-186`). No config reaches it today (32 against 256).
+13. **Stage 2's dataset pads short audio with zeros** (`audio_predictor_dataset.py:278`).
+14. **A voice-activity error counts the frame as silence** (`audio_quality.py:115-119`).
+15. **`train_stage2` takes `lips_encoder_final.pt`** when `lips_encoder_best.pt` is missing (`train_stage2.py:133`); [BUG-22](../BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md) replaces the search.
+16. **An editor checkpoint without its model settings loads with defaults** (`visual_editor.load_checkpoint`, `.get(..., 32)` and the like), and so does a lips encoder's (`flashlips_encoder.py:416-421`).
+
 **Example.** LipsChange with a random-weight lips encoder trains to completion with a falling loss: z_lips is noise, so the editor learns to ignore it, and the mouth stops following anything.
 
 ## What changes

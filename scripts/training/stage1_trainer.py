@@ -615,7 +615,7 @@ class Stage1Trainer:
                     self.scaler.unscale_(self.optimizer)
                 
                 # Gradient clipping
-                torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=VISUAL_EDITOR_CONFIG.GRAD_CLIP_NORM)
                 
                 # Optimizer step
                 if self.scaler is not None:

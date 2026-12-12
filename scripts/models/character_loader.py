@@ -9,10 +9,9 @@ Priority order for the visual editor:
   5. latest lipschange_latest_epoch*.pt
   6. latest visual_editor_latest_epoch*.pt
 
-Priority order for the lips encoder:
-  1. lips_encoder_ema_best.pt
-  2. lips_encoder_best.pt
-  3. latest lips_encoder_latest_epoch*.pt
+The lips encoder is the editor's own (models/provenance.py): lips_encoder_<tag>.pt beside
+a Stage 1 editor visual_editor_<tag>.pt, and the encoder a LipsChange editor records. An
+editor is never loaded with another encoder.
 
 Usage:
     from flash_lips.scripts.models.character_loader import load_character_models
@@ -112,28 +111,6 @@ def pick_visual_editor(checkpoint_dir: Path) -> tuple[Path, str]:
     )
 
 
-def _pick_lips_encoder(checkpoint_dir: Path) -> Path:
-    """Return path for the best available lips encoder checkpoint."""
-    candidates = [
-        "lips_encoder_ema_best.pt",
-        "lips_encoder_best.pt",
-    ]
-    for filename in candidates:
-        p = checkpoint_dir / filename
-        if p.exists():
-            return p
-
-    le_latest = sorted(checkpoint_dir.glob("lips_encoder_latest_epoch*.pt"))
-    if le_latest:
-        return le_latest[-1]
-
-    raise FileNotFoundError(
-        f"No lips encoder checkpoint found in {checkpoint_dir}.\n"
-        "Train Stage 1 first:\n"
-        "  python -m flash_lips.scripts.training.train_stage1 run.character=<name>"
-    )
-
-
 def load_character_models(
     checkpoint_dir: Path,
     device: Optional[torch.device] = None,
@@ -150,9 +127,11 @@ def load_character_models(
     Raises:
         FileNotFoundError: If no suitable checkpoint is found.
     """
+    from .provenance import editor_lips_encoder
+
     checkpoint_dir = Path(checkpoint_dir)
     ve_path, _ = pick_visual_editor(checkpoint_dir)
-    return load_models(ve_path, _pick_lips_encoder(checkpoint_dir), device=device)
+    return load_models(ve_path, editor_lips_encoder(ve_path), device=device)
 
 
 def load_models(
@@ -171,9 +150,11 @@ def load_models(
         CharacterModels with both models in eval mode on the target device.
 
     Raises:
-        ValueError: editor_path is not named as an editor checkpoint.
+        ValueError: editor_path is not named as an editor checkpoint, or encoder_path is
+            not the encoder it was trained with (provenance.check_lips_encoder_pair).
     """
     from .flashlips_encoder import load_flashlips_encoder
+    from .provenance import check_lips_encoder_pair
     from .visual_editor import load_checkpoint as _load_ve_checkpoint
 
     if device is None:
@@ -186,7 +167,9 @@ def load_models(
     encoder_weights = "EMA" if "_ema_" in le_path.name else "live"
     logger.info(f"Lips encoder:  {le_path.name} ({encoder_weights} weights)")
 
-    visual_editor = _load_ve_checkpoint(ve_path, device=device, load_optimizer=False).model
+    editor_checkpoint = _load_ve_checkpoint(ve_path, device=device, load_optimizer=False)
+    check_lips_encoder_pair(ve_path, le_path, editor_checkpoint.metadata.get("extra_state") or {})
+    visual_editor = editor_checkpoint.model
     visual_editor.eval()
 
     lips_encoder = load_flashlips_encoder(le_path, device=device, load_optimizer=False).model

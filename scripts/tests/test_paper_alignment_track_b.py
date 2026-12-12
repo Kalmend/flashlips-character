@@ -434,17 +434,9 @@ class TestD9LowerFaceMask:
 class TestD5LipsChange:
 
     def test_direction_sampling_probability(self):
-        """Over many trials, ~2/3 should be (S→S̃) and ~1/3 should be (S̃→S)."""
+        """(S→S̃) with p = 2/3, (S̃→S) with 1/3; test_lipschange checks the trainer's draws."""
         from flash_lips.scripts.training.lipschange_trainer import _REAL_TO_SYNTH_PROB
         assert abs(_REAL_TO_SYNTH_PROB - 2.0 / 3.0) < 1e-6
-
-        # Empirical check
-        n = 3000
-        count_real_to_synth = sum(
-            1 for _ in range(n) if torch.rand(1).item() < _REAL_TO_SYNTH_PROB
-        )
-        ratio = count_real_to_synth / n
-        assert 0.58 < ratio < 0.76, f"Real→synth ratio {ratio:.3f} deviates too far from 2/3"
 
     def test_synthesize_differs_from_source_in_mouth_region(self):
         """S̃ produced by R_φ should differ from S (different z_lips applied)."""
@@ -471,15 +463,15 @@ class TestD5LipsChange:
         """
         from flash_lips.scripts.training.lipschange_trainer import LipsChangeTrainer
         import inspect
-        src = inspect.getsource(LipsChangeTrainer._train_step)
+        src = inspect.getsource(LipsChangeTrainer._losses)
         # Confirm no masking operation on source before passing to L_theta
         # Masking only happens inside _synthesize (for R_phi), not for L_theta
         assert "source * (1" not in src, (
-            "_train_step should not zero source before L_theta forward — "
+            "_losses should not zero source before the editor's forward — "
             "LipsChange input is intentionally unmasked"
         )
         assert "target_masked=source" in src or "target_masked = source" in src, (
-            "_train_step must pass unmasked source as target_masked arg to L_theta"
+            "_losses must pass unmasked source as target_masked arg to the editor"
         )
 
     def test_train_step_runs_without_error(self):
@@ -508,8 +500,7 @@ class TestD5LipsChange:
 
     def test_z_lips_sampling_shuffles_within_batch(self):
         """
-        z_lips_sampled should differ from z_lips_actual for at least some batch elements
-        (permuted within the batch).
+        Every sample's z_lips_sampled is another sample's z_lips_actual.
         """
         trainer = _build_lipschange_trainer()
         batch = _make_batch(B=4)  # larger batch so permutation is visible
@@ -529,19 +520,12 @@ class TestD5LipsChange:
                 batch["blendshapes"], batch["target"], batch["mouth_mask"]
             )
 
-        # One random permutation in 24 is the identity: seed it to one that is not
-        torch.manual_seed(0)
-        assert not torch.equal(torch.randperm(B), torch.arange(B))
-        torch.manual_seed(0)
         trainer._train_step(batch)
 
         z_sampled = actual_calls.get("z_lips_sampled")
         assert z_sampled is not None, "_synthesize was never called"
-        # After permutation, at least one element should differ from original order
-        all_same = all(torch.allclose(z_actual[i], z_sampled[i]) for i in range(B))
-        assert not all_same, (
-            "z_lips_sampled appears identical to z_lips_actual — permutation not applied"
-        )
+        for i in range(B):
+            assert not torch.allclose(z_actual[i], z_sampled[i]), f"sample {i} kept its own z_lips"
 
     def test_lipschange_checkpoint_filename_distinct_from_stage1(self):
         """LipsChange checkpoints must use a distinct filename prefix."""

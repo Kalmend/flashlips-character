@@ -196,7 +196,11 @@ def cmd_stage1(args) -> Dict[str, object]:
         raise SystemExit("Give both --editor and --encoder, or neither (the best of --checkpoint-dir)")
     scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
     if args.editor is not None:
-        editor = load_checkpoint(args.editor, device=device, load_optimizer=False).model
+        from ..models.provenance import check_lips_encoder_pair
+
+        editor_checkpoint = load_checkpoint(args.editor, device=device, load_optimizer=False)
+        check_lips_encoder_pair(args.editor, args.encoder, editor_checkpoint.metadata.get("extra_state") or {})
+        editor = editor_checkpoint.model
         encoder = load_flashlips_encoder(args.encoder, device=device, load_optimizer=False).model
         editor_type = editor_type_of(args.editor)
     else:

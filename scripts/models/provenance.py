@@ -1,0 +1,144 @@
+"""Which checkpoints belong together.
+
+z_lips means nothing outside the lips encoder that made it: an editor reads the z_lips of
+the encoder it was trained with, and Stage 2 learns to predict that encoder's z_lips. So
+every model that takes or makes z_lips is tied to one lips encoder:
+
+- a Stage 1 editor, visual_editor_<tag>.pt, to the encoder saved beside it in the same
+  step, lips_encoder_<tag>.pt (paired_lips_encoder);
+- a LipsChange editor, lipschange_*.pt, to the encoder of the Stage 1 editor it was
+  fine-tuned from, which train_lipschange copies beside it and records by name and SHA-256
+  (LIPS_ENCODER_FILE_KEY, LIPS_ENCODER_SHA256_KEY in the checkpoint's extra_state);
+- a Stage 2 model to the encoder whose z_lips it was trained on (recorded the same way).
+
+check_lips_encoder_pair refuses an editor and an encoder that do not belong together.
+"""
+
+import hashlib
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional
+
+import torch
+
+STAGE1_EDITOR_PREFIX = "visual_editor_"
+LIPSCHANGE_EDITOR_PREFIX = "lipschange_"
+LIPS_ENCODER_PREFIX = "lips_encoder_"
+
+# extra_state keys of a checkpoint trained on a given lips encoder's z_lips
+LIPS_ENCODER_FILE_KEY = "lips_encoder_file"
+LIPS_ENCODER_SHA256_KEY = "lips_encoder_sha256"
+
+
+def file_sha256(path: Path) -> str:
+    """The SHA-256 of a file's bytes, as hex."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def paired_lips_encoder(editor_path: Path) -> Path:
+    """The lips encoder trained with a Stage 1 editor: lips_encoder_<tag>.pt beside
+    visual_editor_<tag>.pt.
+
+    Raises:
+        ValueError: editor_path is not named visual_editor_<tag>.pt.
+        FileNotFoundError: the encoder is not beside it.
+    """
+    editor_path = Path(editor_path)
+    if not editor_path.name.startswith(STAGE1_EDITOR_PREFIX):
+        raise ValueError(
+            f"{editor_path.name}: a Stage 1 editor is named {STAGE1_EDITOR_PREFIX}<tag>.pt, and "
+            f"its lips encoder {LIPS_ENCODER_PREFIX}<tag>.pt"
+        )
+    encoder = editor_path.with_name(LIPS_ENCODER_PREFIX + editor_path.name[len(STAGE1_EDITOR_PREFIX):])
+    if not encoder.exists():
+        raise FileNotFoundError(
+            f"The lips encoder trained with {editor_path.name} is not beside it: {encoder}"
+        )
+    return encoder
+
+
+def lips_encoder_record(encoder_path: Path) -> Dict[str, str]:
+    """The extra_state entries that tie a checkpoint to the lips encoder at encoder_path."""
+    encoder_path = Path(encoder_path)
+    return {LIPS_ENCODER_FILE_KEY: encoder_path.name, LIPS_ENCODER_SHA256_KEY: file_sha256(encoder_path)}
+
+
+def recorded_lips_encoder_sha256(extra_state: Optional[Mapping[str, Any]], what: str) -> str:
+    """The SHA-256 of the lips encoder a checkpoint records (lips_encoder_record).
+
+    Raises:
+        ValueError: it records none.
+    """
+    if not extra_state or LIPS_ENCODER_SHA256_KEY not in extra_state:
+        raise ValueError(
+            f"{what} does not record the lips encoder it was trained with "
+            f"({LIPS_ENCODER_SHA256_KEY} in its extra_state); retrain it with the current trainer"
+        )
+    return extra_state[LIPS_ENCODER_SHA256_KEY]
+
+
+def read_extra_state(checkpoint_path: Path) -> Dict[str, Any]:
+    """A checkpoint's extra_state ({} when it has none), without reading its weights into memory."""
+    checkpoint = torch.load(Path(checkpoint_path), map_location="cpu", weights_only=False, mmap=True)
+    return dict(checkpoint.get("extra_state") or {})
+
+
+def editor_lips_encoder(editor_path: Path, extra_state: Optional[Mapping[str, Any]] = None) -> Path:
+    """The lips encoder file an editor was trained with: for a Stage 1 editor the one paired
+    by name, for a LipsChange editor the one it records, beside it.
+
+    Args:
+        extra_state: the editor checkpoint's extra_state, if already loaded; read otherwise.
+
+    Raises:
+        ValueError: a LipsChange editor that records no encoder, or a file named as neither editor.
+        FileNotFoundError: the encoder is not beside the editor.
+    """
+    editor_path = Path(editor_path)
+    if editor_path.name.startswith(LIPSCHANGE_EDITOR_PREFIX):
+        if extra_state is None:
+            extra_state = read_extra_state(editor_path)
+        recorded_lips_encoder_sha256(extra_state, editor_path.name)
+        encoder = editor_path.with_name(extra_state[LIPS_ENCODER_FILE_KEY])
+        if not encoder.exists():
+            raise FileNotFoundError(
+                f"{editor_path.name} was trained with the lips encoder {encoder.name}, which is not beside it"
+            )
+        return encoder
+    return paired_lips_encoder(editor_path)
+
+
+def check_lips_encoder_pair(
+    editor_path: Path,
+    encoder_path: Path,
+    extra_state: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """Refuse an editor and a lips encoder that were not trained together.
+
+    A Stage 1 editor goes with an encoder whose bytes equal those of the encoder beside it
+    (paired_lips_encoder); a LipsChange editor with one whose SHA-256 it records.
+
+    Args:
+        extra_state: the editor checkpoint's extra_state, if already loaded; read otherwise.
+
+    Raises:
+        ValueError: they do not belong together, or the editor records no encoder.
+        FileNotFoundError: a Stage 1 editor's own encoder is not beside it.
+    """
+    editor_path, encoder_path = Path(editor_path), Path(encoder_path)
+    if editor_path.name.startswith(LIPSCHANGE_EDITOR_PREFIX):
+        if extra_state is None:
+            extra_state = read_extra_state(editor_path)
+        expected = recorded_lips_encoder_sha256(extra_state, editor_path.name)
+        expected_name = extra_state.get(LIPS_ENCODER_FILE_KEY, "?")
+    else:
+        own = paired_lips_encoder(editor_path)
+        expected, expected_name = file_sha256(own), own.name
+    if file_sha256(encoder_path) != expected:
+        raise ValueError(
+            f"{encoder_path} is not the lips encoder {editor_path.name} was trained with "
+            f"({expected_name}, SHA-256 {expected[:12]}…): its z_lips would mean something else to the editor"
+        )
