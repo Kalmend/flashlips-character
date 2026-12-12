@@ -48,6 +48,37 @@ Once the best choices on today's crop are locked in (EX-19, EX-24, EX-25), chang
 - Each against the other on its own selection and test clips, by DA-03's rule, and by eye.
 - Against the locked-in model on today's crop only where the reading does not depend on the crop: Sync-C (SyncNet crops the face itself), the mouth's range and the leak against the driver. Image fidelity is read inside each crop and does not compare across crops, until compositing reads it in the full frame. I
 
+## Progress
+
+### 2026-12-12: the code map
+
+Where the crop's placement and size live, read from `dev` at `0d9b119` (a read-only survey, the key points checked by hand).
+
+**The template is a fraction of the crop.** `FaceExtractor` multiplies both templates by the crop's size (`face_extraction.py:145-146`). So `--face-size 320` alone scales the face up 1.25 times and adds no room below the chin. **Both framings need a placement setting:** a scale and an offset applied to the template (about 0.8 and a shift up for A; about 256/320 and a shift for B).
+
+**The placement today:**
+- `CANONICAL_LANDMARKS_5_NORMALIZED` (`face_extraction.py:49-55`) and EX-24's `STABLE_LANDMARKS_NORMALIZED` (`data/config.py:60-68`) are module constants. The stable template was fitted by `evaluation/alignment.py target` on `obama_bench_train` and pasted into the config.
+- `prepare_character --alignment` chooses between them. No setting carries a scale or an offset.
+- `metadata.json` records `face_size` and the alignment's name only. Checkpoints record no crop.
+
+**The size, 256 crop and 32 × 32 latents:**
+- Read from one constant (`DEFAULT_FACE_SIZE`): preparation, the audio predictor's dataset, inference.
+- Written as literals: the latents' shape (`precompute_latents.py:64-67`), the editor mask's size in the latents, the dataset and the harness (`MaskGenerator((256, 256))`: `precompute_latents.py:161`, `visual_editor_dataset.py:272`, `evaluation/stage1.py:139, 318`), and the editor's input check (`visual_editor.py:307-314`). `models/config.py`'s `INPUT_SIZE` is read nowhere; `LATENT_SIZE` is read once, into unused variables.
+- Taken from the tensors: the U-Net (fully convolutional, two 2× pools, no attention, so 40 × 40 works), the lips encoder's mouth crop (resized to 64), the losses, the harness's metrics.
+- In pixels, so they shift with the face's scale under A: the mask dilations, the hole's grow and raise (8 and 16 px), `LIPS_MASK_THRESHOLD`, the reference corruption's sigma, the seam bands, and the harness's `CONTACT_ROWS`, `CONTACT_COLUMNS` and `JAW_ROW`.
+- No paste-back into the full frame exists yet (`transforms.npy` is saved; `stage1.py` reports `paste_back_ms: None`).
+
+**What fails silently, and what must be avoided:**
+- **Fixed:** a frame that could not be read or masked left its latents as zeros, with a warning (`85b664a`). Checked on all three trainers: no character's latents have a zero row for an existing frame.
+- **Re-preparing a character in place keeps the old framing's latents and region.** `--clean` leaves `latents/`, `precompute_latents` skips files that exist, and `load_editor_mask` checks the region's digest and the split's, not the crop. So each framing is prepared into a **new character directory**, as EX-24's `obama_bench_*_stable` were.
+- `--same-frames-as` refuses another `face_size` (`prepare_character.py:209-211`), which blocks framing B's preparation from today's frame list until relaxed.
+
+**The changes, in order:**
+1. **Both framings:** a placement (scale, offset) for the template, as a `prepare_character` setting passed to `FaceExtractor`. Record the template in `metadata.json`. Fit the placement with `alignment.py target`, extended with the outline's centre and the chin's margin.
+2. **Both framings:** decide which pixel constants follow the face's scale (the list above).
+3. **B only:** the literal sizes read from the frames or the recorded `face_size`; latents of `size // 8`; the editor's check against the recorded size; `--same-frames-as` relaxed for the size; the tests that assert 256.
+4. **Optional:** the crop's record in the checkpoint, checked against a clip's by the harness.
+
 ## Done when
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.
