@@ -317,7 +317,9 @@ Trainer-3 started at 04:42 UTC with two GPUs free beside the training runs, so s
 | `da04-matrix-obama_addr_20161124` | 4,574 | 2 | 05:04; failed at 05:49 (below) |
 | `da04-matrix-obama_addr_20100410` | 2,852 | 3 | 05:04 |
 | `da04-matrix-obama_addr_20130727` | 2,450 | 2 | 05:53 |
-| `da04-matrix-obama_addr_20161124`, again | 4,571 | the first free, after the 2010 clip's | |
+| `da04-matrix-obama_addr_20100410`, again (`1efce02`) | 2,852 | 3 | 09:50; the report only (below) |
+| `da04-matrix-obama_addr_20130727`, again (`1efce02`) | 2,450 | the first free | after its first run ends; the report only |
+| `da04-matrix-obama_addr_20161124`, again (`1efce02`) | 4,571 | the first free, after the 2010 clip's report | |
 
 The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A reading takes about 410 s on the 2010 clip and 650 s on the 2016 clip; a matrix is 36 readings.
 
@@ -327,3 +329,8 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 - **What those frames are** (`output/evaluation/da04/warp_dry/obama_addr_20161124_frames_1630-1636.png`): the source frames are continuous (1742-1744), with no cut. For three frames, 1632-1634, the crop zooms in: the eye-corner distance is 129.5-133 px against the clip's median of 122.8 (99th percentile 127.5), and the mouth's centre is 16 px lower (211 against 195; 99th percentile 199). The lips are open in an "oh", 56 px tall, the clip's tallest. The mouth mask's top edge is at row 165, against 150-160 around them, so little room is left above the lips. This is the crop moving with the mouth ([EX-24](../../../experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md)) at its largest in this clip.
 - **Decision (Claude, 2026-12-12):** the three frames of the jump, 1632-1634, are left out of the 2016 clip for all of DA-04, the matrix and the scores alike. They were moved, not deleted, from `{data}/evaluation/obama_addr_20161124/frames/` to `{data}/excluded_frames/obama_addr_20161124/frames/` on Trainer-3 and Trainer-1 (MD5s `8c2331e4…`, `d7268ace…`, `86cfb82b…`). The clip loader takes the frames it finds, so they become a gap like the frames that face extraction dropped; 4,571 frames remain. The copy pushed to Trainer-2 for step 7 must leave them out too.
   - **Considered:** leaving the frames the warp cannot change unchanged, or the 2016 clip without the 0.5 level. Either changes EX-23's measurement, as validated on the other clips; leaving the frames out changes only which frames the clip holds, as the preparation already does.
+
+**The 2010 clip's matrix scored all 36 readings (05:04-09:43 UTC), then failed writing its report**: `validity._revision` ran `git rev-parse HEAD`, and a trainer job's code is a snapshot without `.git` (exit 128). The 2013 clip's matrix, from the same commit, fails the same way at its end. No reading was lost: each is cached in the job's `output/matrix/readings/` as it is made, and a run with the same output directory reuses it.
+
+- **Fix (`1efce02`):** the host's launcher exports `FLASH_LIPS_RUN_DIR`, and in a job `_revision` takes the commit from the job's `run.json` (`base_commit`, and whether the snapshot held uncommitted changes). It is read before the scoring starts, so a run that cannot record it fails at once.
+- **The reruns** resume each job (`ec2 job --resume`) from `1efce02` with the same command. They score the clip's reference again (about 3 min), reuse every cached reading and write the report. The readings were made by `598f133`; `1efce02` changes no code that makes them, only the revision record and the launcher. The report records `1efce02`.
