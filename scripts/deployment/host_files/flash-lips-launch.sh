@@ -14,6 +14,7 @@
 # names the run that took it last. A run gets all of its GPUs or none.
 #
 # The run's processes get FLASH_LIPS_RUN=RUN (the idle watchdog's sign of a training run),
+# FLASH_LIPS_RUN_DIR=ROOT/runs/RUN (its run.json records the commit of the run's code),
 # CUDA_VISIBLE_DEVICES=<the GPUs>, PYTHONPATH=ROOT/runs/RUN/pkg (pkg/flash_lips links to
 # ../code, so `flash_lips` imports the run's own code), the host's shared model caches, and
 # HOME, XDG_CACHE_HOME, TMPDIR and MPLCONFIGDIR under ROOT/cache, so that nothing they write
@@ -148,6 +149,7 @@ echo "$gpu_list" > gpu
 date -u +%Y-%m-%dT%H:%M:%SZ > started_at
 
 export FLASH_LIPS_RUN="$RUN"
+export FLASH_LIPS_RUN_DIR="$RUN_DIR"
 if [ "$gpu_list" = none ]; then
     export CUDA_VISIBLE_DEVICES=""
 else

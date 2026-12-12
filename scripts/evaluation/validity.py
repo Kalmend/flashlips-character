@@ -48,6 +48,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -742,18 +743,29 @@ def cross_sensitivity(cells: Dict[Tuple[str, float], Dict[str, float]], clean: D
 # --------------------------------------------------------------------------- the run
 
 def _revision() -> Dict[str, object]:
-    """The git revision the run is from, whether the evaluation code differs from it, and
-    the SHA-256 of each evaluation source file, so the numbers can be traced to the code."""
+    """The commit the code is from, whether the evaluation code differs from it, and the
+    SHA-256 of each evaluation source file, so the numbers can be traced to the code.
+
+    In a trainer job the code is a snapshot without .git: the host's launcher sets
+    FLASH_LIPS_RUN_DIR, and the commit comes from the job's run.json, written at launch
+    (there, "evaluation_code_changed" says whether the snapshot held uncommitted changes
+    anywhere). Elsewhere git says. Raises if neither can tell.
+    """
+    files = sorted((_REPO_ROOT / "scripts" / "evaluation").rglob("*.py"))
+    sha256 = {str(p.relative_to(_REPO_ROOT)).replace("\\", "/"): hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in files}
+    job = os.environ.get("FLASH_LIPS_RUN_DIR")
+    if job:
+        meta = json.loads((Path(job) / "run.json").read_text(encoding="utf-8"))
+        return {"commit": meta["base_commit"], "evaluation_code_changed": bool(meta["working_tree_changes"]),
+                "job": meta["run"], "sha256": sha256}
+
     def git(*args):
         return subprocess.run(["git", *args], cwd=_REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
-    files = sorted((_REPO_ROOT / "scripts" / "evaluation").rglob("*.py"))
-    return {
-        "commit": git("rev-parse", "HEAD"),
-        "evaluation_code_changed": bool(git("status", "--porcelain", "--", "scripts/evaluation")),
-        "sha256": {str(p.relative_to(_REPO_ROOT)).replace("\\", "/"): hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in files},
-    }
+    return {"commit": git("rev-parse", "HEAD"),
+            "evaluation_code_changed": bool(git("status", "--porcelain", "--", "scripts/evaluation")),
+            "sha256": sha256}
 
 
 def contact_frames(opening: np.ndarray) -> List[int]:
@@ -809,6 +821,7 @@ class MatrixRun:
     def run(self) -> Tuple[Dict[str, object], Dict[str, np.ndarray]]:
         """Score the noise floor and the matrix; return the report and the arrays."""
         started = time.time()
+        revision = _revision()  # before the hours of scoring, so that a run that cannot record it fails at once
         clip = self.clip
         reader = Reader(clip, self.scorers, self.mediapipe)
         masks = reader.reference.mouth_masks
@@ -877,7 +890,7 @@ class MatrixRun:
         checks = criteria(cells, clean_values, floor)
         report = {
             "ticket": "EX-21, EX-23",
-            "revision": _revision(),
+            "revision": revision,
             "started": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started)),
             "minutes": (time.time() - started) / 60.0,
             "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": clip.gaps(),

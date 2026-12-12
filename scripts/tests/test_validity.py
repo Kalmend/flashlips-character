@@ -5,6 +5,9 @@ validity.py). Synthetic inputs with known answers; no model download.
     .venv\\Scripts\\python.exe -m pytest scripts/tests/test_validity.py -q --tb=short
 """
 
+import json
+import subprocess
+
 import numpy as np
 import pytest
 import torch
@@ -554,3 +557,28 @@ class TestCriteria:
         assert not V.check_monotone(spec, [8.0, 7.995, 7.995], 0.01).passed  # moves less than the floor
         up = V.Monotone("warp", "psnr", (0.5, 1.0), 1)
         assert V.check_monotone(up, [30.0, np.inf], np.inf).passed
+
+
+# --------------------------------------------------------------------------- revision
+
+class TestRevision:
+    def test_a_trainer_job_takes_its_commit_from_run_json(self, tmp_path, monkeypatch):
+        meta = {"run": "a-job", "commit": "b" * 40, "base_commit": "a" * 40, "working_tree_changes": True}
+        (tmp_path / "run.json").write_text(json.dumps(meta), encoding="utf-8")
+        monkeypatch.setenv("FLASH_LIPS_RUN_DIR", str(tmp_path))
+        revision = V._revision()
+        assert revision["commit"] == "a" * 40
+        assert revision["evaluation_code_changed"] is True
+        assert revision["job"] == "a-job"
+        assert "scripts/evaluation/validity.py" in revision["sha256"]
+
+    def test_a_trainer_job_without_its_run_json_fails(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("FLASH_LIPS_RUN_DIR", str(tmp_path))
+        with pytest.raises(FileNotFoundError):
+            V._revision()
+
+    def test_a_checkout_takes_its_commit_from_git(self, monkeypatch):
+        monkeypatch.delenv("FLASH_LIPS_RUN_DIR", raising=False)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=V._REPO_ROOT, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        assert V._revision()["commit"] == head
