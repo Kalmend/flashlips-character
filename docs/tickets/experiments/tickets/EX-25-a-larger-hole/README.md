@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. Waiting on Oliver's visual check and decision. Arm D training on Trainer-3 since 04:57 UTC (Progress) |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Waiting on Oliver's visual check and decision. Arm D training on Trainer-3 since 04:57 UTC (Progress) |
 
 ## Motivation
 
@@ -107,9 +107,9 @@ EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 
 - **Sync:** cross-driven Sync-C and Sync-D, and the opening's correlation with the driver.
 - **The range:** cross-driven spread ratio (FAN and MediaPipe) and peaks; [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md)'s gain sweep (z_lips ×1.25, ×1.5, ×2). A fix that works moves the best gain toward 1. The gain itself lowers the leak (r with the edited frame 0.16 → 0.11-0.13 at ×2), so an arm is read against what the gain gives at inference for free.
 - **What the larger hole costs:**
-  - self-driven PSNR, SSIM and LPIPS over the whole crop and in the mouth box. The whole-crop numbers fall with the hole's size by construction, so they are also read in the band each arm adds to the region, where the editor now regenerates real cheek or nose;
+  - self-driven PSNR, SSIM and LPIPS over the whole crop and in the mouth box. The whole-crop numbers fall with the hole's size by construction, so they are also read in the band each arm adds to the region, where the editor now regenerates real cheek or nose (`scripts/evaluation/hole_cost.py`, from the harness's saved renders);
   - the seam: EX-01's seam ΔE at each arm's own edge (the harness's seam bands follow the editor's mask).
-- **How the result sits in the face:** the seam ΔE split by how much the driver's and the edited frame's openings differ (quartiles of the difference). Where the two disagree most, the leak matters most, and so would any mismatch it was hiding. `seam_colour` computes the ΔE per frame but returns the means (`scripts/evaluation/metrics.py:333-335`), so the split needs it to return the per-frame values as well.
+- **How the result sits in the face:** the seam ΔE split by how much the driver's and the edited frame's openings differ (quartiles of the difference). Where the two disagree most, the leak matters most, and so would any mismatch it was hiding. `hole_cost` reads it from the saved cross-driven render (`leak_arms.seam_by_disagreement`, over `metrics.seam_band_colours`' per-frame values).
 - **Identity, if the visual check suggests the face changes:** InsightFace's face-recognition embedding (`buffalo_l`, which `FaceExtractor` loads already) of the output against the edited frame's, a small addition to the harness.
 - **The visual check.**
   - Cross-driven: each arm beside the driver and the edited frame, with the driver's audio, as in EX-09's second comparison.
@@ -416,3 +416,52 @@ Trainer-3 started at 04:42 UTC, after about 16 h without AWS capacity.
 - **The latents** (job `ex25-step3-latents-t3`, Trainer-3, from `598f133`, 04:44 to 04:49 UTC): arms B and D, so that a second seed of arm B can also run there. The records match the shares table: `fixed_raised16` 33.09%, `2734ba66…`; `fixed_rectangle_raised16` 38.45%, `f1d132ce…`.
 - **The run** `ex25-d-rect130-s42` on Trainer-3, from `598f133`, since 04:57 UTC, about 10 h, with the command in "The runs" above. Its log reads `Editor mask: fixed_rectangle_raised16 (38.5% of the 256x256 crop)`.
 - **When it ends:** DA-03's rule on `obama_bench_select`, pooled with every scored run, then the test clip, as for arm B.
+
+### 2026-12-12: the image cost in the band, and the seam by quartile (test clip)
+
+**The tool.** `scripts/evaluation/hole_cost.py`, from `56337d5`, run on the laptop (07:50 UTC, about 2 min). It reads the stage1 command's saved renders, so it needs no trainer GPU:
+- Fixed mask #1, EMA 29: `ex22-pick-test/ema_epoch029`.
+- Raised hole, EMA 39: `ex25-b-follow/.../test_ema_epoch039`.
+
+Each render is read with its own hole:
+- **Fixed mask #1:** the plain union, from `obama_bench_train`'s region file. It was copied from Trainer-3; its record matches (`fc25e226…`).
+- **Raised hole:** read from its EMA 39 checkpoint.
+
+The clip is the trainers' `data/evaluation/obama_bench_test`, copied to the laptop.
+- The laptop's older `data/characters/obama_bench_test` is a different preparation of the same video. Its pixels differ by rounding (at most 1 level) and its landmarks by 0.009 px on average.
+- Read against that older copy, the whole-crop PSNR came out 0.007 dB below the harness's. Against the trainers' copy, the whole-crop PSNR, SSIM and LPIPS equal the harness's to four decimals, and the seam means equal the table above.
+
+Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (gitignored).
+
+**Self-driven, by region.** Each cell is PSNR (dB) / SSIM / LPIPS.
+- PSNR is of the region's mean squared error.
+- SSIM and LPIPS are their per-pixel maps' means. Their windows reach past a region's edge, a few pixels for SSIM and tens for LPIPS, so the band's numbers also see the face on either side.
+
+| Region (share of the crop) | Fixed mask #1, EMA 29 | Raised hole, EMA 39 |
+|---|---|---|
+| Whole crop | 32.53 / 0.949 / 0.0288 | 32.42 / 0.946 / 0.0306 |
+| The plain union's hole (28.2%): both generate it | 28.18 / 0.903 / 0.0511 | 28.18 / 0.900 / 0.0533 |
+| The band Raised hole adds (4.9%, 3,200 px: the 16 rows above the union in each column) | 37.96 / 0.964 / 0.0265 | **35.12 / 0.946 / 0.0355** |
+| Outside both holes (66.9%) | 37.98 / 0.966 / 0.0196 | 37.81 / 0.965 / 0.0207 |
+
+- **Generating the band costs 2.8 dB,** 0.017 SSIM and 0.009 LPIPS there. In Fixed mask #1 the band is outside the hole, so it only passes through the VAE.
+- **The generated band is still close to the real face.** At 35.1 dB it is 7 dB nearer the truth than the mouth's region (28.2): the nose's base and the cheeks move little.
+- **The mouth's region costs nothing.** In the plain union's hole, where both editors generate, PSNR is the same (28.18). Its SSIM and LPIPS are a little worse (0.003, 0.002), at least partly because their windows reach into the band.
+- **The face outside both holes is 0.17 dB lower.** It is never generated, so this is the editor's reconstruction of the visible face, not spill: PSNR reads each pixel alone.
+- **Where the whole crop's 0.11 dB comes from:** by mean squared error, about three fifths is the band and two fifths the face outside both holes.
+
+**The seam by quartile** of how far the driver's FAN opening is from the edited frame's. Cross-driven, at each run's own edge, ΔE inside / outside, 174-176 frames per quartile:
+
+| Disagreement | < 0.025 | 0.025-0.045 | 0.045-0.081 | > 0.081 | All |
+|---|---|---|---|---|---|
+| Fixed mask #1, EMA 29 | 1.27 / 0.88 | 1.23 / 0.86 | 1.25 / 0.82 | 1.21 / 0.84 | 1.24 / 0.85 |
+| Raised hole, EMA 39 | 1.07 / 1.01 | 1.11 / 0.96 | 1.11 / 0.99 | 1.10 / 0.99 | 1.10 / 0.99 |
+
+- **Neither seam grows with the disagreement.** Raised hole's seam reads the same where the driver's opening is farthest from the edited frame's as where they agree: 1.10 against 1.07 inside, 0.99 against 1.01 outside.
+- So on this clip the seam's colour shows no mismatch that the leak was hiding (Oliver's question in "What counts").
+- **The difference between the runs is the same in every quartile:** Raised hole is better inside (by 0.11-0.20) and worse outside (by 0.10-0.17).
+- **What this does not show:** the seam ΔE reads colour in bands along the edge. A mismatch of shape, such as cheeks or folds that go with the edited frame's mouth, is for the visual check.
+
+**Not read yet.**
+- **The selection clip:** DA-03's scoring saves renders only for the named checkpoints (best, ema_best and so on), not for EMA 39 or Fixed mask #1's EMA 29, so it needs a render job on a GPU.
+- **Arm D,** once its test-clip renders exist. Its hole contains Raised hole's, so one run of the tool reads both bands.
