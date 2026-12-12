@@ -590,3 +590,23 @@ The raw test-clip readings are in the entry above: Sync-C 6.63-6.77 for the 15-2
 - **The seeds.** Union hole #1 and #2 place 8th and 47th on the selection clip, and Shape-judged 25% #1 and #2 11th and 35th. 15% and 20% ran at one seed each. Their first places are not beyond seed noise, but two neighbouring shares landing first and second, with the leak lower in all six Shape-judged runs at 15-50%, is more than one lucky seed.
 
 **Verdict, corrected.** The training mix is a near-tie, not a loss: a low share of shape-judged cross samples buys a lower leak on the selection clip at a small cost in motion. "Self-reconstruction alone stays" was a tie-break toward the simpler recipe, not a result. EX-24's crop and EX-25's holes lower the leak further than this does (test clip 0.099-0.168, against 0.185-0.189), and whether the two add up is untested. Proposed to Oliver: run the combined model (the adopted crop and hole) twice, with self-reconstruction alone and with Shape-judged 15%, so the interaction is measured before the recipe is locked in for EX-29.
+
+### 2026-12-12: is self-reconstruction alone the same recipe at 0%? Checked
+
+Oliver asked whether Union hole #1 is the 0% point of the Shape-judged runs, so that nothing but the cross share differs.
+
+- **The settings.** The resolved configs in the logs of Union hole #1 (`ex22-stage1-fixed`) and Shape-judged 15% (`ex19-v2-p015-s42`) differ only in `strategy` (`self_recon` against `mixed`) and the three cross options (`cross_fraction`, `cross_reference: blanked`, `cross_targets: shape`). Both runs use the same config file (`l40s`): 100 epochs, batch 16, learning rate 1e-4 cosine, EMA 0.999, reference corruption sigma 15 at p 0.8, seed 42. They have the same hole (`fixed`, 28.2% of the crop, the same region file on Trainer-2), the same character and the same host (Trainer-2). Shape-judged 20% trained on Trainer-3, from the same character's frames.
+- **The training code.** Union hole #1 trained from `46e3c31`, Shape-judged 15% from `297927e`: 69 commits, about 1,000 lines in training, models and data. None of them changes a self-reconstruction batch:
+  - `SelfReconStrategy` is identical apart from an added `shape_judge=None` argument it does not use;
+  - `losses.py` only gains the shape loss, as a separate method;
+  - the lips encoder's forward is split into helpers with the same operations;
+  - the EMA update is unchanged with EMA on (both runs);
+  - the dataset's changes are renames (`kind` to `name`).
+  The `mixed` strategy trains its self batches with the same `SelfReconStrategy`.
+- **The scoring code.** Union hole #1 was scored at `315afff`, Shape-judged 15% and 20% at `598f133`. The changes to the metrics and the scorer between them are refactors with the same computations. `similarity_transform` moved to `utils/geometry.py` line for line. The rest are a new face-scale record and new modules the scores do not read.
+- **What does differ:** at 15%, 15% of the steps are cross batches, so the self batches are 85% of the steps. The cross samples draw a second frame, so the random stream differs, as a different seed's would. `mixed` validates both kinds of batch, which changes which epoch `best.pt` and `ema_best` hold; the every-5th-epoch EMA files, where every pick above came from, are not affected.
+- **"0% shape-judged" is Union hole #1's recipe.** Shape targets apply only to cross batches, and the config refuses `cross_targets: shape` at a cross share of 0 for that reason (`base.yaml`).
+
+So the comparison is like for like, and seed noise is what it leaves open: Union hole #1 and #2 place 8th and 47th among the union-hole runs, and 15% and 20% ran at one seed each.
+
+**Proposed to settle it:** the combined model (stable-point crops, Rectangle hole) at self-reconstruction alone and at Shape-judged 15%, two seeds each, from one commit on Trainer-3. Seed 42 of both tonight on the two free GPUs, seed 43 of both when the EX-25 seeds free theirs (about 07:30 UTC on 2026-12-13). The decision rule, set before the runs: 15% is adopted if both its seeds place above both self-only seeds by DA-03's rule on the selection clip, and the test clip does not reverse it; otherwise self-reconstruction alone stays, the simpler recipe. With two runs each, both above both happens by chance one time in six.
