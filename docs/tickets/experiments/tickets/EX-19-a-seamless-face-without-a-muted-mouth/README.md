@@ -610,3 +610,31 @@ Oliver asked whether Union hole #1 is the 0% point of the Shape-judged runs, so 
 So the comparison is like for like, and seed noise is what it leaves open: Union hole #1 and #2 place 8th and 47th among the union-hole runs, and 15% and 20% ran at one seed each.
 
 **Proposed to settle it:** the combined model (stable-point crops, Rectangle hole) at self-reconstruction alone and at Shape-judged 15%, two seeds each, from one commit on Trainer-3. Seed 42 of both tonight on the two free GPUs, seed 43 of both when the EX-25 seeds free theirs (about 07:30 UTC on 2026-12-13). The decision rule, set before the runs: 15% is adopted if both its seeds place above both self-only seeds by DA-03's rule on the selection clip, and the test clip does not reverse it; otherwise self-reconstruction alone stays, the simpler recipe. With two runs each, both above both happens by chance one time in six.
+
+### 2026-12-12: the training mix on the combined model: started
+
+**Oliver agreed to settle it with these runs** ("I would rather settle the question and do the appropriate runs"). The plan and the decision rule are those proposed above.
+
+**The combined model** is Stable rectangle, the base for later runs if it outperforms. It uses:
+- [EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)'s stable-point crops, `obama_bench_*_stable`;
+- [EX-25](../EX-25-a-larger-hole/README.md)'s Rectangle hole, `fixed_rectangle_raised16`, refitted on those crops (rows 127-255, columns 32-223, 37.79%).
+
+The data job is in EX-25.
+
+**The four runs** are all on Trainer-3, all from `188b03b`, the `l40s` config, 100 epochs, the EMA of every 5th epoch kept.
+
+| Name | Run | Mix | Seed | Status |
+|---|---|---|---|---|
+| Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Training, GPU 1, since 21:11 UTC |
+| Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Training, GPU 3, since 21:11 UTC |
+| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Chained after Rectangle hole #2 (`ex25-d-rect130-s43`), about 07:00 UTC |
+| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Chained after Raised hole #2 (`ex25-b-raised16-s43`), about 07:30 UTC |
+
+```
+python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-s42 -- --config l40s run.character=obama_bench_train_stable training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable" training.keep_ema_every_n_epochs=5
+python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-sj15-s42 -- <the same> training.strategy=mixed training.cross_fraction=0.15 training.cross_reference=blanked training.cross_targets=shape
+```
+
+Seed 43 adds `run.seed=43`. It starts 15 minutes after its EX-25 run ends, so that the EX-25 scoring chained there takes its GPU first. Until a GPU is free, it retries every 10 minutes.
+
+Each run's scoring is chained after it, from `188b03b`: DA-03 on the stable-point selection clip (`obama_bench_select_stable`), references from `obama_bench_train_stable`. The test clip follows for the checkpoints picked. Seed 42's scorings start about 08:00-09:00 UTC on 2026-12-13, and the four runs are scored by about 21:00 UTC. The two logs read `Editor mask: fixed_rectangle_raised16 (37.8% of the 256x256 crop)`.

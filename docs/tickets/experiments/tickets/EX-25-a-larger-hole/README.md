@@ -580,3 +580,11 @@ Between `2c60a37` (Raised hole) and `598f133`, only preprocessing changed.
 **Decided by Oliver:** Rectangle hole (arm D) is the default hole until the crop is reworked to hold the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). On that crop, [EX-28](../EX-28-the-hole-s-shape/README.md) tries a half-moon in LatentSync's style, with the nose cut out, fitted to this character from its landmarks. The second seeds of both arms (Raised hole #2 and Rectangle hole #2) are reported when they land, on 2026-12-13.
 
 **The combined run** uses it with [EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)'s stable-point crops (adopted the same day). Its data is prepared on Trainer-3 (`combined-stable-data`, from `47f71d4`): the three stable-point characters, as EX-24's Step 3 makes them, and the rectangle's latents of the training character.
+
+The data job ran four times on Trainer-3. Each stop was a check, before anything was written:
+- The training character's audio had no recorded offset there, so it was redone (`prepare_character --audio-only`). Waveform and voiced-frame flags are byte-equal to Trainer-1's. The mel differs only in float rounding: sums 140316.087355 against 140316.087360.
+- An empty folder left by the first attempt was removed.
+
+`combined-stable-data4` (from `47f71d4`) exited 0 at 21:09 UTC. Each stable-point character passed validation and has the same frames, Stage 1 splits and reference pool as its five-point twin.
+
+**Refitted on the stable-point frames, the rectangle covers rows 127-255, columns 32-223: 37.79% of the crop.** On the five-point crops it covers rows 130-255, columns 28-227: 38.45%. Its latents for the training character are written. The two arms that train on it are in [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md).
