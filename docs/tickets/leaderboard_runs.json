@@ -106,9 +106,18 @@
       "train_log": "output/ec2/trainer-3/ex25-d-rect130-s42/train.log",
       "same": [["ema_epoch099", "ema_latest_epoch099"]],
       "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "v2-p020-s42", "name": "Shape-judged 20%", "folder": "ex19-v2-p020-s42", "recipe": "Shape-judged 20%", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex19-v2-p020-s42-no4.json",
+      "train_log": "output/ec2/trainer-3/ex19-v2-p020-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate: an off-colour mouth with no teeth (lip ΔE 15.5; DA-03)"}
     }
   ],
   "test_clip": [
+    {"run": "ex25-d-rect130-s42", "tag": "ema_epoch039", "report": "output/ec2/trainer-3/ex25-d-follow/output/ex25-d-rect130-s42/test_ema_epoch039.json"},
+    {"run": "ex25-d-rect130-s42", "tag": "ema_epoch024", "report": "output/ec2/trainer-3/ex25-d-follow/output/ex25-d-rect130-s42/test_ema_epoch024.json"},
     {"run": "ex25-b-raised16-s42", "tag": "ema_epoch039", "report": "output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/test_ema_epoch039.json"},
     {"run": "ex25-b-raised16-s42", "tag": "ema_epoch024", "report": "output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/test_ema_epoch024.json"},
     {"run": "v2-p025-s43", "tag": "ema_epoch049", "report": "output/ec2/trainer-2/ex19-v2-follow-p025-s43/output/ex19-v2-p025-s43/test_ema_epoch049.json"},
