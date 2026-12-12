@@ -314,8 +314,16 @@ Trainer-3 started at 04:42 UTC with two GPUs free beside the training runs, so s
 
 | Job | Clip frames | GPU | Started (UTC) |
 |---|---|---|---|
-| `da04-matrix-obama_addr_20161124` | 4,574 | 2 | 05:04 |
+| `da04-matrix-obama_addr_20161124` | 4,574 | 2 | 05:04; failed at 05:49 (below) |
 | `da04-matrix-obama_addr_20100410` | 2,852 | 3 | 05:04 |
-| `da04-matrix-obama_addr_20130727` | 2,450 | 3, after the 2010 clip's | |
+| `da04-matrix-obama_addr_20130727` | 2,450 | 2 | 05:53 |
+| `da04-matrix-obama_addr_20161124`, again | 4,571 | the first free, after the 2010 clip's | |
 
-The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames.
+The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A reading takes about 410 s on the 2010 clip and 650 s on the 2016 clip; a matrix is 36 readings.
+
+**The 2016 clip's matrix failed** at its first change, the lip warp by 0.5: `ValueError: A warp by 0.5 folds the image (smallest row step -0.038): the mouth mask leaves too little room around the lips for the falloff` (`perturbations._warp_source_rows`). Its log: `output/ec2/trainer-3/da04-matrix-obama_addr_20161124/train.log` (gitignored).
+
+- **A dry run of the warp on the laptop** (every frame, every factor, the clips' landmarks and EX-23's code; `output/evaluation/da04/warp_dry/warp_dry.json`, gitignored): two frames of 4,576 fold, 1633 and 1634 of the 2016 clip, at factor 0.5 only. Every frame of the 2010 and 2013 clips passes at every factor. So the 2013 matrix took the free GPU at once, not after the 2010 one.
+- **What those frames are** (`output/evaluation/da04/warp_dry/obama_addr_20161124_frames_1630-1636.png`): the source frames are continuous (1742-1744), with no cut. For three frames, 1632-1634, the crop zooms in: the eye-corner distance is 129.5-133 px against the clip's median of 122.8 (99th percentile 127.5), and the mouth's centre is 16 px lower (211 against 195; 99th percentile 199). The lips are open in an "oh", 56 px tall, the clip's tallest. The mouth mask's top edge is at row 165, against 150-160 around them, so little room is left above the lips. This is the crop moving with the mouth ([EX-24](../../../experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md)) at its largest in this clip.
+- **Decision (Claude, 2026-12-12):** the three frames of the jump, 1632-1634, are left out of the 2016 clip for all of DA-04, the matrix and the scores alike. They were moved, not deleted, from `{data}/evaluation/obama_addr_20161124/frames/` to `{data}/excluded_frames/obama_addr_20161124/frames/` on Trainer-3 and Trainer-1 (MD5s `8c2331e4…`, `d7268ace…`, `86cfb82b…`). The clip loader takes the frames it finds, so they become a gap like the frames that face extraction dropped; 4,571 frames remain. The copy pushed to Trainer-2 for step 7 must leave them out too.
+  - **Considered:** leaving the frames the warp cannot change unchanged, or the 2016 clip without the 0.5 level. Either changes EX-23's measurement, as validated on the other clips; leaving the frames out changes only which frames the clip holds, as the preparation already does.

@@ -76,14 +76,14 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 05:10 UTC)
+### Running (2026-12-12, 06:20 UTC)
 
 - **Aligned on stable points** (`ex24-stable-align-s42`) on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h ([EX-24][ex24]). Its data job ran first (03:16-03:25 UTC): the three stable-point characters are prepared and checked.
 - **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, about 13 h, Oliver's request ([EX-19][ex19]).
 - **Trainer-3** started at 04:42 UTC, after about 16 h without AWS capacity. Its four GPUs, all from `598f133`:
   - **EX-25's arm D**, the rectangle raised to row 130 (`ex25-d-rect130-s42`), since 04:57 UTC, about 10 h ([EX-25][ex25]). The latents of arms B and D were built there first.
   - **Shape-judged 20%** (`ex19-v2-p020-s42`), since 04:44 UTC, about 10 h, Oliver's request ([EX-19][ex19]).
-  - **DA-04's matrices** ([DA-04][da04]), one job per clip: the 2016 clip since 05:04 UTC; the 2010 clip since 05:04 UTC, with the 2013 clip chained after it on the same GPU.
+  - **DA-04's matrices** ([DA-04][da04]), one job per clip: the 2010 clip since 05:04 UTC and the 2013 clip since 05:53 UTC, each about 4 h. The 2016 clip's failed: the matrix's lip warp folds two of its frames, where the crop zooms in with the mouth. Those three frames are left out of the clip, and it runs again after the 2010 clip's, about 6.5 h.
 
 **Waiting for Oliver:** whether Raised hole replaces Fixed mask #1, after his visual check ([EX-25][ex25], 2026-12-12: the comparison video and the frame browser are ready).
 
