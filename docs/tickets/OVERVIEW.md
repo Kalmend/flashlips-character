@@ -76,9 +76,9 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 16:20 UTC)
+### Running (2026-12-12, 17:00 UTC)
 
-- **Aligned on stable points** (`ex24-stable-align-s42`) trained on Trainer-1 from `297927e`, 03:28-13:33 UTC, and is scored and picked on the stable selection clip ([EX-24][ex24]). DA-03's rule picks EMA best. Against Fixed mask #1, EMA 29, its cross Sync-C is 7.01 against 6.35, its spread ratio 0.906 against 0.824, and the leak (FAN) 0.035 against 0.150. It is scored on other images of the same frames, so it stays off the pooled leaderboard. Its follow-ups on the stable test clip run on Trainer-1 since 16:13 UTC, about 40 min. The non-EMA latest weights are deleted; the final ones stay.
+- **Aligned on stable points #2** (`ex24-stable-align-s43`), the second seed, on Trainer-1 from `598f133`, since 16:53 UTC, about 10 h ([EX-24][ex24]). Seed 42 is scored (below, and The trained models): on the test clip its cross Sync-C is 7.41 against Fixed mask #1's 6.59, its spread ratio 0.942 against 0.830, and the leak (FAN) 0.099 against 0.189, at no cost in colour or seam. It is scored on its own crops of the same frames, so it stays off the pooled leaderboard.
 - **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, Oliver's request ([EX-19][ex19]). Trainer-2 could not be reached from about 07:06 to about 09:50 UTC: AWS's system reachability check failed, a fault on AWS's side. It recovered by itself without a reboot, and the run trained throughout (epoch 71 of 100 at 13:32 UTC, about 6.6 min an epoch), so it ends at about 16:45 UTC. Its DA-03 scoring is chained again.
 - **Trainer-3** started at 04:42 UTC, after about 16 h without AWS capacity. Its four GPUs, all from `598f133`:
   - **EX-25's arm D**, the rectangle raised to row 130 (`ex25-d-rect130-s42`), since 04:57 UTC, about 10 h ([EX-25][ex25]). The latents of arms B and D were built there first.
@@ -86,7 +86,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - **DA-04's matrices** ([DA-04][da04]), one job per clip. The 2010 and 2013 clips' scored every reading, then failed writing the report: it records the git commit, and a trainer job's code has no `.git`. Fixed in `1efce02` (the commit comes from the job's `run.json`, and is read before the scoring starts). Their cached readings could not be reused (FAN's landmarks differ slightly between processes on the GPU), so both are scored again from `1efce02`: the 2010 clip from 09:57 to 14:34 UTC (done), the 2013 clip since 14:35 UTC (about 4 h). The 2016 clip's failed earlier: the matrix's lip warp folds two of its frames, where the crop zooms in with the mouth. Those three frames are left out of the clip, and it runs since 09:57 UTC, about 6.5 h.
 
 **Waiting for Oliver:**
-- none open. Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"); the arm EX-25 adopts is chosen once arm D is scored, this evening ([EX-25][ex25]).
+- **EX-24's visual check:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (the driver, Fixed mask #1, EMA 29 and Aligned on stable points, EMA best, each on its own crop; 84 s). Then whether the stable-point alignment is adopted, and whether EX-29's crops are fitted on it ([EX-24][ex24]). Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"); the arm EX-25 adopts is chosen once arm D is scored, this evening ([EX-25][ex25]).
 
 **Next on a GPU:** the second seed (seed 43) of the arm EX-25 adopts, once arm D is scored. Raised hole #2's latents are on Trainer-3.
 
@@ -160,6 +160,8 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Shape-judged 25% #1 (`ex19-v2-p025-s42`) | Variant 2, a quarter cross ([EX-19][ex19]) | fixed | 0.25 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 | Shape-judged 25% #2 (`ex19-v2-p025-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.25 | 2 | 43 | 100 | `1a9fb6f` | Trainer-2 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
 | Raised hole (`ex25-b-raised16-s42`) | A larger fixed hole: each column's top edge raised 16 rows, hiding the band under the nose ([EX-25][ex25]'s arm B) | `fixed_raised16` | 0 | | 42 | 100 | `2c60a37` | Trainer-1 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
+| Aligned on stable points (`ex24-stable-align-s42`) | The crop fitted on seven points that do not move with the mouth, so its scale no longer follows the opening; data `obama_bench_*_stable` ([EX-24][ex24]) | fixed | 0 | | 42 | 100 | `297927e` | Trainer-1 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
+| Aligned on stable points #2 (`ex24-stable-align-s43`) | The same, second seed ([EX-24][ex24]) | fixed | 0 | | 43 | 100 | `598f133` | Trainer-1 | Training (since 2026-12-12 16:53 UTC) | |
 | Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
@@ -192,6 +194,7 @@ Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-0
 | Shape-judged 25% #2, EMA epoch 49 (its own pick) | full clip ([EX-19][ex19]) | 6.62 | 0.813 | 0.873 | 0.188 | 1.21 | 38th of 334 (its best, EMA epoch 44, 37th) |
 | **Raised hole, EMA epoch 39** | full clip ([EX-25][ex25]) | **7.05** | 0.844 | 0.901 | **0.136** | 1.10 | **1st of 334** |
 | Raised hole, EMA epoch 24 (its own pick) | full clip ([EX-25][ex25]) | 7.12 | 0.859 | 0.900 | 0.152 | 1.10 | 8th of 334 |
+| **Aligned on stable points, EMA best** (the 26th epoch) | full clip, on its own crops (`obama_bench_test_stable`, whose real frames read Sync-C 8.28) ([EX-24][ex24]) | **7.41** | **0.942** | 0.910 | **0.099** | 1.14 | Not pooled (other images); 1st of its own 25 |
 
 - **The pool's reference** is a frame of the character with its mouth, as in use. **Reference blanked** gives the editor the edited frame with its hole as the reference, as the Blanked reference runs' cross samples train.
 - **The Learning-rate checks** have only the trainer's self-driven check, on the first 250 frames: Sync-C 7.46 at 1e-4 and 7.33 at 2e-4 after 10 epochs. The cross-driven check came later.

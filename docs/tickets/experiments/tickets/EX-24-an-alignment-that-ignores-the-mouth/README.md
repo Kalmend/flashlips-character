@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. There its cross Sync-C is 7.01 against Fixed mask #1's 6.35, its spread ratio 0.906 against 0.824, and its leak (FAN) 0.035 against 0.150 (Progress). The test clip runs; the visual checks are open |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Fixed mask #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed trains since 16:53 UTC; Oliver's visual check is open |
 
 ## Motivation
 
@@ -420,9 +420,50 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- 
 - **No cost to see on this clip.** The area and lip colour are within the seeds' difference, and the seam is 0.13 higher inside. PSNR and LPIPS are of other images, so they do not compare exactly; they are within 0.15 dB and 0.001 of Fixed mask #1.
 - **The two changes are independent.** This run keeps Fixed mask #1's hole on the new crop; Raised hole keeps the old crop. Here the crop moves sync and range most, and the hole moves the MediaPipe leak most. Whether they add up needs a run with both.
 
-**Next.** Job `ex24-stable-follow` on Trainer-1, from `598f133`, since 16:13 UTC, about 40 min. It runs:
-- EMA best and EMA 24 on `obama_bench_test_stable` with videos;
-- the sync check with both references on every kept EMA checkpoint;
-- EX-09's gain sweep on EMA best.
+**Next.** The test clip, below.
 
-A first launch (`ex24-follow`, 16:12) ended at once: its script's arguments were one place off.
+### 2026-12-12: the run on the test clip
+
+**The job.** `ex24-stable-follow` on Trainer-1, from `598f133`, 16:13 to 16:45 UTC. A first launch (`ex24-follow`, 16:12) ended at once: its script's arguments were one place off. Outputs: `output/ec2/trainer-1/ex24-stable-follow/output/ex24-stable-align-s42/` (gitignored). They hold `test_ema_best.json` and `test_ema_epoch024.json` with their renders, `gain_ema_best.json` and `sync_check.json`.
+
+**All 698 frames, cross-driven unless marked self,** each model on its own crops of `Obama_test.mp4`'s frames: `obama_bench_test` for Fixed mask #1 (from `ex22-pick-test`, DA-03) and Raised hole (EX-25), `obama_bench_test_stable` for this run. EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Aligned on stable points, EMA best | Aligned on stable points, EMA 24 |
+|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 8.39 | 8.38 | 8.28 | 8.28 |
+| Sync-C / Sync-D | 6.59 / 8.48 | 7.05 / 8.02 | **7.41 / 7.69** | **7.37 / 7.76** |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.844 / 0.870 | **0.942 / 0.902** | **0.932 / 0.889** |
+| Opening r with the driver | 0.886 | 0.901 | 0.910 | 0.909 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.189 / 0.222 | 0.136 / **0.164** | **0.099** / 0.183 | **0.104** / 0.179 |
+| Blendshapes' mean r with the edited frame | 0.190 | **0.063** | 0.104 | 0.104 |
+| Area ratio | 0.965 | 0.943 | 0.966 | 0.980 |
+| Lip ΔE | 1.56 | 1.66 | 1.57 | 1.59 |
+| Teeth ratio | 0.721 | 0.794 | 0.820 | 0.798 |
+| Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 1.10 / 0.99 | 1.14 / 0.82 | 1.15 / 0.83 |
+| Self PSNR / PSNR in the mouth box / LPIPS (other images) | 32.53 / 31.02 / 0.0288 | 32.42 / 30.74 / 0.0306 | 32.78 / 30.90 / 0.0294 | 32.70 / 30.84 / 0.0296 |
+
+- **Sync rises by 0.82,** three times the seed noise, although the clip's real frames read 0.11 lower on the new crop. Sync-D falls by 0.79. It is the highest cross Sync-C of any model on this clip.
+- **The range opens:** the spread ratio rises by 0.11 (FAN, 3.6 times the seed noise) and 0.03 (MediaPipe). The teeth ratio rises from 0.721 to 0.820.
+- **The leak falls by half on FAN** (0.189 to 0.099), as Step 2 predicted for the untrained model. MediaPipe's reading falls less (0.222 to 0.183), and the blendshapes' to 0.104. On both of those Raised hole is lower. As on the selection clip, the crop carries the part of the leak that FAN reads, and the skin around the hole carries the part MediaPipe and the blendshapes read.
+- **No cost.** Lip colour and area are as Fixed mask #1's, and the seam is better on both sides. Self-driven PSNR and LPIPS are within 0.25 dB and 0.001, on other images.
+
+**The gain sweep** (EX-09's, z_lips, the sync check on all 698 frames with the pool's reference). Sync-C / spread ratio / r with the edited frame:
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Fixed mask #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
+| Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
+| Aligned on stable points, EMA best | **7.31 / 0.928 / 0.097** | 7.41 / 1.000 / 0.083 | 7.48 / 1.051 / 0.073 | 7.52 / 1.122 / 0.065 |
+
+- **The best gain moves toward 1,** the gain test's sign of a fix that works (EX-09). Without a gain, this model has more sync than Fixed mask #1 at ×1.5 and a leak half of Fixed mask #1's at ×2. Its spread reaches the driver's (1.000) at ×1.25.
+- The gain adds less than before: ×2 adds 0.21 Sync-C, against 0.57 for Fixed mask #1 and 0.43 for Raised hole.
+
+**Against the decision rule** (How to measure): the leak falls beyond seed noise, and sync, range and the seam improve. The visual check is what is left.
+
+**For the eye:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (gitignored, 84 s). It shows the driver, Fixed mask #1, EMA 29 and this run's EMA best side by side, each 2×. The whole clip plays at normal speed with the driver's audio, then again at half speed without sound. Each model is shown on its own crop. EX-26's compare tool takes one clip for all panels and checks every render against it, so it cannot show two crops; a scratch script made this one. A still: `ex24_stable_vs_fixed1_frame194.png`.
+
+**The second seed,** as the plan has it for a run that wins: `ex24-stable-align-s43` (Aligned on stable points #2) on Trainer-1, from `598f133`, since 16:53 UTC, about 10 h. It uses the command above with `run.seed=43`. No training code changed between `297927e` and `598f133`.
+
+**What it means beyond this ticket:**
+- **The crop rework (EX-29) can take the alignment.** EX-29 prepares every clip again anyway; whether its two framings are fitted on the stable points or the five points is a choice made at that time, at no extra cost. Oliver's call, after the visual check.
+- **The alignment and the hole are separate changes,** and each lowers a different part of the leak. A run with both, the stable-point crops and EX-25's adopted hole, would show whether they add up.
