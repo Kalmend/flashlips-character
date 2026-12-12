@@ -298,7 +298,9 @@ class Reader:
         wrong = {k: (mine[k], v) for k, v in theirs.items()
                  if not (mine[k] == v or np.isclose(mine[k], v, rtol=1e-5, atol=1e-7, equal_nan=True))}
         if wrong:
-            raise RuntimeError(f"The per-frame values do not reproduce score_output's report: {wrong}")
+            raise RuntimeError(f"The per-frame values do not reproduce score_output's report: {wrong}. If only "
+                               "FAN's values differ, the reading was made by another process on a GPU (MatrixRun): "
+                               "score again with --fresh.")
 
 
 # --------------------------------------------------------------------------- bootstrap
@@ -792,6 +794,11 @@ class MatrixRun:
         validation_frames: the trainer's sync-validation length (training.sync_val_frames).
         out_dir: the report, the arrays and the per-reading cache go here.
         fresh: score every version again instead of reusing cached readings.
+
+    A cached reading holds up only against the reference it was read against, which the
+    cache does not keep. On a GPU, FAN's landmarks differ slightly between processes
+    (face_alignment turns on cuDNN's benchmark mode), so Reader.check refuses a reading
+    another process made there.
     """
     clip: HeldOutClip
     scorers: Scorers

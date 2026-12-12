@@ -317,9 +317,11 @@ Trainer-3 started at 04:42 UTC with two GPUs free beside the training runs, so s
 | `da04-matrix-obama_addr_20161124` | 4,574 | 2 | 05:04; failed at 05:49 (below) |
 | `da04-matrix-obama_addr_20100410` | 2,852 | 3 | 05:04 |
 | `da04-matrix-obama_addr_20130727` | 2,450 | 2 | 05:53 |
-| `da04-matrix-obama_addr_20100410`, again (`1efce02`) | 2,852 | 3 | 09:50; the report only (below) |
-| `da04-matrix-obama_addr_20130727`, again (`1efce02`) | 2,450 | the first free | after its first run ends; the report only |
-| `da04-matrix-obama_addr_20161124`, again (`1efce02`) | 4,571 | the first free, after the 2010 clip's report | |
+| `da04-matrix-obama_addr_20100410`, from cache (`1efce02`) | 2,852 | 3 | 09:50; failed at 09:54 (below) |
+| `da04-matrix-obama_addr_20130727`, from cache (`1efce02`) | 2,450 | 2 | 09:53; failed at 09:56 (below) |
+| `da04-matrix-obama_addr_20161124`, again (`1efce02`) | 4,571 | 2 | 09:57 |
+| `da04-matrix-obama_addr_20100410`, scored again (`1efce02`) | 2,852 | 3 | 09:57 |
+| `da04-matrix-obama_addr_20130727`, scored again (`1efce02`) | 2,450 | the first free, after the 2010 clip's | |
 
 The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A reading takes about 410 s on the 2010 clip and 650 s on the 2016 clip; a matrix is 36 readings.
 
@@ -333,4 +335,6 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 **The 2010 clip's matrix scored all 36 readings (05:04-09:43 UTC), then failed writing its report**: `validity._revision` ran `git rev-parse HEAD`, and a trainer job's code is a snapshot without `.git` (exit 128). The 2013 clip's matrix, from the same commit, fails the same way at its end. No reading was lost: each is cached in the job's `output/matrix/readings/` as it is made, and a run with the same output directory reuses it.
 
 - **Fix (`1efce02`):** the host's launcher exports `FLASH_LIPS_RUN_DIR`, and in a job `_revision` takes the commit from the job's `run.json` (`base_commit`, and whether the snapshot held uncommitted changes). It is read before the scoring starts, so a run that cannot record it fails at once.
-- **The reruns** resume each job (`ec2 job --resume`) from `1efce02` with the same command. They score the clip's reference again (about 3 min), reuse every cached reading and write the report. The readings were made by `598f133`; `1efce02` changes no code that makes them, only the revision record and the launcher. The report records `1efce02`.
+- **Reusing the cached readings failed.** Both jobs resumed from `1efce02` with the same command, scored the clip's reference again and stopped at the first cached reading: `Reader.check` found that its per-frame values no longer give its own report. Only the values read from FAN's landmarks differ (opening, width, aspect, area, velocity, lag and peak, by 1e-4 to 2e-3 relative: the clean reading's opening ratio is 0.99995 against the reference, not 1); Sync, MediaPipe's and the image metrics reproduce. The cause: `face_alignment` sets `torch.backends.cudnn.benchmark = True` (its `api.py`, line 74), so cuDNN times its convolution algorithms in each process and may pick different ones, which round differently. Within one process FAN repeats itself exactly (the clean reading's opening ratio is exactly 1). A reading is consistent only with the reference of the process that made it, and the cache stores the readings but not the reference, so a cached reading is reusable only in the process that made it.
+- **So the two matrices are scored again, each in one process,** from `1efce02` (the table above). `1efce02` changes no code that makes a reading (between `598f133` and it: the revision record, the launcher, and in `metrics.py` a new `ssim_maps` and LPIPS's batching moved into a helper with the same operations). The first readings are kept in each job's `output/matrix/readings_first_process/` (39 each): read against the new ones, the same cells scored in two processes, they measure how much the GPU's choice of algorithms moves each metric. That is one part of DA-03's between-process difference.
+- **Not changed (a proposal):** turning cuDNN's benchmark mode off after FAN loads would make the harness repeat itself between processes and make the cache usable. It would also move every score by about the amounts above, against the runs already scored, and it may shrink DA-03's between-process term. The two sets of readings measure how much first.
