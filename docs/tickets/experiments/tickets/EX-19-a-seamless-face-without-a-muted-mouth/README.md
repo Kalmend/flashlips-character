@@ -458,3 +458,19 @@ Shape-judged 25% placed between the two seeds of Fixed mask, so Oliver had it ru
 - EX-09's gain sweep on EMA epoch 49.
 
 Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.
+
+**On the test clip** (job `ex19-v2-follow-p025-s43`, Trainer-2, from `0edb0e8`, 02:40 to 03:12 UTC; outputs in `output/ec2/trainer-2/ex19-v2-follow-p025-s43/output/ex19-v2-p025-s43/`, gitignored). Cross-driven, all 698 frames:
+
+| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 25% #2, EMA 44 |
+|---|---|---|---|---|
+| Sync-C | 6.59 | 6.77 | 6.62 | 6.67 |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.813 / 0.842 | 0.809 / 0.840 |
+| Opening r with the edited frame, FAN / MediaPipe | 0.189 / 0.222 | 0.210 / 0.240 | 0.188 / 0.225 | 0.204 / 0.235 |
+| Lip ΔE | 1.56 | 1.59 | 1.61 | 1.63 |
+| Seam ΔE inside | 1.24 | 1.28 | 1.21 | 1.23 |
+
+- **#2 reads as #1 does,** within seed noise of Fixed mask #1 on every reading. Its lower leak on the selection clip (0.108) does not hold here (0.188).
+- **DA-03's rule, read on this clip** (22 reports): #1's EMA 29 6th, #2's EMA 49 7th and EMA 44 8th, behind Raised hole (EX-25) and Fixed mask #1.
+- **With the reference blanked** (the sync check, the first 250 frames), #2's EMA models do not lean to the edited frame either: r −0.09 to 0.13, against 0.11-0.15 with the pool's reference.
+- **The gain sweep** on EMA 49 matches #1's: z_lips ×2 gives Sync-C 6.96, spread ratio 0.962, r with the edited frame 0.156.
+- **Verdict:** with two seeds, Shape-judged 25% does not separate from self-reconstruction alone on either clip.

@@ -102,6 +102,10 @@
     }
   ],
   "test_clip": [
+    {"run": "ex25-b-raised16-s42", "tag": "ema_epoch039", "report": "output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/test_ema_epoch039.json"},
+    {"run": "ex25-b-raised16-s42", "tag": "ema_epoch024", "report": "output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/test_ema_epoch024.json"},
+    {"run": "v2-p025-s43", "tag": "ema_epoch049", "report": "output/ec2/trainer-2/ex19-v2-follow-p025-s43/output/ex19-v2-p025-s43/test_ema_epoch049.json"},
+    {"run": "v2-p025-s43", "tag": "ema_epoch044", "report": "output/ec2/trainer-2/ex19-v2-follow-p025-s43/output/ex19-v2-p025-s43/test_ema_epoch044.json"},
     {"run": "fixed-s42", "tag": "ema_epoch029", "report": "output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/ema_epoch029.json"},
     {"run": "fixed-s42", "tag": "best", "report": "output/ec2/trainer-2/ex22-rescore-test-s42/output/best.json"},
     {"run": "fixed-s42", "tag": "best_sync", "report": "output/ec2/trainer-2/ex22-rescore-test-s42/output/best_sync.json"},

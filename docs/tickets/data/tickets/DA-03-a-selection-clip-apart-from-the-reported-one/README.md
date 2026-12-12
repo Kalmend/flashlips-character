@@ -404,8 +404,8 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
     ranks, the pairwise Copeland score and the blur σ trial, each with the checkpoint's place under it.
   - 14 raw readings by default; any of the 51 counted metrics can be added as a column.
   - A view of each run's best checkpoint by the rule, and a filter by name.
-  - A second tab holds the 18 checkpoints scored on `obama_bench_test`: each scored run's pick, and EX-22's six
-    kept checkpoints of each seed.
+  - A second tab holds the checkpoints scored on `obama_bench_test`: each scored run's pick, and EX-22's six
+    kept checkpoints of each seed (22 since 2026-12-12).
   - On that tab the rule ranks the checkpoints whose reports hold every counted metric among themselves, with the
     test clip's tie thresholds: its own floor (EX-23's matrix on the test clip) plus the same between-process
     difference (`pick.with_floors`). It shows the same breakdown as the selection tab: place, final and family
@@ -477,6 +477,10 @@ The other seven runs place 155th or lower, in the same order as among 284.
   check. Until then the reference model stays Fixed mask #1, EMA epoch 29.
 - **The seeds are further apart than the recipes:** Fixed mask places 14th and 44th, Shape-judged 25% 18th and
   37th (EX-19, 2026-12-12).
+- **The test clip reads the same.** Each new run's own pick and its best pooled checkpoint were scored there
+  (Raised hole EMA epochs 39 and 24; Shape-judged 25% #2 EMA epochs 49 and 44). With them the test tab ranks 22
+  checkpoints: Raised hole, EMA epoch 39 first (1.88), EMA epoch 24 second (2.53), Fixed mask #1, EMA epoch 29 third
+  (3.80). Every competing reading puts a Raised hole checkpoint first (EX-25, "arm B on the test clip").
 
 ## Out of scope
 

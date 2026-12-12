@@ -37,7 +37,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - **The mouth code is too weak, not the editor** ([the gain test, EX-09][ex09]). With z_lips pushed twice as far from its mean, Fixed mask #1 and #2 reach the driver's full range of motion, and lip sync improves. The crop leaves room too: the lips never leave it.
   - **The range is still short.** With the fixed mask the spread ratio (the output's range of mouth opening over the driver's; 1 is the full range) is 0.79, a range about 18% smaller than the driver's.
   - **Cross-reconstruction does not help in its present form** ([the cross-reconstruction sweep, EX-18][ex18]; [the seamless face, EX-19][ex19]). None of Cross-share 25% to 100% (`ex18-p025-s42` to `ex18-p100-s42`) beats Fixed mask #1, which trains on self-reconstruction alone. Cross-share 100% copies the reference's mouth. With the reference's mouth blanked, Blanked reference 50% and 100% (`ex19-v1-p050-s42`, `ex19-v1-p100-s42`) lean to the edited frame's mouth. The Shape-judged runs (variant 2: `ex19-v2-p025-s42`, `-p050-s42`, `-p050-s43`, `-p075-s42`) no longer lean to it with the reference blanked, but none beats Fixed mask #1 by DA-03's rule or on the test clip. Shape-judged 25% comes closest: its two seeds place 18th and 37th of 334 checkpoints, with every finished run ranked together, between Fixed mask #1 and #2 (14th and 44th). Every Cross-share and Blanked reference run places 155th or lower ([DA-03][da03]).
-  - **A larger hole halves the leak** ([EX-25][ex25]). Raised hole (`ex25-b-raised16-s42`) also regenerates the band under the nose. Its mouth follows the edited frame at r 0.077 against Fixed mask #1's 0.150 on the selection clip, and sync rises. DA-03's rule ranks it first of 334 checkpoints. Its lip colour, seam and self-driven image are worse. Its test-clip readings and Oliver's visual check decide whether it replaces Fixed mask #1.
+  - **A larger hole halves the leak** ([EX-25][ex25]). Raised hole (`ex25-b-raised16-s42`) also regenerates the band under the nose. Its mouth follows the edited frame at r 0.077 against Fixed mask #1's 0.150 on the selection clip, and 0.136 against 0.189 on the test clip; cross Sync-C rises on both (test clip 6.59 → 7.05). DA-03's rule ranks it first of 334 checkpoints, and first on the test clip too. Its lip colour, seam and self-driven image are worse, more on the selection clip than on the test clip. Oliver's visual check decides whether it replaces Fixed mask #1.
   - **Neither the LipsChange fine-tune nor longer training widens the mouth.** LipsChange #1 (`ex02-lipschange`) scores no better cross-driven than Landmark-mask baseline #1, which it starts from ([EX-02][ex02]; [training length, EX-17][ex17]).
 - **The colour mismatch is small where it has been measured:**
   - On the test clip the seam ΔE (a colour difference; about 1 to 2 is just noticeable) is about 1 to 1.8 for every editor scored with the mask it was trained with. It is not lower with the fixed mask, and colour does not separate the models ([EX-02][ex02], [EX-22][ex22], [EX-23][ex23]).
@@ -76,17 +76,19 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 02:45 UTC)
+### Running (2026-12-12, 03:30 UTC)
 
-- **Raised hole's follow-up** (`ex25-b-follow`) on Trainer-1, from `0edb0e8`, since 02:40 UTC, about 40 min: EMA epochs 39 and 24 on the test clip with videos, the sync check and the gain sweep ([EX-25][ex25]).
-- **Shape-judged 25% #2's follow-up** (`ex19-v2-follow-p025-s43`) on Trainer-2, from `0edb0e8`, since 02:40 UTC, about 40 min: EMA epochs 49 and 44 likewise ([EX-19][ex19]).
+- **Aligned on stable points** (`ex24-stable-align-s42`) on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h ([EX-24][ex24]). Its data job ran first (03:16-03:25 UTC): the three stable-point characters are prepared and checked.
+- **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, about 13 h, Oliver's request ([EX-19][ex19]).
 - **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC on 2026-12-11. A retry runs every 10 minutes.
 
+**Waiting for Oliver:** whether Raised hole replaces Fixed mask #1, after his visual check ([EX-25][ex25], 2026-12-12: the comparison video and the frame browser are ready).
+
 **Waiting for a GPU,** in this order:
-1. EX-24's data job (`ex24-stable-data`, about 30 min), then its run, `ex24-stable-align-s42` ([EX-24][ex24]). Both need Trainer-1 (or Trainer-3), which hold the training video; Trainer-2 does not.
-2. EX-25's arm D, the rectangle raised to row 130 (`ex25-d-rect130-s42`); its latents are on Trainer-1.
-3. Shape-judged 15% and 20% (`ex19-v2-p015-s42`, `ex19-v2-p020-s42`), Oliver's request ([EX-19][ex19]).
-4. DA-04's noise-floor matrices, about 7 GPU-hours per clip ([DA-04][da04]).
+1. EX-25's arm D, the rectangle raised to row 130 (`ex25-d-rect130-s42`); its latents are on Trainer-1.
+2. Shape-judged 20% (`ex19-v2-p020-s42`), Oliver's request ([EX-19][ex19]). Trainer-2 has room for one run at a time (43 GB free, a run takes 30 GB).
+3. DA-04's noise-floor matrices, about 7 GPU-hours per clip ([DA-04][da04]).
+4. Proposed: Raised hole #2 (seed 43), EX-25's second seed for an arm that wins.
 
 Without Trainer-3 that is about two days of the two L40S; with it, about one.
 
@@ -184,7 +186,9 @@ Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-0
 | Blanked reference 50%, EMA, mean of epochs 91-100, the pool's reference | sync check ([EX-19][ex19]) | 5.82 | 0.705 | 0.827 | 0.184 | not scored | being scored; no result recorded |
 | Blanked reference 50%, EMA epoch 100, reference blanked | sync check, offline ([EX-19][ex19]) | 3.83 | 0.495 | 0.163 | 0.593 | not scored | |
 | Shape-judged 25% #1, 50% #1, 50% #2, 75% | | | | | | | test-clip readings in [EX-19][ex19] (2026-12-11) and on [the leaderboard](leaderboard.html)'s test tab |
-| Shape-judged 25% #2, Raised hole | being scored on the test clip | | | | | | Raised hole, EMA epoch 39 1st of 334; Shape-judged 25% #2's best 37th |
+| Shape-judged 25% #2, EMA epoch 49 (its own pick) | full clip ([EX-19][ex19]) | 6.62 | 0.813 | 0.873 | 0.188 | 1.21 | 38th of 334 (its best, EMA epoch 44, 37th) |
+| **Raised hole, EMA epoch 39** | full clip ([EX-25][ex25]) | **7.05** | 0.844 | 0.901 | **0.136** | 1.10 | **1st of 334** |
+| Raised hole, EMA epoch 24 (its own pick) | full clip ([EX-25][ex25]) | 7.12 | 0.859 | 0.900 | 0.152 | 1.10 | 8th of 334 |
 
 - **The pool's reference** is a frame of the character with its mouth, as in use. **Reference blanked** gives the editor the edited frame with its hole as the reference, as the Blanked reference runs' cross samples train.
 - **The Learning-rate checks** have only the trainer's self-driven check, on the first 250 frames: Sync-C 7.46 at 1e-4 and 7.33 at 2e-4 after 10 epochs. The cross-driven check came later.
@@ -267,6 +271,7 @@ Each reuses a trained model, or none.
 
 ## Open questions and decisions waiting on Oliver
 
+- **Does Raised hole replace Fixed mask #1?** ([EX-25][ex25], 2026-12-12). DA-03's rule ranks it first on the selection clip (1st of 334 checkpoints) and, as a reading, on the test clip (1st of 22). On the test clip its leak falls 0.189 → 0.136 and cross Sync-C rises 6.59 → 7.05; lip ΔE rises 0.10 and self-driven PSNR falls 0.1 dB. On the selection clip the costs are larger (lip ΔE +0.45, seam ΔE +0.35, PSNR −0.5 dB). The decision rule leaves the image cost and the visual check to Oliver: the video `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_lips-3s.mp4` and the frame browser `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_frames/index.html`. With it: a second seed (Raised hole #2, about 10 GPU-hours), as the ticket plans for an arm that wins.
 - **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
 - **After the Shape-judged runs** ([EX-19][ex19]). With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Fixed mask #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
   - why the 50% and 75% arms keep the mouth almost shut and still when the reference is blanked. The ticket's guess is that the editor paints, for the shape judge alone, what reads as A's mouth; that is not checked;
@@ -277,7 +282,7 @@ Each reuses a trained model, or none.
   - **The visible face carries all of it.** With the whole visible face swapped for another moment's, the leak moves to that moment ([EX-25](experiments/tickets/EX-25-a-larger-hole/README.md)).
   - **Most of it comes from the band just above the hole** (the nose's base, 4.9% of the crop): about half on the test clip, almost all on the selection clip. The cheeks beside the hole carry none (EX-25).
   - **The crop's alignment carries part of it.** The crop's fit rests on the mouth corners in most frames, and re-aligned on the eyes and the nose bridge, the leak about halves and cross Sync-C rises by 0.25-0.32 on both clips ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md)).
-  - **Training is next:** a model trained on crops aligned without the mouth, or with a hole raised over the nose's base. Both are Stage 1 runs and wait for the decision on more footage ([EX-27][ex27]).
+  - **Training:** Oliver approved both on the current footage (2026-12-11). The raised hole halves the leak on the selection clip and lowers it by 28% on the test clip (EX-25, above). The model trained on crops aligned without the mouth trains on Trainer-1 since 2026-12-12 (EX-24).
   - Neither aims at zero leak: each change is judged on sync, the mouth's range, the seam and a visual check, because the new mouth must still fit the head around it (Oliver, 2026-12-11).
 - **More footage for Stage 1** ([EX-27][ex27]): every model memorises its 4.7 minutes from about epoch 33 on (Fixed mask #1: training loss −18% from there to epoch 99, validation loss +3.5%), and every clip it is measured on comes from the same speech. Parked by Oliver (2026-12-11) until the experiments on the current footage are done. The decision is due before the next batch of training runs.
 - **The fixed mask's cost in self-driven image fidelity:** whole-crop PSNR 1.6-1.7 dB lower, LPIPS 0.005-0.006 higher. Left to later tickets ([EX-22][ex22]).

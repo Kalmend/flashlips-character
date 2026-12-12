@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-11): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Oliver approved Step 3 on the current footage (2026-12-11): its code and data job are ready (Progress), the data job and the run are next; the visual check of Step 2 is open |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the stable-point characters are prepared and checked, and the run trains on Trainer-1 since 2026-12-12 03:28 UTC (Progress); the visual check of Step 2 is open |
 
 ## Motivation
 
@@ -369,3 +369,20 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- 
   - The laptop check above shows the two paths differ only in that resampling: their geometry agrees within 0.12 px.
 - Whether the training and selection clips reproduce their frames on the trainer's GPU is checked by the job, not here. With `--same-frames-as` a score that moves across 0.8 cannot change them; a kept frame with no face at all would stop the job.
 - The new characters' transforms are saved; the originals have none. The paste-back (EX-07) of Fixed mask #1's outputs would need the five-point transforms cut again (`alignment.py transforms`, Step 1.3's).
+
+### 2026-12-12: the data job ran; the run started
+
+**The data job.** `ex24-stable-data` on Trainer-1, from `297927e`, 03:16 to 03:25 UTC, exit code 0. Records: `output/ec2/trainer-1/ex24-stable-data/output/` (gitignored).
+- `obama_bench_test_stable`, `obama_bench_select_stable` and `obama_bench_train_stable` were prepared, validated, and checked against their originals. Each has the same frames, Stage 1 splits and reference pool.
+- **The fixed region** of the new training crops: 28.0% of the crop, rows 143-255, columns 32-223, from 5,688 training frames (Step 1 estimated 28.1%, rows 143-255). Region SHA-256 `01e6d074…`; the training split's is `7d724e5a…`, the original's.
+- **The coupling** (Step 1.2's readings), five-point crops against stable-point crops:
+
+| Clip | Frames | Eye centres apart: sd | Its r with `jawOpen` | Its change from `jawOpen`'s 5th to 95th percentile | Eye-contour scale: sd; r with `jawOpen` |
+|---|---|---|---|---|---|
+| Training | 5,688 | 1.84 → 0.21 px | −0.40 → −0.12 | −2.37 → −0.08 px | 2.05% → 0.30%; +0.42 → +0.18 |
+| Test | 706 | 1.71 → 0.19 px | −0.51 → −0.26 | −2.88 → −0.16 px | 1.94% → 0.28%; +0.52 → +0.21 |
+| Selection | 1,488 | 1.67 → 0.20 px | −0.49 → −0.16 | −2.58 → −0.10 px | 1.86% → 0.31%; +0.50 → +0.14 |
+
+  The test clip's reproduce the laptop check above within 0.02.
+
+**The run.** `ex24-stable-align-s42` on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h, with the command above. Then the pick by DA-03's rule on `obama_bench_select_stable` and the report on `obama_bench_test_stable`, as planned.

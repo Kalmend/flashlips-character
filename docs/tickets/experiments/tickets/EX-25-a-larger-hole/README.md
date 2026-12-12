@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained; DA-03's rule picks it over every run on the selection clip: the leak halves, sync holds, and lip colour, seam and self-driven image are worse. Its test-clip readings run; then Oliver's visual check. Arm D waits for a GPU (Progress) |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. Waiting on Oliver's visual check and decision; arm D waits for a GPU (Progress) |
 
 ## Motivation
 
@@ -357,3 +357,54 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
 - Then the visual check with Oliver.
 - Not yet built: the image cost read in the band the arm adds, and the seam split by how far the driver's and the edited frame's openings differ (How to measure).
 - Arm D waits for a GPU (OVERVIEW).
+
+### 2026-12-12: arm B on the test clip
+
+**The job.** `ex25-b-follow` on Trainer-1, from `0edb0e8`, 02:39 to 03:12 UTC. Outputs: `output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/` (gitignored): `test_ema_epoch039.json`, `test_ema_epoch024.json` with their renders, `gain_ema_epoch039.json` and `sync_check.json`.
+
+**All 698 frames of `obama_bench_test`, cross-driven unless marked self.** Fixed mask #1, EMA epoch 29 is from `ex22-pick-test` (DA-03). EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 |
+|---|---|---|---|
+| Sync-C / Sync-D | 6.59 / 8.48 | **7.05** / 8.02 | **7.12** / 7.93 |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.844 / 0.870 | 0.859 / 0.884 |
+| Opening r with the driver | 0.886 | 0.901 | 0.900 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.189 / 0.222 | **0.136 / 0.164** | **0.152 / 0.156** |
+| Area ratio | 0.965 | 0.943 | 0.943 |
+| Lip ΔE | 1.56 | 1.66 | 1.71 |
+| Teeth ratio | 0.721 | 0.794 | 0.786 |
+| Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 1.10 / 0.99 | 1.10 / 0.98 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 32.53 / 31.02 / 0.0288 | 32.42 / 30.74 / 0.0306 | 32.38 / 30.63 / 0.0315 |
+
+- **The leak falls by 0.053 (FAN) and 0.058 (MediaPipe),** about eight times the seeds' difference. That is 28%, not the selection clip's half: Step 2 found the band above the hole carries about half of the leak on this clip and almost all of it on the selection clip.
+- **Sync rises:** Sync-C by 0.46 (EMA 39) and 0.53 (EMA 24), about twice the seed noise. The range holds (spread ratio within the noise).
+- **The costs are smaller than on the selection clip.**
+  - Lip ΔE is 0.10 higher.
+  - The seam inside is better (1.10 against 1.24), the seam outside worse (0.99 against 0.85).
+  - Self-driven PSNR is 0.1 dB lower, 0.3 dB in the mouth box, and LPIPS is 0.002 higher.
+- **DA-03's rule, read on this clip** (22 reports, the leaderboard's test tab; a reading, not the pick): Raised hole, EMA epoch 39 is first (1.88), EMA epoch 24 second (2.53), Fixed mask #1, EMA epoch 29 third (3.80). Every competing reading puts a Raised hole checkpoint first. On this clip its appearance family is the best of the 22 (1.60 against 3.60).
+
+**The gain sweep** (EX-09's, the sync check on all 698 frames with the pool's reference; Fixed mask #1's from `ex19-v2-follow-p075-s42`, the same code). Sync-C / spread ratio / r with the edited frame:
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Fixed mask #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
+| Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
+
+- Without a gain, Raised hole reaches Fixed mask #1's Sync-C at ×1.5 and its leak at ×2.
+- The gain still helps it as much as it helps Fixed mask #1, so the best gain does not move toward 1. The larger hole and the gain add up.
+- The gain on the blendshapes (mouth, jaw) does what it did for Fixed mask #1: more range, no more sync.
+
+**For the eye** (EX-26's tools; A is Fixed mask #1, EMA 29, B is Raised hole, EMA 39; the hole drawn is Raised hole's, rows 130-255, 33.09%):
+- The video: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_lips-3s.mp4`, five 3-second windows where the two differ most on the lips, with its plot `..._disagreement.png`.
+- The frame browser: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_frames/index.html`, the 40 frames where they differ most.
+- The spec: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross.json`. Raised hole's hole is read from its EMA epoch 39 checkpoint, copied to the laptop for this (`output/ec2/trainer-1/ex25-b-ema39-copy/`, MD5-checked).
+- **Against the driver** on the lips, over the clip: A 8.43, B 7.87 levels; B is the nearer in 76% of frames. The two differ by a median of 3.00 on the lips, more than Fixed mask #1 and Shape-judged 25% #1 did (2.23).
+- **First look** (frames 194, 643 and 17, where they differ most): B shows more of the dark opening and both rows of teeth where the driver does; A's opening is narrower. In these frames there is no visible edge in the band under the nose. Both are softer than the real frame.
+
+**Against the decision rule:** on both clips the leak falls beyond seed noise, and sync and range hold. What is left is Oliver's: the image cost against that gain, and the visual check.
+
+**Next.**
+- Oliver's visual check, and his decision.
+- The plan's second seed for an arm that wins: Raised hole #2 (seed 43), about 10 GPU-hours.
+- Arm D waits for a GPU.
