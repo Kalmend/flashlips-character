@@ -74,13 +74,13 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 284 checkpoints, the pick stays first. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-11, 20:45 UTC)
+### Running (2026-12-12, 00:15 UTC)
 
-- **Raised hole** (`ex25-b-raised16-s42`) on Trainer-1, from `2c60a37`, since 13:24 UTC, about 10 h ([EX-25][ex25]).
-- **Shape-judged 25% #2** (`ex19-v2-p025-s43`) on Trainer-2, from `1a9fb6f`, since 12:33 UTC, about 13 h ([EX-19][ex19]).
-- **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC. A retry runs every 10 minutes.
+Both runs ended on 2026-12-11 at about 23:27 UTC: **Raised hole** (`ex25-b-raised16-s42`, [EX-25][ex25]) and **Shape-judged 25% #2** (`ex19-v2-p025-s43`, [EX-19][ex19]). EX-22's twelve kept checkpoints were then scored again on the test clip, so that DA-03's rule ranks all 18 on the leaderboard's test tab ([DA-03][da03]).
 
-**Next on each trainer as its run ends,** launched automatically: EX-22's twelve kept checkpoints scored again on the test clip with the current harness, so that DA-03's rule ranks all 18 on the leaderboard's test tab ([DA-03][da03]). Fixed mask #2's six on Trainer-1 (`ex22-rescore-test-s43`), #1's six on Trainer-2 (`ex22-rescore-test-s42`), from `0edb0e8`, about 30 min each.
+- **Raised hole scored on the selection clip** (`da03-score-t1-ex25-b`) on Trainer-1, from `0edb0e8`, since 23:59 UTC, about 2.5 h.
+- **Shape-judged 25% #2 scored on the selection clip** (`da03-score-t2-p025-s43`) on Trainer-2, from `0edb0e8`, since 00:01 UTC, about 2.5 h.
+- **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC on 2026-12-11. A retry runs every 10 minutes.
 
 **Waiting for a GPU,** in this order:
 1. EX-24's data job (`ex24-stable-data`, about 30 min), then its run, `ex24-stable-align-s42` ([EX-24][ex24]). Both need Trainer-1 (or Trainer-3), which hold the training video; Trainer-2 does not.

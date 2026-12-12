@@ -404,15 +404,40 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
     ranks, the pairwise Copeland score and the blur σ trial, each with the checkpoint's place under it.
   - 14 raw readings by default; any of the 51 counted metrics can be added as a column.
   - A view of each run's best checkpoint by the rule, and a filter by name.
-  - A second tab holds the 18 checkpoints scored on `obama_bench_test`. EX-22's six per seed predate EX-23's
-    metrics, so their lip ΔE, teeth r and cavity ratio are blank.
+  - A second tab holds the 18 checkpoints scored on `obama_bench_test`: each scored run's pick, and EX-22's six
+    kept checkpoints of each seed.
   - On that tab the rule ranks the checkpoints whose reports hold every counted metric among themselves, with the
     test clip's tie thresholds: its own floor (EX-23's matrix on the test clip) plus the same between-process
     difference (`pick.with_floors`). It shows the same breakdown as the selection tab: place, final and family
-    scores, and the competing readings (Oliver's request, 2026-12-11). It is a reading, not the pick. Six reports
-    qualify today, each run's pick: Fixed mask #1, EMA 29 is first (1.38), Shape-judged 25%, EMA 29 second (1.65),
-    as on the selection clip. EX-22's other twelve need scoring again with the current harness to be ranked;
-    Oliver approved that (2026-12-11), queued first on each trainer as its training run ends.
+    scores, and the competing readings (Oliver's request, 2026-12-11). It is a reading, not the pick.
+  - EX-22's twelve were scored again with the current harness, so that all 18 are ranked (Oliver's approval,
+    2026-12-11): jobs `ex22-rescore-test-s42` on Trainer-2 and `ex22-rescore-test-s43` on Trainer-1, from
+    `0edb0e8`, 5 min a checkpoint. On the 66 readings EX-22's reports (`bed983f`) also hold, the new ones agree
+    within 1%, apart from correlations near zero.
+
+**The 18 on the test clip** (2026-12-12):
+
+| Test place | Checkpoint | Final | Shape | Motion | Appearance | Leakage | Selection place |
+|---|---|---|---|---|---|---|---|
+| 1 | Fixed mask #1, EMA epoch 29 (the pick) | 2.57 | 2.90 | 1.73 | 2.60 | 3.07 | 1 |
+| 2 | Fixed mask #1, `ema_best` (EMA epoch 27) | 2.92 | 4.05 | 1.91 | 2.80 | 2.93 | 3 |
+| 3 | Fixed mask #2, `best_sync` (epoch 15) | 3.68 | 2.15 | 1.36 | 8.80 | 2.40 | 34 |
+| 4 | Shape-judged 25%, EMA epoch 29 | 3.90 | 4.45 | 3.55 | 2.80 | 4.80 | 2 |
+| 5 | Fixed mask #1, `best_sync` (epoch 33) | 4.62 | 4.50 | 3.00 | 7.40 | 3.60 | 25 |
+| 7 | Fixed mask #1, `best` (epoch 33) | 4.73 | 4.70 | 2.82 | 7.80 | 3.60 | 27 |
+| 9 | Shape-judged 50% #1, EMA epoch 44 | 5.50 | 5.95 | 3.73 | 5.60 | 6.73 | 28 |
+| 15 | Shape-judged 50% #2, EMA epoch 39 | 6.74 | 7.20 | 3.91 | 8.00 | 7.87 | 23 |
+| 17 | Cross-share 75%, EMA epoch 64 | 8.67 | 12.60 | 8.36 | 2.40 | 11.33 | 105 |
+| 18 | Shape-judged 75%, EMA epoch 69 | 10.22 | 11.45 | 7.91 | 10.00 | 11.53 | 152 |
+
+- **The pick stays first.** Mid-rank, plain ranks and the blur σ trial also put it first; Copeland puts it second.
+  Second by the rule is its neighbour, EMA epoch 27, 3rd on the selection clip.
+- **Copeland's first is Fixed mask #2's `best_sync`.** It has the best shape and motion scores of the 18 and the
+  third-worst appearance, the trade the selection clip's pairwise reading showed (above). The trainer chose it by
+  its sync check on this clip's first 250 frames, so this clip favours it; on the selection clip it is 34th.
+- **Shape-judged 25%, EMA epoch 29 is 4th,** behind two of Fixed mask #1's checkpoints and that `best_sync`.
+- **Places a few apart are within the scoring noise.** Fixed mask #1's `best` and `best_sync` hold the same weights,
+  scored in two processes: 235 of their 332 readings differ, and the rule places them 5th and 7th.
   - The page records the score files' MD5s and the commit of the code that made it.
 - **DA-04's open question 7 is answered:** the pick script is committed.
 
