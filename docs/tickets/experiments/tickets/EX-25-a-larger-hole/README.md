@@ -472,3 +472,44 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 - **The visual check** (the comparison video and the frame browser): Raised hole is "clearly better and follows the driver better" (Oliver).
 - **Which arm is adopted** waits for arm D's scores (2026-12-12 evening), then the plan's second seed of that arm.
 - **The hole's shape** (Oliver): the half-moon holes of the published editors (flat top, round bottom) differ from ours in the top edge and in the crop's bottom corners. On this footage arm D's rectangle shares the flat top, so its result stands in for a half-moon's, with the caveat that a half-moon has less to generate and probably better fidelity. Further shapes wait in [EX-28](../EX-28-the-hole-s-shape/README.md), after the full pipeline (Stage 1, 1.5 and 2).
+
+### 2026-12-12: arm D trained and picked on the selection clip
+
+**The run.** `ex25-d-rect130-s42` (Rectangle hole) on Trainer-3, from `598f133`, 04:57 to 15:04 UTC, 100 epochs, exit code 0. Its log reads `Editor mask: fixed_rectangle_raised16 (38.5% of the 256x256 crop)`. Log: `output/ec2/trainer-3/ex25-d-rect130-s42/` (gitignored); the checkpoints stay on Trainer-3.
+
+**Scoring.** Job `da03-score-t3-ex25-d` on Trainer-3, from `598f133`, 15:06 to 17:22 UTC: the 26 kept checkpoints on `obama_bench_select`. The epoch-4 EMA model is left out, as in every run (lip ΔE 13.7). Its EMA best-sync model is the EMA of epoch 20, which is not a kept epoch, so only EMA epoch 99 and the latest EMA hold the same weights. Reports: `output/evaluation/da03/scores_ex25-d-rect130-s42{,-no4}.json`; pooled result: `pick_pooled15.md`; the leaderboard is regenerated (`859b037`).
+
+**DA-03's rule picks it.**
+- **Pooled with the other 14 scored runs** (359 checkpoints), Rectangle hole takes the first 10 places. First is EMA epoch 39 (31.02), 2.13 ahead of its EMA epoch 24. Raised hole's best is 11th (EMA epoch 39, 40.73); Fixed mask #1, EMA epoch 29 is 33rd (60.98).
+- **Alone,** its pick is EMA epoch 24 (3.16), then `ema_best` (3.46, the EMA of the 29th epoch).
+- **Mid-rank and plain ranks** put its `ema_best` and EMA epoch 24 first, EMA 39 third. The pairwise reading puts Raised hole's `best_sync` first, as before; Rectangle hole's EMA 24 is second.
+- **Family scores** (mean ranks of 359), EMA 39 against Raised hole's EMA 39: shape 27.6 against 38.7, motion 16.7 against 16.8, appearance 45.6 against 76.0, leakage 34.2 against 31.4. It gains on shape and appearance and gives back a little leakage.
+
+**The readings,** cross-driven on the selection clip unless marked self:
+
+| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Raised hole, EMA 39 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
+|---|---|---|---|---|---|
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.150 / 0.124 | 0.148 / 0.104 | **0.077 / 0.055** | 0.101 / 0.065 | 0.088 / 0.056 |
+| Blendshapes' mean r with the edited frame | 0.165 | 0.144 | **0.038** | **0.038** | **0.038** |
+| Opening r with the driver | 0.857 | 0.850 | 0.880 | 0.855 | 0.871 |
+| Sync-C / Sync-D | 6.35 / 8.77 | 6.36 / 8.74 | 6.58 / 8.64 | 6.68 / 8.56 | **6.84 / 8.42** |
+| Spread ratio | 0.824 | 0.801 | 0.830 | 0.822 | 0.853 |
+| Area ratio | 0.996 | 0.970 | 0.950 | 0.979 | 0.979 |
+| Lip ΔE | 3.59 | 3.79 | 4.04 | 3.74 | 3.63 |
+| Seam ΔE inside / outside, at each run's own edge | 2.95 / 1.58 | 2.96 / 1.58 | 3.30 / 1.74 | 3.01 / **1.46** | 3.00 / **1.46** |
+| Self PSNR / PSNR in the mouth box / LPIPS | 30.64 / 27.41 / 0.0485 | 30.68 / 27.49 / 0.0478 | 30.16 / 27.09 / 0.0536 | 29.91 / 27.06 / 0.0582 | 29.88 / 27.00 / 0.0601 |
+
+- **Against Fixed mask #1,** the leak falls on every reader (blendshapes 0.165 to 0.038), and sync rises by 0.33-0.49.
+- **Against Raised hole,** it is a trade:
+  - The leak is the same on the blendshapes and a little higher on FAN (0.088-0.101 against 0.077).
+  - Sync is a little higher (6.68-6.84 against 6.58).
+  - The mouth's colour, area and seam are better: lip ΔE 3.63-3.74 against 4.04, area ratio 0.979 against 0.950, seam 3.00 / 1.46 against 3.30 / 1.74. Its edge runs down the cheeks rather than across them.
+  - The whole crop costs more, as it must: 5.4% more of it is generated. Self PSNR is 0.25-0.3 dB lower and LPIPS 0.005-0.007 higher. The mouth box is within 0.1 dB.
+- So the rule's appearance family, which reads the mouth, favours it, and whole-crop fidelity does not.
+
+**Next.**
+- Job `ex25-d-follow` on Trainer-3, from `598f133`, since 17:36 UTC, about 35 min:
+  - EMA 39 and EMA 24 on `obama_bench_test` with videos;
+  - the sync check with both references;
+  - EX-09's gain sweep on EMA 39.
+- Then the image cost in the band (the tool above, three holes), the comparison with Raised hole, and Oliver's choice of arm.
