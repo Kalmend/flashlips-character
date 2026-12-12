@@ -20,7 +20,7 @@ Output checkpoints, in output_dir (which must hold no LipsChange checkpoint yet)
     lipschange_best.pt              — L_θ at its lowest validation loss
     lipschange_ema_best.pt          — the EMA at its lowest validation loss
     lipschange_ema_epochXXX.pt      — the EMA of every --keep-ema-every epochs and the last
-    lipschange_latest_epochXXX.pt   — rolling latest, with the optimizer state
+    lipschange_latest_epochXXX.pt   — rolling latest (no optimizer state: a run is not resumed)
     lips_encoder_<tag>.pt           — a copy of R_φ's lips encoder, the one L_θ is used with
 Every checkpoint's extra_state records R_φ, the lips encoder, the character and the seed.
 """

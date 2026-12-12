@@ -463,9 +463,10 @@ class LipsChangeTrainer:
         }
 
     def _save(self, filename: str, epoch: int, val_losses: Dict[str, float]) -> Path:
+        # Without the optimizer state: a LipsChange run is not resumed
         return save_visual_editor(
             model=self.L_theta,
-            optimizer=self.optimizer,
+            optimizer=None,
             epoch=epoch,
             checkpoint_dir=self.output_dir,
             filename=filename,
