@@ -363,3 +363,59 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 - **They stay under half a tie threshold** (at most 0.41). The floor carries the rest. So they cannot make a clear win a tie. They can move a pair that differs by about the threshold across it.
 
 **The proposal stands, now with numbers:** turn cuDNN's benchmark mode off after FAN loads. Scoring would then repeat itself between processes, the cache would work, and the term above would fall to what is left. What it costs in speed is not measured yet: a short job times FAN with the mode on and off on one GPU, and checks that two processes then agree. Turning it off also moves every FAN reading slightly against the runs already scored, so it would come with a rescoring or at the crop rework (EX-29), when the leaderboard resets anyway. It is Oliver's decision.
+
+### 2026-12-12: step 6, the floors and tie thresholds of the three clips
+
+**All three matrices are done,** from `1efce02` on Trainer-3, and fetched to `output/ec2/trainer-3/da04-matrix-<clip>/output/matrix/` (gitignored):
+
+| Clip | Frames | Job (UTC) | Minutes |
+|---|---|---|---|
+| `obama_addr_20100410` | 2,852 | 09:57-14:34 | 277 |
+| `obama_addr_20130727` | 2,450 | 14:35-18:36 | 240 |
+| `obama_addr_20161124` | 4,571 (frames 1632-1634 left out) | 09:57-17:07 | 430 |
+
+**The verdicts** (51 metrics judged by EX-23's matrix on each clip; fails / passes with a stated bias / passes):
+- `obama_bench_select` 2 / 37 / 12 and `obama_bench_test` 4 / 36 / 11, from EX-23.
+- 2010: 4 / 36 / 11. 2013: 4 / 36 / 11. 2016: 3 / 37 / 11.
+- **Every clip fails `opening_ratio` and `bs_std_ratio`,** which DA-03's rule already leaves out.
+- **Of the 51 metrics the rule counts, four fail on a new clip:**
+  - the spread ratio (`opening_std_ratio`) on the 2013 and 2016 clips, as on the test clip;
+  - the flicker ratio on the 2010 and 2013 clips;
+  - MediaPipe's velocity r (and its leak reading) on the 2010 clip.
+  
+  How a clip's own failures enter a reading on it is part of step 8's decision. Until then they are reported, not ranked.
+
+**The tie thresholds** (step 6): each clip's floor (its matrix's half-width, at least one frame for the readings in frames) plus EX-23's between-process difference. They are computed with DA-03's code (`pick.with_floors`), as for the test tab. All 51 counted metrics for all five clips: `output/evaluation/da04/tie_thresholds.json` (gitignored). Some of them:
+
+| Metric | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Spread ratio | 0.0090 | 0.0092 | 0.0064 | 0.0076 | 0.0086 |
+| Opening r (and the leak's) | 0.0088 | 0.0114 | 0.0106 | 0.0084 | 0.0114 |
+| Area ratio | 0.0057 | 0.0045 | 0.0045 | 0.0035 | 0.0033 |
+| Width r | 0.043 | 0.045 | 0.045 | 0.029 | 0.052 |
+| Velocity r | 0.035 | 0.043 | 0.034 | 0.028 | 0.043 |
+| Peak ratio | 0.024 | 0.032 | 0.013 | 0.012 | 0.010 |
+| MediaPipe closure recall | 0.067 | 0.056 | 0.095 | 0.054 | 0.068 |
+| Blendshape r | 0.0063 | 0.0056 | 0.0067 | 0.0044 | 0.0054 |
+| Lip ΔE | 0.125 | 0.118 | 0.146 | 0.175 | 0.138 |
+| Contour distance | 1.04 | 1.21 | 0.98 | 0.84 | 0.99 |
+
+- **The new clips' thresholds are at or below the selection clip's:** the median ratio over the 51 metrics is 0.94 (2010), 0.77 (2013) and 0.91 (2016). They are 1.6 to 3 times as long, so their floors are tighter.
+- **Shape and motion tighten most** (2013's median 0.69 and 0.79). Appearance stays about the same: lip ΔE's threshold is higher on every new clip, up to 1.4 times on the 2013 clip, whose light differs most.
+- The between-process term is EX-23's, measured on `obama_bench_test`. On the 2010 clip the process moved FAN's metrics by up to 3.7 times that term (above), so for FAN's metrics these thresholds may call too few ties until the term is measured again or the benchmark mode is turned off.
+
+### 2026-12-12: step 7, the scoring jobs
+
+**Trainer-2 has the clips now.** Trainer-1's tar (`da04_clips.tar`, MD5 `653d873d…`) and the three `.m4a` went through the laptop by job `da04-to-t2` (Trainer-1, `598f133`). Job `da04-clips-t2` (Trainer-2) unpacked them into `{data}/evaluation/`:
+- 10,535 files, as on Trainer-3;
+- frames 1632-1634 of the 2016 clip moved to `{data}/excluded_frames/`, their MD5s matching those on the other hosts;
+- the tar deleted after.
+
+**The checkpoints,** each on all three clips, one process each, cross-driven by the clip half its length later, references from `obama_bench_train`. The script is the step's command, looped over named checkpoints (scratch `da04_score.sh`).
+- **Step 7's six:** Fixed mask #1, EMA epoch 29 (with videos), epoch 33 (`best`) and `final`; Fixed mask #2, epoch 33 (`best`), epoch 15 (`best_sync`) and EMA epoch 34.
+- **Two more,** the leaders since step 7 was written: Rectangle hole, EMA epoch 39, first by DA-03's rule, and Raised hole, EMA epoch 39 ([EX-25](../../../experiments/tickets/EX-25-a-larger-hole/README.md)). Aligned on stable points cannot be scored here: these clips are cut on the five points.
+
+**The jobs,** all from `598f133`:
+- `da04-score-t3`, Trainer-3, GPU 3, since 18:47 UTC: Fixed mask #1, EMA 29 (from the copy in `{data}/checkpoints/ex22-stage1-fixed/`) and Rectangle hole, EMA 39.
+- `da04-score-t2`, Trainer-2: Fixed mask #1, `best` and `final`. It starts once Shape-judged 15%'s scoring and follow-ups free the GPU.
+- `da04-score-t1`, Trainer-1: Fixed mask #2's three and Raised hole, EMA 39. It is chained after Aligned on stable points #2 trains and is scored, so it starts at about 05:30 UTC.
