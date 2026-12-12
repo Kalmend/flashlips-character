@@ -779,7 +779,7 @@ def build_parser() -> argparse.ArgumentParser:
                          f"(default {BLUR_TRIAL_THRESHOLD} px; not the rule)")
     ap.add_argument("--thresholds-for", action="append", default=[], metavar="CLIP",
                     help="also rank reports of this clip (its directory's name) with the selection clip's thresholds: "
-                         "the same frames prepared another way, e.g. obama_bench_select_stable (EX-24); the report says so")
+                         "the same frames prepared another way, e.g. obama_bench_select_stable; the report says so")
     ap.add_argument("--per-run", action="store_true", help="also rank each run alone")
     ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--preface", type=Path, help="Markdown inserted after the title (a reading of the result)")
