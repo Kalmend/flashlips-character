@@ -4,7 +4,7 @@
 |---|---|
 | **Type** | Experiment (Stage 1 runs with fixed holes of other shapes) |
 | **Category** | Lips representation and expressiveness |
-| **Source** | Oliver (2026-12-12): many published editors use a "half-moon" hole, flat on top and round below (LatentSync's, for one), where ours is curved on top; the round bottom may keep background out. Further mask experiments come after the full pipeline, in this ticket. The research: RS-06 (in progress); [COHESION.md](../../../research/COHESION.md) §2-3 (the masks of about 20 editors) |
+| **Source** | Oliver (2026-12-12): many published editors use a "half-moon" hole, flat on top and round below (LatentSync's, for one), where ours is curved on top; the round bottom may keep background out. Further mask experiments come after the full pipeline, in this ticket. The research: [RS-06](../../../research/tickets/RS-06-the-hole-s-shape/README.md); [COHESION.md](../../../research/COHESION.md) §2-3 (the masks of about 20 editors) |
 | **Depends on** | The larger hole ([EX-25](../EX-25-a-larger-hole/README.md): arm D's result and the arm adopted), RS-06, and the full pipeline (Stage 1, 1.5 and 2) running end to end |
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
@@ -24,7 +24,7 @@
 
 **What the bottom may change.** A round bottom leaves the corners to the real frame, so there is less to generate and to learn. Oliver expects better fidelity from it. The risk is the chin: the hole must contain it at the widest opening, or the chin's outline outside the hole tells the editor how open the edited frame's mouth is.
 
-**The mask Oliver sent** (said to be LatentSync's, 256 × 256): a half disc, 19.3% of the crop, rows 128-217 (50-85% of the height), columns 39-217. COHESION.md records LatentSync 1.6's mask as 40.7% of its crop, rows at 37-95% of the height. RS-06 reconciles the two and maps the published masks into this project's crop; heights in two crops compare only through their alignments.
+**The mask Oliver sent** (said to be LatentSync's, 256 × 256): a half disc, 19.3% of the crop, rows 128-217 (50-85% of the height), columns 39-217. COHESION.md records LatentSync 1.6's mask as 40.7% of its crop, rows at 37-95% of the height. [RS-06](../../../research/tickets/RS-06-the-hole-s-shape/README.md) found it is `mask3.png`, the smallest of LatentSync's four masks, which no config loads; LatentSync trains and runs with `mask.png` (40.7%), which covers the cheeks up to the nose's middle and leaves the nose visible.
 
 ## For now (Oliver, 2026-12-12)
 
@@ -75,7 +75,10 @@ The five-point alignment (`face_extraction.CANONICAL_LANDMARKS_5_NORMALIZED`, in
 
 1. **The crop with the chin inside it,** if the full pipeline's re-preparation has not already made that change.
 2. **Oliver's lower-head hole on that crop:** every training frame's head outline below a flat line, united and mirrored, at two margins. The line read from the nose's landmarks: at the nose's wings, and higher. Read against the adopted arm and arm D.
-3. **What RS-06 proposes,** once it is reviewed.
+3. **From [RS-06](../../../research/tickets/RS-06-the-hole-s-shape/README.md) §7:**
+   - before any run, the image cost of the hole's part outside the face below the mouth (collar and background, about 5% of the crop), read from existing renders with `hole_cost`: it bounds what any round bottom can save;
+   - if EX-24's alignment is adopted, LatentSync's notch (the cheeks covered up to the nose's middle, the nose visible down to its base) against a hole that covers the nose's base;
+   - not LatentSync's half-moon itself (`mask3.png`): the worst sync of its own ablation, never trained on, and in this crop it leaves the jaw line visible in every frame.
 
 Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, the spread ratio, DA-03's rule on the selection clip, the image cost by region (`evaluation/hole_cost.py`: the band each shape adds, the hole they share, the face outside both), and the seam.
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` (2026-06-16) |
-| **Status** | Done (2026-12-07): RS-01 to RS-05 done. The audit's bugs are tickets in [bugs](../bugs/README.md), first; the ideas to try are tickets in [experiments](../experiments/README.md) |
+| **Status** | Done (2026-12-07): RS-01 to RS-05 done; RS-06 (the hole's shape, for EX-28) done 2026-12-12. The audit's bugs are tickets in [bugs](../bugs/README.md), first; the ideas to try are tickets in [experiments](../experiments/README.md) |
 | **Documents** | [PAPER.md](PAPER.md) (RS-01), [LANDSCAPE.md](LANDSCAPE.md) (RS-02), [AUDIT.md](AUDIT.md) (RS-03), [DATASET.md](DATASET.md) (RS-04), [COHESION.md](COHESION.md) (RS-05), [DECISIONS.md](DECISIONS.md) (Oliver's decisions, which win over the research) |
 | **Owner** | Oliver |
 
@@ -33,3 +33,4 @@ The answers lead to one decision: **fix this design, change parts of it, or repl
 | [RS-03](tickets/RS-03-audit-against-the-two-symptoms/README.md) | Audit of this code against the paper and the two symptoms | [SU-01](../setup/tickets/SU-01-a-fresh-checkout-runs-its-tests/README.md) | Done: mainly bugs and mismatches between training and inference (EMA BatchNorm, mouth crop, latent flip), then the ColorJitter scope; the VAE is ruled out |
 | [RS-04](tickets/RS-04-a-training-dataset-with-a-quality-bar/README.md) | A training dataset for one character, with a quality bar (the earlier footage is lost) | | Done: the Obama weekly addresses (17 h, public domain, research use only), measured on the AD-NeRF `Obama` clip against published Wav2Lip and RAD-NeRF numbers; May as a second benchmark |
 | [RS-05](tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) | A cohesive face without a muted mouth: how other editors supervise the mouth's shape and the face's appearance, and stop the reference supplying the mouth | | Done: no published editor mixes targets within a sample; first try B's mouth out of the reference, then a shape-only mouth on cross samples (VidDub) |
+| [RS-06](tickets/RS-06-the-hole-s-shape/README.md) | The hole's shape: the published half-moons, how LatentSync anchors its mask, the evidence on shape and size, and the published holes in this project's crop | | Done: LatentSync uses a notched mask (`mask.png`); the half-moon is an unused file with the worst sync of its ablation; no paper compares shapes at the same area; in this crop the chin is below the edge, so a jaw-containing half-moon is arm D's rectangle. Input for [EX-28](../experiments/tickets/EX-28-the-hole-s-shape/README.md) |
