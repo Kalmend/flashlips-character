@@ -8,10 +8,12 @@ Command line of the evaluation harness.
         --clip data/characters/obama_bench_test --references data/characters/obama_bench_train \\
         --out output/evaluation/stage1.json
 
-    # The whole pipeline from audio (inference/audio_to_video), self-driven, or
-    # cross-driven with --driving-audio
+    # The whole pipeline from audio, self-driven, or cross-driven with --driving-audio: Stage 2's
+    # z_lips drive the editor, which edits the clip as the stage1 command does
     python -m flash_lips.scripts.evaluation audio \\
-        --checkpoint-dir checkpoints/obama_bench_train --clip data/characters/obama_bench_test
+        --checkpoint-dir checkpoints/obama_bench_train --visual-editor visual_editor_ema_epoch029.pt \\
+        --audio-pipeline /abs/path/stage2/audio_pipeline_best.pt \\
+        --clip data/characters/obama_bench_test --references data/characters/obama_bench_train
 
     # A finished video of aligned 256-px crops, one per clip frame (another editor's output);
     # cross-driven by the clip half its length later, as the stage1 command drives it
@@ -247,9 +249,11 @@ def cmd_stage1(args) -> Dict[str, object]:
 
 
 def cmd_audio(args) -> Dict[str, object]:
+    from ..inference.audio_to_video import AUDIO_PIPELINE_BEST, load_models
     from ..models.character_loader import pick_visual_editor
-    from ..models.visual_editor import read_editor_mask
+    from ..models.editor_mask import editor_mask_of
     from .audio_driven import evaluate_audio_driven
+    from .stage1 import reference_pool
 
     device = _device(args.device)
     scorers = Scorers(device, sync_codec_round_trip=not args.no_sync_codecs, face_landmarker=args.face_landmarker)
@@ -258,17 +262,30 @@ def cmd_audio(args) -> Dict[str, object]:
     if args.driving_audio is not None:
         driving = read_audio(args.driving_audio)
         clip = clip.head(min(len(clip), len(driving) // (len(clip.audio) // len(clip))))
-    # The editor audio_driven loads: the seam is the edge of its mask
-    reference = clip_reference(clip, scorers, read_editor_mask(pick_visual_editor(args.checkpoint_dir)[0]))
+    checkpoint_dir = Path(args.checkpoint_dir)
+    editor_path = checkpoint_dir / args.visual_editor if args.visual_editor else pick_visual_editor(checkpoint_dir)[0]
+    audio_pipeline_file = args.audio_pipeline or AUDIO_PIPELINE_BEST
+    models = load_models(checkpoint_dir, device, visual_editor_file=editor_path.name, audio_pipeline_file=audio_pipeline_file)
+    # The seam is the edge of the editor's mask
+    editor_mask = editor_mask_of(models.visual_editor)
+    reference = clip_reference(clip, scorers, editor_mask)
     report: Dict[str, object] = {
-        "checkpoint_dir": str(args.checkpoint_dir),
-        "audio_pipeline": args.audio_pipeline,
-        "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
+        "checkpoint": {"editor": str(editor_path), "editor_type": models.editor_type,
+                       "editor_mask": editor_mask.describe(),
+                       "audio_pipeline": str(checkpoint_dir / audio_pipeline_file)},
+        "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps()),
+                 "references": str(args.references)},
         "ground_truth": ground_truth_report(clip, reference),
     }
     key = "self" if driving is None else "cross"
-    report[key] = evaluate_audio_driven(args.checkpoint_dir, clip, reference, scorers, driving, device,
-                                        audio_pipeline_file=args.audio_pipeline)
+    save_path = None
+    if args.save_dir is not None:
+        Path(args.save_dir).mkdir(parents=True, exist_ok=True)
+        save_path = Path(args.save_dir) / f"audio_{key}.mkv"
+    report[key] = evaluate_audio_driven(
+        models, clip, reference, scorers, reference_pool(args.references), driving,
+        batch_size=args.batch_size, amp=args.amp, save_path=save_path,
+    )
     if driving is not None:
         report[key]["driver"] = str(args.driving_audio)
     return report
@@ -456,9 +473,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("audio", help="The whole pipeline from audio (inference/audio_to_video)")
     common(p)
     p.add_argument("--checkpoint-dir", type=Path, required=True, help="The editor's directory (Stage 1 or LipsChange)")
+    p.add_argument("--visual-editor",
+                   help="The editor file in --checkpoint-dir (default: the best available, character_loader)")
     p.add_argument("--audio-pipeline", help="Stage 2 checkpoint: a file in --checkpoint-dir or an absolute path "
                    "(default: audio_pipeline_best.pt in --checkpoint-dir)")
+    p.add_argument("--references", type=Path, required=True,
+                   help="Character directory whose reference pool supplies the references (the trained character)")
     p.add_argument("--driving-audio", type=Path, help="Cross-driven: another speaker's audio (default: self-driven)")
+    p.add_argument("--batch-size", type=int, default=8)
+    p.add_argument("--amp", action="store_true", help="fp16 autocast as in training (the VAE stays fp32)")
+    p.add_argument("--save-dir", type=Path, help="Write the output as lossless .mkv here")
     p.set_defaults(run=cmd_audio)
 
     p = sub.add_parser("video", help="Score a finished video of aligned 256-px crops against a clip")

@@ -244,10 +244,44 @@ def run_editor(
     check_reference_mode(reference_mode, editor_type)
     if len(driver.frames) != len(clip):
         raise ValueError(f"The driver has {len(driver.frames)} frames, the clip {len(clip)}: one driver frame per clip frame")
+    device = next(visual_editor.parameters()).device
+    z_lips = driver_z_lips(lips_encoder, driver, device, batch_size, amp, gain)
+    return edit_clip(visual_editor, clip, z_lips, references, editor_type, batch_size, amp, reference_mode=reference_mode)
+
+
+def edit_clip(
+    visual_editor: torch.nn.Module,
+    clip: HeldOutClip,
+    z_lips: torch.Tensor,
+    references: np.ndarray,
+    editor_type: str,
+    batch_size: int = 8,
+    amp: bool = False,
+    *,
+    reference_mode: str = REFERENCE_POOL,
+) -> np.ndarray:
+    """(T, 256, 256, 3) RGB uint8: every clip frame edited to the mouth of its z_lips.
+
+    The editing step of run_editor, for z_lips from anywhere: the lips encoder of a driver
+    (run_editor) or Stage 2 from audio (audio_driven), so both are edited alike.
+
+    Args:
+        z_lips: (T, M), one per clip frame, on the editor's device.
+        Other arguments: see run_editor.
+
+    Raises:
+        ValueError: editor_type is neither; reference_mode is not one of REFERENCE_MODES,
+            or is REFERENCE_BLANKED with a "lipschange" editor; z_lips has not one row per
+            clip frame.
+        TypeError: a "stage1" editor carries no editor mask.
+    """
+    check_editor_type(editor_type)
+    check_reference_mode(reference_mode, editor_type)
+    if len(z_lips) != len(clip):
+        raise ValueError(f"{len(z_lips)} z_lips for a clip of {len(clip)} frames: one per clip frame")
     editor_mask = editor_mask_of(visual_editor) if editor_type == "stage1" else None
     visual_editor.eval()
     device = next(visual_editor.parameters()).device
-    z_lips = driver_z_lips(lips_encoder, driver, device, batch_size, amp, gain)
     choice = reference_choice(len(clip), len(references)) if reference_mode == REFERENCE_POOL else None
     out = np.empty_like(clip.frames)
     for start in range(0, len(clip), batch_size):

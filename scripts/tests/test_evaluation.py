@@ -539,25 +539,47 @@ class TestStage1Inputs:
 
 # --------------------------------------------------------------------------- audio-driven adapter
 
-def test_the_audio_adapter_renders_the_clip_frames_in_order(tmp_path, monkeypatch):
+class _ZLipsRecorder(_MaskedPassThrough):
+    """_MaskedPassThrough that also records the z_lips it gets."""
+
+    def __init__(self):
+        super().__init__()
+        self.z_lips = []
+
+    def forward(self, target_masked, reference, z_lips):
+        self.z_lips.append(z_lips.clone())
+        return super().forward(target_masked, reference, z_lips)
+
+
+def test_the_audio_adapter_edits_the_clip_as_stage1_does(tmp_path, monkeypatch):
+    """With Stage 2's z_lips equal to the encoder's, the audio-driven render is the Stage 1
+    self-driven render: the same frames, masks and references."""
     a2v = pytest.importorskip("flash_lips.scripts.inference.audio_to_video")
     from flash_lips.scripts.evaluation.audio_driven import render_clip
+    from flash_lips.scripts.evaluation.stage1 import driver_z_lips, run_editor, self_driver
 
-    clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6], 7))
+    clip = load_clip(_fake_clip(tmp_path / "c", [0, 1, 2, 5, 6], 7), with_blendshapes=True)
+    pool = np.stack([np.full((256, 256, 3), 200 + i, dtype=np.uint8) for i in range(3)])
+    encoder = _RecordingEncoder()
+    z_lips = driver_z_lips(encoder, self_driver(clip), torch.device("cpu"), 2, False, None)
     seen = {}
 
-    def fake_render(models, character_dir, waveform, frame_indices=None, **kwargs):
-        seen.update(directory=character_dir, waveform=waveform, indices=frame_indices)
-        return clip.frames[::-1]
+    def fake_predict(audio_pipeline, waveform, seed=0, **kwargs):
+        seen.update(waveform=waveform, seed=seed)
+        return z_lips
 
-    monkeypatch.setattr(a2v, "render", fake_render)
-    frames = render_clip(None, clip, clip.audio)
-    assert seen["directory"] == clip.directory
-    assert seen["indices"] == [0, 1, 2, 3, 4]
+    monkeypatch.setattr(a2v, "predict_z_lips", fake_predict)
+    stage1_editor, audio_editor = _ZLipsRecorder(), _ZLipsRecorder()
+    expected = run_editor(encoder, stage1_editor, clip, self_driver(clip), pool, "stage1", batch_size=2)
+    models = a2v.InferenceModels(audio_pipeline=None, visual_editor=audio_editor, editor_type="stage1")
+    frames = render_clip(models, clip, clip.audio, pool, batch_size=2)
+
+    np.testing.assert_array_equal(frames, expected)
+    torch.testing.assert_close(torch.cat(audio_editor.z_lips), torch.cat(stage1_editor.z_lips))
+    torch.testing.assert_close(torch.cat(audio_editor.references), torch.cat(stage1_editor.references))
     np.testing.assert_allclose(seen["waveform"], clip.audio / 32768.0)
-    np.testing.assert_array_equal(frames, clip.frames[::-1])
     with pytest.raises(ValueError, match="samples"):
-        render_clip(None, clip, clip.audio[:-1])
+        render_clip(models, clip, clip.audio[:-1], pool)
 
 
 # --------------------------------------------------------------------------- the trainer's hook

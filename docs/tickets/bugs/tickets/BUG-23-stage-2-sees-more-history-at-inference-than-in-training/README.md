@@ -58,6 +58,14 @@ The flow-matching sampler adds to this. A whole-clip pass integrates one ODE ove
 - **Measured** on the laptop's CPU (8 threads), 10 steps, a 2-minute clip (3,000 frames): 54 s windowed, 18 ms a frame, against 0.9 s in one pass.
 - **On a GPU** it was not measured. The windows are batched (512 at a time), so it should be far below the editor's time per frame; to be checked when the first Stage 2 model is scored.
 
+**Also fixed (2026-12-13): the audio-driven evaluation edited the clip another way than the Stage 1 evaluation.**
+- **What it did:** `evaluation audio` rendered through `audio_to_video.render`. Every frame got one reference, the first frame of the held-out clip's own reference pool. The Stage 1 evaluation draws a reference per frame from the trained character's pool (`--references`). So the two scores differed in more than where the z_lips came from, and a clip without a pool could not be scored at all.
+- **What it does now:**
+  - The editing step of `run_editor` is its own function, `stage1.edit_clip`, and the audio-driven evaluation calls it with Stage 2's z_lips. Models still load through `audio_to_video.load_models`, with its encoder check.
+  - `evaluation audio` takes `--references` (required), `--visual-editor`, `--batch-size`, `--amp` and `--save-dir`, as `stage1` does.
+  - So an audio-driven score and the same editor's Stage 1 self-driven score differ only in the source of the z_lips: what Stage 2 loses against the encoder.
+- **Test** (`test_evaluation.py`): with Stage 2's z_lips equal to the encoder's, the audio-driven render equals the Stage 1 self-driven render, with the same z_lips and references.
+
 ## Tests
 
 All in `test_audio_predictor.py`, `TestWindowedInference`:
