@@ -65,11 +65,18 @@ On today's crop (the same frames; picture: `output/evaluation/ex28/lower_head.pn
 - **Where the nose sits** (per frame over the training frames): the nose's wings (points 77 and 83) at rows 137-153, median 144; its base (78-80, 84-85) at rows 145-168, median 155. A line at row 130 takes the nose's tip and wings in every frame; Fixed mask #1's row 146 is at the wings. V
 - In EX-25's Step 2 the band at rows 130-145 (the nose's base and tip) carried most of the leak and the cheeks beside the hole none, so a line above the nose's wings may add image cost without leak. I
 
+**Oliver's review of the picture (2026-12-12):**
+- **The region is wider than any frame needs.** The crop's alignment centres the eyes, the nose and the mouth; when the head is turned, the face's outline sits off-centre. Over the training frames the outline's centre is at column 120 (median; the crop's centre is 127.5), and the nose's base sits a median 9.6 px right of it: the head is turned a little in most frames. Frame 4199 is one of the furthest, at column 108. The mirror image the flip augmentation needs then covers both sides. V (computed)
+  - Covering the outline in fewer than all frames shrinks it: 42.4% of the crop for every frame, 41.4% for 99.9%, 39.7% for 99%, 39.0% for 98% (row 130 down, mirrored; at the bottom row columns 40-215, 46-209, 55-200, 62-193). The frames it leaves out show their jaw line. V (computed)
+  - Another way: mask flipped samples with the mirrored region instead of making the region symmetric. The hole then need not cover both sides; each orientation's hole is still fixed. I
+- **The chin needs a margin.** The outline's landmarks lie on the chin line only roughly, so the hole cuts into the chin without one. The 10 px margin above is a first value.
+- **The nose (Oliver):** if covering the nose's base turns out to give no sync, make this character's hole with the nose cut out, as LatentSync's notch does, from its nose landmarks.
+
 ## Why the chin is not in the crop
 
 The five-point alignment (`face_extraction.CANONICAL_LANDMARKS_5_NORMALIZED`, in the code since its first commit) puts the eyes at 35% of the crop's height, the nose's tip at 55% and the mouth's corners at 75%. That leaves 64 px below the corners. In the training frames the chin is a median 79 px below them, and up to 120 px when the mouth is wide open, since the fit also rests on the mouth's corners and zooms in on an open mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)). So the chin is below the crop in every frame. V. EX-24's stable-points alignment keeps the same placement on average, on purpose, so that the fixed region keeps its place. V
 
-**The fix:** a template with room below the chin. With the chin at its lowest about 10 px above the edge, the face is about 0.8 of today's size in a 256 crop, so the mouth gets about 20% fewer pixels across; or the crop grows (320 px keeps the face's size and changes the latent grid from 32 to 40). I. Either one re-prepares every crop and latent and retrains every model.
+**The fix:** a template with room below the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). With the chin at its lowest about 10 px above the edge, the face is about 0.8 of today's size in a 256 crop, so the mouth gets about 20% fewer pixels across; or the crop grows (320 px keeps the face's size and changes the latent grid from 32 to 40). I. Either one re-prepares every crop and latent and retrains every model.
 
 ## What to try (when it is picked up)
 

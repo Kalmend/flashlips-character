@@ -94,7 +94,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
 
 **Oliver's order (2026-12-12):**
 1. Finish the runs in flight: Shape-judged 15% and 20% ([EX-19][ex19]), Aligned on stable points ([EX-24][ex24]), and arm D ([EX-25][ex25]). Adopt EX-25's arm, with its second seed.
-2. Then the critical path: the full pipeline, Stage 1, Stage 1.5 and Stage 2, run end to end and optimised. Proposed with it: one re-preparation of the data that also puts the chin inside the crop (today's alignment template leaves it below the crop in every frame, [EX-28][ex28]), with EX-24's alignment if adopted and Stage 2's data.
+2. Then the critical path: the full pipeline, Stage 1, Stage 1.5 and Stage 2, run end to end and optimised. **The crop is reworked soon** (Oliver, 2026-12-12; [EX-29][ex29]): today's template leaves the chin below the crop in every frame. Once today's best choices are locked in, only the crop changes, two ways (a 256 crop with a smaller face, a 320 crop with today's face), and the better one is chosen. The leaderboard resets then. Proposed: before Stage 2's data, so that Stage 2 is trained once.
 3. Then the hole's shape again ([EX-28][ex28], parked): until then arm D's rectangle stands in for the half-moon holes of the published editors.
 
 The order before it is also Oliver's (December 2026). No ticket records it.
@@ -315,6 +315,7 @@ Each reuses a trained model, or none.
 [ex26]: experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md
 [ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
 [ex28]: experiments/tickets/EX-28-the-hole-s-shape/README.md
+[ex29]: experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md
 [da01]: data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md
 [da02]: data/tickets/DA-02-each-videos-audio-video-offset/README.md
 [da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md
