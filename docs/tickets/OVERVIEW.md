@@ -20,8 +20,8 @@ This page lists what ran, what each trained model scored, and what comes next. E
 | Fixed mask #1 / #2 | `ex22-stage1-fixed` / `ex22-stage1-fixed-seed43` | the current default ([EX-22][ex22]); also the self-reconstruction-only arm of [EX-18][ex18] |
 | Cross-share 25% / 50% / 75% / 100% | `ex18-p025-s42` / `ex18-p050-s42` / `ex18-p075-s42` / `ex18-p100-s42` | the fixed mask, with that share of cross-reconstruction batches ([EX-18][ex18]) |
 | Blanked reference 50% / 100% | `ex19-v1-p050-s42` / `ex19-v1-p100-s42` | the seamless face, variant 1: B's mouth blanked in the cross samples' reference, at that share ([EX-19][ex19]) |
-| Shape-judged 25% / 25% #2 / 50% #1 / 50% #2 / 75% | `ex19-v2-p025-s42` / `ex19-v2-p025-s43` / `ex19-v2-p050-s42` / `ex19-v2-p050-s43` / `ex19-v2-p075-s42` | the seamless face, variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]). 25% #2 is training; until it is scored, "Shape-judged 25%" is seed 42 |
-| Raised hole | `ex25-b-raised16-s42` | the fixed mask with each column's top edge raised 16 rows, so the editor also regenerates the band under the nose (EX-25's arm B; training) ([EX-25][ex25]) |
+| Shape-judged 25% #1 / 25% #2 / 50% #1 / 50% #2 / 75% | `ex19-v2-p025-s42` / `ex19-v2-p025-s43` / `ex19-v2-p050-s42` / `ex19-v2-p050-s43` / `ex19-v2-p075-s42` | the seamless face, variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]). |
+| Raised hole | `ex25-b-raised16-s42` | the fixed mask with each column's top edge raised 16 rows, so the editor also regenerates the band under the nose (EX-25's arm B) ([EX-25][ex25]) |
 
 - **Numbering:** #1 is always seed 42, #2 seed 43. A name without a number ran at seed 42 only.
 - **Checkpoints:** "<name>, EMA epoch N" for an EMA model; "<name>, epoch N (lowest validation loss / best sync / final)" for the live weights. Example: today's pick is **Fixed mask #1, EMA epoch 29**.
@@ -36,7 +36,8 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - **The mask leaked the mouth** ([the fixed mask, EX-22][ex22]). The hole the editor fills followed the edited frame's jaw, so the editor partly copied that frame's mouth. One fixed region for every frame removes most of the leak. Cross-driven Sync-C (SyncNet's lip-sync confidence; the real footage scores 8.38) rises from 4.25 and 4.51 for Landmark-mask baseline #1 and #2 (`ex02-stage1`, `ex02-stage1-seed43`) to 6.45 and 6.59 for Fixed mask #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), each at its lowest-validation-loss epoch.
   - **The mouth code is too weak, not the editor** ([the gain test, EX-09][ex09]). With z_lips pushed twice as far from its mean, Fixed mask #1 and #2 reach the driver's full range of motion, and lip sync improves. The crop leaves room too: the lips never leave it.
   - **The range is still short.** With the fixed mask the spread ratio (the output's range of mouth opening over the driver's; 1 is the full range) is 0.79, a range about 18% smaller than the driver's.
-  - **Cross-reconstruction does not help in its present form** ([the cross-reconstruction sweep, EX-18][ex18]; [the seamless face, EX-19][ex19]). None of Cross-share 25% to 100% (`ex18-p025-s42` to `ex18-p100-s42`) beats Fixed mask #1, which trains on self-reconstruction alone. Cross-share 100% copies the reference's mouth. With the reference's mouth blanked, Blanked reference 50% and 100% (`ex19-v1-p050-s42`, `ex19-v1-p100-s42`) lean to the edited frame's mouth. The Shape-judged runs (variant 2: `ex19-v2-p025-s42`, `-p050-s42`, `-p050-s43`, `-p075-s42`) no longer lean to it with the reference blanked, but none beats Fixed mask #1 by DA-03's rule or on the test clip. Shape-judged 25% comes closest: second of 284 checkpoints, with every finished run ranked together. Every Cross-share and Blanked reference run places 105th or lower ([DA-03][da03]).
+  - **Cross-reconstruction does not help in its present form** ([the cross-reconstruction sweep, EX-18][ex18]; [the seamless face, EX-19][ex19]). None of Cross-share 25% to 100% (`ex18-p025-s42` to `ex18-p100-s42`) beats Fixed mask #1, which trains on self-reconstruction alone. Cross-share 100% copies the reference's mouth. With the reference's mouth blanked, Blanked reference 50% and 100% (`ex19-v1-p050-s42`, `ex19-v1-p100-s42`) lean to the edited frame's mouth. The Shape-judged runs (variant 2: `ex19-v2-p025-s42`, `-p050-s42`, `-p050-s43`, `-p075-s42`) no longer lean to it with the reference blanked, but none beats Fixed mask #1 by DA-03's rule or on the test clip. Shape-judged 25% comes closest: its two seeds place 18th and 37th of 334 checkpoints, with every finished run ranked together, between Fixed mask #1 and #2 (14th and 44th). Every Cross-share and Blanked reference run places 155th or lower ([DA-03][da03]).
+  - **A larger hole halves the leak** ([EX-25][ex25]). Raised hole (`ex25-b-raised16-s42`) also regenerates the band under the nose. Its mouth follows the edited frame at r 0.077 against Fixed mask #1's 0.150 on the selection clip, and sync rises. DA-03's rule ranks it first of 334 checkpoints. Its lip colour, seam and self-driven image are worse. Its test-clip readings and Oliver's visual check decide whether it replaces Fixed mask #1.
   - **Neither the LipsChange fine-tune nor longer training widens the mouth.** LipsChange #1 (`ex02-lipschange`) scores no better cross-driven than Landmark-mask baseline #1, which it starts from ([EX-02][ex02]; [training length, EX-17][ex17]).
 - **The colour mismatch is small where it has been measured:**
   - On the test clip the seam ΔE (a colour difference; about 1 to 2 is just noticeable) is about 1 to 1.8 for every editor scored with the mask it was trained with. It is not lower with the fixed mask, and colour does not separate the models ([EX-02][ex02], [EX-22][ex22], [EX-23][ex23]).
@@ -48,7 +49,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - self-reconstruction only, `training.strategy=self_recon` (the default; [EX-18][ex18] found no better share);
   - the recipe `l40s.yaml`: 100 epochs, batch 16, learning rate 1e-4 ([EX-02][ex02]);
   - checkpoints picked on the selection clip by a fixed rule, and reported on the test clip ([DA-03][da03]);
-  - the current model: Fixed mask #1, EMA epoch 29 (section 5).
+  - the current model: Fixed mask #1, EMA epoch 29 (section 5). DA-03's rule now picks Raised hole, EMA epoch 39; whether it replaces Fixed mask #1 is EX-25's decision.
   - Not a default: a gain on z_lips. It is the test every training fix gets, and a per-model inference setting if one is still needed ([EX-09][ex09]).
 
 ## Roadmap
@@ -65,21 +66,20 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The fixed mask:** Fixed mask #1 and #2, adopted ([EX-22][ex22]).
 - **The cross-reconstruction sweep:** Cross-share 25%, 50%, 75% and 100% ([EX-18][ex18]).
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
-- **The seamless face, variant 2:** Shape-judged 25%, 50% #1, 50% #2 and 75%, picked and measured; the incumbent stays ([EX-19][ex19]).
+- **The seamless face, variant 2:** Shape-judged 25% #1 and #2, 50% #1, 50% #2 and 75%, picked and measured; the incumbent stays ([EX-19][ex19]).
+- **A larger hole, arm B:** Raised hole trained and picked on the selection clip; DA-03's rule ranks it first of 334 checkpoints ([EX-25][ex25]).
 - **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
 - **The held-out addresses screened, cut, prepared and checked** as extra test clips: 2010-04-10, 2013-07-27 and 2016-11-24, approved by Oliver; 6.6 minutes after preparation, all three pass the checks ([DA-04][da04]).
 - **The audio offsets of the 310 training addresses** (2026-12-11): 306 trusted, 4 untrusted and left out ([EX-02][ex02]).
-- **Comparison videos** with a row of each model against the driver, and a **frame browser** of the frames where models differ most on the lips ([EX-26][ex26]): Fixed mask #1, Shape-judged 25% and Cross-share 75% compared.
+- **Comparison videos** with a row of each model against the driver, and a **frame browser** of the frames where models differ most on the lips ([EX-26][ex26]): Fixed mask #1, Shape-judged 25% #1 and Cross-share 75% compared.
 - **The gain test** on Fixed mask #1 and #2 ([EX-09][ex09]).
-- **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 284 checkpoints, the pick stays first. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
+- **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 00:15 UTC)
+### Running (2026-12-12, 02:45 UTC)
 
-Both runs ended on 2026-12-11 at about 23:27 UTC: **Raised hole** (`ex25-b-raised16-s42`, [EX-25][ex25]) and **Shape-judged 25% #2** (`ex19-v2-p025-s43`, [EX-19][ex19]). EX-22's twelve kept checkpoints were then scored again on the test clip, so that DA-03's rule ranks all 18 on the leaderboard's test tab ([DA-03][da03]).
-
-- **Raised hole scored on the selection clip** (`da03-score-t1-ex25-b`) on Trainer-1, from `0edb0e8`, since 23:59 UTC, about 2.5 h.
-- **Shape-judged 25% #2 scored on the selection clip** (`da03-score-t2-p025-s43`) on Trainer-2, from `0edb0e8`, since 00:01 UTC, about 2.5 h.
+- **Raised hole's follow-up** (`ex25-b-follow`) on Trainer-1, from `0edb0e8`, since 02:40 UTC, about 40 min: EMA epochs 39 and 24 on the test clip with videos, the sync check and the gain sweep ([EX-25][ex25]).
+- **Shape-judged 25% #2's follow-up** (`ex19-v2-follow-p025-s43`) on Trainer-2, from `0edb0e8`, since 02:40 UTC, about 40 min: EMA epochs 49 and 44 likewise ([EX-19][ex19]).
 - **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC on 2026-12-11. A retry runs every 10 minutes.
 
 **Waiting for a GPU,** in this order:
@@ -152,7 +152,9 @@ The order is Oliver's (December 2026). No ticket records it.
 | Blanked reference 50% (`ex19-v1-p050-s42`) | Variant 1 with half the batches cross ([EX-19][ex19]) | fixed | 0.5 | 1 (reference blanked) | 42 | 100 | `b428133` | Trainer-2 | Finished; the final save was cut short when the disk filled, and deleted | The EMA of every 5th epoch, the best checkpoints, and the latest epoch's weights (`latest_epoch099`), which stand in for the final ones |
 | Shape-judged 50% #1 (`ex19-v2-p050-s42`) | Variant 2: on cross samples the mouth is judged by its shape alone ([EX-19][ex19]) | fixed | 0.5 | 2 (reference blanked, shape targets) | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 | Shape-judged 50% #2 (`ex19-v2-p050-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.5 | 2 | 43 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
-| Shape-judged 25% (`ex19-v2-p025-s42`) | Variant 2, a quarter cross ([EX-19][ex19]) | fixed | 0.25 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
+| Shape-judged 25% #1 (`ex19-v2-p025-s42`) | Variant 2, a quarter cross ([EX-19][ex19]) | fixed | 0.25 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
+| Shape-judged 25% #2 (`ex19-v2-p025-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.25 | 2 | 43 | 100 | `1a9fb6f` | Trainer-2 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
+| Raised hole (`ex25-b-raised16-s42`) | A larger fixed hole: each column's top edge raised 16 rows, hiding the band under the nose ([EX-25][ex25]'s arm B) | `fixed_raised16` | 0 | | 42 | 100 | `2c60a37` | Trainer-1 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
 | Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
@@ -181,7 +183,8 @@ Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-0
 | Blanked reference 100%, EMA epoch 100, reference blanked | sync check, offline ([EX-19][ex19]) | 4.07 | 0.414 | 0.254 | 0.325 | not scored | |
 | Blanked reference 50%, EMA, mean of epochs 91-100, the pool's reference | sync check ([EX-19][ex19]) | 5.82 | 0.705 | 0.827 | 0.184 | not scored | being scored; no result recorded |
 | Blanked reference 50%, EMA epoch 100, reference blanked | sync check, offline ([EX-19][ex19]) | 3.83 | 0.495 | 0.163 | 0.593 | not scored | |
-| Shape-judged 25%, 50% #1, 50% #2, 75% | running | not scored | not scored | not scored | not scored | not scored | not scored |
+| Shape-judged 25% #1, 50% #1, 50% #2, 75% | | | | | | | test-clip readings in [EX-19][ex19] (2026-12-11) and on [the leaderboard](leaderboard.html)'s test tab |
+| Shape-judged 25% #2, Raised hole | being scored on the test clip | | | | | | Raised hole, EMA epoch 39 1st of 334; Shape-judged 25% #2's best 37th |
 
 - **The pool's reference** is a frame of the character with its mouth, as in use. **Reference blanked** gives the editor the edited frame with its hole as the reference, as the Blanked reference runs' cross samples train.
 - **The Learning-rate checks** have only the trainer's self-driven check, on the first 250 frames: Sync-C 7.46 at 1e-4 and 7.33 at 2e-4 after 10 epochs. The cross-driven check came later.
@@ -254,6 +257,8 @@ Each reuses a trained model, or none.
 - The files are `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2 only.
 - On the test clip, cross-driven: Sync-C 6.59, spread ratio 0.830, r with the driver 0.886, r with the edited frame 0.189, seam ΔE inside 1.24.
 - Against Fixed mask #1, epoch 33 (lowest validation loss), the pick has a wider range (0.830 against 0.790) and a smaller seam ΔE (1.24 against 1.33). Self-driven, its image is closer to the truth (PSNR 32.53 against 32.11 dB).
+
+**The rule now ranks Raised hole, EMA epoch 39 first** (2026-12-12, 334 checkpoints of 14 runs; [DA-03][da03]). Fixed mask #1, EMA epoch 29 is 14th. Raised hole halves the leak, and its lip colour, seam and self-driven image are worse ([EX-25][ex25]). It becomes the current model only if Oliver adopts it after its test-clip readings and the visual check; until then the current model stays Fixed mask #1, EMA epoch 29.
 
 **The rule keeps the four families at equal weight** (Oliver, 2026-12-11).
 - Taken head to head, Fixed mask #2, epoch 15 (best sync) beats every other checkpoint. It follows the driver more and leaks less, but its lip colour and teeth are worse (lip ΔE 4.43 against 3.59 on the selection clip), and the rule ranks it 13th.

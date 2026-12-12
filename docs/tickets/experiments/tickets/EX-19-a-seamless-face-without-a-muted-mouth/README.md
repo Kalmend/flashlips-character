@@ -426,3 +426,35 @@ Variant 1's two arms were scored on the selection clip like variant 2's, and poo
 | 100% | 186th | 235th | |
 
 - **No run with cross samples places above Fixed mask #1.** Shape-judged 25% places between the two seeds of self-reconstruction alone (1st and 15th), so one seed of it does not separate from them.
+
+### 2026-12-12: Shape-judged 25%, the second seed
+
+Shape-judged 25% placed between the two seeds of Fixed mask, so Oliver had it run at a second seed (2026-12-11). Seed 42 is now Shape-judged 25% #1, seed 43 #2 (OVERVIEW's naming).
+
+**The run.** `ex19-v2-p025-s43` on Trainer-2, from `1a9fb6f`, 2026-12-11 12:33 to 23:27 UTC, 100 epochs, exit code 0. Seed 42's recipe; the seed is the only difference.
+
+**Scoring.** Job `da03-score-t2-p025-s43` on Trainer-2, from `0edb0e8`, 00:01 to 02:19 UTC: its 26 kept checkpoints on the selection clip. Its epoch-4 EMA model renders no teeth and is left out, as #1's was. Reports: `output/evaluation/da03/scores_ex19-v2-p025-s43{,-no4}.json`; the pooled result `pick_pooled14.md` (gitignored).
+
+**By DA-03's rule.**
+- **Alone,** it picks EMA epoch 49 (4.54), with EMA epoch 44 next (4.64).
+- **Pooled with the other 13 scored runs** (334 checkpoints), its best place is EMA epoch 44, 37th. #1's EMA epoch 29 is 18th, Fixed mask #1's 14th and Fixed mask #2's best 44th. Raised hole (EX-25) takes the first 12 places.
+- **The two seeds of each recipe are further apart than the recipes:** Fixed mask 14th and 44th, Shape-judged 25% 18th and 37th. Shape-judged 25% does not separate from self-reconstruction alone.
+
+**The readings,** cross-driven on the selection clip:
+
+| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 |
+|---|---|---|---|---|
+| Opening r with the edited frame (the leak) | 0.150 | 0.148 | 0.134 | 0.108 |
+| Sync-C | 6.35 | 6.36 | 6.52 | 6.37 |
+| Spread ratio | 0.824 | 0.801 | 0.811 | 0.783 |
+| Lip ΔE | 3.59 | 3.79 | 3.58 | 3.53 |
+| Seam ΔE inside | 2.95 | 2.96 | 3.05 | 3.00 |
+
+#2 leaks less than any of the other three and keeps the colour, with a narrower range (spread ratio 0.783).
+
+**Next.** Job `ex19-v2-follow-p025-s43` on Trainer-2, from `0edb0e8` (started 02:40 UTC, about 40 min):
+- EMA epochs 49 (its own pick) and 44 (its best pooled place) on `obama_bench_test`, with videos;
+- the sync check with both references on every kept EMA checkpoint;
+- EX-09's gain sweep on EMA epoch 49.
+
+Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.

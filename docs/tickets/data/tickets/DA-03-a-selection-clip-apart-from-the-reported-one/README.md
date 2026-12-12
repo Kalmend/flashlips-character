@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11). The rule is committed (`scripts/evaluation/pick.py`), with a leaderboard of every scored checkpoint (2026-12-11) |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11). The rule is committed (`scripts/evaluation/pick.py`), with a leaderboard of every scored checkpoint (2026-12-11). With Raised hole (EX-25) and Shape-judged 25% #2 scored, the rule picks Raised hole, EMA epoch 39 among 334 checkpoints; whether it replaces Fixed mask #1 is EX-25's decision (2026-12-12) |
 
 ## Motivation
 
@@ -414,15 +414,17 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
     2026-12-11): jobs `ex22-rescore-test-s42` on Trainer-2 and `ex22-rescore-test-s43` on Trainer-1, from
     `0edb0e8`, 5 min a checkpoint. On the 66 readings EX-22's reports (`bed983f`) also hold, the new ones agree
     within 1%, apart from correlations near zero.
+  - The page records the score files' MD5s and the commit of the code that made it.
 
-**The 18 on the test clip** (2026-12-12):
+**The 18 on the test clip** (2026-12-12). The selection places are among the 284 checkpoints of 12 runs, before
+Raised hole and Shape-judged 25% #2 were scored:
 
 | Test place | Checkpoint | Final | Shape | Motion | Appearance | Leakage | Selection place |
 |---|---|---|---|---|---|---|---|
 | 1 | Fixed mask #1, EMA epoch 29 (the pick) | 2.57 | 2.90 | 1.73 | 2.60 | 3.07 | 1 |
 | 2 | Fixed mask #1, `ema_best` (EMA epoch 27) | 2.92 | 4.05 | 1.91 | 2.80 | 2.93 | 3 |
 | 3 | Fixed mask #2, `best_sync` (epoch 15) | 3.68 | 2.15 | 1.36 | 8.80 | 2.40 | 34 |
-| 4 | Shape-judged 25%, EMA epoch 29 | 3.90 | 4.45 | 3.55 | 2.80 | 4.80 | 2 |
+| 4 | Shape-judged 25% #1, EMA epoch 29 | 3.90 | 4.45 | 3.55 | 2.80 | 4.80 | 2 |
 | 5 | Fixed mask #1, `best_sync` (epoch 33) | 4.62 | 4.50 | 3.00 | 7.40 | 3.60 | 25 |
 | 7 | Fixed mask #1, `best` (epoch 33) | 4.73 | 4.70 | 2.82 | 7.80 | 3.60 | 27 |
 | 9 | Shape-judged 50% #1, EMA epoch 44 | 5.50 | 5.95 | 3.73 | 5.60 | 6.73 | 28 |
@@ -435,11 +437,46 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
 - **Copeland's first is Fixed mask #2's `best_sync`.** It has the best shape and motion scores of the 18 and the
   third-worst appearance, the trade the selection clip's pairwise reading showed (above). The trainer chose it by
   its sync check on this clip's first 250 frames, so this clip favours it; on the selection clip it is 34th.
-- **Shape-judged 25%, EMA epoch 29 is 4th,** behind two of Fixed mask #1's checkpoints and that `best_sync`.
+- **Shape-judged 25% #1, EMA epoch 29 is 4th,** behind two of Fixed mask #1's checkpoints and that `best_sync`.
 - **Places a few apart are within the scoring noise.** Fixed mask #1's `best` and `best_sync` hold the same weights,
   scored in two processes: 235 of their 332 readings differ, and the rule places them 5th and 7th.
-  - The page records the score files' MD5s and the commit of the code that made it.
-- **DA-04's open question 7 is answered:** the pick script is committed.
+
+**DA-04's open question 7 is answered:** the pick script is committed.
+
+### Fourteen runs pooled: Raised hole first (2026-12-12)
+
+Two more runs were scored on the selection clip, each run's 26 kept checkpoints as above, from `0edb0e8`:
+- Raised hole (EX-25's arm B), job `da03-score-t1-ex25-b` on Trainer-1;
+- Shape-judged 25% #2 (EX-19, seed 43), job `da03-score-t2-p025-s43` on Trainer-2.
+
+Both ran 2026-12-11 23:59 to 12-12 02:19 UTC. Both runs' epoch-4 EMA models are left out, as before. The run list
+holds both, so `pick --runs docs/tickets/leaderboard_runs.json --per-run` gives this result (`pick_pooled14.md`,
+gitignored).
+
+**334 checkpoints of 14 runs, 51 metrics.** Each run's best place:
+
+| Place | Checkpoint | Final | Shape / motion / appearance / leakage |
+|---|---|---|---|
+| 1 | **Raised hole, EMA epoch 39** | **35.51** | 33.10 / 13.55 / 68.60 / 26.80 |
+| 14 | Fixed mask #1, EMA epoch 29 | 49.35 | 35.25 / 16.82 / 54.00 / 91.33 |
+| 18 | Shape-judged 25% #1, EMA epoch 29 | 53.42 | 38.80 / 30.00 / 69.60 / 75.27 |
+| 37 | Shape-judged 25% #2, EMA epoch 44 | 63.38 | 45.50 / 30.36 / 108.00 / 69.67 |
+| 44 | Fixed mask #2, EMA epoch 44 | 66.20 | 56.85 / 26.09 / 101.60 / 80.27 |
+| 59 | Shape-judged 50% #2, EMA epoch 39 | 71.47 | 61.95 / 33.55 / 104.00 / 86.40 |
+| 61 | Shape-judged 50% #1, EMA epoch 44 | 72.84 | 60.10 / 46.73 / 80.00 / 104.53 |
+
+The other seven runs place 155th or lower, in the same order as among 284.
+
+- **Raised hole takes the first 12 places,** and every reading of the rule puts one of its checkpoints first. Its
+  `best_sync` beats all 333 others head to head.
+- **It wins on the leak and loses on appearance.** Its mouth follows the edited frame at r 0.077 against Fixed
+  mask #1's 0.150. Its lip ΔE (4.04 against 3.59), mouth area ratio (0.950 against 0.996) and seam are worse.
+  The readings and what they mean are in EX-25 (2026-12-12).
+- **The rule's pick is now Raised hole, EMA epoch 39.** Whether Raised hole replaces Fixed mask #1 as the
+  default is EX-25's decision: its test-clip readings, then Oliver's judgement of the image cost and the visual
+  check. Until then the reference model stays Fixed mask #1, EMA epoch 29.
+- **The seeds are further apart than the recipes:** Fixed mask places 14th and 44th, Shape-judged 25% 18th and
+  37th (EX-19, 2026-12-12).
 
 ## Out of scope
 

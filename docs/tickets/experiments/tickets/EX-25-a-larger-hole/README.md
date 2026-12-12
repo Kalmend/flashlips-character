@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-11): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arms B (raised by 16 px) and D (the rectangle up to row 130) chosen, Oliver approved the runs (2026-12-11); their code and job are ready, the runs not yet launched (Progress) |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained; DA-03's rule picks it over every run on the selection clip: the leak halves, sync holds, and lip colour, seam and self-driven image are worse. Its test-clip readings run; then Oliver's visual check. Arm D waits for a GPU (Progress) |
 
 ## Motivation
 
@@ -314,3 +314,46 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
 - Each run's checkpoint is picked by DA-03's rule on `obama_bench_select` and reported on `obama_bench_test`, as planned.
 - The compare tool takes a checkpoint to show an arm's hole: given `obama_bench_train`'s directory, it shows the plain union.
 - EX-24's Step 3 runs may want Trainer-3's GPUs as well.
+
+### 2026-12-12: arm B trained and picked on the selection clip
+
+**The run.** `ex25-b-raised16-s42` (Raised hole) on Trainer-1, from `2c60a37`, 2026-12-11 13:24 to 23:26 UTC, 100 epochs, exit code 0. Its log and metrics are in `output/ec2/trainer-1/ex25-b-raised16-s42/` (gitignored); the checkpoints stay on Trainer-1.
+
+**Scoring.** Job `da03-score-t1-ex25-b` on Trainer-1, from `0edb0e8`, 23:59 to 02:17 UTC: the 26 kept checkpoints on `obama_bench_select`, as DA-03 scores every run. The epoch-4 EMA model is left out, as in every run (lip ΔE 14.4: degenerate). `ema_best_sync` is the EMA of epoch 24, the same weights as `ema_epoch024`. Reports: `output/evaluation/da03/scores_ex25-b-raised16-s42{,-no4}.json`; the pooled result: `pick_pooled14.md` (all gitignored).
+
+**DA-03's rule picks it.**
+- **Alone,** its pick is EMA epoch 24 (final 3.28). The same weights under the name `ema_best_sync` score 3.29, and EMA epoch 29 scores 3.31, so the three are within the scoring noise.
+- **Pooled with the other 13 scored runs** (334 checkpoints, 51 metrics), Raised hole takes the first 12 places. First is EMA epoch 39 (35.51). Fixed mask #1, EMA epoch 29, the pick until now, is 14th (49.35).
+- **Every reading of the rule puts a Raised hole checkpoint first:** mid-rank and plain ranks its `ema_best`, the others EMA epoch 39. Pairwise, its `best_sync` beats all 333 others head to head.
+- **Family scores** (mean ranks of 334), Raised hole EMA 39 against Fixed mask #1 EMA 29: shape 33.1 against 35.3, motion 13.6 against 16.8, appearance 68.6 against 54.0, leakage 26.8 against 91.3. The gain is the leak; appearance is the cost.
+
+**The readings,** cross-driven on the selection clip unless marked self. The two Fixed mask seeds' picks show the seed noise:
+
+| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Raised hole, EMA 39 | Raised hole, EMA 24 |
+|---|---|---|---|---|
+| Opening r with the edited frame (the leak) | 0.150 | 0.148 | **0.077** | **0.076** |
+| Opening r with the driver | 0.857 | 0.850 | 0.880 | 0.884 |
+| Sync-C | 6.35 | 6.36 | 6.58 | 6.82 |
+| Spread ratio | 0.824 | 0.801 | 0.830 | 0.845 |
+| Area ratio | 0.996 | 0.971 | 0.950 | 0.954 |
+| Lip ΔE | 3.59 | 3.79 | 4.04 | 3.95 |
+| Seam ΔE inside, at each run's own edge | 2.95 | 2.96 | 3.30 | 3.29 |
+| Self PSNR / PSNR in the mouth box | 30.64 / 27.41 | 30.68 / 27.49 | 30.16 / 27.09 | 30.11 / 27.01 |
+| Self LPIPS | 0.0485 | 0.0478 | 0.0536 | 0.0550 |
+
+- **The leak halves,** 0.150 to 0.077, about 50 times the seeds' difference. The mouth follows the driver more (r 0.857 to 0.880), Sync-C rises by 0.24-0.47 and the spread ratio holds: no loss of sync or range.
+- **What it costs:**
+  - The mouth's area is 5% under the driver's (area ratio 0.950), beyond the seeds' difference (0.026).
+  - The lips are further from the real colour: lip ΔE 4.04 against 3.59, about twice the seeds' difference.
+  - The edge shows more: seam ΔE 3.30 against 2.95. The edge now runs through the nose's base and the cheeks.
+  - Self-driven PSNR falls 0.5 dB and LPIPS rises 0.005. The whole-crop numbers fall partly by construction (the editor regenerates 4.9% more of the crop), but the mouth box loses 0.3-0.4 dB as well.
+- **Against the decision rule** (How to measure, "The decision"): on this clip it lowers the leak far beyond seed noise without losing sync or range. Its image cost and the visual check are Oliver's to judge.
+
+**Next.**
+- Job `ex25-b-follow` on Trainer-1, from `0edb0e8` (started 02:40 UTC, about 40 min):
+  - EMA 39 (the pooled pick) and EMA 24 (the run's own pick) on `obama_bench_test` with videos;
+  - the sync check with both references on every kept EMA checkpoint;
+  - EX-09's gain sweep on EMA 39.
+- Then the visual check with Oliver.
+- Not yet built: the image cost read in the band the arm adds, and the seam split by how far the driver's and the edited frame's openings differ (How to measure).
+- Arm D waits for a GPU (OVERVIEW).
