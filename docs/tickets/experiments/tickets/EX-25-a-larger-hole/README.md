@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Waiting on Oliver's visual check and decision. Arm D training on Trainer-3 since 04:57 UTC (Progress) |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Oliver's visual check passed. Arm D (Rectangle hole) trained and measured: DA-03's rule puts it first on both clips (narrowly on the test clip); its seam is better and its leak like Raised hole's, at the cost of regenerating the cheeks (LPIPS +0.002). Both arms' second seeds train on Trainer-3 since 18:28 UTC; the choice of arm is Oliver's (Progress) |
 
 ## Motivation
 
@@ -480,7 +480,7 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 **Scoring.** Job `da03-score-t3-ex25-d` on Trainer-3, from `598f133`, 15:06 to 17:22 UTC: the 26 kept checkpoints on `obama_bench_select`. The epoch-4 EMA model is left out, as in every run (lip ΔE 13.7). Its EMA best-sync model is the EMA of epoch 20, which is not a kept epoch, so only EMA epoch 99 and the latest EMA hold the same weights. Reports: `output/evaluation/da03/scores_ex25-d-rect130-s42{,-no4}.json`; pooled result: `pick_pooled15.md`; the leaderboard is regenerated (`859b037`).
 
 **DA-03's rule picks it.**
-- **Pooled with the other 14 scored runs** (359 checkpoints), Rectangle hole takes the first 10 places. First is EMA epoch 39 (31.02), 2.13 ahead of its EMA epoch 24. Raised hole's best is 11th (EMA epoch 39, 40.73); Fixed mask #1, EMA epoch 29 is 33rd (60.98).
+- **Pooled with the other 14 scored runs** (359 checkpoints), Rectangle hole takes the first 10 places. First is EMA epoch 39 (31.02), 2.13 ahead of its EMA epoch 24. Raised hole's best is 11th (EMA epoch 39, 40.73); Fixed mask #1, EMA epoch 29 is 33rd (60.98). With Shape-judged 20% added (384 checkpoints, `pick_pooled16.md`) the order at the top holds: Rectangle hole, EMA 39 first (31.62), Raised hole, EMA 39 11th.
 - **Alone,** its pick is EMA epoch 24 (3.16), then `ema_best` (3.46, the EMA of the 29th epoch).
 - **Mid-rank and plain ranks** put its `ema_best` and EMA epoch 24 first, EMA 39 third. The pairwise reading puts Raised hole's `best_sync` first, as before; Rectangle hole's EMA 24 is second.
 - **Family scores** (mean ranks of 359), EMA 39 against Raised hole's EMA 39: shape 27.6 against 38.7, motion 16.7 against 16.8, appearance 45.6 against 76.0, leakage 34.2 against 31.4. It gains on shape and appearance and gives back a little leakage.
@@ -507,9 +507,70 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
   - The whole crop costs more, as it must: 5.4% more of it is generated. Self PSNR is 0.25-0.3 dB lower and LPIPS 0.005-0.007 higher. The mouth box is within 0.1 dB.
 - So the rule's appearance family, which reads the mouth, favours it, and whole-crop fidelity does not.
 
-**Next.**
-- Job `ex25-d-follow` on Trainer-3, from `598f133`, since 17:36 UTC, about 35 min:
-  - EMA 39 and EMA 24 on `obama_bench_test` with videos;
-  - the sync check with both references;
-  - EX-09's gain sweep on EMA 39.
-- Then the image cost in the band (the tool above, three holes), the comparison with Raised hole, and Oliver's choice of arm.
+**Next.** The test clip, below.
+
+### 2026-12-12: arm D on the test clip, and both arms' second seeds
+
+**The job.** `ex25-d-follow` on Trainer-3, from `598f133`, 17:36 to 18:08 UTC. Outputs: `output/ec2/trainer-3/ex25-d-follow/output/ex25-d-rect130-s42/` (gitignored). They hold `test_ema_epoch039.json` and `test_ema_epoch024.json` with their renders, `gain_ema_epoch039.json` and `sync_check.json`.
+
+**All 698 frames of `obama_bench_test`, cross-driven unless marked self.** EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
+|---|---|---|---|---|---|
+| Sync-C / Sync-D | 6.59 / 8.48 | 7.05 / 8.02 | 7.12 / 7.93 | 7.08 / 8.06 | **7.33 / 7.85** |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.844 / 0.870 | 0.859 / 0.884 | 0.866 / 0.868 | **0.880 / 0.905** |
+| Opening r with the driver | 0.886 | 0.901 | 0.900 | 0.892 | 0.899 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.189 / 0.222 | **0.136** / 0.164 | 0.152 / **0.156** | 0.168 / 0.168 | 0.149 / 0.164 |
+| Blendshapes' mean r with the edited frame | 0.190 | 0.063 | 0.055 | 0.073 | **0.053** |
+| Area ratio | 0.965 | 0.943 | 0.943 | 0.962 | 0.956 |
+| Lip ΔE | 1.56 | 1.66 | 1.71 | 1.62 | 1.64 |
+| Teeth ratio | 0.721 | 0.794 | 0.786 | 0.748 | 0.735 |
+| Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 1.10 / 0.99 | 1.10 / 0.98 | **0.88** / 0.94 | 0.92 / 0.96 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 32.53 / 31.02 / 0.0288 | 32.42 / 30.74 / 0.0306 | 32.38 / 30.63 / 0.0315 | 32.45 / 30.75 / 0.0327 | 32.37 / 30.61 / 0.0336 |
+
+- **Against Fixed mask #1,** Rectangle hole meets the decision rule as Raised hole did. The leak falls beyond seed noise on every reader (blendshapes 0.190 to 0.053-0.073), and Sync-C rises by 0.49-0.74.
+- **Against Raised hole, the two are within the seeds' difference on sync and range.** At EMA 39, Raised hole's FAN leak is lower (0.136 against 0.168), while EMA 24 reads the same for both (0.149-0.152).
+- **The seam is Rectangle hole's clearest gain,** inside 0.88-0.92 against 1.10. Its edge runs down the cheeks, not across them, and it does not grow where the driver and the edited frame disagree most (by quartile: 0.86-0.90 inside, 0.91-0.97 outside).
+- **The cost is the cheeks it regenerates:** LPIPS 0.0327 against 0.0306. Whole-crop and mouth-box PSNR are the same as Raised hole's.
+
+**DA-03's rule, read on this clip** (24 reports, the leaderboard's test tab; a reading, not the pick):
+- **By the rule:** Rectangle hole, EMA 39 first (2.33), Raised hole, EMA 39 second (2.42), Rectangle hole, EMA 24 third (2.50). Fixed mask #1, EMA 29 is fifth (4.86).
+- **Mid-rank, plain ranks and the pairwise reading** put Rectangle hole, EMA 24 first. The blur σ trial puts Rectangle hole, EMA 39 first.
+
+**The gain sweep** (z_lips; Sync-C / spread ratio / r with the edited frame):
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Fixed mask #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
+| Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
+| Rectangle hole, EMA 39 | 7.05 / 0.847 / 0.152 | 7.32 / 0.908 / 0.136 | 7.44 / 0.959 / 0.129 | 7.55 / 1.031 / 0.105 |
+
+The two arms respond to the gain the same way.
+
+**The image cost in the bands** (`hole_cost`, from `8509986`, on the laptop; self-driven PSNR / SSIM / LPIPS by region). The rectangle's band is its hole less the plain union: Raised hole's band plus the cheek wedges beside it, 10.2% of the crop.
+
+| Region | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Rectangle hole, EMA 39 |
+|---|---|---|---|
+| The plain union (28.2%; every editor generates it) | 28.18 / 0.903 / 0.0511 | 28.18 / 0.900 / 0.0533 | 28.30 / 0.902 / 0.0541 |
+| Raised hole's band (4.9%) | 37.96 / 0.964 / 0.0265 (passed through) | 35.12 / 0.946 / 0.0355 | 35.07 / 0.946 / 0.0389 |
+| Rectangle hole's band (10.2%) | 39.41 / 0.970 / 0.0230 (passed through) | 37.00 / 0.959 / 0.0301 (in part) | 35.68 / 0.949 / 0.0387 |
+| Outside every hole (61.5%) | 37.78 / 0.965 / 0.0196 | 37.66 / 0.965 / 0.0203 | 37.60 / 0.964 / 0.0219 |
+
+- **Generating the cheeks costs 3.7 dB there** (39.41 passed through, 35.68 generated). As with Raised hole's band, the generated face stays 7 dB nearer the truth than the mouth's region.
+- **In Raised hole's band the two generate the same face** (35.12 against 35.07 dB), and in the mouth's region Rectangle hole is 0.12 dB better.
+- Report: `output/evaluation/ex25/hole_cost/test_fixed1_raised_rect.json` (gitignored). Rectangle hole's hole is read from its region file (`output/evaluation/ex25/regions/`, record `f1d132ce…`), which `8509986` lets `load_hole` take.
+
+**For the eye** (EX-26's tools; A is Raised hole, EMA 39, B is Rectangle hole, EMA 39; the hole drawn is the rectangle):
+- The videos, each with five 3-second windows:
+  - `output/evaluation/compare/raised-ema39_vs_rect-ema39_cross_lips-3s.mp4`: the windows where the two differ most on the lips;
+  - `..._hole-3s.mp4`: the windows where they differ most over the whole hole, so the cheeks count.
+- The frame browser: `..._frames/index.html`.
+- **They are close.** On the lips they differ by a median of 2.55 levels, less than Fixed mask #1 and Raised hole did (3.00). Against the driver on the lips: A 7.87, B 7.91 levels; A is the nearer in 53% of frames. In the frame where they differ most, the mouths look alike; the difference map lights the lips' edges and the jaw line.
+
+**The second seeds.** The two arms are within the seeds' difference of each other, so both second seeds run, on Trainer-3 from `598f133` since 18:28 UTC, about 10 h. They use the command in "The runs" with `run.seed=43`:
+- `ex25-b-raised16-s43` (Raised hole #2), GPU 1;
+- `ex25-d-rect130-s43` (Rectangle hole #2), GPU 2.
+
+Between `2c60a37` (Raised hole) and `598f133`, only preprocessing changed.
+
+**Against the decision rule:** both arms lower the leak beyond seed noise without losing sync or range. Which is adopted is Oliver's call, after the visual check. DA-03's rule prefers Rectangle hole on both clips, narrowly on the test clip. It has the better seam and the flat top of the published holes; its cost is more face to generate (38.5% against 33.1%).

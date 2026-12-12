@@ -76,19 +76,19 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 17:00 UTC)
+### Running (2026-12-12, 18:35 UTC)
 
-- **Aligned on stable points #2** (`ex24-stable-align-s43`), the second seed, on Trainer-1 from `598f133`, since 16:53 UTC, about 10 h ([EX-24][ex24]). Seed 42 is scored (below, and The trained models): on the test clip its cross Sync-C is 7.41 against Fixed mask #1's 6.59, its spread ratio 0.942 against 0.830, and the leak (FAN) 0.099 against 0.189, at no cost in colour or seam. It is scored on its own crops of the same frames, so it stays off the pooled leaderboard.
-- **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, Oliver's request ([EX-19][ex19]). Trainer-2 could not be reached from about 07:06 to about 09:50 UTC: AWS's system reachability check failed, a fault on AWS's side. It recovered by itself without a reboot, and the run trained throughout (epoch 71 of 100 at 13:32 UTC, about 6.6 min an epoch), so it ends at about 16:45 UTC. Its DA-03 scoring is chained again.
-- **Trainer-3** started at 04:42 UTC, after about 16 h without AWS capacity. Its four GPUs, all from `598f133`:
-  - **EX-25's arm D**, the rectangle raised to row 130 (`ex25-d-rect130-s42`), since 04:57 UTC, about 10 h ([EX-25][ex25]). The latents of arms B and D were built there first.
-  - **Shape-judged 20%** (`ex19-v2-p020-s42`), since 04:44 UTC, about 10 h, Oliver's request ([EX-19][ex19]).
-  - **DA-04's matrices** ([DA-04][da04]), one job per clip. The 2010 and 2013 clips' scored every reading, then failed writing the report: it records the git commit, and a trainer job's code has no `.git`. Fixed in `1efce02` (the commit comes from the job's `run.json`, and is read before the scoring starts). Their cached readings could not be reused (FAN's landmarks differ slightly between processes on the GPU), so both are scored again from `1efce02`: the 2010 clip from 09:57 to 14:34 UTC (done), the 2013 clip since 14:35 UTC (about 4 h). The 2016 clip's failed earlier: the matrix's lip warp folds two of its frames, where the crop zooms in with the mouth. Those three frames are left out of the clip, and it runs since 09:57 UTC, about 6.5 h.
+- **Aligned on stable points #2** (`ex24-stable-align-s43`), the second seed, on Trainer-1 from `598f133`, since 16:53 UTC, about 10 h ([EX-24][ex24]). Seed 42 is scored (The trained models): on the test clip its cross Sync-C is 7.41 against Fixed mask #1's 6.59, its spread ratio 0.942 against 0.830, and the leak (FAN) 0.099 against 0.189, at no cost in colour or seam. It is scored on its own crops of the same frames, so it stays off the pooled leaderboard.
+- **Raised hole #2 and Rectangle hole #2** (`ex25-b-raised16-s43`, `ex25-d-rect130-s43`), the second seeds of EX-25's two arms, on Trainer-3's GPUs 1 and 2 from `598f133`, since 18:28 UTC, about 10 h ([EX-25][ex25]). The two arms are within the seeds' difference of each other, so both run. Rectangle hole (arm D, seed 42) is scored: DA-03's rule puts it first of 384 on the selection clip and first on the test tab, narrowly.
+- **Shape-judged 15%** (`ex19-v2-p015-s42`) trained on Trainer-2 from `297927e` (03:16-16:46 UTC; Trainer-2 was unreachable from about 07:06 to 09:50 UTC, an AWS fault, and the run trained throughout). Its DA-03 scoring runs there since 16:47 UTC, about 2.3 h ([EX-19][ex19]).
+- **Shape-judged 20%** (`ex19-v2-p020-s42`) trained on Trainer-3 from `598f133` and is scored: its best, EMA epoch 39, is 33rd of 384, just ahead of Fixed mask #1, EMA 29 (37th). Its test-clip follow-ups run on Trainer-3's GPU 0 since 18:22 UTC ([EX-19][ex19]).
+- **DA-04's matrices** ([DA-04][da04]) on Trainer-3, from `1efce02`: the 2010 clip's (09:57-14:34 UTC) and the 2016 clip's (09:57-17:07 UTC) are done and fetched; the 2013 clip's runs on GPU 3 since 14:35 UTC, about 4 h. The 2016 clip leaves out frames 1632-1634, where the crop zooms in with the mouth and the matrix's lip warp folds.
 
 **Waiting for Oliver:**
-- **EX-24's visual check:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (the driver, Fixed mask #1, EMA 29 and Aligned on stable points, EMA best, each on its own crop; 84 s). Then whether the stable-point alignment is adopted, and whether EX-29's crops are fitted on it ([EX-24][ex24]). Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"); the arm EX-25 adopts is chosen once arm D is scored, this evening ([EX-25][ex25]).
+- **EX-24's visual check:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (the driver, Fixed mask #1, EMA 29 and Aligned on stable points, EMA best, each on its own crop; 84 s). Then whether the stable-point alignment is adopted, and whether EX-29's crops are fitted on it ([EX-24][ex24]).
+- **EX-25's arm:** Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"). Rectangle hole is now measured: DA-03's rule prefers it on both clips, it has the better seam (test clip inside 0.88 against 1.10), the same leak, sync and range within seed noise, and it regenerates the cheeks (LPIPS +0.002). The comparison: `output/evaluation/compare/raised-ema39_vs_rect-ema39_cross_lips-3s.mp4` and `..._hole-3s.mp4`. The second seeds land by morning ([EX-25][ex25]).
 
-**Next on a GPU:** the second seed (seed 43) of the arm EX-25 adopts, once arm D is scored. Raised hole #2's latents are on Trainer-3.
+**Next on a GPU:** once Oliver has decided on the alignment and the hole, one run with both (the stable-point crops and the adopted hole), to see whether they add up. Its latents need a short job on the stable-point character first.
 
 ### Next
 
@@ -162,6 +162,11 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Raised hole (`ex25-b-raised16-s42`) | A larger fixed hole: each column's top edge raised 16 rows, hiding the band under the nose ([EX-25][ex25]'s arm B) | `fixed_raised16` | 0 | | 42 | 100 | `2c60a37` | Trainer-1 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
 | Aligned on stable points (`ex24-stable-align-s42`) | The crop fitted on seven points that do not move with the mouth, so its scale no longer follows the opening; data `obama_bench_*_stable` ([EX-24][ex24]) | fixed | 0 | | 42 | 100 | `297927e` | Trainer-1 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Aligned on stable points #2 (`ex24-stable-align-s43`) | The same, second seed ([EX-24][ex24]) | fixed | 0 | | 43 | 100 | `598f133` | Trainer-1 | Training (since 2026-12-12 16:53 UTC) | |
+| Rectangle hole (`ex25-d-rect130-s42`) | A larger fixed hole: the rectangle rows 130-255, columns 28-227, a flat top at the base of the nose ([EX-25][ex25]'s arm D) | `fixed_rectangle_raised16` | 0 | | 42 | 100 | `598f133` | Trainer-3 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
+| Raised hole #2 (`ex25-b-raised16-s43`) | Raised hole, second seed ([EX-25][ex25]) | `fixed_raised16` | 0 | | 43 | 100 | `598f133` | Trainer-3 | Training (since 2026-12-12 18:28 UTC) | |
+| Rectangle hole #2 (`ex25-d-rect130-s43`) | Rectangle hole, second seed ([EX-25][ex25]) | `fixed_rectangle_raised16` | 0 | | 43 | 100 | `598f133` | Trainer-3 | Training (since 2026-12-12 18:28 UTC) | |
+| Shape-judged 20% (`ex19-v2-p020-s42`) | Variant 2, a fifth cross (Oliver's request, [EX-19][ex19]) | fixed | 0.2 | 2 | 42 | 100 | `598f133` | Trainer-3 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
+| Shape-judged 15% (`ex19-v2-p015-s42`) | Variant 2, 15% cross (Oliver's request, [EX-19][ex19]) | fixed | 0.15 | 2 | 42 | 100 | `297927e` | Trainer-2 | Finished (2026-12-12); being scored | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Finished | The six and the EMA of every 5th epoch |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
@@ -192,8 +197,10 @@ Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-0
 | Blanked reference 50%, EMA epoch 100, reference blanked | sync check, offline ([EX-19][ex19]) | 3.83 | 0.495 | 0.163 | 0.593 | not scored | |
 | Shape-judged 25% #1, 50% #1, 50% #2, 75% | | | | | | | test-clip readings in [EX-19][ex19] (2026-12-11) and on [the leaderboard](leaderboard.html)'s test tab |
 | Shape-judged 25% #2, EMA epoch 49 (its own pick) | full clip ([EX-19][ex19]) | 6.62 | 0.813 | 0.873 | 0.188 | 1.21 | 38th of 334 (its best, EMA epoch 44, 37th) |
-| **Raised hole, EMA epoch 39** | full clip ([EX-25][ex25]) | **7.05** | 0.844 | 0.901 | **0.136** | 1.10 | **1st of 334** |
+| **Raised hole, EMA epoch 39** | full clip ([EX-25][ex25]) | **7.05** | 0.844 | 0.901 | **0.136** | 1.10 | 1st of 334; 11th of 384 |
 | Raised hole, EMA epoch 24 (its own pick) | full clip ([EX-25][ex25]) | 7.12 | 0.859 | 0.900 | 0.152 | 1.10 | 8th of 334 |
+| Rectangle hole, EMA epoch 39 | full clip ([EX-25][ex25]) | 7.08 | 0.866 | 0.892 | 0.168 | **0.88** | **1st of 384** |
+| Rectangle hole, EMA epoch 24 (its own pick) | full clip ([EX-25][ex25]) | 7.33 | 0.880 | 0.899 | 0.149 | 0.92 | 2nd of 384 |
 | **Aligned on stable points, EMA best** (the 26th epoch) | full clip, on its own crops (`obama_bench_test_stable`, whose real frames read Sync-C 8.28) ([EX-24][ex24]) | **7.41** | **0.942** | 0.910 | **0.099** | 1.14 | Not pooled (other images); 1st of its own 25 |
 
 - **The pool's reference** is a frame of the character with its mouth, as in use. **Reference blanked** gives the editor the edited frame with its hole as the reference, as the Blanked reference runs' cross samples train.
