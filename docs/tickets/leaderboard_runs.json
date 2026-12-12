@@ -99,6 +99,13 @@
       "train_log": "output/ec2/trainer-1/ex25-b-raised16-s42/train.log",
       "same": [["ema_epoch024", "ema_best_sync"], ["ema_epoch099", "ema_latest_epoch099"]],
       "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
+    },
+    {
+      "label": "ex25-d-rect130-s42", "name": "Rectangle hole", "folder": "ex25-d-rect130-s42", "recipe": "Rectangle hole", "seed": 42,
+      "scores": "output/evaluation/da03/scores_ex25-d-rect130-s42-no4.json",
+      "train_log": "output/ec2/trainer-3/ex25-d-rect130-s42/train.log",
+      "same": [["ema_epoch099", "ema_latest_epoch099"]],
+      "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
     }
   ],
   "test_clip": [
