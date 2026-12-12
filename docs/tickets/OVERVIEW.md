@@ -86,13 +86,18 @@ This page lists what ran, what each trained model scored, and what comes next. E
   - **DA-04's matrices** ([DA-04][da04]), one job per clip. The 2010 and 2013 clips' scored every reading, then failed writing the report: it records the git commit, and a trainer job's code has no `.git`. Fixed in `1efce02` (the commit comes from the job's `run.json`, and is read before the scoring starts). Their cached readings could not be reused (FAN's landmarks differ slightly between processes on the GPU), so both are scored again from `1efce02`: the 2010 clip since 09:57 UTC (about 4.7 h), the 2013 clip after it (about 4 h). The 2016 clip's failed earlier: the matrix's lip warp folds two of its frames, where the crop zooms in with the mouth. Those three frames are left out of the clip, and it runs since 09:57 UTC, about 6.5 h.
 
 **Waiting for Oliver:**
-- whether Raised hole replaces Fixed mask #1, after his visual check ([EX-25][ex25], 2026-12-12: the comparison video and the frame browser are ready; the band's image cost and the seam by quartile are read).
+- none open. Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"); the arm EX-25 adopts is chosen once arm D is scored, this evening ([EX-25][ex25]).
 
-**Waiting for a GPU:** proposed, Raised hole #2 (seed 43), EX-25's second seed for an arm that wins. Its latents are on Trainer-3.
+**Next on a GPU:** the second seed (seed 43) of the arm EX-25 adopts, once arm D is scored. Raised hole #2's latents are on Trainer-3.
 
 ### Next
 
-The order is Oliver's (December 2026). No ticket records it.
+**Oliver's order (2026-12-12):**
+1. Finish the runs in flight: Shape-judged 15% and 20% ([EX-19][ex19]), Aligned on stable points ([EX-24][ex24]), and arm D ([EX-25][ex25]). Adopt EX-25's arm, with its second seed.
+2. Then the critical path: the full pipeline, Stage 1, Stage 1.5 and Stage 2, run end to end and optimised.
+3. Then the hole's shape again ([EX-28][ex28], parked): until then arm D's rectangle stands in for the half-moon holes of the published editors.
+
+The order before it is also Oliver's (December 2026). No ticket records it.
 
 1. **The gain test** ([EX-09][ex09]). Oliver made the gain sweep the test every training fix gets (2026-12-10): a fix that works moves the best gain toward 1. If a gain is still needed, a tool sets it per model on the selection clip. The ticket does not say which model gets the sweep next.
 2. **The seamless face, step 1** ([EX-19][ex19]): no training. For the cross pairs the dataset draws, measure how far frames A and B differ in skin colour and in head pose. The other half of step 1, the mask's leak, is answered by [EX-22][ex22].
@@ -269,7 +274,7 @@ Each reuses a trained model, or none.
 
 ## Open questions and decisions waiting on Oliver
 
-- **Does Raised hole replace Fixed mask #1?** ([EX-25][ex25], 2026-12-12). DA-03's rule ranks it first on the selection clip (1st of 334 checkpoints) and, as a reading, on the test clip (1st of 22). On the test clip its leak falls 0.189 → 0.136 and cross Sync-C rises 6.59 → 7.05; lip ΔE rises 0.10 and self-driven PSNR falls 0.1 dB. On the selection clip the costs are larger (lip ΔE +0.45, seam ΔE +0.35, PSNR −0.5 dB). The decision rule leaves the image cost and the visual check to Oliver: the video `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_lips-3s.mp4` and the frame browser `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_frames/index.html`. With it: a second seed (Raised hole #2, about 10 GPU-hours), as the ticket plans for an arm that wins.
+- **Does Raised hole replace Fixed mask #1?** ([EX-25][ex25], 2026-12-12). Oliver's visual check: "clearly better and follows the driver better"; the arm adopted is chosen once arm D is scored. DA-03's rule ranks it first on the selection clip (1st of 334 checkpoints) and, as a reading, on the test clip (1st of 22). On the test clip its leak falls 0.189 → 0.136 and cross Sync-C rises 6.59 → 7.05; lip ΔE rises 0.10 and self-driven PSNR falls 0.1 dB. On the selection clip the costs are larger (lip ΔE +0.45, seam ΔE +0.35, PSNR −0.5 dB). The decision rule leaves the image cost and the visual check to Oliver: the video `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_lips-3s.mp4` and the frame browser `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_frames/index.html`. With it: a second seed (Raised hole #2, about 10 GPU-hours), as the ticket plans for an arm that wins.
 - **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
 - **After the Shape-judged runs** ([EX-19][ex19]). With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Fixed mask #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
   - why the 50% and 75% arms keep the mouth almost shut and still when the reference is blanked. The ticket's guess is that the editor paints, for the shape judge alone, what reads as A's mouth; that is not checked;
@@ -309,6 +314,7 @@ Each reuses a trained model, or none.
 [ex25]: experiments/tickets/EX-25-a-larger-hole/README.md
 [ex26]: experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md
 [ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
+[ex28]: experiments/tickets/EX-28-the-hole-s-shape/README.md
 [da01]: data/tickets/DA-01-the-obama-addresses-on-the-trainers/README.md
 [da02]: data/tickets/DA-02-each-videos-audio-video-offset/README.md
 [da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md

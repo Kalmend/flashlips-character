@@ -466,3 +466,9 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 **Not read yet.**
 - **The selection clip:** DA-03's scoring saves renders only for the named checkpoints (best, ema_best and so on), not for EMA 39 or Fixed mask #1's EMA 29, so it needs a render job on a GPU.
 - **Arm D,** once its test-clip renders exist. Its hole contains Raised hole's, so one run of the tool reads both bands.
+
+### 2026-12-12: Oliver's visual check, and the hole's shape set aside
+
+- **The visual check** (the comparison video and the frame browser): Raised hole is "clearly better and follows the driver better" (Oliver).
+- **Which arm is adopted** waits for arm D's scores (2026-12-12 evening), then the plan's second seed of that arm.
+- **The hole's shape** (Oliver): the half-moon holes of the published editors (flat top, round bottom) differ from ours in the top edge and in the crop's bottom corners. On this footage arm D's rectangle shares the flat top, so its result stands in for a half-moon's, with the caveat that a half-moon has less to generate and probably better fidelity. Further shapes wait in [EX-28](../EX-28-the-hole-s-shape/README.md), after the full pipeline (Stage 1, 1.5 and 2).
