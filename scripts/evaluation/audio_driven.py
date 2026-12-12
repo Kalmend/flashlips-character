@@ -47,13 +47,19 @@ def evaluate_audio_driven(
     scorers: Scorers,
     driving_audio: Optional[np.ndarray] = None,
     device: Optional[torch.device] = None,
+    audio_pipeline_file: Optional[str] = None,
 ) -> Dict[str, object]:
     """Render the clip from audio and score it: self-driven with the clip's own audio,
     cross-driven with `driving_audio` (mono int16 at 16 kHz; the clip is cut to its length).
-    """
-    from ..inference.audio_to_video import load_models
 
-    models = load_models(Path(checkpoint_dir), device)
+    Args:
+        checkpoint_dir:      the editor's directory (audio_to_video.load_models).
+        audio_pipeline_file: the Stage 2 checkpoint, in checkpoint_dir or an absolute path;
+                             None takes load_models' default.
+    """
+    from ..inference.audio_to_video import AUDIO_PIPELINE_BEST, load_models
+
+    models = load_models(Path(checkpoint_dir), device, audio_pipeline_file=audio_pipeline_file or AUDIO_PIPELINE_BEST)
     if driving_audio is None:
         frames = render_clip(models, clip, clip.audio)
         return score_output(frames, clip.audio, clip, reference, scorers, self_driven=True)

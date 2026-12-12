@@ -33,6 +33,10 @@ Usage:
     # Stage 1 splits, references and latents stay as they are
     python -m flash_lips.scripts.preprocessing.prepare_character --name c --audio-only
 
+    # Make only the Stage 2 sequences and splits again (stage2/), from the character's audio
+    # and Stage 1 splits; nothing else is touched
+    python -m flash_lips.scripts.preprocessing.prepare_character --name c --stage2-splits-only
+
     # Cut the crops on the points that do not move with the mouth (default: five_points,
     # InsightFace's detector points, mouth corners included)
     python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c_stable --alignment stable_points
@@ -238,9 +242,7 @@ def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Pat
     found = pipeline.redo_audio(sources=sources, av_offsets=offsets)
     for path, offset in found.items():
         console.print(f"  {Path(path).name}: audio-video offset {offset.describe()}")
-    train, val, test = pipeline.create_stage2_splits(
-        val_ratio=args.val_ratio, test_ratio=args.test_ratio, debug=args.debug,
-    )
+    train, val, test = pipeline.create_stage2_splits(debug=args.debug)
     console.print(f"[green]Stage 2 splits: train={len(train)}, val={len(val)}, test={len(test)}[/green]")
 
 
@@ -454,6 +456,12 @@ Examples:
              "are kept. The videos are read from the paths metadata.json records; "
              "--video/--videos/--video-dir give them where they moved (matched by file name)"
     )
+    flags_group.add_argument(
+        "--stage2-splits-only",
+        action="store_true",
+        help="Make only the Stage 2 sequences and splits of the existing character --name "
+             "again (stage2/), from its audio and its Stage 1 splits; nothing else is touched"
+    )
 
     # Audio-video offset
     sync_group = parser.add_argument_group(
@@ -504,12 +512,19 @@ Examples:
         video_dir=args.video_dir,
     )
     
-    if not videos and not (args.validate_only or args.audio_only):
+    if not videos and not (args.validate_only or args.audio_only or args.stage2_splits_only):
         console.print("[red]No videos found! Specify --video, --videos, or --video-dir[/red]")
         parser.print_help()
         sys.exit(1)
     if args.audio_only and (args.clean or args.validate_only or args.skip_audio):
         raise SystemExit("--audio-only re-does the audio of a prepared character: not with --clean, --validate-only or --skip-audio")
+    if args.stage2_splits_only:
+        clashes = [flag for flag, given in (
+            ("--clean", args.clean), ("--validate-only", args.validate_only), ("--audio-only", args.audio_only),
+            ("--same-frames-as", args.same_frames_as is not None), ("--video/--videos/--video-dir", bool(videos)),
+        ) if given]
+        if clashes:
+            raise SystemExit(f"--stage2-splits-only touches only stage2/ of a prepared character: not with {', '.join(clashes)}")
     same_frames = args.same_frames_as
     if same_frames is not None:
         clashes = [flag for flag, given in (
@@ -534,6 +549,11 @@ Examples:
         face_alignment=args.alignment,
     )
     
+    if args.stage2_splits_only:
+        train, val, test = pipeline.create_stage2_splits(debug=args.debug)
+        console.print(f"[green]Stage 2 splits: train={len(train)}, val={len(val)}, test={len(test)} sequences[/green]")
+        sys.exit(0)
+
     # Validate only mode
     if args.validate_only:
         console.print(f"\n[bold]Validating existing data for '{args.name}'...[/bold]\n")
@@ -614,11 +634,7 @@ Examples:
             console.print(f"[green]Stage 1 splits: train={len(train)}, val={len(val)}, test={len(test)}[/green]")
             
             # Stage 2 splits (temporal, for Audio-to-Lips)
-            train2, val2, test2 = pipeline.create_stage2_splits(
-                val_ratio=args.val_ratio,
-                test_ratio=args.test_ratio,
-                debug=args.debug,
-            )
+            train2, val2, test2 = pipeline.create_stage2_splits(debug=args.debug)
             console.print(f"[green]Stage 2 splits: train={len(train2)}, val={len(val2)}, test={len(test2)}[/green]")
         except Exception as e:
             console.print(f"[red]Error creating splits: {e}[/red]")

@@ -262,11 +262,13 @@ def cmd_audio(args) -> Dict[str, object]:
     reference = clip_reference(clip, scorers, read_editor_mask(pick_visual_editor(args.checkpoint_dir)[0]))
     report: Dict[str, object] = {
         "checkpoint_dir": str(args.checkpoint_dir),
+        "audio_pipeline": args.audio_pipeline,
         "clip": {"directory": str(clip.directory), "frames": len(clip), "gaps": len(clip.gaps())},
         "ground_truth": ground_truth_report(clip, reference),
     }
     key = "self" if driving is None else "cross"
-    report[key] = evaluate_audio_driven(args.checkpoint_dir, clip, reference, scorers, driving, device)
+    report[key] = evaluate_audio_driven(args.checkpoint_dir, clip, reference, scorers, driving, device,
+                                        audio_pipeline_file=args.audio_pipeline)
     if driving is not None:
         report[key]["driver"] = str(args.driving_audio)
     return report
@@ -453,7 +455,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("audio", help="The whole pipeline from audio (inference/audio_to_video)")
     common(p)
-    p.add_argument("--checkpoint-dir", type=Path, required=True, help="Stage 1 and Stage 2 checkpoints")
+    p.add_argument("--checkpoint-dir", type=Path, required=True, help="The editor's directory (Stage 1 or LipsChange)")
+    p.add_argument("--audio-pipeline", help="Stage 2 checkpoint: a file in --checkpoint-dir or an absolute path "
+                   "(default: audio_pipeline_best.pt in --checkpoint-dir)")
     p.add_argument("--driving-audio", type=Path, help="Cross-driven: another speaker's audio (default: self-driven)")
     p.set_defaults(run=cmd_audio)
 

@@ -10,8 +10,31 @@ import torch.nn as nn
 import torch.nn.functional as F
 from typing import Optional, Generator
 
+from ..data.config import PIPELINE_CONFIG
 from .audio_encoder import TimeStepLayerNorm
 from .config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+
+# The frames of one Stage 2 training chunk (AudioPredictorDataset's default chunk length)
+TRAINING_CHUNK_FRAMES = int(PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC * AUDIO_PREDICTOR_CONFIG.VIDEO_FPS)
+# The key under which a Stage 2 checkpoint's extra_state records its training chunk length
+CHUNK_FRAMES_KEY = "chunk_frames"
+# Windows integrated in one batch by windowed sampling; bounds the memory of long clips
+SAMPLE_WINDOW_BATCH = 512
+
+
+def window_starts(n_frames: int, window: int, lookahead: int) -> torch.Tensor:
+    """(n_frames,) the first frame of the window that predicts each frame.
+
+    Frame k is predicted by the window that ends `lookahead` frames after it,
+    [k + lookahead + 1 - window, k + lookahead], kept inside the clip: the first frames
+    take the window at the clip's start, the last `lookahead` frames the one at its end.
+    Inside a training chunk, the frame at that place sees window - lookahead - 1 frames of
+    history and audio features with their look-ahead intact.
+    """
+    if n_frames < window:
+        raise ValueError(f"A clip of {n_frames} frames is shorter than the window ({window})")
+    k = torch.arange(n_frames)
+    return (k + lookahead + 1 - window).clamp(0, n_frames - window)
 
 
 class TemporalConvBlock(nn.Module):
@@ -201,39 +224,69 @@ class AudioToLipsPredictor(nn.Module):
         return v
     
     @torch.no_grad()
+    def integrate(self, audio_features: torch.Tensor, z: torch.Tensor, n_steps: int) -> torch.Tensor:
+        """Euler integration of the flow from z at time 0 to time 1, over all frames of
+        audio_features jointly.
+
+        Args:
+            audio_features: (B, T, audio_dim).
+            z:              (B, T, z_lips_dim) the starting noise.
+
+        Returns:
+            (B, T, z_lips_dim) z_lips.
+        """
+        dt = 1.0 / n_steps
+        for i in range(n_steps):
+            t = torch.full((z.shape[0],), i / n_steps, device=z.device)
+            z = z + self.forward(audio_features, z, t) * dt
+        return z
+
+    @torch.no_grad()
     def sample(
         self,
         audio_features: torch.Tensor,
         n_steps: int = AUDIO_PREDICTOR_CONFIG.N_INFERENCE_STEPS,
-        generator: Optional[torch.Generator] = None
+        generator: Optional[torch.Generator] = None,
+        window: Optional[int] = None,
+        lookahead: int = AUDIO_PREDICTOR_CONFIG.LOOKAHEAD_FRAMES,
     ) -> torch.Tensor:
         """
         Sample z_lips using flow matching (inference).
-        
-        Performs Euler integration from noise to clean z_lips prediction.
-        
+
+        The starting noise is one draw per frame of the clip. With a window, each frame
+        is integrated in the window that ends `lookahead` frames after it (window_starts),
+        as long as the training chunks: the model never sees more history than it was
+        trained on. The windows start from the same per-frame noise, so neighbouring
+        frames move together. A clip no longer than the window is integrated in one pass.
+
         Args:
-            audio_features: (B, T, audio_dim) compressed audio features
+            audio_features: (B, T, audio_dim) compressed audio features, of the whole clip
             n_steps: Number of ODE integration steps
             generator: Optional torch.Generator for reproducible sampling
-            
+            window: Frames per window, the training chunk length; None integrates the
+                whole clip in one pass
+            lookahead: Frames of each window after the frame it predicts
+
         Returns:
             z_lips: (B, T, z_lips_dim) predicted lip poses
         """
-        B, T, _ = audio_features.shape
+        B, T, D = audio_features.shape
         device = audio_features.device
-        
-        # Start from Gaussian noise (with optional generator for determinism)
-        z = torch.randn(B, T, self.z_lips_dim, device=device, generator=generator)
-        
-        # Euler integration
-        dt = 1.0 / n_steps
-        for i in range(n_steps):
-            t = torch.full((B,), i / n_steps, device=device)
-            v = self.forward(audio_features, z, t)
-            z = z + v * dt
-            
-        return z
+        noise = torch.randn(B, T, self.z_lips_dim, device=device, generator=generator)
+        if window is None or T <= window:
+            return self.integrate(audio_features, noise, n_steps)
+
+        starts = window_starts(T, window, lookahead).to(device)
+        n_windows = T - window + 1
+        # (B, n_windows, window, C): window s holds frames s .. s + window - 1
+        feature_windows = audio_features.unfold(1, window, 1).permute(0, 1, 3, 2).reshape(B * n_windows, window, D)
+        noise_windows = noise.unfold(1, window, 1).permute(0, 1, 3, 2).reshape(B * n_windows, window, self.z_lips_dim)
+        out = torch.cat([
+            self.integrate(feature_windows[i:i + SAMPLE_WINDOW_BATCH], noise_windows[i:i + SAMPLE_WINDOW_BATCH], n_steps)
+            for i in range(0, B * n_windows, SAMPLE_WINDOW_BATCH)
+        ]).view(B, n_windows, window, self.z_lips_dim)
+        frames = torch.arange(T, device=device)
+        return out[:, starts, frames - starts]
 
 
 class AudioPipeline(nn.Module):
@@ -253,7 +306,8 @@ class AudioPipeline(nn.Module):
         hidden_dim: int = AUDIO_PREDICTOR_CONFIG.HIDDEN_DIM,
         n_layers: int = AUDIO_PREDICTOR_CONFIG.N_LAYERS,
         kernel_size: int = AUDIO_PREDICTOR_CONFIG.KERNEL_SIZE,
-        dropout: float = AUDIO_PREDICTOR_CONFIG.DROPOUT
+        dropout: float = AUDIO_PREDICTOR_CONFIG.DROPOUT,
+        window_frames: int = TRAINING_CHUNK_FRAMES,
     ):
         """
         Initialize complete audio pipeline.
@@ -266,6 +320,8 @@ class AudioPipeline(nn.Module):
             n_layers: Number of TCN layers
             kernel_size: TCN kernel size
             dropout: Dropout probability
+            window_frames: The training chunk length, the window inference predicts in
+                (AudioToLipsPredictor.sample); a checkpoint records it (CHUNK_FRAMES_KEY)
         """
         super().__init__()
         
@@ -280,12 +336,14 @@ class AudioPipeline(nn.Module):
         )
         
         self.z_lips_dim = z_lips_dim
+        self.window_frames = window_frames
         
     def forward(
         self,
         waveform: torch.Tensor,
         z_lips_gt: Optional[torch.Tensor] = None,
-        t: Optional[torch.Tensor] = None
+        t: Optional[torch.Tensor] = None,
+        generator: Optional[torch.Generator] = None,
     ) -> tuple:
         """
         Training forward pass (with ground truth for flow matching).
@@ -294,6 +352,8 @@ class AudioPipeline(nn.Module):
             waveform: (B, num_samples) audio at 16kHz
             z_lips_gt: (B, T, z_lips_dim) ground truth from Lips Encoder
             t: (B,) time values for flow matching
+            generator: CPU generator of the flow-matching noise (validation); None draws
+                from torch's global one
             
         Returns:
             If training (z_lips_gt and t provided):
@@ -326,7 +386,10 @@ class AudioPipeline(nn.Module):
                 ).transpose(1, 2)
             
             # Interpolate: z_t = (1-t) * noise + t * z_lips_gt
-            noise = torch.randn_like(z_lips_gt)
+            if generator is None:
+                noise = torch.randn_like(z_lips_gt)
+            else:
+                noise = torch.randn(z_lips_gt.shape, generator=generator, dtype=z_lips_gt.dtype).to(z_lips_gt.device)
             t_expanded = t.view(-1, 1, 1)
             z_t = (1 - t_expanded) * noise + t_expanded * z_lips_gt
             
@@ -339,13 +402,14 @@ class AudioPipeline(nn.Module):
             return v_pred, v_target
         else:
             # Inference: sample from flow
-            return self.predictor.sample(audio_features)
+            return self.predictor.sample(audio_features, window=self.window_frames)
     
     @torch.no_grad()
     def inference(self, waveform: torch.Tensor, n_steps: int = 10,
                   generator: Optional[torch.Generator] = None) -> torch.Tensor:
         """
-        Inference: audio → z_lips.
+        Inference: audio → z_lips, in windows of the training chunk length
+        (AudioToLipsPredictor.sample). The audio features are computed once for the clip.
         
         Args:
             waveform: (B, num_samples) audio waveform
@@ -356,5 +420,4 @@ class AudioPipeline(nn.Module):
             z_lips: (B, T, z_lips_dim) predicted lip poses
         """
         audio_features = self.audio_encoder(waveform)
-        z_lips = self.predictor.sample(audio_features, n_steps=n_steps, generator=generator)
-        return z_lips
+        return self.predictor.sample(audio_features, n_steps=n_steps, generator=generator, window=self.window_frames)

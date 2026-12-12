@@ -8,6 +8,8 @@ Covers:
 - the .mkv output is lossless: its decoded frames are the frames returned
 - the default frame order goes back and forth over a character shorter than the audio, and
   frame_indices of the wrong length raise
+- a Stage 2 model trained on another lips encoder than the editor's, or recording none, is
+  refused; a LipsChange editor is checked against the encoder it records
 
 The visual editor's VAE is a tiny randomly initialised AutoencoderKL with the SDXL VAE's
 latent shape (4 x 32 x 32 for a 256-px crop), so nothing is downloaded.
@@ -24,8 +26,10 @@ from flash_lips.scripts.data.config import CONFIG
 from flash_lips.scripts.inference import audio_to_video as a2v
 from flash_lips.scripts.models import visual_editor as visual_editor_module
 from flash_lips.scripts.models.audio_encoder import AudioEncoder
-from flash_lips.scripts.models.audio_predictor import AudioPipeline
+from flash_lips.scripts.models.audio_predictor import CHUNK_FRAMES_KEY, TRAINING_CHUNK_FRAMES, AudioPipeline
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
+from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder, save_flashlips_encoder
+from flash_lips.scripts.models.provenance import check_stage2_editor_pair, lips_encoder_record
 from flash_lips.scripts.tools.make_synthetic_character import make_character
 
 SECONDS = 2
@@ -45,6 +49,13 @@ def _tiny_vae():
         norm_num_groups=4,
         sample_size=CONFIG.DEFAULT_FACE_SIZE,
     )
+
+
+def _save_stage2(path: Path, extra_state: dict) -> None:
+    """A Stage 2 checkpoint of a random model, written the way train_stage2 writes it."""
+    pipeline = AudioPipeline(AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
+    extra_state = {CHUNK_FRAMES_KEY: TRAINING_CHUNK_FRAMES, **extra_state}
+    torch.save({"epoch": 0, "audio_pipeline_state_dict": pipeline.state_dict(), "extra_state": extra_state}, path)
 
 
 def _write_wav(path: Path, seconds: float) -> Path:
@@ -69,9 +80,8 @@ def setup(tmp_path, monkeypatch):
     torch.manual_seed(0)
     editor = visual_editor_module.VisualEditor(vae=_tiny_vae())
     visual_editor_module.save_visual_editor(editor, None, 0, checkpoint_dir, filename="visual_editor_best.pt")
-    pipeline = AudioPipeline(AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
-    torch.save({"epoch": 0, "audio_pipeline_state_dict": pipeline.state_dict()},
-               checkpoint_dir / a2v.AUDIO_PIPELINE_BEST)
+    encoder = save_flashlips_encoder(FlashLipsEncoder(), None, 0, checkpoint_dir, filename="lips_encoder_best.pt")
+    _save_stage2(checkpoint_dir / a2v.AUDIO_PIPELINE_BEST, lips_encoder_record(encoder))
 
     return data_root, checkpoint_dir, _write_wav(tmp_path / "speech.wav", SECONDS)
 
@@ -122,3 +132,28 @@ def test_the_default_frames_go_back_and_forth(setup):
     waveform = np.zeros(SECONDS * a2v.SAMPLE_RATE, np.float32)
     with pytest.raises(ValueError, match="frame_indices has 3 entries"):
         a2v.render(models, data_root / "synth", waveform, frame_indices=[0, 1, 2])
+
+
+def test_a_stage2_model_of_another_lips_encoder_is_refused(setup, tmp_path):
+    _, checkpoint_dir, _ = setup
+    torch.manual_seed(1)
+    other = save_flashlips_encoder(FlashLipsEncoder(), None, 0, tmp_path / "other", filename="lips_encoder_best.pt")
+    _save_stage2(tmp_path / "stage2_other.pt", lips_encoder_record(other))
+    _save_stage2(tmp_path / "stage2_unrecorded.pt", {})
+
+    with pytest.raises(ValueError, match="predicts the z_lips of"):
+        a2v.load_models(checkpoint_dir, torch.device("cpu"), audio_pipeline_file=str(tmp_path / "stage2_other.pt"))
+    with pytest.raises(ValueError, match="does not record the lips encoder"):
+        a2v.load_models(checkpoint_dir, torch.device("cpu"), audio_pipeline_file=str(tmp_path / "stage2_unrecorded.pt"))
+
+
+def test_a_lipschange_editor_is_checked_against_the_encoder_it_records(tmp_path):
+    torch.manual_seed(0)
+    encoder = save_flashlips_encoder(FlashLipsEncoder(), None, 0, tmp_path, filename="lips_encoder_ema_epoch029.pt")
+    torch.manual_seed(1)
+    other = save_flashlips_encoder(FlashLipsEncoder(), None, 0, tmp_path / "other", filename="lips_encoder_best.pt")
+    editor = tmp_path / "lipschange_ema_best.pt"  # the extra_state is passed in: no file is read
+
+    check_stage2_editor_pair("audio_pipeline_best.pt", lips_encoder_record(encoder), editor, lips_encoder_record(encoder))
+    with pytest.raises(ValueError, match="predicts the z_lips of"):
+        check_stage2_editor_pair("audio_pipeline_best.pt", lips_encoder_record(other), editor, lips_encoder_record(encoder))

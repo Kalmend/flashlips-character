@@ -336,119 +336,96 @@ class AudioSequencePipeline:
         
         return sequences
     
-    def create_temporal_splits(
-        self,
-        sequences: List[List[int]],
-        val_ratio: float = 0.1,
-        test_ratio: float = 0.05,
-        random_seed: int = 42
-    ) -> Dict[str, List[int]]:
-        """
-        Create train/val/test splits from sequences.
-        
-        Split strategy:
-        1. Shuffle sequences (for randomness)
-        2. Assign whole sequences to train/val/test (never split a sequence)
-        3. This ensures temporal continuity within each split
-        
-        Args:
-            sequences: List of frame index sequences
-            val_ratio: Fraction of data for validation (0-1)
-            test_ratio: Fraction of data for test (0-1)
-            random_seed: Random seed for reproducibility
-        
-        Returns:
-            Dictionary with keys 'train', 'val', 'test', each containing list of frame indices.
-        
+    def stage1_split_of_frames(self) -> Dict[int, str]:
+        """The Stage 1 split of each frame in one ('train', 'val' or 'test'), from
+        stage1/splits/. Frames in none (the gaps segment_split leaves around the val and
+        test segments) are absent.
+
         Raises:
-            ValueError: If splits are invalid or sequences are empty
+            FileNotFoundError: a Stage 1 split file is missing.
+        """
+        splits_dir = self.character_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR
+        split_of = {}
+        for name, filename in (("train", FILES.TRAIN_SPLIT), ("val", FILES.VAL_SPLIT), ("test", FILES.TEST_SPLIT)):
+            path = splits_dir / filename
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"{path} not found: Stage 2's splits follow Stage 1's, which are made first "
+                    "(prepare_character, CharacterDataPipeline.create_train_val_split)"
+                )
+            for frame in path.read_text().split():
+                split_of[int(frame)] = name
+        return split_of
+
+    def create_temporal_splits(self, sequences: List[List[int]]) -> Dict[str, List[List[int]]]:
+        """
+        Split the sequences along Stage 1's splits, and write stage2/splits/.
+
+        Each sequence is cut where the Stage 1 split of its frames changes. Its frames in
+        no Stage 1 split (the gaps around Stage 1's val and test segments) are dropped,
+        and so are pieces shorter than MIN_SEQUENCE_LENGTH_STAGE2. Each piece goes to the
+        split of its frames. So a frame Stage 1 holds out, Stage 2 holds out too, and no
+        Stage 2 training frame is nearer a held-out one than Stage 1's gap.
+
+        The split files hold one sequence per line (space-separated frame indices), in
+        frame order, so that two sequences adjacent in frame numbers are never merged.
+
+        Args:
+            sequences: List of frame index sequences (create_audio_aware_sequences).
+
+        Returns:
+            Dictionary with keys 'train', 'val', 'test', each a list of sequences.
+
+        Raises:
+            ValueError: no sequences, or no training piece.
+            FileNotFoundError: Stage 1's splits are missing (stage1_split_of_frames).
         """
         if not sequences:
             raise ValueError("No sequences provided for splitting")
-        
-        if val_ratio + test_ratio >= 1.0:
-            raise ValueError(f"val_ratio + test_ratio must be < 1.0, got {val_ratio + test_ratio}")
-        
-        logger.info(
-            f"Creating train/val/test splits (val={val_ratio:.1%}, test={test_ratio:.1%}, "
-            f"seed={random_seed})..."
-        )
-        
-        # Shuffle sequences for randomness
-        rng = np.random.RandomState(random_seed)
-        shuffled_sequences = sequences.copy()
-        rng.shuffle(shuffled_sequences)
-        
-        # Calculate split points based on sequence counts
-        n_sequences = len(shuffled_sequences)
-        n_test = max(1, int(n_sequences * test_ratio))
-        n_val = max(1, int(n_sequences * val_ratio))
-        n_train = n_sequences - n_test - n_val
-        
-        if n_train < 1:
+        split_of = self.stage1_split_of_frames()
+        min_length = self.config.MIN_SEQUENCE_LENGTH_STAGE2
+
+        splits: Dict[str, List[List[int]]] = {"train": [], "val": [], "test": []}
+        dropped = 0
+        for sequence in sequences:
+            piece, piece_split = [], None
+            for frame in list(sequence) + [None]:  # None closes the last piece
+                frame_split = None if frame is None else split_of.get(frame)
+                if piece and frame_split != piece_split:
+                    if len(piece) >= min_length:
+                        splits[piece_split].append(piece)
+                    else:
+                        dropped += len(piece)
+                    piece = []
+                if frame_split is not None:
+                    piece.append(frame)
+                elif frame is not None:
+                    dropped += 1
+                piece_split = frame_split
+        if not splits["train"]:
             raise ValueError(
-                f"Not enough sequences for train split: {n_sequences} total, "
-                f"{n_test} test, {n_val} val"
+                f"No training sequence of at least {min_length} frames inside Stage 1's training split"
             )
-        
-        # Assign sequences to splits
-        test_sequences = shuffled_sequences[:n_test]
-        val_sequences = shuffled_sequences[n_test:n_test + n_val]
-        train_sequences = shuffled_sequences[n_test + n_val:]
-        
-        
-        # Keep sequences as sequences (don't flatten to avoid accidental merging)
-        # Flattening + sorting can merge sequences that are adjacent in saved image numbers
-        # but have temporal gaps in the original video
-        splits = {
-            'train': train_sequences,
-            'val': val_sequences,
-            'test': test_sequences
-        }
-        
-        # Calculate frame counts for logging
-        train_frames = sum(len(seq) for seq in train_sequences)
-        val_frames = sum(len(seq) for seq in val_sequences)
-        test_frames = sum(len(seq) for seq in test_sequences)
-        total_frames = train_frames + val_frames + test_frames
-        
-        # Log split statistics
-        logger.info(f"Split statistics (total: {total_frames} frames):")
-        logger.info(
-            f"  train: {train_frames} frames ({train_frames/total_frames:.1%}) "
-            f"from {n_train} sequences"
-        )
-        logger.info(
-            f"  val: {val_frames} frames ({val_frames/total_frames:.1%}) "
-            f"from {n_val} sequences"
-        )
-        logger.info(
-            f"  test: {test_frames} frames ({test_frames/total_frames:.1%}) "
-            f"from {n_test} sequences"
-        )
-        
-        # Save splits to disk - one sequence per line (space-separated indices)
-        # This preserves sequence boundaries and prevents accidental merging
+
+        counts = {name: sum(len(seq) for seq in seqs) for name, seqs in splits.items()}
+        total = sum(counts.values())
+        logger.info(f"Split statistics (total: {total} frames; {dropped} dropped in Stage 1's gaps "
+                    f"or in pieces under {min_length} frames):")
+        for name, seqs in splits.items():
+            logger.info(f"  {name}: {counts[name]} frames ({counts[name] / total:.1%}) from {len(seqs)} sequences")
+
         splits_dir = self.stage2_dir / FILES.SPLITS_DIR
         splits_dir.mkdir(exist_ok=True)
-        
-        for split_name, sequences in splits.items():
+        for split_name, split_sequences in splits.items():
             split_path = splits_dir / f"{split_name}.txt"
             with open(split_path, 'w') as f:
-                for seq in sequences:
-                    # Write each sequence on one line, space-separated
+                for seq in split_sequences:
                     f.write(' '.join(str(idx) for idx in seq) + '\n')
             logger.info(f"Saved {split_name} split to {split_path}")
-        
+
         return splits
-    
-    def run_full_pipeline(
-        self,
-        val_ratio: Optional[float] = None,
-        test_ratio: Optional[float] = None,
-        random_seed: Optional[int] = None,
-        debug: bool = False
-    ) -> Dict[str, Any]:
+
+    def run_full_pipeline(self, debug: bool = False) -> Dict[str, Any]:
         """
         Run complete Stage 2 pipeline.
         
@@ -456,12 +433,9 @@ class AudioSequencePipeline:
         1. Load Stage 1 data
         2. Detect audio quality
         3. Create audio-aware sequences
-        4. Create train/val/test splits
+        4. Create train/val/test splits along Stage 1's
         
         Args:
-            val_ratio: Validation split ratio (default: from config)
-            test_ratio: Test split ratio (default: from config)
-            random_seed: Random seed for splits (default: from config)
             debug: If True, save sequences_debug.json for viewer scripts
         
         Returns:
@@ -473,11 +447,6 @@ class AudioSequencePipeline:
         """
         logger.info(f"Starting Stage 2 pipeline for {self.character_dir}")
         
-        # Use config defaults if not specified
-        val_ratio = val_ratio or self.config.DEFAULT_VAL_RATIO
-        test_ratio = test_ratio or self.config.DEFAULT_TEST_RATIO
-        random_seed = random_seed or self.config.DEFAULT_RANDOM_SEED
-        
         # Step 1: Load Stage 1 data
         waveform, source_indices = self.load_stage1_data()
         
@@ -488,17 +457,12 @@ class AudioSequencePipeline:
         sequences = self.create_audio_aware_sequences()
         
         # Step 4: Create splits
-        splits = self.create_temporal_splits(
-            sequences,
-            val_ratio=val_ratio,
-            test_ratio=test_ratio,
-            random_seed=random_seed
-        )
+        splits = self.create_temporal_splits(sequences)
         
         # Compute summary statistics
         stats = get_audio_statistics(audio_presence, fps=self._effective_fps)
         stats['n_sequences'] = len(sequences)
-        stats['total_split_frames'] = sum(len(frames) for frames in splits.values())
+        stats['total_split_frames'] = sum(len(seq) for seqs in splits.values() for seq in seqs)
         
         # Save debug data if requested
         if debug:
@@ -508,7 +472,7 @@ class AudioSequencePipeline:
         logger.info(f"  Output directory: {self.stage2_dir}")
         logger.info(f"  Audio quality: {stats['speech_frames']}/{stats['total_frames']} frames with speech")
         logger.info(f"  Sequences: {stats['n_sequences']} (min length: {self.config.MIN_SEQUENCE_LENGTH_STAGE2})")
-        logger.info(f"  Splits: {len(splits['train'])} train, {len(splits['val'])} val, {len(splits['test'])} test")
+        logger.info(f"  Splits: {len(splits['train'])} train, {len(splits['val'])} val, {len(splits['test'])} test sequences")
         
         return {
             'audio_presence': audio_presence,

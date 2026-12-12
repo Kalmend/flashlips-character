@@ -18,8 +18,8 @@ leaves a gap in the source indices between videos). Frames without audio
 (audio/has_audio.npy: their window falls outside their video's track once the video's
 audio-video offset is applied) are in no chunk, and every video's offset must be
 recorded in metadata.json: a frame's audio is then the sound of that frame.
-Stage 2 temporal splits (stage2/splits/) are preferred over Stage 1 random
-splits because they respect audio-continuity boundaries.
+The split is Stage 2's (stage2/splits/): speech sequences cut along Stage 1's splits
+(AudioSequencePipeline.create_temporal_splits). A character without it is refused.
 
 The character's frame rate comes from its metadata.json (character_frame_rate) and
 must be the Stage 2 model's AUDIO_PREDICTOR_CONFIG.VIDEO_FPS.
@@ -123,24 +123,14 @@ class AudioPredictorDataset(Dataset):
         self.chunk_frames = int(chunk_duration * self.video_fps)
         self.chunk_samples = int(chunk_duration * sample_rate)
 
-        # --- Split file (Stage 2 temporal splits preferred) ---
-        split_stage2 = self.character_path / FILES.STAGE2_DIR / FILES.SPLITS_DIR / f"{split}.txt"
-        split_stage1 = self.character_path / FILES.STAGE1_DIR / FILES.SPLITS_DIR / f"{split}.txt"
-
-        if split_stage2.exists():
-            split_file = split_stage2
-            logger.info(f"Using Stage 2 temporal split: {split_file}")
-        elif split_stage1.exists():
-            split_file = split_stage1
-            logger.warning(
-                "Stage 2 temporal split not found — using Stage 1 random split. "
-                "Run pipeline.create_stage2_splits() for better temporal continuity."
-            )
-        else:
+        # --- Split file: Stage 2's temporal splits, cut along Stage 1's ---
+        split_file = self.character_path / FILES.STAGE2_DIR / FILES.SPLITS_DIR / f"{split}.txt"
+        if not split_file.exists():
             raise FileNotFoundError(
-                f"No split file found for split '{split}'. "
-                f"Checked: {split_stage2} and {split_stage1}"
+                f"Stage 2 split not found: {split_file}. Make the Stage 2 splits: "
+                f"python -m flash_lips.scripts.preprocessing.prepare_character --name {character_name} --stage2-splits-only"
             )
+        logger.info(f"Using Stage 2 temporal split: {split_file}")
 
         with open(split_file) as f:
             sequences = []

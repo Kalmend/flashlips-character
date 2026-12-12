@@ -1219,36 +1219,24 @@ class CharacterDataPipeline:
         
         return train_indices, val_indices, test_indices
     
-    def create_stage2_splits(
-        self,
-        val_ratio: float = CONFIG.DEFAULT_VAL_RATIO,
-        test_ratio: float = CONFIG.DEFAULT_TEST_RATIO,
-        random_seed: int = CONFIG.DEFAULT_RANDOM_SEED,
-        min_sequence_length: int = 50,
-        debug: bool = False,
-    ) -> Tuple[List[int], List[int], List[int]]:
+    def create_stage2_splits(self, debug: bool = False) -> Tuple[List[List[int]], List[List[int]], List[List[int]]]:
         """
         Create temporal train/val/test splits for Stage 2 Audio-to-Lips training.
         
-        Uses audio-aware splitting to ensure training chunks contain speech data.
-        Unlike Stage 1 splits which randomly shuffle frames, Stage 2 splits:
+        Uses audio-aware splitting to ensure training chunks contain speech data:
         1. Detect audio quality (speech vs silence) using WebRTC VAD
         2. Find continuous sequences considering both video and audio continuity
         3. Split long sequences at silence boundaries
-        4. Assign whole sequences to train/val/test (never split a sequence)
+        4. Cut the sequences along Stage 1's splits (create_train_val_split, made first):
+           a frame Stage 1 holds out, Stage 2 holds out too
+           (AudioSequencePipeline.create_temporal_splits)
         5. Maintain temporal order within each split
         
-        This ensures Stage 2 can create continuous chunks for temporal audio-visual training
-        without silence gaps or poor audio quality.
-        
         Args:
-            val_ratio: Fraction of data for validation
-            test_ratio: Fraction of data for testing
-            random_seed: Random seed for reproducibility
-            min_sequence_length: Minimum frames in a continuous sequence to include
+            debug: If True, save sequences_debug.json for viewer scripts
             
         Returns:
-            Tuple of (train_indices, val_indices, test_indices)
+            Tuple of (train, val, test), each a list of sequences of frame indices
         """
         from .audio_sequence_pipeline import AudioSequencePipeline
         
@@ -1274,12 +1262,7 @@ class CharacterDataPipeline:
         
         # Create Stage 2 pipeline and run
         stage2_pipeline = AudioSequencePipeline(self.output_dir, CONFIG, fps)
-        results = stage2_pipeline.run_full_pipeline(
-            val_ratio=val_ratio,
-            test_ratio=test_ratio,
-            random_seed=random_seed,
-            debug=debug
-        )
+        results = stage2_pipeline.run_full_pipeline(debug=debug)
         
         # Extract splits from results
         splits = results['splits']

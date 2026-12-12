@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-04](../BUG-04-the-causal-tcn-is-not-causal/README.md) (the TCN is causal now), [BUG-13](../BUG-13-there-is-no-working-audio-to-video-path/README.md) (audio-to-video) |
 | **Estimate** | Half a day |
-| **Status** | Open (2026-12-12): fix (a) proposed below |
+| **Status** | In progress (2026-12-12): fix (a) in the code; waits for the first Stage 2 model to be scored |
 
 ## Motivation
 
@@ -39,20 +39,36 @@ The flow-matching sampler adds to this. A whole-clip pass integrates one ODE ove
 
 **(c) Shrink the receptive field** to the chunk length (fewer or smaller dilations). This is an architecture change, an experiment, not a fix.
 
-## What changes
+## What changed (2026-12-12): option (a)
 
-(a), unless Oliver prefers another:
-1. `AudioPipeline.inference` predicts in windows of the training chunk length, keeping each window's frame at the look-ahead's distance from its end. The first frames of a clip take the window from the clip's start.
-2. The initial noise is one draw per frame of the clip, from the given generator.
-3. The window length comes from the training chunk (`PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC`), and the look-ahead from `AUDIO_PREDICTOR_CONFIG.LOOKAHEAD_FRAMES`. Neither is repeated.
+1. **Windowed sampling** (`AudioToLipsPredictor.sample(..., window=)`, `window_starts`).
+   - Frame k is integrated in the window [k + 4 − 50, k + 3], kept inside the clip. The first 47 frames share the window at the clip's start, and the last 3 the one at its end.
+   - All windows are integrated as one batch, in groups of `SAMPLE_WINDOW_BATCH` windows to bound memory.
+   - **Why the last 3 frames of a window go unused:** the TCN is causal, so frame k depends only on the window's frames up to k. The window ends 3 frames after k so that frame k sits where a training chunk's frames have their audio look-ahead intact.
+2. **The starting noise** is one draw per frame of the clip, from the given generator. A window takes its frames' noise.
+3. **The audio features** are computed once for the whole clip and cut into windows.
+   - So a window's first frames see real audio where a training chunk's saw padding. This is the side of the mismatch that cannot hurt.
+4. **The window comes with the model.**
+   - `AudioPipeline(window_frames=)` defaults to the training chunk (`TRAINING_CHUNK_FRAMES`, from `PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC`).
+   - `train_stage2` builds it with its dataset's `chunk_frames` and records that in every checkpoint (`CHUNK_FRAMES_KEY`). `load_audio_pipeline` builds the model with the recorded window, and refuses a checkpoint without one.
+   - So a Stage 2 model trained on another chunk length (EX-30) predicts in its own.
+5. **A clip no longer than one window** is integrated in one pass, as before.
+
+**The cost.** Each frame's window is integrated in full, so a clip of T frames costs about T − 49 windows of 50 frames per step, against one pass of T frames.
+- **Measured** on the laptop's CPU (8 threads), 10 steps, a 2-minute clip (3,000 frames): 54 s windowed, 18 ms a frame, against 0.9 s in one pass.
+- **On a GPU** it was not measured. The windows are batched (512 at a time), so it should be far below the editor's time per frame; to be checked when the first Stage 2 model is scored.
 
 ## Tests
 
-- **Long clips:** a frame's z_lips from a clip of 300 frames equals its z_lips from the same frame's window alone, with the same per-frame noise.
-- **Short clips:** a clip shorter than one window gives what a single pass gives.
-- **Causality:** no output depends on audio more than the look-ahead after it (BUG-04's test, on the windowed path).
+All in `test_audio_predictor.py`, `TestWindowedInference`:
+- **The windows:** each ends 3 frames after its frame, kept inside the clip.
+- **Long clips:** a frame's z_lips from a clip of 300 frames equals its z_lips from its window alone, with the same per-frame noise. The whole-clip pass differs.
+- **Short clips:** a clip shorter than, or as long as, one window gives what a single pass gives.
+- **Batching:** groups of 7 windows give what one group gives.
+- **Causality:** on the windowed path, the first output a perturbation of the audio changes is the look-ahead before it (BUG-04's test).
+- **The record** (`test_train_stage2.py`, `test_audio_to_video.py`): checkpoints record `chunk_frames`, and audio-to-video loads with it.
 
 ## Done when
 
-- [ ] The tests pass.
+- [x] The tests pass.
 - [ ] The first Stage 2 model is scored audio-driven on the test clip with this inference.

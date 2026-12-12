@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-21](../BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (LipsChange), [BUG-02](../BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) (the mouth crop) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-12): editors and lips encoders are tied; Stage 2 is next |
+| **Status** | In progress (2026-12-12): editors, lips encoders and Stage 2 are tied; the alignment check is left |
 
 ## Motivation
 
@@ -35,18 +35,34 @@ z_lips means nothing outside the lips encoder that made it. An editor reads the 
 2. **The loaders** (`character_loader.load_character_models`, `load_models`) give each editor its own encoder and refuse any other. `_pick_lips_encoder` is gone.
 3. **The evaluation harness** (`evaluation stage1 --editor --encoder`) refuses a pair that does not belong together. The DA-03 and DA-04 scoring scripts pass `visual_editor_<tag>.pt` with `lips_encoder_<tag>.pt`, so they are unaffected.
 
-**Next (Stage 2):**
-4. `train_stage2` takes the editor it is trained for (`--editor`), trains on that editor's own encoder, and records the encoder (`lips_encoder_record`), the character and its face alignment in every checkpoint. It writes into a new folder, not `checkpoints/<character>`.
-5. Audio-to-video refuses an editor whose encoder is not the one the Stage 2 model records. It also refuses a character whose alignment differs from the record, and, for a fixed hole, whose region differs from the editor's.
+**Done (2026-12-12), Stage 2:**
+4. **`train_stage2` takes the lips encoder by name** (`--lips-encoder`, required); the search for `lips_encoder_best.pt` is gone.
+   - **Why an encoder and not an editor:** one Stage 2 model serves every editor of that encoder. A Stage 1 EMA epoch and the LipsChange editor fine-tuned from it read the same z_lips.
+   - **What every checkpoint records** (`extra_state`): the encoder (`lips_encoder_record`) and its path, the character, its face alignment and the seed.
+   - **Where it writes:** into `--output-dir` itself (required), not `<dir>/<character>`. A folder that already holds Stage 2 checkpoints is refused, so a second run cannot overwrite a first.
+5. **Audio-to-video** (`load_models`) refuses a Stage 2 model whose recorded encoder is not the editor's (`check_stage2_editor_pair`), and one that records none.
+   - The editor's encoder is the one paired by name (Stage 1) or the one it records (LipsChange).
+   - `--audio-pipeline` takes an absolute path, since Stage 2 now has its own folder. So does `evaluation audio`.
+
+**Left: the alignment check.** Audio-to-video does not yet refuse a character whose alignment differs from the models'.
+- **Why it is left:** Stage 1 checkpoints record neither their character nor its alignment, so there is nothing to compare against. The editor is the model that cares: its fixed hole is a region of the crop.
+- **What it needs:** Stage 1 records its character's alignment, and the editor is checked against the edited character. Old checkpoints would need an explicit override.
+- **When:** with EX-29, which changes the crop.
 
 ## Tests
 
 - **Stage 1 editors** (`test_lipschange.py`): an editor goes with the encoder of its own tag or a byte-equal copy, and not with another. An editor without its encoder beside it is refused.
 - **LipsChange editors:** an editor goes with the encoder it records, and not with another. One that records none is refused.
 - **The loader:** it gives a Stage 1 folder's editor its own encoder, and a LipsChange folder's editor the encoder it records.
-- **Stage 2:** its checkpoints record the encoder. Audio-to-video refuses a Stage 2 model and an editor of different encoders, and a character of another alignment.
+- **Stage 2** (`test_train_stage2.py`):
+  - The latest, best and final checkpoints record the encoder's SHA-256, the character and the seed.
+  - A second run into the same folder, and a missing encoder, are refused.
+- **Audio-to-video** (`test_audio_to_video.py`):
+  - A Stage 2 model of another encoder, and one that records none, are refused.
+  - A LipsChange editor is checked against the encoder it records.
 
 ## Done when
 
 - [x] Editors and encoders are tied, and the tests above pass.
-- [ ] Stage 2 and audio-to-video are tied the same way.
+- [x] Stage 2 and audio-to-video are tied the same way.
+- [ ] The alignment check (with EX-29).

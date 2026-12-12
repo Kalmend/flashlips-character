@@ -64,9 +64,9 @@ Found by the audits of 2026-12-12, before Stage 1.5's rehearsal and Stage 2's fi
 | Ticket | What | Estimate | Status |
 |---|---|---|---|
 | [BUG-21](tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) | LipsChange cannot train on today's Stage 1 (landmark-mask latents), takes the wrong lips encoder, keeps a quarter of its pairs unchanged, and validates on neighbouring frames with fresh draws | Half a day | Done (2026-12-12); a rehearsal is next |
-| [BUG-22](tickets/BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md) | Nothing ties an editor, its lips encoder and a Stage 2 model together, nor records the character's alignment | Half a day | In progress: editors and encoders done; Stage 2 next |
-| [BUG-23](tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md) | Stage 2 sees up to 253 frames of history at inference, 50 in training; the taps beyond are untrained | Half a day | Open; fix proposed |
-| [BUG-24](tickets/BUG-24-stage-2-s-splits-ignore-stage-1-s-and-its-validation-follows-noise/README.md) | Stage 2's splits ignore Stage 1's held-out segments, and its validation draws new noise each pass | Half a day | Open |
+| [BUG-22](tickets/BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md) | Nothing ties an editor, its lips encoder and a Stage 2 model together, nor records the character's alignment | Half a day | In progress: editors, encoders and Stage 2 tied; the alignment check left (with EX-29) |
+| [BUG-23](tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md) | Stage 2 sees up to 253 frames of history at inference, 50 in training; the taps beyond are untrained | Half a day | In progress: windowed inference in the code; waits for a Stage 2 model |
+| [BUG-24](tickets/BUG-24-stage-2-s-splits-ignore-stage-1-s-and-its-validation-follows-noise/README.md) | Stage 2's splits ignore Stage 1's held-out segments, and its validation draws new noise each pass | Half a day | Done |
 
 ### Group 4: hygiene
 

@@ -7,6 +7,8 @@ Tests cover:
 - Temporal predictor with flow matching
 - Causality: no output depends on audio more than LOOKAHEAD_FRAMES ahead, and a clip run in
   chunks (with context) gives the output of one pass
+- Windowed inference: each frame of a long clip is its window's prediction alone, from the
+  same per-frame noise; a clip no longer than the window is one pass; still causal
 - Integration tests
 - Performance benchmarks
 
@@ -23,9 +25,11 @@ from flash_lips.scripts.models.audio_encoder import (
     MelSpectrogramEncoder,
 )
 from flash_lips.scripts.models.audio_predictor import (
+    TRAINING_CHUNK_FRAMES,
     AudioPipeline,
     AudioToLipsPredictor,
     TemporalConvBlock,
+    window_starts,
 )
 from flash_lips.scripts.models.config import (
     AUDIO_PREDICTOR_CONFIG,
@@ -505,6 +509,86 @@ class TestStage2Causality:
                 chunked[:, start - first:end - first], one_pass[:, start:end], rtol=1e-5, atol=1e-5,
             )
             start = end
+
+
+# ============================================================================
+# Windowed inference: no frame sees more history than in training
+# ============================================================================
+
+_WINDOW = TRAINING_CHUNK_FRAMES
+_STEPS = 3
+
+
+class TestWindowedInference:
+    """AudioToLipsPredictor.sample with a window: frame k comes from the window
+    [k + LOOKAHEAD_FRAMES + 1 - window, k + LOOKAHEAD_FRAMES] (inside the clip), integrated
+    from the clip's per-frame noise."""
+
+    @pytest.fixture
+    def predictor(self):
+        torch.manual_seed(0)
+        return AudioToLipsPredictor().eval()
+
+    @staticmethod
+    def _features(frames):
+        return torch.randn(1, frames, AUDIO_PREDICTOR_CONFIG.AUDIO_CNN_OUT_DIM, generator=torch.Generator().manual_seed(1))
+
+    @staticmethod
+    def _noise(frames):
+        return torch.randn(1, frames, FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM, generator=torch.Generator().manual_seed(2))
+
+    def test_the_windows_end_the_lookahead_after_their_frame(self):
+        starts = window_starts(300, _WINDOW, _LOOKAHEAD)
+        k = _WINDOW - _LOOKAHEAD - 1  # the first frame with a full window of history
+        assert starts[:k + 1].tolist() == [0] * (k + 1)
+        assert starts[k + 1] == 1 and starts[200] == 200 + _LOOKAHEAD + 1 - _WINDOW
+        assert starts[-_LOOKAHEAD - 1:].tolist() == [300 - _WINDOW] * (_LOOKAHEAD + 1)
+        with pytest.raises(ValueError, match="shorter than the window"):
+            window_starts(_WINDOW - 1, _WINDOW, _LOOKAHEAD)
+
+    def test_each_frame_of_a_long_clip_is_its_window_alone(self, predictor):
+        frames = 300
+        features = self._features(frames)
+        windowed = predictor.sample(features, n_steps=_STEPS, generator=torch.Generator().manual_seed(2), window=_WINDOW)
+        noise = self._noise(frames)
+        starts = window_starts(frames, _WINDOW, _LOOKAHEAD)
+        for k in (0, 20, _WINDOW - _LOOKAHEAD - 1, _WINDOW - _LOOKAHEAD, 151, frames - _LOOKAHEAD - 1, frames - 1):
+            s = int(starts[k])
+            alone = predictor.integrate(features[:, s:s + _WINDOW], noise[:, s:s + _WINDOW], _STEPS)
+            torch.testing.assert_close(windowed[:, k], alone[:, k - s], rtol=1e-5, atol=1e-5)
+        # The whole-clip pass differs: frames beyond the first window see more history
+        one_pass = predictor.integrate(features, noise, _STEPS)
+        assert not torch.allclose(windowed[:, -1], one_pass[:, -1], atol=1e-4)
+
+    def test_a_clip_no_longer_than_the_window_is_one_pass(self, predictor):
+        for frames in (_WINDOW - 13, _WINDOW):
+            features = self._features(frames)
+            windowed = predictor.sample(features, n_steps=_STEPS, generator=torch.Generator().manual_seed(2), window=_WINDOW)
+            one_pass = predictor.integrate(features, self._noise(frames), _STEPS)
+            torch.testing.assert_close(windowed, one_pass)
+
+    def test_the_window_batches_do_not_change_the_output(self, predictor, monkeypatch):
+        from flash_lips.scripts.models import audio_predictor
+
+        features = self._features(140)
+        full = predictor.sample(features, n_steps=_STEPS, generator=torch.Generator().manual_seed(2), window=_WINDOW)
+        monkeypatch.setattr(audio_predictor, "SAMPLE_WINDOW_BATCH", 7)
+        batched = predictor.sample(features, n_steps=_STEPS, generator=torch.Generator().manual_seed(2), window=_WINDOW)
+        torch.testing.assert_close(batched, full, rtol=1e-5, atol=1e-5)
+
+    def test_windowed_inference_is_causal(self):
+        torch.manual_seed(0)
+        pipeline = AudioPipeline(AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM).eval()
+        frames = 120
+        waveform = 0.1 * torch.randn(1, frames * _SAMPLES_PER_FRAME)
+        base = pipeline.inference(waveform, n_steps=_STEPS, generator=torch.Generator().manual_seed(3))
+        assert base.shape[1] == frames
+        for cut in (30, 77, 110):
+            perturbed = waveform.clone()
+            perturbed[:, cut * _SAMPLES_PER_FRAME:] += 0.1 * torch.randn_like(perturbed[:, cut * _SAMPLES_PER_FRAME:])
+            out = pipeline.inference(perturbed, n_steps=_STEPS, generator=torch.Generator().manual_seed(3))
+            changed = (out - base).abs().amax(-1)[0] > 0
+            assert int(torch.nonzero(changed)[0]) == cut - _LOOKAHEAD, cut
 
 
 # ============================================================================

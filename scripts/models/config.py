@@ -201,6 +201,9 @@ class AudioPredictorConfig:
     
     # Flow matching configuration
     N_INFERENCE_STEPS: int = 10  # ODE integration steps
+    # Stage 2's validation scores every chunk at these flow-matching times, with noise
+    # from a seeded generator, so that two validations of one model agree
+    VAL_FLOW_TIMES: Tuple[float, ...] = (0.1, 0.3, 0.5, 0.7, 0.9)
     
     # Training defaults
     DEFAULT_LEARNING_RATE: float = 1e-4

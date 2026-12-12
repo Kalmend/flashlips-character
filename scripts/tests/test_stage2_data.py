@@ -554,3 +554,98 @@ class TestAudioRedo:
 
         with pytest.raises(SystemExit, match="matches 0 of the character's videos"):
             run_audio_only(pipeline, args, [tmp_path / "c.mkv"])
+
+
+class TestStage2SplitsFollowStage1:
+    """Stage 2's splits are its speech sequences cut along Stage 1's splits (BUG-24)."""
+
+    MIN = CONFIG.MIN_SEQUENCE_LENGTH_STAGE2
+
+    def _pipeline(self, tmp_path, train, val, test):
+        from flash_lips.scripts.preprocessing.audio_sequence_pipeline import AudioSequencePipeline
+
+        splits = tmp_path / "c" / FILES.STAGE1_DIR / FILES.SPLITS_DIR
+        splits.mkdir(parents=True)
+        for filename, frames in ((FILES.TRAIN_SPLIT, train), (FILES.VAL_SPLIT, val), (FILES.TEST_SPLIT, test)):
+            (splits / filename).write_text("".join(f"{i}\n" for i in frames))
+        return AudioSequencePipeline(tmp_path / "c", CONFIG, TARGET_FPS)
+
+    def test_every_stage2_frame_is_in_its_stage1_split_and_none_in_a_gap(self, tmp_path):
+        m = self.MIN
+        # Stage 1: train [0, 2m), gap [2m, 2m+5), val [2m+5, 3m+5), gap, train after; test elsewhere
+        train = list(range(0, 2 * m)) + list(range(3 * m + 10, 5 * m))
+        val = list(range(2 * m + 5, 3 * m + 5))
+        test = list(range(6 * m, 7 * m))
+        pipeline = self._pipeline(tmp_path, train, val, test)
+        sequences = [list(range(0, 5 * m)), list(range(6 * m, 7 * m))]
+
+        splits = pipeline.create_temporal_splits(sequences)
+
+        assert splits["train"] == [list(range(0, 2 * m)), list(range(3 * m + 10, 5 * m))]
+        assert splits["val"] == [list(range(2 * m + 5, 3 * m + 5))]
+        assert splits["test"] == [list(range(6 * m, 7 * m))]
+        written = (tmp_path / "c" / FILES.STAGE2_DIR / FILES.SPLITS_DIR / FILES.TRAIN_SPLIT).read_text().splitlines()
+        assert [[int(i) for i in line.split()] for line in written] == splits["train"]
+
+    def test_pieces_shorter_than_the_minimum_are_dropped(self, tmp_path):
+        m = self.MIN
+        train = list(range(0, m - 1)) + list(range(m + 4, 3 * m))
+        val = list(range(m - 1, m + 4))  # 5 frames of val inside one sequence
+        pipeline = self._pipeline(tmp_path, train, val, [3 * m + 100])
+        splits = pipeline.create_temporal_splits([list(range(0, 3 * m))])
+        assert splits == {"train": [list(range(m + 4, 3 * m))], "val": [], "test": []}
+
+    def test_without_stage1_splits_stage2_splits_are_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.audio_sequence_pipeline import AudioSequencePipeline
+
+        (tmp_path / "c").mkdir()
+        with pytest.raises(FileNotFoundError, match="Stage 1"):
+            AudioSequencePipeline(tmp_path / "c", CONFIG, TARGET_FPS).create_temporal_splits([list(range(60))])
+
+    def test_the_dataset_refuses_a_character_without_stage2_splits(self, tmp_path):
+        from flash_lips.scripts.data.audio_predictor_dataset import AudioPredictorDataset
+        from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+        char_dir = make_character(tmp_path, "synth", frames=2 * CHUNK_FRAMES)
+        splits = char_dir / FILES.STAGE2_DIR / FILES.SPLITS_DIR
+        if splits.exists():
+            for f in splits.iterdir():
+                f.unlink()
+        with pytest.raises(FileNotFoundError, match="--stage2-splits-only"):
+            AudioPredictorDataset("synth", tmp_path, split="train")
+
+
+class TestStage2SplitsOnly:
+    """prepare_character --stage2-splits-only runs the Stage 2 split step alone."""
+
+    def test_it_runs_only_the_stage2_split_step(self, tmp_path, monkeypatch):
+        import sys
+
+        from flash_lips.scripts.preprocessing import character_data_pipeline as cdp
+        from flash_lips.scripts.preprocessing import prepare_character
+        from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+        make_character(tmp_path, "synth", frames=2 * CHUNK_FRAMES)
+        calls = []
+        monkeypatch.setattr(cdp.CharacterDataPipeline, "create_stage2_splits",
+                            lambda self, debug=False: calls.append(self.output_dir) or ([], [], []))
+        for step in ("process_video", "validate_output", "save_metadata"):
+            monkeypatch.setattr(cdp.CharacterDataPipeline, step, lambda *a, _step=step, **k: pytest.fail(f"{_step} ran"))
+        monkeypatch.setattr(sys, "argv", [
+            "prepare_character", "--name", "synth", "--output-dir", str(tmp_path), "--stage2-splits-only",
+        ])
+        with pytest.raises(SystemExit) as info:
+            prepare_character.main()
+        assert info.value.code == 0
+        assert calls == [tmp_path / "synth"]
+
+    def test_it_refuses_the_flags_that_touch_more(self, tmp_path, monkeypatch):
+        import sys
+
+        from flash_lips.scripts.preprocessing import prepare_character
+
+        monkeypatch.setattr(sys, "argv", [
+            "prepare_character", "--name", "synth", "--output-dir", str(tmp_path), "--stage2-splits-only", "--clean",
+        ])
+        with pytest.raises(SystemExit, match="not with --clean"):
+            prepare_character.main()

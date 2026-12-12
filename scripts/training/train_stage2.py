@@ -6,14 +6,13 @@ Trains the audio predictor using ground truth z_lips from the frozen Lips Encode
 Usage:
     python -m flash_lips.scripts.training.train_stage2 \
         --character my_character \
-        --epochs 50 \
-        --batch-size 16
-    
-    # Lips Encoder checkpoint auto-detected from Stage 1 training output
-    # Or specify explicitly:
-    python -m flash_lips.scripts.training.train_stage2 \
-        --character my_character \
-        --lips-encoder path/to/lips_encoder_best.pt
+        --lips-encoder <stage 1 run>/lips_encoder_ema_epoch039.pt \
+        --output-dir <new directory>
+
+The lips encoder is the one of the editor the Stage 2 model will drive: z_lips mean
+nothing to another editor. Every checkpoint records it (models/provenance.py), with the
+character, its face alignment and the seed, and audio-to-video refuses an editor
+trained with another encoder.
 """
 
 import argparse
@@ -37,8 +36,9 @@ from ..data.config import PIPELINE_CONFIG
 from ..data.audio_predictor_dataset import AudioPredictorDataset
 from ..models import FlashLipsEncoder, load_flashlips_encoder
 from ..models.audio_encoder import AudioEncoder
-from ..models.audio_predictor import AudioPipeline
+from ..models.audio_predictor import CHUNK_FRAMES_KEY, AudioPipeline
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
+from ..models.provenance import lips_encoder_record
 
 logger = logging.getLogger(__name__)
 
@@ -73,11 +73,41 @@ def z_lips_targets(
     ).view(B, T, -1)
 
 
+@torch.no_grad()
+def validation_loss(
+    audio_pipeline: AudioPipeline,
+    lips_encoder: FlashLipsEncoder,
+    loader: DataLoader,
+    device: torch.device,
+    seed: int,
+) -> float:
+    """The flow-matching loss of the validation chunks, each scored at every time of
+    AUDIO_PREDICTOR_CONFIG.VAL_FLOW_TIMES with noise from a generator seeded with seed:
+    the same draws every validation, so two validations of one model agree."""
+    audio_pipeline.eval()
+    generator = torch.Generator().manual_seed(seed)
+    total, n = 0.0, 0
+    for batch in tqdm(loader, desc="Validation"):
+        audio = batch['audio'].to(device)
+        z_lips_gt = z_lips_targets(
+            lips_encoder, batch['frames'].to(device), batch['blendshapes'].to(device),
+            batch['mouth_masks'].to(device),
+        )
+        for t_value in AUDIO_PREDICTOR_CONFIG.VAL_FLOW_TIMES:
+            t = torch.full((audio.shape[0],), t_value, device=device)
+            v_pred, v_target = audio_pipeline(audio, z_lips_gt, t, generator=generator)
+            total += F.mse_loss(v_pred, v_target).item()
+            n += 1
+    if n == 0:
+        raise ValueError("The validation split gave no chunk")
+    return total / n
+
+
 def train_stage2(
     character_name: str,
+    lips_encoder_checkpoint: Path,
+    output_dir: Path,
     data_root: Path = _ROOT / "data/characters",
-    output_dir: Path = _ROOT / "checkpoints",
-    lips_encoder_checkpoint: Optional[Path] = None,
     epochs: int = 50,
     batch_size: int = 16,
     lr: float = 1e-4,
@@ -85,23 +115,33 @@ def train_stage2(
     device: Optional[torch.device] = None,
     log_dir: Optional[Path] = None,
     val_interval: int = 5,
+    seed: Optional[int] = None,
 ):
     """
     Train Audio-to-Lips Predictor (Stage 2).
     
     Args:
         character_name: Name of character
+        lips_encoder_checkpoint: The lips encoder of the editor this model will drive
+        output_dir: Where the checkpoints go; must hold no Stage 2 checkpoint yet
         data_root: Root directory for character data
-        output_dir: Base directory for saving checkpoints
-        lips_encoder_checkpoint: Path to trained lips encoder checkpoint (auto-detect if None)
         epochs: Number of training epochs
         batch_size: Batch size
         lr: Learning rate
         chunk_overlap: Training chunk overlap (0.0-0.9). Default 0.5 = 50% overlap = 2x chunks
         device: Device to train on (auto-detect if None)
-        log_dir: TensorBoard log directory (defaults to output_dir/character/logs)
+        log_dir: TensorBoard log directory (defaults to output_dir/logs)
         val_interval: Validation interval (epochs)
+        seed: Seeds the run; None takes the training config's run.seed
+
+    Raises:
+        FileExistsError: output_dir already holds Stage 2 checkpoints.
+        FileNotFoundError: the lips encoder is missing.
     """
+    from ..preprocessing.character_data_pipeline import recorded_face_alignment
+    from .train_config import load_config
+    from .train_stage1 import seed_everything
+
     # Setup logging
     logging.basicConfig(
         level=logging.INFO,
@@ -111,11 +151,14 @@ def train_stage2(
     # Device
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    
-    logger.info(f"Training Stage 2 on device: {device}")
-    
-    # Create output directories (follows Stage 1 pattern)
-    output_dir = Path(output_dir) / character_name
+    seed = load_config().run.seed if seed is None else seed
+    seed_everything(seed)
+    logger.info(f"Training Stage 2 on device: {device}, seed {seed}")
+
+    output_dir = Path(output_dir)
+    existing = sorted(p.name for p in output_dir.glob("audio_pipeline_*.pt")) if output_dir.exists() else []
+    if existing:
+        raise FileExistsError(f"{output_dir} already holds Stage 2 checkpoints ({existing[:3]}); use a new directory")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     if log_dir is None:
@@ -125,27 +168,19 @@ def train_stage2(
     
     writer = SummaryWriter(log_dir)
     
-    # Auto-detect Lips Encoder checkpoint if not provided
-    if lips_encoder_checkpoint is None:
-        # Look for best checkpoint from Stage 1 training
-        checkpoint_candidates = [
-            output_dir.parent / character_name / "lips_encoder_best.pt",
-            output_dir.parent / character_name / "lips_encoder_final.pt",
-        ]
-        
-        for candidate in checkpoint_candidates:
-            if candidate.exists():
-                lips_encoder_checkpoint = candidate
-                logger.info(f"Auto-detected Lips Encoder checkpoint: {lips_encoder_checkpoint}")
-                break
-        
-        if lips_encoder_checkpoint is None:
-            raise FileNotFoundError(
-                f"No Lips Encoder checkpoint found. Train Stage 1 first or specify --lips-encoder."
-            )
-    else:
-        lips_encoder_checkpoint = Path(lips_encoder_checkpoint)
-    
+    lips_encoder_checkpoint = Path(lips_encoder_checkpoint)
+    if not lips_encoder_checkpoint.exists():
+        raise FileNotFoundError(f"Lips encoder not found: {lips_encoder_checkpoint}")
+    # What every checkpoint records: the z_lips it learned are this encoder's
+    provenance = {
+        **lips_encoder_record(lips_encoder_checkpoint),
+        "lips_encoder_checkpoint": str(lips_encoder_checkpoint),
+        "character": character_name,
+        "face_alignment": recorded_face_alignment(Path(data_root) / character_name),
+        "seed": seed,
+    }
+    logger.info(f"Provenance: {provenance}")
+
     logger.info(f"Training Stage 2 for character: {character_name}")
     logger.info(f"Device: {device}")
     logger.info(f"Batch size: {batch_size}, Learning rate: {lr}, Epochs: {epochs}")
@@ -156,14 +191,6 @@ def train_stage2(
     lips_encoder = lips_encoder_result.model
     lips_encoder.eval()
     lips_encoder.requires_grad_(False)
-    
-    # Create Audio Pipeline
-    logger.info("Initializing Audio Pipeline")
-    audio_encoder = AudioEncoder().to(device)
-    audio_pipeline = AudioPipeline(
-        audio_encoder=audio_encoder,
-        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
-    ).to(device)
     
     # Dataset and DataLoader
     logger.info("Loading datasets")
@@ -183,6 +210,15 @@ def train_stage2(
         chunk_overlap=0.0,
         cache_frames_in_memory=True
     )
+    # Inference predicts in windows of the training chunk length (AudioToLipsPredictor.sample)
+    provenance[CHUNK_FRAMES_KEY] = train_dataset.chunk_frames
+
+    logger.info("Initializing Audio Pipeline")
+    audio_pipeline = AudioPipeline(
+        audio_encoder=AudioEncoder(),
+        z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
+        window_frames=train_dataset.chunk_frames,
+    ).to(device)
     
     train_loader = DataLoader(
         train_dataset,
@@ -261,25 +297,7 @@ def train_stage2(
         
         # Validation
         if (epoch + 1) % val_interval == 0:
-            audio_pipeline.eval()
-            val_loss = 0.0
-            
-            with torch.no_grad():
-                for batch in tqdm(val_loader, desc="Validation"):
-                    audio = batch['audio'].to(device)
-                    frames = batch['frames'].to(device)
-                    blendshapes = batch['blendshapes'].to(device)  # (B, T, 52)
-                    mouth_masks = batch['mouth_masks'].to(device)  # (B, T, 1, H, W)
-                    B = frames.shape[0]
-                    z_lips_gt = z_lips_targets(lips_encoder, frames, blendshapes, mouth_masks)
-
-                    t = torch.rand(B, device=device)
-                    v_pred, v_target = audio_pipeline(audio, z_lips_gt, t)
-                    loss = F.mse_loss(v_pred, v_target)
-                    
-                    val_loss += loss.item()
-            
-            avg_val_loss = val_loss / len(val_loader)
+            avg_val_loss = validation_loss(audio_pipeline, lips_encoder, val_loader, device, seed)
             writer.add_scalar('Val/Loss', avg_val_loss, epoch)
             logger.info(f"Epoch {epoch+1}: Val Loss = {avg_val_loss:.6f}")
             
@@ -307,6 +325,7 @@ def train_stage2(
             'optimizer_state_dict': optimizer.state_dict(),
             'val_loss': avg_val_loss if (epoch + 1) % val_interval == 0 else None,
             'best_val_loss': best_val_loss,
+            'extra_state': provenance,
         }, checkpoint_path)
         logger.debug(f"Saved latest checkpoint: {checkpoint_path.name}")
         
@@ -319,6 +338,7 @@ def train_stage2(
                 'optimizer_state_dict': optimizer.state_dict(),
                 'val_loss': avg_val_loss,
                 'best_val_loss': best_val_loss,
+                'extra_state': provenance,
             }, checkpoint_path)
             logger.info(f"New best model! Val loss: {avg_val_loss:.6f}")
     
@@ -330,6 +350,7 @@ def train_stage2(
         'audio_pipeline_state_dict': audio_pipeline.state_dict(),
         'optimizer_state_dict': optimizer.state_dict(),
         'best_val_loss': best_val_loss,
+        'extra_state': provenance,
     }, final_checkpoint_path)
     logger.info(f"Saved final checkpoint: {final_checkpoint_path}")
     
@@ -341,14 +362,16 @@ def main():
     parser = argparse.ArgumentParser(description="Train Stage 2: Audio-to-Lips Predictor")
     parser.add_argument("--character", type=str, required=True, help="Character name")
     parser.add_argument("--data-root", type=Path, default=_ROOT / "data/characters", help="Data root directory")
-    parser.add_argument("--output-dir", type=Path, default=_ROOT / "checkpoints", help="Output directory")
-    parser.add_argument("--lips-encoder", type=Path, help="Path to lips encoder checkpoint (auto-detect from Stage 1 if not provided)")
+    parser.add_argument("--output-dir", type=Path, required=True, help="A directory without Stage 2 checkpoints")
+    parser.add_argument("--lips-encoder", type=Path, required=True,
+                        help="The lips encoder of the editor this model will drive (lips_encoder_<tag>.pt)")
     parser.add_argument("--epochs", type=int, default=50, help="Number of epochs")
     parser.add_argument("--batch-size", type=int, default=16, help="Batch size")
     parser.add_argument("--lr", type=float, default=1e-4, help="Learning rate")
     parser.add_argument("--chunk-overlap", type=float, default=PIPELINE_CONFIG.DEFAULT_CHUNK_OVERLAP, help=f"Chunk overlap (0.0-0.9). Default {PIPELINE_CONFIG.DEFAULT_CHUNK_OVERLAP} = {int(PIPELINE_CONFIG.DEFAULT_CHUNK_OVERLAP*100)}%% overlap")
     parser.add_argument("--log-dir", type=Path, help="TensorBoard log directory")
     parser.add_argument("--val-interval", type=int, default=1, help="Validation interval (epochs)")
+    parser.add_argument("--seed", type=int, default=None, help="Defaults to the training config's run.seed")
     
     args = parser.parse_args()
     
@@ -363,6 +386,7 @@ def main():
         chunk_overlap=args.chunk_overlap,
         log_dir=args.log_dir,
         val_interval=args.val_interval,
+        seed=args.seed,
     )
 
 

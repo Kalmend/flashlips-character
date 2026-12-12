@@ -7,6 +7,9 @@ The output is the character's own 256-px face crops (frames/) with the edited mo
 the Stage 2 frame rate (AUDIO_PREDICTOR_CONFIG.VIDEO_FPS), written with the audio. It is
 the crop only: pasting it back into the full frame is not done here.
 
+The Stage 2 model and the editor must share a lips encoder: load_models refuses a pair
+that does not (models/provenance.py).
+
 Python:
     from flash_lips.scripts.inference.audio_to_video import audio_to_video
 
@@ -32,7 +35,7 @@ import logging
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -41,10 +44,11 @@ import torch
 from ..data.character_metadata import character_frame_rate
 from ..data.config import CONFIG, FILES
 from ..models.audio_encoder import AudioEncoder
-from ..models.audio_predictor import AudioPipeline
+from ..models.audio_predictor import CHUNK_FRAMES_KEY, AudioPipeline
 from ..models.character_loader import EDITOR_TYPES, pick_visual_editor
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 from ..models.editor_mask import editor_mask_of
+from ..models.provenance import check_stage2_editor_pair
 from ..models.visual_editor import VisualEditor, load_checkpoint as load_visual_editor_checkpoint
 from ..preprocessing.audio_features import load_audio
 
@@ -81,23 +85,34 @@ class InferenceModels:
         return next(self.audio_pipeline.parameters()).device
 
 
-def load_audio_pipeline(path: Path, device: torch.device) -> AudioPipeline:
-    """The Stage 2 model of a train_stage2 checkpoint, in eval mode.
+def load_audio_pipeline(path: Path, device: torch.device) -> Tuple[AudioPipeline, Dict[str, Any]]:
+    """The Stage 2 model of a train_stage2 checkpoint, in eval mode, predicting in windows
+    of its training chunk length, and the checkpoint's extra_state.
 
     Raises:
         FileNotFoundError: path does not exist.
+        ValueError: the checkpoint does not record its training chunk length.
         RuntimeError: the checkpoint's weights do not fit the current model.
     """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
             f"Stage 2 checkpoint not found: {path}. Train Stage 2 first: python -m "
-            "flash_lips.scripts.training.train_stage2 --character <name>"
+            "flash_lips.scripts.training.train_stage2 --character <name> "
+            "--lips-encoder <the editor's lips encoder> --output-dir <dir>"
         )
     checkpoint = torch.load(path, map_location=device, weights_only=True)
-    model = AudioPipeline(AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM)
+    extra_state = dict(checkpoint.get("extra_state") or {})
+    if CHUNK_FRAMES_KEY not in extra_state:
+        raise ValueError(
+            f"{path.name} does not record its training chunk length ({CHUNK_FRAMES_KEY} in its "
+            "extra_state), the window Stage 2 predicts in; retrain it with the current train_stage2"
+        )
+    model = AudioPipeline(
+        AudioEncoder(), z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM, window_frames=extra_state[CHUNK_FRAMES_KEY],
+    )
     model.load_state_dict(checkpoint["audio_pipeline_state_dict"])
-    return model.to(device).eval()
+    return model.to(device).eval(), extra_state
 
 
 def load_models(
@@ -109,16 +124,18 @@ def load_models(
     """Load the Stage 2 model and the visual editor of a character's checkpoint directory.
 
     Args:
-        checkpoint_dir:      The directory train_stage1 and train_stage2 write to
-                             (checkpoints/<character>).
+        checkpoint_dir:      The directory of the editor (a train_stage1 or train_lipschange
+                             output directory).
         device:              Defaults to CUDA when available.
         visual_editor_file:  A file in checkpoint_dir. None picks the best available one
                              (LipsChange before Stage 1, EMA before live; character_loader).
                              A name starting with "lipschange" is a LipsChange editor.
-        audio_pipeline_file: A train_stage2 checkpoint in checkpoint_dir.
+        audio_pipeline_file: A train_stage2 checkpoint, in checkpoint_dir or an absolute path.
 
     Raises:
-        FileNotFoundError: a checkpoint is missing.
+        FileNotFoundError: a checkpoint, or the editor's lips encoder, is missing.
+        ValueError: the Stage 2 model learned another lips encoder's z_lips than the
+            editor reads, or does not record its encoder.
     """
     checkpoint_dir = Path(checkpoint_dir)
     if device is None:
@@ -135,9 +152,12 @@ def load_models(
 
     logger.info(f"Visual editor ({editor_type}): {editor_path}")
     logger.info(f"Stage 2: {audio_path}")
-    audio_pipeline = load_audio_pipeline(audio_path, device)
-    visual_editor = load_visual_editor_checkpoint(editor_path, device=device, load_optimizer=False).model
-    return InferenceModels(audio_pipeline, visual_editor.eval(), editor_type)
+    audio_pipeline, stage2_extra_state = load_audio_pipeline(audio_path, device)
+    editor_checkpoint = load_visual_editor_checkpoint(editor_path, device=device, load_optimizer=False)
+    check_stage2_editor_pair(
+        audio_path, stage2_extra_state, editor_path, editor_checkpoint.metadata.get("extra_state") or {},
+    )
+    return InferenceModels(audio_pipeline, editor_checkpoint.model.eval(), editor_type)
 
 
 @torch.no_grad()
@@ -377,7 +397,7 @@ def audio_to_video(
     (write_video).
 
     Args:
-        checkpoint_dir: Directory with the Stage 1 (or LipsChange) and Stage 2 checkpoints.
+        checkpoint_dir: Directory of the editor (Stage 1 or LipsChange).
         character:      The character whose crops are edited, a directory in data_root.
         audio_path:     The driving audio.
         output_path:    .mp4 to watch, .mkv to measure (lossless).
@@ -399,13 +419,14 @@ def audio_to_video(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Audio to video: a character's face crops speaking an audio file")
-    parser.add_argument("--checkpoint-dir", type=Path, required=True, help="Stage 1 and Stage 2 checkpoints (checkpoints/<character>)")
+    parser.add_argument("--checkpoint-dir", type=Path, required=True, help="The editor's directory (Stage 1 or LipsChange)")
     parser.add_argument("--character", required=True, help="Character whose face crops are edited")
     parser.add_argument("--audio", type=Path, required=True, help="Driving audio (any file FFmpeg reads)")
     parser.add_argument("--output", type=Path, required=True, help=".mp4 to watch, .mkv lossless")
     parser.add_argument("--data-root", type=Path, default=_ROOT / "data/characters")
     parser.add_argument("--visual-editor", help="Visual editor file in the checkpoint dir (default: the best available)")
-    parser.add_argument("--audio-pipeline", default=AUDIO_PIPELINE_BEST, help="Stage 2 file in the checkpoint dir")
+    parser.add_argument("--audio-pipeline", default=AUDIO_PIPELINE_BEST,
+                        help="Stage 2 checkpoint: a file in the checkpoint dir or an absolute path")
     parser.add_argument("--reference-index", type=int, help="Reference frame (default: the first of the reference pool)")
     parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     parser.add_argument("--batch-size", type=int, default=16)

@@ -505,6 +505,7 @@ class TestStage2TargetsMatchTraining:
 
         from flash_lips.scripts.data.audio_predictor_dataset import AudioPredictorDataset
         from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+        from flash_lips.scripts.data.config import FILES
         from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
         from flash_lips.scripts.models.config import AUDIO_PREDICTOR_CONFIG
         from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder
@@ -513,7 +514,12 @@ class TestStage2TargetsMatchTraining:
 
         chunk_frames = int(PIPELINE_CONFIG.DEFAULT_CHUNK_DURATION_SEC * AUDIO_PREDICTOR_CONFIG.VIDEO_FPS)
         frames = 2 * chunk_frames  # the synthetic training split (the last 80 %) holds a chunk
-        make_character(tmp_path, "synth", frames=frames)
+        char_dir = make_character(tmp_path, "synth", frames=frames)
+        # Stage 2's training split: Stage 1's, as one sequence
+        stage2_splits = char_dir / FILES.STAGE2_DIR / FILES.SPLITS_DIR
+        stage2_splits.mkdir(parents=True)
+        stage1_train = (char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / FILES.TRAIN_SPLIT).read_text().split()
+        (stage2_splits / FILES.TRAIN_SPLIT).write_text(" ".join(stage1_train) + "\n")
 
         encoder = FlashLipsEncoder().eval()
         chunk_dataset = AudioPredictorDataset("synth", tmp_path, split="train")
