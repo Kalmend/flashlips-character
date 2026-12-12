@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-11): variants 1 and 2 measured, and every run ranked together by DA-03's rule. Neither variant beats the incumbent, which stays: the whole-image perceptual term (Fixed mask #1, EMA epoch 29). Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-12): variants 1 and 2 measured, variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75%, and every run ranked together by DA-03's rule. No arm separates from the incumbent, which stays: the whole-image perceptual term (Fixed mask #1, EMA epoch 29). Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -464,7 +464,7 @@ Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.
 | Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 25% #2, EMA 44 |
 |---|---|---|---|---|
 | Sync-C | 6.59 | 6.77 | 6.62 | 6.67 |
-| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.813 / 0.842 | 0.809 / 0.840 |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.812 / 0.842 | 0.809 / 0.840 |
 | Opening r with the edited frame, FAN / MediaPipe | 0.189 / 0.222 | 0.210 / 0.240 | 0.188 / 0.225 | 0.204 / 0.235 |
 | Lip ΔE | 1.56 | 1.59 | 1.61 | 1.63 |
 | Seam ΔE inside | 1.24 | 1.28 | 1.21 | 1.23 |
@@ -487,3 +487,54 @@ Variant 2 with a smaller cross share, Oliver's request; the command of the 25% a
 - Each log reads its `cross_fraction`, `cross_reference: blanked`, `cross_targets: shape` and `editor_mask: fixed`.
 - 20% went to Trainer-3, which started at 04:42 UTC: Trainer-2 has disk for one run at a time.
 - **When each ends:** DA-03's rule on `obama_bench_select`, pooled with every scored run, then the follow-up the 25% arms had (the test clip, the sync check with both references, the gain sweep).
+
+### 2026-12-12: Shape-judged 20% and 15% ended: within seed noise of Fixed mask #1
+
+Both runs and their jobs ended with exit code 0. The epoch-4 EMA models render no teeth and are left out, as for the other arms.
+
+| Run | Trained | Scored on the selection clip | Follow-up |
+|---|---|---|---|
+| Shape-judged 20% (`ex19-v2-p020-s42`) | Trainer-3, `598f133`, 04:44 to 15:51 UTC | `da03-score-t3-p020-s42`, `598f133`, 15:53 to 18:10 | `ex19-v2-follow-p020-s42`, `598f133`, 18:22 to 18:53 |
+| Shape-judged 15% (`ex19-v2-p015-s42`) | Trainer-2, `297927e`, 03:16 to 16:46 UTC | `da03-score-t2-p015-s42`, `598f133`, 16:47 to 19:04 | `ex19-v2-follow-p015-s42`, `805f564`, 19:13 to 19:43 |
+
+Reports: `output/evaluation/da03/scores_ex19-v2-p0{20,15}-s42{,-no4}.json` and `pick_pooled17.md`; the follow-ups in `output/ec2/trainer-{3,2}/ex19-v2-follow-p0{20,15}-s42/` (gitignored).
+
+**By DA-03's rule, on the selection clip.**
+- **Alone,** 20% picks EMA epoch 39 (then 34 and 29) and 15% EMA epoch 34 (then 29 and 44).
+- **Pooled with every scored run** (409 checkpoints, 17 runs): 15%'s EMA 34 is 33rd and 20%'s EMA 39 35th. Fixed mask #1's EMA 29 is 43rd, Shape-judged 25% #1 50th and #2 83rd, Fixed mask #2 92nd. Rectangle hole (EX-25) is 1st and Raised hole's best 11th.
+- The two seeds of Fixed mask lie 43rd and 92nd, so the smaller shares fall inside one recipe's seed spread.
+
+**The readings,** cross-driven on the selection clip:
+
+| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
+|---|---|---|---|---|---|
+| Opening r with the edited frame (the leak) | 0.150 | 0.134 | 0.108 | 0.129 | 0.125 |
+| Sync-C | 6.35 | 6.52 | 6.37 | 6.45 | 6.44 |
+| Spread ratio | 0.824 | 0.811 | 0.783 | 0.803 | 0.802 |
+| Lip ΔE | 3.59 | 3.58 | 3.53 | 3.65 | 3.69 |
+| Seam ΔE inside | 2.95 | 3.05 | 3.00 | 2.92 | 2.99 |
+
+**On the test clip** (`obama_bench_test`, cross-driven, all 698 frames):
+
+| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
+|---|---|---|---|---|---|
+| Sync-C | 6.59 | 6.77 | 6.62 | 6.63 | 6.70 |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.812 / 0.842 | 0.820 / 0.857 | 0.837 / 0.849 |
+| Opening r with the driver | 0.886 | 0.877 | 0.873 | 0.888 | 0.891 |
+| Opening r with the edited frame, FAN / MediaPipe | 0.189 / 0.222 | 0.210 / 0.239 | 0.188 / 0.225 | 0.185 / 0.223 | 0.185 / 0.221 |
+| Lip ΔE | 1.56 | 1.59 | 1.61 | 1.53 | 1.57 |
+| Seam ΔE inside | 1.24 | 1.28 | 1.21 | 1.21 | 1.19 |
+| PSNR / LPIPS, self-driven | 32.53 / 0.0288 | 32.63 / 0.0294 | 32.70 / 0.0286 | 32.59 / 0.0289 | 32.65 / 0.0290 |
+
+- **DA-03's rule, read on this clip** (26 reports, the leaderboard's test tab): the four EX-25 checkpoints take places 1 to 4. Then 15%'s EMA 34 is 5th (final score 5.12), 20%'s EMA 39 6th (5.22) and Fixed mask #1's EMA 29 7th (5.27). Shape-judged 25% #1 is 10th and #2 11th.
+- **With the reference blanked** (the sync check, the first 250 frames), neither leans to the edited frame: r −0.03 to 0.16 (15%) and 0.01 to 0.17 (20%) over the kept EMA models, against 0.12 to 0.18 and 0.10 to 0.17 with the pool's reference.
+- **The gain sweep** (z_lips ×1.25, ×1.5, ×2; Sync-C / spread ratio / r with the edited frame) matches the other arms:
+
+| Arm | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Shape-judged 20%, EMA 39 | 6.75 / 0.815 / 0.182 | 6.91 / 0.869 / 0.172 | 7.05 / 0.907 / 0.171 | 7.19 / 0.957 / 0.164 |
+| Shape-judged 15%, EMA 34 | 6.68 / 0.821 / 0.184 | 6.90 / 0.877 / 0.170 | 7.05 / 0.916 / 0.161 | 7.07 / 0.966 / 0.147 |
+
+The ×1 column is the sweep's own render, and its readings differ slightly from the table above.
+
+**Verdict.** On both clips, 15% and 20% sit just ahead of Fixed mask #1, by less than the gap between Fixed mask's two seeds. With a cross share of 15-25%, variant 2 keeps the colour and the seam and neither gains nor loses sync beyond seed noise. The incumbent stays. A second seed of either would only narrow that noise, and is not run: the order Oliver set (OVERVIEW) moves on to the crop rework (EX-29) and the full pipeline.
