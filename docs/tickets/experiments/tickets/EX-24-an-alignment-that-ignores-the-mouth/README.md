@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Union hole #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed trains since 16:53 UTC; Oliver's visual check is open |
+| **Status** | **Adopted by Oliver (2026-12-12)**, and EX-29's two crops are fitted on these points. In progress: Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed trains since 16:53 UTC |
 
 ## Motivation
 
@@ -467,3 +467,19 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- 
 **What it means beyond this ticket:**
 - **The crop rework (EX-29) can take the alignment.** EX-29 prepares every clip again anyway; whether its two framings are fitted on the stable points or the five points is a choice made at that time, at no extra cost. Oliver's call, after the visual check.
 - **The alignment and the hole are separate changes,** and each lowers a different part of the leak. A run with both, the stable-point crops and EX-25's adopted hole, would show whether they add up.
+
+### 2026-12-12: adopted
+
+**Decided by Oliver:** the stable-point alignment is adopted ("it seems to outperform"), and the crop rework ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)) fits its two new crops on these points. The second seed's result is reported when it lands.
+
+**What it does not fix: the head's turn.** The alignment is a similarity transform (shift, in-plane rotation, one scale), fitted on the eye corners and the nose bridge's top. It holds the face's scale far steadier than the five-point fit, but a turn of the head (yaw) is a rotation out of the image plane, which no similarity transform undoes. Over the 5,688 training frames (Trainer-1, the same frames in both preparations):
+
+| Over the training frames | Five-point crops | Stable-point crops |
+|---|---|---|
+| Eye-corner distance, sd | 2.57 px | 0.47 px |
+| Face outline's width, sd | 4.4 px | 2.6 px |
+| Outline's horizontal centre: median, sd, 1st-99th percentile | 119.9, 5.3, 109.1-134.9 | 120.2, 4.8, 110.2-132.9 |
+| The turn (the nose's base right of the outline's centre): median, sd | 9.6, 7.2 px | 9.6, 7.3 px |
+| Oliver's lower-head hole from row 130, mirrored, covering every frame | 42.4% of the crop | 40.2% |
+
+The turn stays, and the outline's centre follows it (r −0.99). Its constant part, a median 9.6 px, is the placement EX-29 fixes. What varies with the turn (sd about 5 px) is left to the hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md)). V (computed)

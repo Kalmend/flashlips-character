@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
 | **Estimate** | Code: a shape is one more entry in `models/editor_mask.FIXED_REGIONS` and its latents (EX-25's code). Then a Stage 1 run per shape, about 10 h |
-| **Status** | Parked (2026-12-12). Decided by Oliver: finish EX-19's, EX-24's and EX-25's runs, then the full pipeline (Stage 1, 1.5 and 2), optimised; then come back to the hole's shape here |
+| **Status** | Parked (2026-12-12). Decided by Oliver: Rectangle hole ([EX-25](../EX-25-a-larger-hole/README.md)'s arm D) is the default until the crop holds the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). On that crop this ticket tries the half-moon in LatentSync's style, with the nose cut out, fitted to this character from its landmarks |
 
 ## Motivation
 
@@ -71,6 +71,13 @@ On today's crop (the same frames; picture: `output/evaluation/ex28/lower_head.pn
   - Another way: mask flipped samples with the mirrored region instead of making the region symmetric. The hole then need not cover both sides; each orientation's hole is still fixed. I
 - **The chin needs a margin.** The outline's landmarks lie on the chin line only roughly, so the hole cuts into the chin without one. The 10 px margin above is a first value.
 - **The nose (Oliver):** if covering the nose's base turns out to give no sync, make this character's hole with the nose cut out, as LatentSync's notch does, from its nose landmarks.
+
+**The direction (Oliver, 2026-12-12):** Rectangle hole is the default until the crop holds the chin. Then the half-moon in LatentSync's style, with the nose cut out, fitted to this character: one character lets the hole be computed from its own landmarks once (the lower head below a flat line, as above, with the nose's notch from the nose's landmarks).
+
+**Head turns.** EX-24's stable-point alignment holds the face's scale (eye-corner distance sd 0.47 px against 2.57) but not its turn: a turn of the head is a rotation out of the image plane, which the crop's similarity transform cannot undo. With it, the outline's centre still varies with the turn (sd 4.8 px against 5.3; r −0.99 with the nose's offset from it), and the lower-head hole that covers every frame shrinks only from 42.4% of the crop to 40.2% ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md), 2026-12-12). V (computed). The ways to stop paying for the turn, none tried:
+- **Centre the template on the outline** (EX-29): removes the constant part, a median 9.6 px. I
+- **The mirrored hole for flipped samples** instead of a symmetric one (above). I
+- **A hole that moves with the turn:** shift a fixed shape sideways in each frame by the head's turn, read from the eyes and the nose bridge, which do not move with the mouth. A full 3D head fit is not needed for a sideways shift, since the outline's centre follows the 2D turn reading (r −0.99). The hole would then carry the head's pose, which the visible face shows anyway, and nothing of the mouth, as long as the reading uses no point that moves with the mouth. I
 
 ## Why the chin is not in the crop
 

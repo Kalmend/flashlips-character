@@ -93,13 +93,14 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
   - On Trainer-1, after Aligned on stable points #2 is scored: Union hole #2's `best`, `best_sync` and EMA 34, and Raised hole, EMA 39.
   - All three clips' matrices are done, and step 6's tie thresholds are computed.
 
+**Decided by Oliver (2026-12-12):**
+- **The stable-point alignment is adopted** ([EX-24][ex24]), and EX-29's two crops are fitted on it. It does not undo head turns (a rotation out of the image plane); those are left to the hole's shape ([EX-28][ex28]).
+- **Rectangle hole is the default on today's crop** ([EX-25][ex25]), until the crop holds the chin; then EX-28 tries the half-moon in LatentSync's style, with the nose cut out, fitted to this character.
+
 **Waiting for Oliver:**
-- **EX-24's visual check:** `output/evaluation/ex24/ex24_stable_vs_fixed1_cross.mp4` (the driver, Union hole #1, EMA 29 and Aligned on stable points, EMA best, each on its own crop; 84 s). Then whether the stable-point alignment is adopted, and whether EX-29's crops are fitted on it ([EX-24][ex24]).
-- **EX-25's arm:** Raised hole passed his visual check (2026-12-12: "clearly better and follows the driver better"). Rectangle hole is now measured: DA-03's rule prefers it on both clips, it has the better seam (test clip inside 0.88 against 1.10), the same leak, sync and range within seed noise, and it regenerates the cheeks (LPIPS +0.002). The comparison: `output/evaluation/compare/raised-ema39_vs_rect-ema39_cross_lips-3s.mp4` and `..._hole-3s.mp4`. The second seeds land by morning ([EX-25][ex25]).
+- **The training mix** ([EX-19][ex19]): ranked among the union-hole runs alone, Shape-judged 15% and 20% tie with self-reconstruction alone and place first on both clips. Proposed: the combined run in two arms, self-reconstruction alone and Shape-judged 15%.
 
-- **The training mix** ([EX-19][ex19]): ranked among the union-hole runs alone, Shape-judged 15% and 20% tie with self-reconstruction alone and place first on both clips. Proposed: the combined run below in two arms, self-reconstruction alone and Shape-judged 15%.
-
-**Next on a GPU:** once Oliver has decided on the alignment and the hole, a run with both (the stable-point crops and the adopted hole), to see whether they add up; in two arms if the training mix is tested too. Its latents need a short job on the stable-point character first.
+**The combined run:** the stable-point crops and Rectangle hole together, on today's 256 crop (the chin still below it), to see whether the two gains add up; it is the model locked in on today's crop, EX-29's baseline. Its data is prepared on Trainer-3 (`combined-stable-data`, from `47f71d4`, since 20:45 UTC), and it trains there tonight.
 
 ### Next
 
