@@ -474,3 +474,16 @@ Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.
 - **With the reference blanked** (the sync check, the first 250 frames), #2's EMA models do not lean to the edited frame either: r −0.09 to 0.13, against 0.11-0.15 with the pool's reference.
 - **The gain sweep** on EMA 49 matches #1's: z_lips ×2 gives Sync-C 6.96, spread ratio 0.962, r with the edited frame 0.156.
 - **Verdict:** with two seeds, Shape-judged 25% does not separate from self-reconstruction alone on either clip.
+
+### 2026-12-12: Shape-judged 15% and 20% started
+
+Variant 2 with a smaller cross share, Oliver's request; the command of the 25% arm (above) with `training.cross_fraction` changed:
+
+| Run | Cross share | Host | Commit | Started (UTC) |
+|---|---|---|---|---|
+| Shape-judged 15% (`ex19-v2-p015-s42`) | 0.15 | Trainer-2 | `297927e` | 03:16 |
+| Shape-judged 20% (`ex19-v2-p020-s42`) | 0.2 | Trainer-3 | `598f133` | 04:44 |
+
+- Each log reads its `cross_fraction`, `cross_reference: blanked`, `cross_targets: shape` and `editor_mask: fixed`.
+- 20% went to Trainer-3, which started at 04:42 UTC: Trainer-2 has disk for one run at a time.
+- **When each ends:** DA-03's rule on `obama_bench_select`, pooled with every scored run, then the follow-up the 25% arms had (the test clip, the sync check with both references, the gain sweep).

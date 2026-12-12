@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. Waiting on Oliver's visual check and decision; arm D waits for a GPU (Progress) |
+| **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. Waiting on Oliver's visual check and decision. Arm D training on Trainer-3 since 04:57 UTC (Progress) |
 
 ## Motivation
 
@@ -408,3 +408,11 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
 - Oliver's visual check, and his decision.
 - The plan's second seed for an arm that wins: Raised hole #2 (seed 43), about 10 GPU-hours.
 - Arm D waits for a GPU.
+
+### 2026-12-12: arm D started
+
+Trainer-3 started at 04:42 UTC, after about 16 h without AWS capacity.
+
+- **The latents** (job `ex25-step3-latents-t3`, Trainer-3, from `598f133`, 04:44 to 04:49 UTC): arms B and D, so that a second seed of arm B can also run there. The records match the shares table: `fixed_raised16` 33.09%, `2734ba66…`; `fixed_rectangle_raised16` 38.45%, `f1d132ce…`.
+- **The run** `ex25-d-rect130-s42` on Trainer-3, from `598f133`, since 04:57 UTC, about 10 h, with the command in "The runs" above. Its log reads `Editor mask: fixed_rectangle_raised16 (38.5% of the 256x256 crop)`.
+- **When it ends:** DA-03's rule on `obama_bench_select`, pooled with every scored run, then the test clip, as for arm B.

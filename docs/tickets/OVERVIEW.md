@@ -76,21 +76,18 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The pick** among Fixed mask #1's and #2's checkpoints, and every finished run ranked together by the same rule: 334 checkpoints of 14 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-12, 03:30 UTC)
+### Running (2026-12-12, 05:10 UTC)
 
 - **Aligned on stable points** (`ex24-stable-align-s42`) on Trainer-1, from `297927e`, since 03:28 UTC, about 10 h ([EX-24][ex24]). Its data job ran first (03:16-03:25 UTC): the three stable-point characters are prepared and checked.
 - **Shape-judged 15%** (`ex19-v2-p015-s42`) on Trainer-2, from `297927e`, since 03:16 UTC, about 13 h, Oliver's request ([EX-19][ex19]).
-- **Trainer-3 is stopped:** AWS has had no capacity for it since 12:34 UTC on 2026-12-11. A retry runs every 10 minutes.
+- **Trainer-3** started at 04:42 UTC, after about 16 h without AWS capacity. Its four GPUs, all from `598f133`:
+  - **EX-25's arm D**, the rectangle raised to row 130 (`ex25-d-rect130-s42`), since 04:57 UTC, about 10 h ([EX-25][ex25]). The latents of arms B and D were built there first.
+  - **Shape-judged 20%** (`ex19-v2-p020-s42`), since 04:44 UTC, about 10 h, Oliver's request ([EX-19][ex19]).
+  - **DA-04's matrices** ([DA-04][da04]), one job per clip: the 2016 clip since 05:04 UTC; the 2010 clip since 05:04 UTC, with the 2013 clip chained after it on the same GPU.
 
 **Waiting for Oliver:** whether Raised hole replaces Fixed mask #1, after his visual check ([EX-25][ex25], 2026-12-12: the comparison video and the frame browser are ready).
 
-**Waiting for a GPU,** in this order:
-1. EX-25's arm D, the rectangle raised to row 130 (`ex25-d-rect130-s42`); its latents are on Trainer-1.
-2. Shape-judged 20% (`ex19-v2-p020-s42`), Oliver's request ([EX-19][ex19]). Trainer-2 has room for one run at a time (43 GB free, a run takes 30 GB).
-3. DA-04's noise-floor matrices, about 7 GPU-hours per clip ([DA-04][da04]).
-4. Proposed: Raised hole #2 (seed 43), EX-25's second seed for an arm that wins.
-
-Without Trainer-3 that is about two days of the two L40S; with it, about one.
+**Waiting for a GPU:** proposed, Raised hole #2 (seed 43), EX-25's second seed for an arm that wins. Its latents are on Trainer-3.
 
 ### Next
 

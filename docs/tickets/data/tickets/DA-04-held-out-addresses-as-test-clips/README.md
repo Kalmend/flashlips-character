@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-11): the three approved addresses are cut, prepared and checked on Trainer-1; all three pass (Progress). Next: the matrices (step 6), which wait for a free GPU behind the training runs |
+| **Status** | In progress (2026-12-12): the three approved addresses are cut, prepared and checked; all three pass. The matrices (step 6) run on Trainer-3 since 05:04 UTC (Progress) |
 
 ## Motivation
 
@@ -301,3 +301,21 @@ reports in the scoring runs (the selection clip's report predates the face scale
 **Next:** step 6, the matrices, about 7 GPU-hours per clip. Trainer-1's one GPU goes first to the training runs that
 wait for Trainer-3 (no capacity since 12:34 UTC); the matrices follow on the first free GPU. Step 7 needs the
 prepared clips pushed to Trainer-2.
+
+### 2026-12-12: the matrices started on Trainer-3
+
+Trainer-3 started at 04:42 UTC with two GPUs free beside the training runs, so step 6 runs there.
+
+**The copy.** Job `da04-to-t3` on Trainer-1 copied the three prepared clips and `Obama_train.mp4` (the other speech) into one folder. The clips went as a single tar (1.05 GiB, MD5 `653d873d…`) through the laptop: thousands of small crop files transfer at about 0.5 MB/s, the tar at 11 MB/s down and in 2 min up. On Trainer-3 the tar's MD5, the file count (10,535) and the MD5s of `Obama_train.mp4` and the `.m4a` files match.
+
+**The audio comes from each clip's `.m4a`,** not the cut `.mp4`: step 3 copied its packets and checked that it decodes the same, and the clip loader reads the audio from either (`read_audio`). This leaves the 2.3 GB of cut video on Trainer-1.
+
+**The jobs,** from `598f133`, the command of step 6 with `--audio {data}/obama/test_clips/$N.m4a`:
+
+| Job | Clip frames | GPU | Started (UTC) |
+|---|---|---|---|
+| `da04-matrix-obama_addr_20161124` | 4,574 | 2 | 05:04 |
+| `da04-matrix-obama_addr_20100410` | 2,852 | 3 | 05:04 |
+| `da04-matrix-obama_addr_20130727` | 2,450 | 3, after the 2010 clip's | |
+
+The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames.
