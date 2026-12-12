@@ -66,7 +66,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
 - **The fixed mask:** Fixed mask #1 and #2, adopted ([EX-22][ex22]).
 - **The cross-reconstruction sweep:** Cross-share 25%, 50%, 75% and 100% ([EX-18][ex18]).
 - **The seamless face, variant 1:** Blanked reference 50% and 100% ([EX-19][ex19]).
-- **The seamless face, variant 2:** Shape-judged 15%, 20%, 25% #1 and #2, 50% #1, 50% #2 and 75%, picked and measured; no arm separates from the incumbent, which stays ([EX-19][ex19]).
+- **The seamless face, variant 2:** Shape-judged 15%, 20%, 25% #1 and #2, 50% #1, 50% #2 and 75%, picked and measured. They train with the same fixed mask as Fixed mask #1 and add cross samples to its self-reconstruction; none separates from self-reconstruction alone, which stays ([EX-19][ex19]).
 - **A larger hole, arms B and D:** Raised hole and Rectangle hole trained, picked on the selection clip and measured on the test clip. DA-03's rule ranks Rectangle hole, EMA 39 first of 409 checkpoints and Raised hole's best 11th ([EX-25][ex25]).
 - **Crops aligned on stable points:** Aligned on stable points trained, picked on its own crops of the selection clip and measured on the test clip ([EX-24][ex24]).
 - **The leak diagnostics without training** (2026-12-11): which part of the visible face carries the edited frame's mouth, and the crop's alignment ([EX-24](experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md), [EX-25](experiments/tickets/EX-25-a-larger-hole/README.md); Step 2 of each).
@@ -293,7 +293,7 @@ Each reuses a trained model, or none.
 
 - **Which hole replaces Fixed mask #1, Raised or Rectangle?** ([EX-25][ex25]; Running and Waiting for Oliver.) Raised hole passed Oliver's visual check against Fixed mask #1. Rectangle hole reads the same on sync and leak within seed noise, has the better seam, and regenerates the cheeks beside the hole. The second seeds of both end on 2026-12-13.
 - **Sharpness in the pick rule** ([DA-03][da03]): Oliver judged the weightings' choices by the mouth's detail, which the rule does not read. The harness measures sharpness, but no ticket has validated it. Should it join the appearance family?
-- **After the Shape-judged runs** ([EX-19][ex19]). Shape-judged 15% and 20% end like the others: within seed noise of Fixed mask #1. With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Fixed mask #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
+- **After the Shape-judged runs** ([EX-19][ex19]). Shape-judged 15% and 20% end like the others: with the same fixed mask, within seed noise of self-reconstruction alone (Fixed mask #1). Cross samples with the larger holes or the stable-point crop are not tested. With the reference blanked, their mouth no longer leans to the edited frame, so variant 1's lean came from the perceptual terms. In use every arm leaks as much as Fixed mask #1, so that leak comes from the face around the hole (EX-24, EX-25). Open:
   - why the 50% and 75% arms keep the mouth almost shut and still when the reference is blanked. The ticket's guess is that the editor paints, for the shape judge alone, what reads as A's mouth; that is not checked;
   - whether variants 3-7 run at all;
   - a second run of each cross share at seed 43, on hold ([EX-18][ex18]);
