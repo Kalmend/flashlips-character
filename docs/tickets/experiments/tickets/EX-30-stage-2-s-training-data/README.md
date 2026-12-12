@@ -20,6 +20,11 @@ On `obama_bench_train`, of 7,098 frames with audio, 4,244 end up in Stage 2's se
 
 That is 57 fixed chunks. The default 50 epochs at batch 16 make about 200 optimizer steps.
 
+**Since the splits follow Stage 1's (BUG-24, 2026-12-13)**, the training split is 3,171 frames in 38 sequences, and 47 chunks (the default overlap is 0: `PIPELINE_CONFIG.DEFAULT_CHUNK_OVERLAP`).
+- **Steps:** 3 optimizer steps an epoch at batch 16. The default 50 epochs are 150 steps.
+- **The schedule:** `ReduceLROnPlateau` (patience 5) counts validations. With validation every epoch, it halves the rate after 15 steps without improvement.
+- **The first run** (`stage2-uh1-ema29-s42`, on Union hole #1's EMA 29 encoder) therefore runs 1,000 epochs (3,000 steps), validated every 10 (patience 150 steps). That is a budget to see whether Stage 2 learns at all, not this experiment's answer.
+
 **Two of these are choices of this code, not of the paper:**
 1. **The model never trains on a pause.** No training chunk holds a silence over 0.4 s, so the mouth during a pause at inference comes from inputs it never saw. It may drift or keep moving.
 2. **The chunks are fixed.** They are cut at the same frames every epoch. A chunk's first frames always see padding before them, and frames near a cut never appear with their neighbours across it.
@@ -35,7 +40,7 @@ Against the baseline (the data as made today), each arm on the same data:
 
 ## Measured by
 
-The audio-driven evaluation on the test clip and the selection clip (`evaluation audio_driven`): Sync-C and the mouth-opening correlation with the ground truth. Also the mouth during pauses: the lips-closed share in the silent frames against the ground truth's.
+The audio-driven evaluation on the test clip and the selection clip (`evaluation audio`): Sync-C and the mouth-opening correlation with the ground truth. Also the mouth during pauses: the lips-closed share in the silent frames against the ground truth's.
 
 ## Done when
 

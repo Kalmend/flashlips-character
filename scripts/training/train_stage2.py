@@ -128,7 +128,7 @@ def train_stage2(
         epochs: Number of training epochs
         batch_size: Batch size
         lr: Learning rate
-        chunk_overlap: Training chunk overlap (0.0-0.9). Default 0.5 = 50% overlap = 2x chunks
+        chunk_overlap: Training chunk overlap (0.0-0.9); 0.5 gives about twice the chunks
         device: Device to train on (auto-detect if None)
         log_dir: TensorBoard log directory (defaults to output_dir/logs)
         val_interval: Validation interval (epochs)
