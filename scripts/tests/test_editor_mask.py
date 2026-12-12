@@ -880,6 +880,22 @@ class TestLargerFixedMaskCheckpoints:
         path = save_visual_editor(tiny_editor(mask), None, 0, tmp_path, filename="visual_editor_ema_epoch004.pt")
         np.testing.assert_array_equal(load_hole(path), mask.region)
 
+    def test_the_compare_tool_reads_a_region_file_checked_by_its_record(self, tmp_path):
+        from flash_lips.scripts.evaluation.tools.compare_videos.build import load_hole
+        from flash_lips.scripts.models.editor_mask import region_digest
+
+        region = _sloped_region()
+        path = tmp_path / f"editor_mask_{RECTANGLE_RAISED}.npy"
+        np.save(path, region.astype(np.float32))
+        with pytest.raises(FileNotFoundError, match="record"):
+            load_hole(path)
+        record = path.with_suffix(".json")
+        record.write_text(json.dumps({"editor_mask": RECTANGLE_RAISED, "region_sha256": region_digest(region)}))
+        np.testing.assert_array_equal(load_hole(path), region)
+        record.write_text(json.dumps({"editor_mask": RECTANGLE_RAISED, "region_sha256": region_digest(~region)}))
+        with pytest.raises(ValueError, match="record"):
+            load_hole(path)
+
     def test_the_harness_zeroes_and_scores_the_arms_hole(self, tmp_path):
         from flash_lips.scripts.evaluation import metrics as M
         from flash_lips.scripts.evaluation.clip import load_clip

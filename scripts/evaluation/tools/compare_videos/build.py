@@ -298,25 +298,37 @@ class Options:
 def load_hole(source: Path) -> np.ndarray:
     """(H, W) bool, the fixed editor mask's region: from a trained character's directory (its
     latents/editor_mask_fixed.npy, checked against its record by
-    data/editor_mask_files.load_editor_mask) or from a visual editor checkpoint that records
-    it (models/visual_editor.read_editor_mask).
+    data/editor_mask_files.load_editor_mask), from a visual editor checkpoint that records
+    it (models/visual_editor.read_editor_mask), or from a region file that precompute_latents
+    wrote (editor_mask_<name>.npy), checked against the record beside it
+    (editor_mask_<name>.json) by its digest.
 
     Raises:
-        FileNotFoundError: the source is missing, or the character has no fixed region.
+        FileNotFoundError: the source is missing, the character has no fixed region, or a
+            region file has no record beside it.
         ValueError: the checkpoint is a landmark-mask editor's, which records no region; or
-            the character's region does not match its record.
+            the character's region or the region file does not match its record.
     """
     from ....data.editor_mask_files import load_editor_mask
-    from ....models.editor_mask import EDITOR_MASK_FIXED
+    from ....models.editor_mask import EDITOR_MASK_FIXED, region_digest
 
     source = Path(source)
     if source.is_dir():
         return np.asarray(load_editor_mask(source, EDITOR_MASK_FIXED).region, dtype=bool)
     if not source.is_file():
         raise FileNotFoundError(
-            f"The hole's source not found: {source}. Name the trained character's directory or a "
-            "fixed-mask visual editor checkpoint"
+            f"The hole's source not found: {source}. Name the trained character's directory, a "
+            "fixed-mask visual editor checkpoint or a region file (editor_mask_<name>.npy)"
         )
+    if source.suffix == ".npy":
+        record_file = source.with_suffix(".json")
+        if not record_file.is_file():
+            raise FileNotFoundError(f"{source} has no record beside it ({record_file.name})")
+        region = np.load(source) > 0.5
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+        if record.get("region_sha256") != region_digest(region):
+            raise ValueError(f"{source} does not match its record ({record_file.name}): another region")
+        return region
     from ....models.visual_editor import read_editor_mask
 
     mask = read_editor_mask(source)

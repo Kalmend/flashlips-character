@@ -25,8 +25,9 @@ is that hole less the base. Two readings per render:
            seam ΔE inside and outside the render's own hole edge, by quartile of how far the
            driver's FAN opening is from the edited frame's (leak_arms.seam_by_disagreement).
 
-A hole comes from a fixed-mask visual editor checkpoint, or from a trained character's
-directory for the plain union (compare_videos' load_hole). Which editor made a render is not
+A hole comes from a fixed-mask visual editor checkpoint, from a trained character's
+directory for the plain union, or from a region file with its record beside it
+(compare_videos' load_hole). Which editor made a render is not
 recorded beside it: name each render's own editor's hole.
 
     python -m flash_lips.scripts.evaluation.hole_cost --clip data/characters/obama_bench_test \\
@@ -198,8 +199,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--renders", nargs="+", type=Path, required=True,
                         help="The stage1 command's --save-dir of each render (stage1_self.mkv, stage1_cross.mkv)")
     parser.add_argument("--holes", nargs="+", type=Path, required=True,
-                        help="Each render's hole: its editor's checkpoint, or the trained character's directory "
-                             "for the plain union")
+                        help="Each render's hole: its editor's checkpoint, the trained character's directory "
+                             "for the plain union, or a region file (editor_mask_<name>.npy) with its record beside it")
     parser.add_argument("--out", type=Path, required=True, help="The report (JSON)")
     parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     return parser
