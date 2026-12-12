@@ -51,10 +51,30 @@ Arm D's rectangle is 38.5%, Raised hole 33.1%.
 - **So the half-moon's advantage needs the chin inside the crop.** A crop with room below the chin (a smaller face scale in the alignment, EX-09's step 3, set aside there because it changes every latent) would let the half-oval round off under the chin and leave the corners real. I
 - **The same edge matters for the full pipeline.** The hole runs to the crop's bottom edge, which crosses the chin. Pasted back into the full frame, the jaw below the crop stays the edited frame's; where the new mouth opens wider or less than the old one, the chin may not meet at that edge ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md), compositing; not measured). I
 
+**Oliver's correction (2026-12-12): the lower head, not a fitted curve.** The hole should cover the whole lower head below a flat line, bounded by the head's outline (InsightFace points 0-32: the chin, the jaw, and the face's sides up to about eye level), not by the mouth-and-jaw hull above; the bottom need not be a simple shape. Only the top line is a choice: how much of the nose and the cheeks it takes.
+
+On today's crop (the same frames; picture: `output/evaluation/ex28/lower_head.png`, gitignored; Fixed mask #1's hole always included):
+
+| Top line | Margin | Share of the crop | Beyond arm D's rectangle |
+|---|---|---|---|
+| Row 130 (arms B and D) | 0 px | 42.8% | 4.4% |
+| Row 130 | 10 px | 46.7% | 8.3% |
+| Row 146 (Fixed mask #1's top) | 0 px | 36.8% | 3.3% |
+
+- At row 130 the outline spans columns 5-250: the face's sides, the ears' lower parts and some background beside them. At the crop's bottom it spans columns 30-225, against the rectangle's 28-227: the chin is below the crop, so the outline's narrowing under the chin is cut off. V
+- **Where the nose sits** (per frame over the training frames): the nose's wings (points 77 and 83) at rows 137-153, median 144; its base (78-80, 84-85) at rows 145-168, median 155. A line at row 130 takes the nose's tip and wings in every frame; Fixed mask #1's row 146 is at the wings. V
+- In EX-25's Step 2 the band at rows 130-145 (the nose's base and tip) carried most of the leak and the cheeks beside the hole none, so a line above the nose's wings may add image cost without leak. I
+
+## Why the chin is not in the crop
+
+The five-point alignment (`face_extraction.CANONICAL_LANDMARKS_5_NORMALIZED`, in the code since its first commit) puts the eyes at 35% of the crop's height, the nose's tip at 55% and the mouth's corners at 75%. That leaves 64 px below the corners. In the training frames the chin is a median 79 px below them, and up to 120 px when the mouth is wide open, since the fit also rests on the mouth's corners and zooms in on an open mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)). So the chin is below the crop in every frame. V. EX-24's stable-points alignment keeps the same placement on average, on purpose, so that the fixed region keeps its place. V
+
+**The fix:** a template with room below the chin. With the chin at its lowest about 10 px above the edge, the face is about 0.8 of today's size in a 256 crop, so the mouth gets about 20% fewer pixels across; or the crop grows (320 px keeps the face's size and changes the latent grid from 32 to 40). I. Either one re-prepares every crop and latent and retrains every model.
+
 ## What to try (when it is picked up)
 
-1. **The crop with the chin inside it** (EX-09, step 3), if the full pipeline's compositing has not already made that change.
-2. **Oliver's fitted half-oval on that crop:** a flat top at the adopted arm's top row, or at a row read from the nose's base landmarks; the smallest half-oval that contains every training frame's mouth-and-jaw hull with a margin; read at two margins. Read against the adopted arm and arm D.
+1. **The crop with the chin inside it,** if the full pipeline's re-preparation has not already made that change.
+2. **Oliver's lower-head hole on that crop:** every training frame's head outline below a flat line, united and mirrored, at two margins. The line read from the nose's landmarks: at the nose's wings, and higher. Read against the adopted arm and arm D.
 3. **What RS-06 proposes,** once it is reviewed.
 
 Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, the spread ratio, DA-03's rule on the selection clip, the image cost by region (`evaluation/hole_cost.py`: the band each shape adds, the hole they share, the face outside both), and the seam.

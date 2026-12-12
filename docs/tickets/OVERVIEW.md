@@ -94,7 +94,7 @@ This page lists what ran, what each trained model scored, and what comes next. E
 
 **Oliver's order (2026-12-12):**
 1. Finish the runs in flight: Shape-judged 15% and 20% ([EX-19][ex19]), Aligned on stable points ([EX-24][ex24]), and arm D ([EX-25][ex25]). Adopt EX-25's arm, with its second seed.
-2. Then the critical path: the full pipeline, Stage 1, Stage 1.5 and Stage 2, run end to end and optimised.
+2. Then the critical path: the full pipeline, Stage 1, Stage 1.5 and Stage 2, run end to end and optimised. Proposed with it: one re-preparation of the data that also puts the chin inside the crop (today's alignment template leaves it below the crop in every frame, [EX-28][ex28]), with EX-24's alignment if adopted and Stage 2's data.
 3. Then the hole's shape again ([EX-28][ex28], parked): until then arm D's rectangle stands in for the half-moon holes of the published editors.
 
 The order before it is also Oliver's (December 2026). No ticket records it.
