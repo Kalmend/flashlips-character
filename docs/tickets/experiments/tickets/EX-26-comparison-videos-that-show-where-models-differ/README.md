@@ -58,8 +58,8 @@ look alike. Watching both renders through, nobody can say where to look. The too
    - **The growth, 4 px** (`CompareSettings.LIPS_DILATION_PX`), because a model's lips can open wider than both
      frames'. It is the smallest whole growth that covers, in every frame, the outer lips MediaPipe reads on renders of
      `obama_bench_test`. Past the two masks, they reach at most:
-     - 2 px for Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 (best sync), cross-driven;
-     - 3.0 px and 3.6 px for Fixed mask #2, epoch 33 with EX-09's gains of 2 on z_lips and on the mouth blendshapes,
+     - 2 px for Union hole #1, EMA epoch 29 and Union hole #2, epoch 15 (best sync), cross-driven;
+     - 3.0 px and 3.6 px for Union hole #2, epoch 33 with EX-09's gains of 2 on z_lips and on the mouth blendshapes,
        which open the mouth wider than the driver;
      - 3 px self-driven.
 
@@ -82,14 +82,14 @@ look alike. Watching both renders through, nobody can say where to look. The too
 
 Made from `dev` @ `7d51b89` with this ticket's changes before they were committed; 37 s on the laptop.
 
-**The example.** Fixed mask #1, EMA epoch 29 against Fixed mask #2, epoch 15 (best sync), cross-driven on
+**The example.** Union hole #1, EMA epoch 29 against Union hole #2, epoch 15 (best sync), cross-driven on
 `obama_bench_test`. The files are in `output/evaluation/compare/`:
 - the video, `fixed1-ema29_vs_fixed2-best-sync_cross_hole-3s.mp4`: 5 windows of 3 s, 27.4 s in all (re-made with
   the next step's code, so that its cards name the measure; the windows are the same);
 - the plot beside it, `fixed1-ema29_vs_fixed2-best-sync_cross_hole-3s_disagreement.png`;
 - the spec, `fixed1-ema29_vs_fixed2-best-sync_cross.json`.
 
-The hole came from Fixed mask #1's `visual_editor_ema_best_sync.pt`: rows 146-255, columns 28-227, 28.2% of the
+The hole came from Union hole #1's `visual_editor_ema_best_sync.pt`: rows 146-255, columns 28-227, 28.2% of the
 crop. Both renders pass the checks: they are 3.4 and 3.5 levels RMS from the clip above the hole, and they carry the
 driver's audio sample for sample.
 
@@ -113,7 +113,7 @@ driver's audio sample for sample.
   frame 104 (window 2) the driver's lips part and both models keep them closed; their lip lines differ a little. At
   frame 317 (window 3) the teeth differ. At frame 672 (window 1) the collar's edge differs, and the mouths barely.
 
-A run with three renders checked the wider layout: Fixed mask #1 at EMA epochs 29 and 34, and Fixed mask #2,
+A run with three renders checked the wider layout: Union hole #1 at EMA epochs 29 and 34, and Union hole #2,
 epoch 15 (best sync), one window, slowed 2×. It is 2610 px wide and has no sound track.
 
 This left two questions: measure on the lips rather than the whole hole, so that the collar does not pick the
@@ -170,7 +170,7 @@ His choice sets the defaults of `--measure` and `--seconds`.
 
 ### 2026-12-11: a row against the driver, and three models compared
 
-**Oliver's request** (after watching Fixed mask #1 against Shape-judged 25%): the models are hard to tell apart
+**Oliver's request** (after watching Union hole #1 against Shape-judged 25%): the models are hard to tell apart
 by eye, and the difference seems to be mostly in the teeth, which are blurry anyway. Under the mouths, show each
 model's difference from the driver's mouth beside their difference from each other. And add Cross-share 75%,
 which has the best appearance scores (DA-03, "Every scored run, pooled").
@@ -206,22 +206,22 @@ of 0-255; lower is closer to the driver):
 |---|---|
 | The edited frame, unedited | 14.31 |
 | Landmark mask #1 / #2, `best` | 10.20 / 10.22 |
-| Fixed mask #1, `final` (epoch 99) / Fixed mask #2, `final` | 8.96 / 8.93 |
-| Fixed mask #2: `best_sync` (epoch 15), `ema_best_sync`, `best` (epoch 33) | 8.72, 8.60, 8.58 |
-| Fixed mask #1: `best` (epoch 33), `best_sync`, EMA epoch 39, EMA epoch 34 | 8.54, 8.54, 8.53, 8.47 |
-| Fixed mask #1: `ema_best_sync`, **EMA epoch 29 (the pick)** | 8.43, **8.43** |
+| Union hole #1, `final` (epoch 99) / Union hole #2, `final` | 8.96 / 8.93 |
+| Union hole #2: `best_sync` (epoch 15), `ema_best_sync`, `best` (epoch 33) | 8.72, 8.60, 8.58 |
+| Union hole #1: `best` (epoch 33), `best_sync`, EMA epoch 39, EMA epoch 34 | 8.54, 8.54, 8.53, 8.47 |
+| Union hole #1: `ema_best_sync`, **EMA epoch 29 (the pick)** | 8.43, **8.43** |
 | Cross-share 75%, EMA epoch 64 | 8.33 |
 | **Shape-judged 25%, EMA epoch 29** | **8.23** |
 
 - **The measure orders what is known.** The leaking landmark-mask models are furthest, the memorised epoch-99
   models next, and the EMA models of epochs 29-39 nearest among the self-reconstruction runs.
 - **Between the two seeds of self-reconstruction, comparable checkpoints differ by up to about 0.17**
-  (Fixed mask #1, EMA epoch 29, 8.43; Fixed mask #2, `ema_best_sync`, 8.60).
+  (Union hole #1, EMA epoch 29, 8.43; Union hole #2, `ema_best_sync`, 8.60).
 - **Shape-judged 25% is 0.20 nearer than the pick,** and the nearest in 66% of frames head to head. That is about the
   spread between seeds, so one seed of it does not separate from the pick, as DA-03's rule found.
 
 **The video:** `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_vs_cs75-ema64_cross_lips-3s.mp4`, with its
-plot, spec and JSON summary beside it (gitignored). A: Fixed mask #1, EMA epoch 29; B: Shape-judged 25%, EMA
+plot, spec and JSON summary beside it (gitignored). A: Union hole #1, EMA epoch 29; B: Shape-judged 25%, EMA
 epoch 29; C: Cross-share 75%, EMA epoch 64. Measured on the lips, 5 windows of 3 s; 2610 × 1230 px.
 - **Disagreement on the lips** (largest pair): median 3.17, mean 3.43. The windows reach 1.12-1.24 times the
   median: 20.28-23.28 s, 11.32-14.32 s, 6.88-9.88 s, 24.44-27.44 s, 14.80-17.80 s.
@@ -235,7 +235,7 @@ epoch 29; C: Cross-share 75%, EMA epoch 64. Measured on the lips, 5 windows of 3
 
 | Model | Cross Sync-C / Sync-D | Self Sync-C | Spread ratio | r with driver / edited frame | Blur σ (px) | Lip ΔE | Teeth r | Seam ΔE in / out |
 |---|---|---|---|---|---|---|---|---|
-| A: Fixed mask #1, EMA 29 | 6.59 / 8.48 | 8.09 | 0.830 | 0.886 / 0.189 | 0.746 | 1.56 | 0.741 | 1.24 / 0.85 |
+| A: Union hole #1, EMA 29 | 6.59 / 8.48 | 8.09 | 0.830 | 0.886 / 0.189 | 0.746 | 1.56 | 0.741 | 1.24 / 0.85 |
 | B: Shape-judged 25%, EMA 29 | 6.77 / 8.28 | 7.87 | 0.815 | 0.877 / 0.210 | 0.765 | 1.59 | 0.752 | 1.28 / 0.94 |
 | C: Cross-share 75%, EMA 64 | 6.09 / 9.01 | 7.77 | 0.756 | 0.851 / 0.240 | 0.793 | 1.60 | 0.747 | 1.16 / 0.87 |
 
@@ -283,7 +283,7 @@ it's not possible to tell the minute differences."
 
 **The example:** `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_frames/` (gitignored), with its JSON
 summary beside it (`fixed1-ema29_vs_sj25-ema29_cross_frames.json`). It uses the spec of the two-model video above:
-A is Fixed mask #1, EMA epoch 29, and B is Shape-judged 25%, EMA epoch 29, cross-driven on `obama_bench_test`.
+A is Union hole #1, EMA epoch 29, and B is Shape-judged 25%, EMA epoch 29, cross-driven on `obama_bench_test`.
 - **Size:** 40 frames kept and 200 exported, as 1200 PNGs. The folder holds 26.3 MB, of which the page is 0.4 MB.
 - **Disagreement on the lips** between A and B: median 2.23, mean 2.38.
   - The kept frames reach 3.01 to 5.56, 1.35 to 2.50 times the median.

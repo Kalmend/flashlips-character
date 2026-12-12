@@ -91,7 +91,7 @@ class CompareSettings:
     MARGIN_PX: int = 8
     ZOOM: int = 3
     GAIN: float = 8.0
-    # The row against the driver: on obama_bench_test, cross-driven, Fixed mask #1, EMA epoch
+    # The row against the driver: on obama_bench_test, cross-driven, Union hole #1, EMA epoch
     # 29 differs from the driver on the lips by 18 levels at the 90th percentile of the pixels
     # and 57 at the 99th, against 3 levels between two close models (the median frame); a gain
     # of 4 keeps all but the brightest percent below the top of the scale
@@ -103,9 +103,9 @@ class CompareSettings:
     # The lips region: the lips masks (MaskGenerator.create_lips_mask, already grown 6 px past
     # the lip landmarks' hull) grown by this many pixels more, with a disc. Chosen as the
     # smallest whole growth that covers every frame of the outer lips MediaPipe reads on
-    # renders of obama_bench_test: beyond the edited frame's and the driver's masks, Fixed
-    # mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 (best sync) reach at most 2 px
-    # cross-driven; Fixed mask #2, epoch 33 with EX-09's gains of 2 on z_lips or the mouth
+    # renders of obama_bench_test: beyond the edited frame's and the driver's masks, Union
+    # hole #1, EMA epoch 29 and Union hole #2, epoch 15 (best sync) reach at most 2 px
+    # cross-driven; Union hole #2, epoch 33 with EX-09's gains of 2 on z_lips or the mouth
     # blendshapes, which open wider than the driver, at most 3.0 and 3.6 px
     LIPS_DILATION_PX: int = 4
     # Renders compared at once
@@ -113,7 +113,7 @@ class CompareSettings:
     MAX_PANELS: int = 4
     # Above the hole a render matches the clip it edits. The largest RMS difference (levels of
     # 0-255) of the rows above the hole, over the whole clip, that passes: on obama_bench_test
-    # the cross-driven renders of Fixed mask #1 and #2 are 3.4-3.5 from their own frames, 7.3
+    # the cross-driven renders of Union hole #1 and #2 are 3.4-3.5 from their own frames, 7.3
     # from the next frames, 12.6 from the frames five later and 17.6 from the cross driver
     TOP_RMS_MAX: float = 5.0
     # Renders are compared this many frames at a time

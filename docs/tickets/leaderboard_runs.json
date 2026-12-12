@@ -2,14 +2,14 @@
   "about": "The scored Stage 1 runs the leaderboard (leaderboard.html) and DA-03's rule read: python -m flash_lips.scripts.evaluation.leaderboard. Paths are relative to the repository; the score files and logs are gitignored, on the laptop. A run: label (checkpoints are named label:tag), name (OVERVIEW.md, 'How models are named'), folder (the run folder on the trainers), recipe and seed (runs of one recipe differ by seed alone), scores (a {tag: stage1 report} JSON on obama_bench_select), train_log, same (pairs of tags holding the same weights; the second is the copy), left_out (tags not in the score file, and why). test_clip: reports of single checkpoints on obama_bench_test.",
   "runs": [
     {
-      "label": "fixed-s42", "name": "Fixed mask #1", "folder": "ex22-stage1-fixed", "recipe": "Fixed mask", "seed": 42,
+      "label": "fixed-s42", "name": "Union hole #1", "folder": "ex22-stage1-fixed", "recipe": "Union hole", "seed": 42,
       "scores": "output/evaluation/da03/scores_ex22-s42-no4.json",
       "train_log": "output/ec2/trainer-2/ex22-stage1-fixed/train.log",
       "same": [["best", "best_sync"], ["ema_epoch019", "ema_best_sync"]],
       "left_out": {"ema_epoch004": "degenerate: a blurred, off-colour mouth (DA-03)"}
     },
     {
-      "label": "fixed-s43", "name": "Fixed mask #2", "folder": "ex22-stage1-fixed-seed43", "recipe": "Fixed mask", "seed": 43,
+      "label": "fixed-s43", "name": "Union hole #2", "folder": "ex22-stage1-fixed-seed43", "recipe": "Union hole", "seed": 43,
       "scores": "output/evaluation/da03/scores_ex22-s43-no4.json",
       "train_log": "output/ec2/trainer-1/ex22-stage1-fixed-seed43/train.log",
       "same": [["ema_epoch014", "ema_best_sync"]],

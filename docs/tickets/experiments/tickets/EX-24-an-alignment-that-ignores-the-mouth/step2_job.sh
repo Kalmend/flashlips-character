@@ -1,5 +1,5 @@
 #!/bin/bash
-# EX-24 and EX-25, Step 2 (with EX-24's Step 1.3, which arm 4 needs): Fixed mask #1, EMA
+# EX-24 and EX-25, Step 2 (with EX-24's Step 1.3, which arm 4 needs): Union hole #1, EMA
 # epoch 29, cross-driven on edited frames changed outside its hole
 # (scripts/evaluation/leak_arms.py). One group of arms per GPU, the groups in parallel.
 #
@@ -22,7 +22,7 @@ CKPT=$DATA/checkpoints/ex22-stage1-fixed
 EDITOR=$CKPT/visual_editor_ema_epoch029.pt
 ENCODER=$CKPT/lips_encoder_ema_epoch029.pt
 for f in "$EDITOR" "$ENCODER"; do
-  test -f "$f" || { echo "Missing $f: copy Fixed mask #1, EMA epoch 29 there first"; exit 2; }
+  test -f "$f" || { echo "Missing $f: copy Union hole #1, EMA epoch 29 there first"; exit 2; }
 done
 
 # A group's clip and its arms, the most telling first

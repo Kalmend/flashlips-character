@@ -6,7 +6,7 @@
 | **Depends on** | [DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md) (the address the benchmark clip comes from, on Trainer-1), [DA-02](../DA-02-each-videos-audio-video-offset/README.md) (the clip's audio-video offset), [EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md) (the harness) |
 | **Related** | [EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md) (no checkpoint is picked and reported on the same clip; its checkpoints wait for a pick), [EX-18](../../../experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md) (its arms' checkpoints), [BUG-07](../../../bugs/tickets/BUG-07-validation-is-neither-fixed-nor-held-out/README.md) (validation that is neither fixed nor held out) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Fixed mask #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11). The rule is committed (`scripts/evaluation/pick.py`), with a leaderboard of every scored checkpoint (2026-12-11). With Raised hole (EX-25) and Shape-judged 25% #2 scored, the rule picks Raised hole, EMA epoch 39 among 334 checkpoints; whether it replaces Fixed mask #1 is EX-25's decision (2026-12-12) |
+| **Status** | In progress (2026-12-10): `obama_bench_select` is cut (365.6-425.6 s of the address), prepared, checked and on all three trainers and the laptop; the rule is EX-23's. EX-22's pick is seed 42's EMA model of epoch 29 (Union hole #1, EMA epoch 29; Progress). Oliver kept the equal family weights after viewing the weightings' choices (2026-12-11). Every finished run of EX-18 and EX-19 is scored, and pooled the pick stays first of 284 checkpoints (2026-12-11). The rule is committed (`scripts/evaluation/pick.py`), with a leaderboard of every scored checkpoint (2026-12-11). With Raised hole (EX-25) and Shape-judged 25% #2 scored, the rule picks Raised hole, EMA epoch 39 among 334 checkpoints; whether it replaces Union hole #1 is EX-25's decision (2026-12-12) |
 
 ## Motivation
 
@@ -259,21 +259,21 @@ Both clips' evaluation copies, scored the same way at `efd2877`. Sync is EX-01's
 - every metric equal;
 - appearance left out.
 
-Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_bench_test`, cross-driven. Those are the places where the weightings disagree, and the first two at which "families equal" and "metrics equal" do (job `da03-score-t2-arms3` rendered seed 42's `ema_epoch034` and `ema_epoch039` for this). Naming: Fixed mask #1 is seed 42, Fixed mask #2 is seed 43.
+Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_bench_test`, cross-driven. Those are the places where the weightings disagree, and the first two at which "families equal" and "metrics equal" do (job `da03-score-t2-arms3` rendered seed 42's `ema_epoch034` and `ema_epoch039` for this). Naming: Union hole #1 is seed 42, Union hole #2 is seed 43.
 
 | Place | Families equal | Metrics equal | Appearance left out | Oliver |
 |---|---|---|---|---|
-| 1st | Fixed mask #1, EMA epoch 29 | the same | Fixed mask #2, epoch 15 (`best_sync`) | Fixed mask #1, EMA epoch 29 is clearly better |
-| 2nd | Fixed mask #1, EMA epoch 27 (`ema_best`) | the same | Fixed mask #1, EMA epoch 29 | Indistinguishable |
-| 4th | Fixed mask #1, EMA epoch 34 | Fixed mask #2, epoch 15 | Fixed mask #1, EMA epoch 27 | Metrics equal's is the worst, by detail; of the other two, a slight edge to families equal |
-| 6th | Fixed mask #1, EMA epoch 39 | Fixed mask #1, EMA epoch 34 | the same as metrics equal | Indistinguishable |
+| 1st | Union hole #1, EMA epoch 29 | the same | Union hole #2, epoch 15 (`best_sync`) | Union hole #1, EMA epoch 29 is clearly better |
+| 2nd | Union hole #1, EMA epoch 27 (`ema_best`) | the same | Union hole #1, EMA epoch 29 | Indistinguishable |
+| 4th | Union hole #1, EMA epoch 34 | Union hole #2, epoch 15 | Union hole #1, EMA epoch 27 | Metrics equal's is the worst, by detail; of the other two, a slight edge to families equal |
+| 6th | Union hole #1, EMA epoch 39 | Union hole #1, EMA epoch 34 | the same as metrics equal | Indistinguishable |
 
 - **Neighbouring EMA snapshots differ, but not visibly.** They are distinct files: different checksums, and stored epochs 27, 29, 34 and 39. The mean difference of their videos in the hole is 0.41 (epochs 27 against 29) and 0.54 (34 against 39), on a 0-255 scale. For comparison:
   - the same weights rendered twice: 0.02;
-  - Fixed mask #1, EMA epoch 29 against its live epoch 33: 2.01;
-  - EMA epoch 29 against Fixed mask #2, epoch 15: 2.73.
-- **The visible comparisons all lose with Fixed mask #2, epoch 15.** That checkpoint wins only when appearance is left out, or places high when every metric weighs the same. It also has the softest mouth of those compared: harness blur σ 0.87 px, against 0.70-0.75 for the Fixed mask #1 EMA models.
-- **Decided by Oliver (2026-12-11): the rule keeps the four families at equal weight.** The pick stays Fixed mask #1, EMA epoch 29.
+  - Union hole #1, EMA epoch 29 against its live epoch 33: 2.01;
+  - EMA epoch 29 against Union hole #2, epoch 15: 2.73.
+- **The visible comparisons all lose with Union hole #2, epoch 15.** That checkpoint wins only when appearance is left out, or places high when every metric weighs the same. It also has the softest mouth of those compared: harness blur σ 0.87 px, against 0.70-0.75 for the Union hole #1 EMA models.
+- **Decided by Oliver (2026-12-11): the rule keeps the four families at equal weight.** The pick stays Union hole #1, EMA epoch 29.
 - **The rule does not read sharpness,** which is what the eye judged here. The harness measures it (`mouth_blur_matched`), but EX-23 did not validate it. Whether it joins the appearance family is open.
 - **The videos** are in `output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/` (gitignored): `weighting_first_places.mp4`, `weighting_second_places.mp4`, `weighting_fourth_places.mp4` and `weighting_sixth_places.mp4`.
 
@@ -284,9 +284,9 @@ Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_b
   - They are left out, as EX-22's degenerate epoch-4 models ranked last anyway.
   - The rule does not say what to do with an undefined reading. This is the first time one occurred.
 - **The result** is in [EX-19](../../../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) (2026-12-11).
-  - Pooled with Fixed mask #1 and #2 (148 checkpoints), the pick stays Fixed mask #1, EMA epoch 29.
+  - Pooled with Union hole #1 and #2 (148 checkpoints), the pick stays Union hole #1, EMA epoch 29.
   - Shape-judged 25%, EMA epoch 29 is second, 0.94 behind.
-  - The reports: `output/evaluation/da03/scores_ex19-v2-<arm>.json`, with `-no4` copies without the epoch-4 EMA models. The results: `pick_ex19-v2.md` (the four runs) and `pick_fixed_vs_v2.md` (pooled with Fixed mask #1 and #2). All gitignored.
+  - The reports: `output/evaluation/da03/scores_ex19-v2-<arm>.json`, with `-no4` copies without the epoch-4 EMA models. The results: `pick_ex19-v2.md` (the four runs) and `pick_fixed_vs_v2.md` (pooled with Union hole #1 and #2). All gitignored.
 
 ### Every scored run, pooled (2026-12-11)
 
@@ -297,13 +297,13 @@ Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_b
   - `da03-score-t2-arms2` and `da03-score-t2-arms3` on Trainer-2, to 04:59 UTC: Cross-share 75%, Cross-share 100%, Blanked reference 50%.
 - Cross-share 25% stopped at epoch 38 (EX-18), so it has 13 checkpoints: the EMA models to epoch 34, its four named checkpoints, and the epoch-37 weights, live and EMA.
 - **Left out, as before:** every run's epoch-4 EMA model. Cross-share 100%'s renders no teeth, as the Shape-judged runs' did. So does Blanked reference 100%'s `ema_best_sync` (epoch 5), which is left out too.
-- **Pooled with the Shape-judged runs and Fixed mask #1 and #2:** 284 checkpoints of 12 runs, 51 metrics. Each run's best place:
+- **Pooled with the Shape-judged runs and Union hole #1 and #2:** 284 checkpoints of 12 runs, 51 metrics. Each run's best place:
 
 | Place | Checkpoint | Final | Shape / motion / appearance / leakage | Cross Sync-C | Spread ratio | Opening r | r with the edited frame |
 |---|---|---|---|---|---|---|---|
-| 1 | **Fixed mask #1, EMA epoch 29 (the pick)** | **34.59** | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
+| 1 | **Union hole #1, EMA epoch 29 (the pick)** | **34.59** | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
 | 2 | Shape-judged 25%, EMA epoch 29 | 36.85 | 19.35 / 19.64 / 58.20 / 50.20 | 6.52 | 0.811 | 0.853 | 0.134 |
-| 15 | Fixed mask #2, EMA epoch 44 | 47.39 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
+| 15 | Union hole #2, EMA epoch 44 | 47.39 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
 | 23 | Shape-judged 50% #2, EMA epoch 39 | 51.03 | 37.25 / 21.55 / 84.00 / 61.33 | 6.46 | 0.789 | 0.852 | 0.122 |
 | 28 | Shape-judged 50% #1, EMA epoch 44 | 52.67 | 38.65 / 30.09 / 66.00 / 75.93 | 6.31 | 0.800 | 0.862 | 0.124 |
 | 105 | Cross-share 75%, EMA epoch 64 | 89.30 | 119.40 / 81.73 / 39.20 / 116.87 | 5.88 | 0.737 | 0.848 | 0.145 |
@@ -317,9 +317,9 @@ Under each, the checkpoints placed 1st, 2nd, 4th and 6th were viewed on `obama_b
 The family scores are mean ranks of 284, 1 best. The last four columns are cross-driven on this clip; the r with the edited frame is FAN's opening.
 
 **What it says.**
-- **The pick stays Fixed mask #1, EMA epoch 29,** 2.26 ahead of Shape-judged 25%, EMA epoch 29. The first three are the same as among 148.
+- **The pick stays Union hole #1, EMA epoch 29,** 2.26 ahead of Shape-judged 25%, EMA epoch 29. The first three are the same as among 148.
   - Every variant of the rule keeps it first except plain ranks without a threshold. Those put Shape-judged 25%, EMA epoch 29 first, as among 148, and the pick third, 0.10 behind.
-  - The pairwise reading again prefers Fixed mask #2, epoch 15 (`best_sync`), which beats all 283 others head to head.
+  - The pairwise reading again prefers Union hole #2, epoch 15 (`best_sync`), which beats all 283 others head to head.
 - **No run with cross samples comes close except the Shape-judged ones.** Every Cross-share and Blanked reference run places 105th or lower.
 - **At the same share, the form of the cross sample orders the runs, but not the same way at every share:**
 
@@ -360,19 +360,19 @@ twice differ by at most 0.0002 px (12 pairs), so the threshold would be its floo
 ranked again with blur σ as a sixth appearance metric, at four trial thresholds (scratch script
 `output/evaluation/da03/sharp_check.py`, not the rule):
 
-| Threshold (px) | 1st | 2nd | 3rd | Fixed mask #2, EMA 44 | Fixed mask #2, `best_sync` | Cross-share 75%, EMA 64 |
+| Threshold (px) | 1st | 2nd | 3rd | Union hole #2, EMA 44 | Union hole #2, `best_sync` | Cross-share 75%, EMA 64 |
 |---|---|---|---|---|---|---|
-| none (the rule) | Fixed mask #1, EMA 29 (34.59) | Shape-judged 25%, EMA 29 | Fixed mask #1, `ema_best` | 15th | 34th | 105th |
-| 0.01 | Fixed mask #1, EMA 29 (35.69) | Fixed mask #1, `ema_best` | Shape-judged 25%, EMA 29 | 16th | 37th | 117th |
+| none (the rule) | Union hole #1, EMA 29 (34.59) | Shape-judged 25%, EMA 29 | Union hole #1, `ema_best` | 15th | 34th | 105th |
+| 0.01 | Union hole #1, EMA 29 (35.69) | Union hole #1, `ema_best` | Shape-judged 25%, EMA 29 | 16th | 37th | 117th |
 | 0.02 | the same (35.36) | the same | the same | 15th | 36th | 117th |
 | 0.05 | the same (33.82) | the same | the same | 15th | 37th | 117th |
 | 0.10 | the same (32.94) | the same | the same | 15th | 32nd | 117th |
 
 - **The pick stays first at every threshold.** Its blur σ is 0.986 px on this clip.
 - **Shape-judged 25% falls to third,** behind the pick's `ema_best` (0.981): its mouth is softer, 1.017.
-- **Cross-share 75% falls from 105th to 117th** (1.021). Fixed mask #2's `best_sync`, the softest of the
+- **Cross-share 75% falls from 105th to 117th** (1.021). Union hole #2's `best_sync`, the softest of the
   candidates Oliver viewed (1.058), moves from 34th to 32nd-37th: the other appearance metrics already rank it low.
-- **Later epochs are sharper:** Fixed mask #1's EMA epochs 34, 39 and 44 read 0.968, 0.948 and 0.939. Memorising
+- **Later epochs are sharper:** Union hole #1's EMA epochs 34, 39 and 44 read 0.968, 0.948 and 0.939. Memorising
   the training frames sharpens the mouth; the rule's other families hold those epochs back.
 
 **What is left before it counts.** A floor, from EX-23's matrix with blur σ added to what `validity` reads, run
@@ -389,7 +389,7 @@ again on the selection clip (about 7 GPU-hours if nothing is cached). Until then
 - **It reproduces the pooled pick exactly.** On the 12 runs' `-no4` score files it gives `pick_pooled.json`'s
   order of all 284 checkpoints, bit for bit, with the same final and family scores, ranks and values. The
   Markdown report differs only in how the inputs' paths are written.
-  - At 0.02 px, `--blur-trial` gives `sharp_check.py`'s result: 35.36 first; Fixed mask #2, EMA 44 15th;
+  - At 0.02 px, `--blur-trial` gives `sharp_check.py`'s result: 35.36 first; Union hole #2, EMA 44 15th;
     `best_sync` 36th; Cross-share 75%, EMA 64 117th.
   - `scripts/tests/test_pick.py` repeats the reproduction wherever the score files are present.
 - **The run list:** [`docs/tickets/leaderboard_runs.json`](../../../leaderboard_runs.json).
@@ -421,12 +421,12 @@ Raised hole and Shape-judged 25% #2 were scored:
 
 | Test place | Checkpoint | Final | Shape | Motion | Appearance | Leakage | Selection place |
 |---|---|---|---|---|---|---|---|
-| 1 | Fixed mask #1, EMA epoch 29 (the pick) | 2.57 | 2.90 | 1.73 | 2.60 | 3.07 | 1 |
-| 2 | Fixed mask #1, `ema_best` (EMA epoch 27) | 2.92 | 4.05 | 1.91 | 2.80 | 2.93 | 3 |
-| 3 | Fixed mask #2, `best_sync` (epoch 15) | 3.68 | 2.15 | 1.36 | 8.80 | 2.40 | 34 |
+| 1 | Union hole #1, EMA epoch 29 (the pick) | 2.57 | 2.90 | 1.73 | 2.60 | 3.07 | 1 |
+| 2 | Union hole #1, `ema_best` (EMA epoch 27) | 2.92 | 4.05 | 1.91 | 2.80 | 2.93 | 3 |
+| 3 | Union hole #2, `best_sync` (epoch 15) | 3.68 | 2.15 | 1.36 | 8.80 | 2.40 | 34 |
 | 4 | Shape-judged 25% #1, EMA epoch 29 | 3.90 | 4.45 | 3.55 | 2.80 | 4.80 | 2 |
-| 5 | Fixed mask #1, `best_sync` (epoch 33) | 4.62 | 4.50 | 3.00 | 7.40 | 3.60 | 25 |
-| 7 | Fixed mask #1, `best` (epoch 33) | 4.73 | 4.70 | 2.82 | 7.80 | 3.60 | 27 |
+| 5 | Union hole #1, `best_sync` (epoch 33) | 4.62 | 4.50 | 3.00 | 7.40 | 3.60 | 25 |
+| 7 | Union hole #1, `best` (epoch 33) | 4.73 | 4.70 | 2.82 | 7.80 | 3.60 | 27 |
 | 9 | Shape-judged 50% #1, EMA epoch 44 | 5.50 | 5.95 | 3.73 | 5.60 | 6.73 | 28 |
 | 15 | Shape-judged 50% #2, EMA epoch 39 | 6.74 | 7.20 | 3.91 | 8.00 | 7.87 | 23 |
 | 17 | Cross-share 75%, EMA epoch 64 | 8.67 | 12.60 | 8.36 | 2.40 | 11.33 | 105 |
@@ -434,11 +434,11 @@ Raised hole and Shape-judged 25% #2 were scored:
 
 - **The pick stays first.** Mid-rank, plain ranks and the blur σ trial also put it first; Copeland puts it second.
   Second by the rule is its neighbour, EMA epoch 27, 3rd on the selection clip.
-- **Copeland's first is Fixed mask #2's `best_sync`.** It has the best shape and motion scores of the 18 and the
+- **Copeland's first is Union hole #2's `best_sync`.** It has the best shape and motion scores of the 18 and the
   third-worst appearance, the trade the selection clip's pairwise reading showed (above). The trainer chose it by
   its sync check on this clip's first 250 frames, so this clip favours it; on the selection clip it is 34th.
-- **Shape-judged 25% #1, EMA epoch 29 is 4th,** behind two of Fixed mask #1's checkpoints and that `best_sync`.
-- **Places a few apart are within the scoring noise.** Fixed mask #1's `best` and `best_sync` hold the same weights,
+- **Shape-judged 25% #1, EMA epoch 29 is 4th,** behind two of Union hole #1's checkpoints and that `best_sync`.
+- **Places a few apart are within the scoring noise.** Union hole #1's `best` and `best_sync` hold the same weights,
   scored in two processes: 235 of their 332 readings differ, and the rule places them 5th and 7th.
 
 **DA-04's open question 7 is answered:** the pick script is committed.
@@ -458,10 +458,10 @@ gitignored).
 | Place | Checkpoint | Final | Shape / motion / appearance / leakage |
 |---|---|---|---|
 | 1 | **Raised hole, EMA epoch 39** | **35.51** | 33.10 / 13.55 / 68.60 / 26.80 |
-| 14 | Fixed mask #1, EMA epoch 29 | 49.35 | 35.25 / 16.82 / 54.00 / 91.33 |
+| 14 | Union hole #1, EMA epoch 29 | 49.35 | 35.25 / 16.82 / 54.00 / 91.33 |
 | 18 | Shape-judged 25% #1, EMA epoch 29 | 53.42 | 38.80 / 30.00 / 69.60 / 75.27 |
 | 37 | Shape-judged 25% #2, EMA epoch 44 | 63.38 | 45.50 / 30.36 / 108.00 / 69.67 |
-| 44 | Fixed mask #2, EMA epoch 44 | 66.20 | 56.85 / 26.09 / 101.60 / 80.27 |
+| 44 | Union hole #2, EMA epoch 44 | 66.20 | 56.85 / 26.09 / 101.60 / 80.27 |
 | 59 | Shape-judged 50% #2, EMA epoch 39 | 71.47 | 61.95 / 33.55 / 104.00 / 86.40 |
 | 61 | Shape-judged 50% #1, EMA epoch 44 | 72.84 | 60.10 / 46.73 / 80.00 / 104.53 |
 
@@ -469,17 +469,17 @@ The other seven runs place 155th or lower, in the same order as among 284.
 
 - **Raised hole takes the first 12 places,** and every reading of the rule puts one of its checkpoints first. Its
   `best_sync` beats all 333 others head to head.
-- **It wins on the leak and loses on appearance.** Its mouth follows the edited frame at r 0.077 against Fixed
-  mask #1's 0.150. Its lip ΔE (4.04 against 3.59), mouth area ratio (0.950 against 0.996) and seam are worse.
+- **It wins on the leak and loses on appearance.** Its mouth follows the edited frame at r 0.077 against Union
+  hole #1's 0.150. Its lip ΔE (4.04 against 3.59), mouth area ratio (0.950 against 0.996) and seam are worse.
   The readings and what they mean are in EX-25 (2026-12-12).
-- **The rule's pick is now Raised hole, EMA epoch 39.** Whether Raised hole replaces Fixed mask #1 as the
+- **The rule's pick is now Raised hole, EMA epoch 39.** Whether Raised hole replaces Union hole #1 as the
   default is EX-25's decision: its test-clip readings, then Oliver's judgement of the image cost and the visual
-  check. Until then the reference model stays Fixed mask #1, EMA epoch 29.
-- **The seeds are further apart than the recipes:** Fixed mask places 14th and 44th, Shape-judged 25% 18th and
+  check. Until then the reference model stays Union hole #1, EMA epoch 29.
+- **The seeds are further apart than the recipes:** Union hole places 14th and 44th, Shape-judged 25% 18th and
   37th (EX-19, 2026-12-12).
 - **The test clip reads the same.** Each new run's own pick and its best pooled checkpoint were scored there
   (Raised hole EMA epochs 39 and 24; Shape-judged 25% #2 EMA epochs 49 and 44). With them the test tab ranks 22
-  checkpoints: Raised hole, EMA epoch 39 first (1.88), EMA epoch 24 second (2.53), Fixed mask #1, EMA epoch 29 third
+  checkpoints: Raised hole, EMA epoch 39 first (1.88), EMA epoch 24 second (2.53), Union hole #1, EMA epoch 29 third
   (3.80). Every competing reading puts a Raised hole checkpoint first (EX-25, "arm B on the test clip").
 
 ## Out of scope

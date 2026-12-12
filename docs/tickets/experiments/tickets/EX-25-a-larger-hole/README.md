@@ -7,7 +7,7 @@
 | **Source** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)): the edited frame's remaining share, the larger hole's cost in self-driven image fidelity, and the rectangle it set aside ("Why the union, and not a rectangle"); [COHESION.md](../../../research/COHESION.md) §1.4 (KeySync extends its box above the nose and to the image bottom against jaw leakage; a larger hole has more to regenerate); Oliver (2026-12-11): minimise the leak, and weigh what removing it costs |
 | **Depends on** | The harness ([EX-01](../EX-01-an-evaluation-harness/README.md)), the fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the selection clip and its rule ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)) |
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
-| **Baseline** | Fixed mask #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
+| **Baseline** | Union hole #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
 | **Status** | In progress (2026-12-12): Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Oliver's visual check passed. Arm D (Rectangle hole) trained and measured: DA-03's rule puts it first on both clips (narrowly on the test clip); its seam is better and its leak like Raised hole's, at the cost of regenerating the cheeks (LPIPS +0.002). Both arms' second seeds train on Trainer-3 since 18:28 UTC; the choice of arm is Oliver's (Progress) |
 
@@ -15,7 +15,7 @@
 
 **What is left of the leak.** Cross-driven, the output's mouth should follow the driver's and not the edited frame's. With the fixed mask, on `obama_bench_test`, the output's opening still correlates with the edited frame's at r 0.17-0.19 (FAN) and 0.22 (MediaPipe), where the driver's own correlation with the edited frame is 0.004 (EX-22, Step 3 and the pick; the landmark mask gave 0.28-0.34 and 0.55-0.60). The editor's only view of the edited frame is the frame with the fixed region zeroed (`scripts/evaluation/stage1.py:255-260`; the reference is a pool frame drawn without regard to it). So the leak comes through the pixels outside the hole: where the face sits in the crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), or the skin around the hole, which moves with the mouth (this ticket).
 
-**The information is there.** Blanked reference 50% (`ex19-v1-p050-s42`), read with the edited frame itself as the reference, follows the edited frame at r 0.59-0.66 ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md), "the 0.5 arm ended"). Nothing it sees shows the edited frame's mouth, so a model taught to read the face around the hole reads the opening from it at r 0.6. Fixed mask #1's EMA best-sync model, read the same way, follows it at 0.16.
+**The information is there.** Blanked reference 50% (`ex19-v1-p050-s42`), read with the edited frame itself as the reference, follows the edited frame at r 0.59-0.66 ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md), "the 0.5 arm ended"). Nothing it sees shows the edited frame's mouth, so a model taught to read the face around the hole reads the opening from it at r 0.6. Union hole #1's EMA best-sync model, read the same way, follows it at 0.16.
 
 **What the hole leaves visible.** The fixed region (`mask_generator.fixed_region`, `scripts/training/mask_generator.py:172-202`) is the union of the training frames' landmark masks and their mirror images: 28.2% of the crop, rows 146-255, columns 28-227. Its top edge is at row 146 only in the middle (columns about 100-156), at the base of the nose. Beside the mouth it slopes down: row 154 at column 80, 167 at column 60, 192 at column 40, 209 at columns 28 and 227. So these stay visible in every frame:
 - the cheeks beside the mouth, and the folds that run from the nose's wings past the mouth corners, above the sloping sides;
@@ -44,7 +44,7 @@ Every share below is computed with `fixed_region` on `obama_bench_train`'s train
 
 | Arm | Region | Share | Rows, columns |
 |---|---|---|---|
-| 0. Fixed mask #1 (incumbent) | the union of the training frames' masks and their mirror images | 28.2% | 146-255, 28-227 |
+| 0. Union hole #1 (incumbent) | the union of the training frames' masks and their mirror images | 28.2% | 146-255, 28-227 |
 | A. Grown by 8 px | the region dilated with a disc of radius 8: a margin all round, up into the nose's base | 32.6% | 138-255, 20-235 |
 | B. Raised by 16 px | each column's top edge raised by 16 px: a band along the whole upper edge, over the nose's base and tip in the middle and the lower folds at the sides | 33.1% | 130-255, 28-227 |
 | C. The rectangle | arm 0 and the part beside the hole: the cheeks and folds, the nose as now | 33.6% | 146-255, 28-227 |
@@ -64,7 +64,7 @@ A linear probe, as EX-22's side check read the mask: a ridge regression from the
 
 ### Step 2: swap one part for another moment's (inference only)
 
-Fixed mask #1, EMA epoch 29, cross-driven by the clip 349 frames later, as EX-22's Step 3 scored it; z_lips is always the driver's. Before the hole is zeroed, one part of each edited frame is replaced by the same part of the frame 175 later (the "third moment"), blended over 4 px at the part's edge. The third moment's opening correlates with neither the edited frame's nor the driver's (`jawOpen`: −0.02 and −0.08; the driver's with the edited frame's reads +0.08 the same way).
+Union hole #1, EMA epoch 29, cross-driven by the clip 349 frames later, as EX-22's Step 3 scored it; z_lips is always the driver's. Before the hole is zeroed, one part of each edited frame is replaced by the same part of the frame 175 later (the "third moment"), blended over 4 px at the part's edge. The third moment's opening correlates with neither the edited frame's nor the driver's (`jawOpen`: −0.02 and −0.08; the driver's with the edited frame's reads +0.08 the same way).
 
 | Arm | Part taken from the third moment | Expected if the part carries the leak |
 |---|---|---|
@@ -97,11 +97,11 @@ Fixed mask #1, EMA epoch 29, cross-driven by the clip 349 frames later, as EX-22
   - `training.editor_mask` able to name the arm.
 
   A trained editor carries its region in its checkpoints (`scripts/models/editor_mask.py:142-162`). So the harness, its seam bands (which follow the editor's mask) and inference read each arm's hole without change. The masked latents take about 2 minutes per arm on a trainer (EX-22, Step 2).
-- **The runs.** Fixed mask #1's recipe (`l40s.yaml`, seed 42, 100 epochs, `training.keep_ema_every_n_epochs=5`); the region is the only difference. Each run's checkpoint is picked by DA-03's rule on `obama_bench_select` and reported on `obama_bench_test`, against Fixed mask #1 and #2 (seed noise). A second seed for an arm that wins.
+- **The runs.** Union hole #1's recipe (`l40s.yaml`, seed 42, 100 epochs, `training.keep_ema_every_n_epochs=5`); the region is the only difference. Each run's checkpoint is picked by DA-03's rule on `obama_bench_select` and reported on `obama_bench_test`, against Union hole #1 and #2 (seed noise). A second seed for an arm that wins.
 
 ## How to measure
 
-EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 349 frames later), with `--face-landmarker`, read against EX-21's floors and EX-22's seed noise (cross Sync-C 0.27, spread ratio 0.031; r with the edited frame differs by 0.005-0.007 between Fixed mask #1 and #2):
+EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 349 frames later), with `--face-landmarker`, read against EX-21's floors and EX-22's seed noise (cross Sync-C 0.27, spread ratio 0.031; r with the edited frame differs by 0.005-0.007 between Union hole #1 and #2):
 
 - **The leak:** the correlation of the output's opening with the edited frame's (FAN and MediaPipe), the least-squares fit on driver and edited frame, and EX-23's other readings against the edited frame (`_edited`).
 - **Sync:** cross-driven Sync-C and Sync-D, and the opening's correlation with the driver.
@@ -132,7 +132,7 @@ EX-01 on all 698 frames of `obama_bench_test`, self- and cross-driven (the clip 
 - [x] Step 1: the probe's R² for each part, for what each arm leaves visible, and for EX-24's alignment parameters, recorded here.
 - [x] Step 2: arms 0 to 5 at a recorded commit, with r against the edited frame and against the third moment, read beside EX-24's Step 2.
 - [x] The arms for step 3 chosen from steps 1 and 2, or none, with the reason: B, raised by 16 px (`fixed_raised16`, the primary arm), and D, the rectangle up to row 130 (`fixed_rectangle_raised16`). Both hide the band above the hole (rows 130-145), which carried most of the leak on both clips in Step 2 (half on the test clip, almost all on the selection clip). B hides its middle, over the nose's base and tip, and adds 4.9% of the crop to the hole; D hides all of it and the cheeks beside the hole, 10.2%. C is not run: beside the hole carried none of the leak. A, a uniform margin, runs only if a GPU is free (2026-12-11).
-- [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Fixed mask #1 and #2 as above, with the gain sweep and the visual check.
+- [ ] Each arm trained at a recorded commit, picked by DA-03's rule, and measured against Union hole #1 and #2 as above, with the gain sweep and the visual check.
 - [ ] The outcome is recorded here: a larger region adopted (Oliver's decision), or the fixed region kept.
 
 ## Progress
@@ -193,7 +193,7 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 - **The leak block** (`leak`) reads the output's opening against the stored crops' openings at the edited frame, the driver, the third moment and the next frame, with the standardised least-squares fits. Since the swap never changes the hole, these are the openings the editor's hole hides.
 - **The swaps run on the test clip.** The job's `select-swaps` group runs them on `obama_bench_select` too, on a fifth GPU or as a second job.
 
-**Reading the job** (`<out>/test/<arm>.json`; seed noise: r with the edited frame differs by 0.005-0.007 between Fixed mask #1 and #2):
+**Reading the job** (`<out>/test/<arm>.json`; seed noise: r with the edited frame differs by 0.005-0.007 between Union hole #1 and #2):
 - **Arm 4 first** (`swap_visible`, the control). `leak.fan.r_edited` should fall to the driver's own level (`leak.fan.r_driver_edited`), and `leak.fan.r_other_moment` and `other_moment.mouth.opening_corr` should rise to about today's leak (0.19). If they do not, something other than the visible face carries the leak, or the scoring misreads it.
 - **Arm 5** (`swap_edge`): any change from arm 0 is the swap's edge. Arms 1 and 2 are read against it.
 - **Arms 1-3** (`swap_beside`, `swap_above`, `swap_rest`): `leak.*.r_edited` falls and `leak.*.r_other_moment` rises, beyond seed noise and beyond arm 5, for the part that carries the leak.
@@ -202,7 +202,7 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 
 ### 2026-12-11: Step 2 read, on the test clip
 
-**The job:** EX-24's `ex24-ex25-step2`, from `cfe4c10` (EX-24, Progress, has the check that arm 0 reproduces DA-03's reading). Fixed mask #1, EMA epoch 29, on `obama_bench_test`. "r edited" and "r 3rd" are the output's opening against the edited frame's and against the frame 175 later, FAN / MediaPipe. The driver's own r with the edited frame is 0.006 / 0.058.
+**The job:** EX-24's `ex24-ex25-step2`, from `cfe4c10` (EX-24, Progress, has the check that arm 0 reproduces DA-03's reading). Union hole #1, EMA epoch 29, on `obama_bench_test`. "r edited" and "r 3rd" are the output's opening against the edited frame's and against the frame 175 later, FAN / MediaPipe. The driver's own r with the edited frame is 0.006 / 0.058.
 
 | Arm | Part taken from another moment | r edited | r 3rd | Cross Sync-C | Seam ΔE in / out |
 |---|---|---|---|---|---|
@@ -236,7 +236,7 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 
 ### 2026-12-11: Step 2 on the selection clip
 
-**The job:** `ex25-step2-select` on Trainer-1, from `cfe4c10`, 04:00-04:31 UTC, the job's `select-swaps` group. Fixed mask #1, EMA epoch 29 was copied to Trainer-1 for it (`checkpoints/ex22-stage1-fixed/`, checksums checked). On `obama_bench_select` (1,485 frames, driver 742 later), the third moment is the frame 371 later. Arm 0 is EX-24's, from Trainer-3's job. The driver's own r with the edited frame is −0.102 (FAN) and −0.065 (MediaPipe).
+**The job:** `ex25-step2-select` on Trainer-1, from `cfe4c10`, 04:00-04:31 UTC, the job's `select-swaps` group. Union hole #1, EMA epoch 29 was copied to Trainer-1 for it (`checkpoints/ex22-stage1-fixed/`, checksums checked). On `obama_bench_select` (1,485 frames, driver 742 later), the third moment is the frame 371 later. Arm 0 is EX-24's, from Trainer-3's job. The driver's own r with the edited frame is −0.102 (FAN) and −0.065 (MediaPipe).
 
 | Arm | Part taken from another moment | r edited, FAN / MediaPipe | r 3rd, FAN / MediaPipe | r driver (FAN) | Cross Sync-C | Seam ΔE in / out |
 |---|---|---|---|---|---|---|
@@ -267,11 +267,11 @@ What each hole leaves visible. "Taken" is all visible's R² for `jawOpen` less w
 - **A**, grown by 8 px (`fixed_grown8`), runs for comparison only if a GPU is free; its code is the same as the others'.
 
 **The code** (each run records the commit it ran from):
-- **The names.** `training.editor_mask` and `precompute_latents --editor-mask` take `landmarks`, `fixed` (Fixed mask #1's region, unchanged) or one of the larger fixed masks: `fixed_grown8` (A), `fixed_raised16` (B), `fixed_rectangle` (C), `fixed_rectangle_raised16` (D). Each name maps to a shape in `models/editor_mask.FIXED_REGIONS` (grown by a disc, then each column's top raised, then the bounding rectangle). An unknown name is refused (`ValueError`) before any data is read.
+- **The names.** `training.editor_mask` and `precompute_latents --editor-mask` take `landmarks`, `fixed` (Union hole #1's region, unchanged) or one of the larger fixed masks: `fixed_grown8` (A), `fixed_raised16` (B), `fixed_rectangle` (C), `fixed_rectangle_raised16` (D). Each name maps to a shape in `models/editor_mask.FIXED_REGIONS` (grown by a disc, then each column's top raised, then the bounding rectangle). An unknown name is refused (`ValueError`) before any data is read.
 - **The region**: `fixed_region` of the training split, then the name's shape (`mask_generator.shaped_region`, `editor_region`). The operations moved from `evaluation/face_parts.py` to `training/mask_generator.py`, so the probe's holes and the trained regions are made by the same code; `LEAK_CONFIG`'s arm sizes are read from `FIXED_REGIONS`.
-- **The files**, side by side in `latents/`: `editor_mask_<name>.npy`, `latents_masked_<name>.npy`, `latents_masked_<name>_flipped.npy` and the record `editor_mask_<name>.json`. For `fixed` these are the names Fixed mask #1 already uses, so existing characters load unchanged. The record also holds the shape the region was made with; a record without one (written before the larger masks) is the plain union's.
+- **The files**, side by side in `latents/`: `editor_mask_<name>.npy`, `latents_masked_<name>.npy`, `latents_masked_<name>_flipped.npy` and the record `editor_mask_<name>.json`. For `fixed` these are the names Union hole #1 already uses, so existing characters load unchanged. The record also holds the shape the region was made with; a record without one (written before the larger masks) is the plain union's.
 - **The trainer** fails fast without an arm's files, with the command: `python -m flash_lips.scripts.preprocessing.precompute_latents --name obama_bench_train --editor-mask fixed_raised16`. It refuses a record of another shape, region or training split, as it did for `fixed`.
-- **The checkpoints** record the kind `fixed`, the region, and the name (`editor_mask_name`); a fixed-mask checkpoint without the name (Fixed mask #1, #2 and every earlier run) loads as `fixed`. A run resumes only with the mask it was trained with, name and region.
+- **The checkpoints** record the kind `fixed`, the region, and the name (`editor_mask_name`); a fixed-mask checkpoint without the name (Union hole #1, #2 and every earlier run) loads as `fixed`. A run resumes only with the mask it was trained with, name and region.
 - **What reads the region.** Every user of a trained editor reads it from the checkpoint, so each arm's own hole is used unchanged:
   - the trainer's sync check on `obama_bench_test` (`stage1.run_editor`, with the editor's mask);
   - the harness, its seam bands (`metrics.masks_of` with the editor's mask), `leak_arms` and inference;
@@ -300,14 +300,14 @@ python -m scripts.deployment.ec2 job trainer-3 --name ex25-step3-latents --gpu a
 
 Add `fixed_grown8` to the list for arm A. Its records (`<out>/editor_mask_<name>.json`, printed in the log) should show the digests and shares above.
 
-**The runs**: Fixed mask #1's recipe (`l40s.yaml`, seed 42, 100 epochs, sync validation on `obama_bench_test`, `keep_ema_every_n_epochs=5`), with the arm's `training.editor_mask` the only difference:
+**The runs**: Union hole #1's recipe (`l40s.yaml`, seed 42, 100 epochs, sync validation on `obama_bench_test`, `keep_ema_every_n_epochs=5`), with the arm's `training.editor_mask` the only difference:
 
 ```
 python -m scripts.deployment.ec2 train trainer-3 --run ex25-b-raised16-s42 -- --config l40s run.character=obama_bench_train training.editor_mask=fixed_raised16 "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
 python -m scripts.deployment.ec2 train trainer-3 --run ex25-d-rect130-s42 -- --config l40s run.character=obama_bench_train training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test" training.keep_ema_every_n_epochs=5
 ```
 
-Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_grown8`. Compared with Fixed mask #1's resolved config (its `train.log`), each run's config differs only in `editor_mask`, its `output_dir` and three settings added since (`cross_fraction` null, `cross_reference` visible, `cross_targets` appearance), which `self_recon` does not read.
+Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_grown8`. Compared with Union hole #1's resolved config (its `train.log`), each run's config differs only in `editor_mask`, its `output_dir` and three settings added since (`cross_fraction` null, `cross_reference` visible, `cross_targets` appearance), which `self_recon` does not read.
 
 **Open.**
 - The runs' commit, start times and host are recorded when they start.
@@ -323,13 +323,13 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
 
 **DA-03's rule picks it.**
 - **Alone,** its pick is EMA epoch 24 (final 3.28). The same weights under the name `ema_best_sync` score 3.29, and EMA epoch 29 scores 3.31, so the three are within the scoring noise.
-- **Pooled with the other 13 scored runs** (334 checkpoints, 51 metrics), Raised hole takes the first 12 places. First is EMA epoch 39 (35.51). Fixed mask #1, EMA epoch 29, the pick until now, is 14th (49.35).
+- **Pooled with the other 13 scored runs** (334 checkpoints, 51 metrics), Raised hole takes the first 12 places. First is EMA epoch 39 (35.51). Union hole #1, EMA epoch 29, the pick until now, is 14th (49.35).
 - **Every reading of the rule puts a Raised hole checkpoint first:** mid-rank and plain ranks its `ema_best`, the others EMA epoch 39. Pairwise, its `best_sync` beats all 333 others head to head.
-- **Family scores** (mean ranks of 334), Raised hole EMA 39 against Fixed mask #1 EMA 29: shape 33.1 against 35.3, motion 13.6 against 16.8, appearance 68.6 against 54.0, leakage 26.8 against 91.3. The gain is the leak; appearance is the cost.
+- **Family scores** (mean ranks of 334), Raised hole EMA 39 against Union hole #1 EMA 29: shape 33.1 against 35.3, motion 13.6 against 16.8, appearance 68.6 against 54.0, leakage 26.8 against 91.3. The gain is the leak; appearance is the cost.
 
-**The readings,** cross-driven on the selection clip unless marked self. The two Fixed mask seeds' picks show the seed noise:
+**The readings,** cross-driven on the selection clip unless marked self. The two Union hole seeds' picks show the seed noise:
 
-| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Raised hole, EMA 39 | Raised hole, EMA 24 |
+| Reading | Union hole #1, EMA 29 | Union hole #2, EMA 34 | Raised hole, EMA 39 | Raised hole, EMA 24 |
 |---|---|---|---|---|
 | Opening r with the edited frame (the leak) | 0.150 | 0.148 | **0.077** | **0.076** |
 | Opening r with the driver | 0.857 | 0.850 | 0.880 | 0.884 |
@@ -362,9 +362,9 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
 
 **The job.** `ex25-b-follow` on Trainer-1, from `0edb0e8`, 02:39 to 03:12 UTC. Outputs: `output/ec2/trainer-1/ex25-b-follow/output/ex25-b-raised16-s42/` (gitignored): `test_ema_epoch039.json`, `test_ema_epoch024.json` with their renders, `gain_ema_epoch039.json` and `sync_check.json`.
 
-**All 698 frames of `obama_bench_test`, cross-driven unless marked self.** Fixed mask #1, EMA epoch 29 is from `ex22-pick-test` (DA-03). EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+**All 698 frames of `obama_bench_test`, cross-driven unless marked self.** Union hole #1, EMA epoch 29 is from `ex22-pick-test` (DA-03). EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
 
-| Reading | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 |
+| Reading | Union hole #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 |
 |---|---|---|---|
 | Sync-C / Sync-D | 6.59 / 8.48 | **7.05** / 8.02 | **7.12** / 7.93 |
 | Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.844 / 0.870 | 0.859 / 0.884 |
@@ -382,25 +382,25 @@ Arm A, if a GPU is free: `--run ex25-a-grown8-s42`, `training.editor_mask=fixed_
   - Lip ΔE is 0.10 higher.
   - The seam inside is better (1.10 against 1.24), the seam outside worse (0.99 against 0.85).
   - Self-driven PSNR is 0.1 dB lower, 0.3 dB in the mouth box, and LPIPS is 0.002 higher.
-- **DA-03's rule, read on this clip** (22 reports, the leaderboard's test tab; a reading, not the pick): Raised hole, EMA epoch 39 is first (1.88), EMA epoch 24 second (2.53), Fixed mask #1, EMA epoch 29 third (3.80). Every competing reading puts a Raised hole checkpoint first. On this clip its appearance family is the best of the 22 (1.60 against 3.60).
+- **DA-03's rule, read on this clip** (22 reports, the leaderboard's test tab; a reading, not the pick): Raised hole, EMA epoch 39 is first (1.88), EMA epoch 24 second (2.53), Union hole #1, EMA epoch 29 third (3.80). Every competing reading puts a Raised hole checkpoint first. On this clip its appearance family is the best of the 22 (1.60 against 3.60).
 
-**The gain sweep** (EX-09's, the sync check on all 698 frames with the pool's reference; Fixed mask #1's from `ex19-v2-follow-p075-s42`, the same code). Sync-C / spread ratio / r with the edited frame:
+**The gain sweep** (EX-09's, the sync check on all 698 frames with the pool's reference; Union hole #1's from `ex19-v2-follow-p075-s42`, the same code). Sync-C / spread ratio / r with the edited frame:
 
 | z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
 |---|---|---|---|---|
-| Fixed mask #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
+| Union hole #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
 | Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
 
-- Without a gain, Raised hole reaches Fixed mask #1's Sync-C at ×1.5 and its leak at ×2.
-- The gain still helps it as much as it helps Fixed mask #1, so the best gain does not move toward 1. The larger hole and the gain add up.
-- The gain on the blendshapes (mouth, jaw) does what it did for Fixed mask #1: more range, no more sync.
+- Without a gain, Raised hole reaches Union hole #1's Sync-C at ×1.5 and its leak at ×2.
+- The gain still helps it as much as it helps Union hole #1, so the best gain does not move toward 1. The larger hole and the gain add up.
+- The gain on the blendshapes (mouth, jaw) does what it did for Union hole #1: more range, no more sync.
 
-**For the eye** (EX-26's tools; A is Fixed mask #1, EMA 29, B is Raised hole, EMA 39; the hole drawn is Raised hole's, rows 130-255, 33.09%):
+**For the eye** (EX-26's tools; A is Union hole #1, EMA 29, B is Raised hole, EMA 39; the hole drawn is Raised hole's, rows 130-255, 33.09%):
 - The video: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_lips-3s.mp4`, five 3-second windows where the two differ most on the lips, with its plot `..._disagreement.png`.
 - The frame browser: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross_frames/index.html`, the 40 frames where they differ most.
-- The holes drawn on test-clip frame 194: `output/evaluation/ex25/masks/ex25_holes_frame194.png` (gitignored), from the three regions' `editor_mask_*.npy`. Fixed mask #1's top edge is at row 146 under the nose and slopes down along the cheeks to the crop's bottom, columns 28-227. Raised hole moves each column's top edge up 16 rows: row 130 at the centre, at the base of the nose, and a band of the same height along the sloping sides. Arm D is the rectangle rows 130-255, columns 28-227, which also takes the cheeks beside the sides.
+- The holes drawn on test-clip frame 194: `output/evaluation/ex25/masks/ex25_holes_frame194.png` (gitignored), from the three regions' `editor_mask_*.npy`. Union hole #1's top edge is at row 146 under the nose and slopes down along the cheeks to the crop's bottom, columns 28-227. Raised hole moves each column's top edge up 16 rows: row 130 at the centre, at the base of the nose, and a band of the same height along the sloping sides. Arm D is the rectangle rows 130-255, columns 28-227, which also takes the cheeks beside the sides.
 - The spec: `output/evaluation/compare/fixed1-ema29_vs_raised-ema39_cross.json`. Raised hole's hole is read from its EMA epoch 39 checkpoint, copied to the laptop for this (`output/ec2/trainer-1/ex25-b-ema39-copy/`, MD5-checked).
-- **Against the driver** on the lips, over the clip: A 8.43, B 7.87 levels; B is the nearer in 76% of frames. The two differ by a median of 3.00 on the lips, more than Fixed mask #1 and Shape-judged 25% #1 did (2.23).
+- **Against the driver** on the lips, over the clip: A 8.43, B 7.87 levels; B is the nearer in 76% of frames. The two differ by a median of 3.00 on the lips, more than Union hole #1 and Shape-judged 25% #1 did (2.23).
 - **First look** (frames 194, 643 and 17, where they differ most): B shows more of the dark opening and both rows of teeth where the driver does; A's opening is narrower. In these frames there is no visible edge in the band under the nose. Both are softer than the real frame.
 
 **Against the decision rule:** on both clips the leak falls beyond seed noise, and sync and range hold. What is left is Oliver's: the image cost against that gain, and the visual check.
@@ -421,11 +421,11 @@ Trainer-3 started at 04:42 UTC, after about 16 h without AWS capacity.
 ### 2026-12-12: the image cost in the band, and the seam by quartile (test clip)
 
 **The tool.** `scripts/evaluation/hole_cost.py`, from `56337d5`, run on the laptop (07:50 UTC, about 2 min). It reads the stage1 command's saved renders, so it needs no trainer GPU:
-- Fixed mask #1, EMA 29: `ex22-pick-test/ema_epoch029`.
+- Union hole #1, EMA 29: `ex22-pick-test/ema_epoch029`.
 - Raised hole, EMA 39: `ex25-b-follow/.../test_ema_epoch039`.
 
 Each render is read with its own hole:
-- **Fixed mask #1:** the plain union, from `obama_bench_train`'s region file. It was copied from Trainer-3; its record matches (`fc25e226…`).
+- **Union hole #1:** the plain union, from `obama_bench_train`'s region file. It was copied from Trainer-3; its record matches (`fc25e226…`).
 - **Raised hole:** read from its EMA 39 checkpoint.
 
 The clip is the trainers' `data/evaluation/obama_bench_test`, copied to the laptop.
@@ -438,14 +438,14 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 - PSNR is of the region's mean squared error.
 - SSIM and LPIPS are their per-pixel maps' means. Their windows reach past a region's edge, a few pixels for SSIM and tens for LPIPS, so the band's numbers also see the face on either side.
 
-| Region (share of the crop) | Fixed mask #1, EMA 29 | Raised hole, EMA 39 |
+| Region (share of the crop) | Union hole #1, EMA 29 | Raised hole, EMA 39 |
 |---|---|---|
 | Whole crop | 32.53 / 0.949 / 0.0288 | 32.42 / 0.946 / 0.0306 |
 | The plain union's hole (28.2%): both generate it | 28.18 / 0.903 / 0.0511 | 28.18 / 0.900 / 0.0533 |
 | The band Raised hole adds (4.9%, 3,200 px: the 16 rows above the union in each column) | 37.96 / 0.964 / 0.0265 | **35.12 / 0.946 / 0.0355** |
 | Outside both holes (66.9%) | 37.98 / 0.966 / 0.0196 | 37.81 / 0.965 / 0.0207 |
 
-- **Generating the band costs 2.8 dB,** 0.017 SSIM and 0.009 LPIPS there. In Fixed mask #1 the band is outside the hole, so it only passes through the VAE.
+- **Generating the band costs 2.8 dB,** 0.017 SSIM and 0.009 LPIPS there. In Union hole #1 the band is outside the hole, so it only passes through the VAE.
 - **The generated band is still close to the real face.** At 35.1 dB it is 7 dB nearer the truth than the mouth's region (28.2): the nose's base and the cheeks move little.
 - **The mouth's region costs nothing.** In the plain union's hole, where both editors generate, PSNR is the same (28.18). Its SSIM and LPIPS are a little worse (0.003, 0.002), at least partly because their windows reach into the band.
 - **The face outside both holes is 0.17 dB lower.** It is never generated, so this is the editor's reconstruction of the visible face, not spill: PSNR reads each pixel alone.
@@ -455,7 +455,7 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 
 | Disagreement | < 0.025 | 0.025-0.045 | 0.045-0.081 | > 0.081 | All |
 |---|---|---|---|---|---|
-| Fixed mask #1, EMA 29 | 1.27 / 0.88 | 1.23 / 0.86 | 1.25 / 0.82 | 1.21 / 0.84 | 1.24 / 0.85 |
+| Union hole #1, EMA 29 | 1.27 / 0.88 | 1.23 / 0.86 | 1.25 / 0.82 | 1.21 / 0.84 | 1.24 / 0.85 |
 | Raised hole, EMA 39 | 1.07 / 1.01 | 1.11 / 0.96 | 1.11 / 0.99 | 1.10 / 0.99 | 1.10 / 0.99 |
 
 - **Neither seam grows with the disagreement.** Raised hole's seam reads the same where the driver's opening is farthest from the edited frame's as where they agree: 1.10 against 1.07 inside, 0.99 against 1.01 outside.
@@ -464,7 +464,7 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 - **What this does not show:** the seam ΔE reads colour in bands along the edge. A mismatch of shape, such as cheeks or folds that go with the edited frame's mouth, is for the visual check.
 
 **Not read yet.**
-- **The selection clip:** DA-03's scoring saves renders only for the named checkpoints (best, ema_best and so on), not for EMA 39 or Fixed mask #1's EMA 29, so it needs a render job on a GPU.
+- **The selection clip:** DA-03's scoring saves renders only for the named checkpoints (best, ema_best and so on), not for EMA 39 or Union hole #1's EMA 29, so it needs a render job on a GPU.
 - **Arm D,** once its test-clip renders exist. Its hole contains Raised hole's, so one run of the tool reads both bands.
 
 ### 2026-12-12: Oliver's visual check, and the hole's shape set aside
@@ -480,14 +480,14 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 **Scoring.** Job `da03-score-t3-ex25-d` on Trainer-3, from `598f133`, 15:06 to 17:22 UTC: the 26 kept checkpoints on `obama_bench_select`. The epoch-4 EMA model is left out, as in every run (lip ΔE 13.7). Its EMA best-sync model is the EMA of epoch 20, which is not a kept epoch, so only EMA epoch 99 and the latest EMA hold the same weights. Reports: `output/evaluation/da03/scores_ex25-d-rect130-s42{,-no4}.json`; pooled result: `pick_pooled15.md`; the leaderboard is regenerated (`859b037`).
 
 **DA-03's rule picks it.**
-- **Pooled with the other 14 scored runs** (359 checkpoints), Rectangle hole takes the first 10 places. First is EMA epoch 39 (31.02), 2.13 ahead of its EMA epoch 24. Raised hole's best is 11th (EMA epoch 39, 40.73); Fixed mask #1, EMA epoch 29 is 33rd (60.98). With Shape-judged 20% added (384 checkpoints, `pick_pooled16.md`) the order at the top holds: Rectangle hole, EMA 39 first (31.62), Raised hole, EMA 39 11th.
+- **Pooled with the other 14 scored runs** (359 checkpoints), Rectangle hole takes the first 10 places. First is EMA epoch 39 (31.02), 2.13 ahead of its EMA epoch 24. Raised hole's best is 11th (EMA epoch 39, 40.73); Union hole #1, EMA epoch 29 is 33rd (60.98). With Shape-judged 20% added (384 checkpoints, `pick_pooled16.md`) the order at the top holds: Rectangle hole, EMA 39 first (31.62), Raised hole, EMA 39 11th.
 - **Alone,** its pick is EMA epoch 24 (3.16), then `ema_best` (3.46, the EMA of the 29th epoch).
 - **Mid-rank and plain ranks** put its `ema_best` and EMA epoch 24 first, EMA 39 third. The pairwise reading puts Raised hole's `best_sync` first, as before; Rectangle hole's EMA 24 is second.
 - **Family scores** (mean ranks of 359), EMA 39 against Raised hole's EMA 39: shape 27.6 against 38.7, motion 16.7 against 16.8, appearance 45.6 against 76.0, leakage 34.2 against 31.4. It gains on shape and appearance and gives back a little leakage.
 
 **The readings,** cross-driven on the selection clip unless marked self:
 
-| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Raised hole, EMA 39 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
+| Reading | Union hole #1, EMA 29 | Union hole #2, EMA 34 | Raised hole, EMA 39 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
 |---|---|---|---|---|---|
 | Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.150 / 0.124 | 0.148 / 0.104 | **0.077 / 0.055** | 0.101 / 0.065 | 0.088 / 0.056 |
 | Blendshapes' mean r with the edited frame | 0.165 | 0.144 | **0.038** | **0.038** | **0.038** |
@@ -499,7 +499,7 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 | Seam ΔE inside / outside, at each run's own edge | 2.95 / 1.58 | 2.96 / 1.58 | 3.30 / 1.74 | 3.01 / **1.46** | 3.00 / **1.46** |
 | Self PSNR / PSNR in the mouth box / LPIPS | 30.64 / 27.41 / 0.0485 | 30.68 / 27.49 / 0.0478 | 30.16 / 27.09 / 0.0536 | 29.91 / 27.06 / 0.0582 | 29.88 / 27.00 / 0.0601 |
 
-- **Against Fixed mask #1,** the leak falls on every reader (blendshapes 0.165 to 0.038), and sync rises by 0.33-0.49.
+- **Against Union hole #1,** the leak falls on every reader (blendshapes 0.165 to 0.038), and sync rises by 0.33-0.49.
 - **Against Raised hole,** it is a trade:
   - The leak is the same on the blendshapes and a little higher on FAN (0.088-0.101 against 0.077).
   - Sync is a little higher (6.68-6.84 against 6.58).
@@ -515,7 +515,7 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 
 **All 698 frames of `obama_bench_test`, cross-driven unless marked self.** EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
 
-| Reading | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
+| Reading | Union hole #1, EMA 29 | Raised hole, EMA 39 | Raised hole, EMA 24 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 |
 |---|---|---|---|---|---|
 | Sync-C / Sync-D | 6.59 / 8.48 | 7.05 / 8.02 | 7.12 / 7.93 | 7.08 / 8.06 | **7.33 / 7.85** |
 | Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.844 / 0.870 | 0.859 / 0.884 | 0.866 / 0.868 | **0.880 / 0.905** |
@@ -528,20 +528,20 @@ Report: `output/evaluation/ex25/hole_cost/test_fixed1-ema29_raised-ema39.json` (
 | Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 1.10 / 0.99 | 1.10 / 0.98 | **0.88** / 0.94 | 0.92 / 0.96 |
 | Self PSNR / PSNR in the mouth box / LPIPS | 32.53 / 31.02 / 0.0288 | 32.42 / 30.74 / 0.0306 | 32.38 / 30.63 / 0.0315 | 32.45 / 30.75 / 0.0327 | 32.37 / 30.61 / 0.0336 |
 
-- **Against Fixed mask #1,** Rectangle hole meets the decision rule as Raised hole did. The leak falls beyond seed noise on every reader (blendshapes 0.190 to 0.053-0.073), and Sync-C rises by 0.49-0.74.
+- **Against Union hole #1,** Rectangle hole meets the decision rule as Raised hole did. The leak falls beyond seed noise on every reader (blendshapes 0.190 to 0.053-0.073), and Sync-C rises by 0.49-0.74.
 - **Against Raised hole, the two are within the seeds' difference on sync and range.** At EMA 39, Raised hole's FAN leak is lower (0.136 against 0.168), while EMA 24 reads the same for both (0.149-0.152).
 - **The seam is Rectangle hole's clearest gain,** inside 0.88-0.92 against 1.10. Its edge runs down the cheeks, not across them, and it does not grow where the driver and the edited frame disagree most (by quartile: 0.86-0.90 inside, 0.91-0.97 outside).
 - **The cost is the cheeks it regenerates:** LPIPS 0.0327 against 0.0306. Whole-crop and mouth-box PSNR are the same as Raised hole's.
 
 **DA-03's rule, read on this clip** (24 reports, the leaderboard's test tab; a reading, not the pick):
-- **By the rule:** Rectangle hole, EMA 39 first (2.33), Raised hole, EMA 39 second (2.42), Rectangle hole, EMA 24 third (2.50). Fixed mask #1, EMA 29 is fifth (4.86).
+- **By the rule:** Rectangle hole, EMA 39 first (2.33), Raised hole, EMA 39 second (2.42), Rectangle hole, EMA 24 third (2.50). Union hole #1, EMA 29 is fifth (4.86).
 - **Mid-rank, plain ranks and the pairwise reading** put Rectangle hole, EMA 24 first. The blur σ trial puts Rectangle hole, EMA 39 first.
 
 **The gain sweep** (z_lips; Sync-C / spread ratio / r with the edited frame):
 
 | z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
 |---|---|---|---|---|
-| Fixed mask #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
+| Union hole #1, EMA 29 | 6.66 / 0.825 / 0.191 | 6.86 / 0.892 / 0.180 | 7.01 / 0.938 / 0.162 | 7.23 / 0.989 / 0.148 |
 | Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
 | Rectangle hole, EMA 39 | 7.05 / 0.847 / 0.152 | 7.32 / 0.908 / 0.136 | 7.44 / 0.959 / 0.129 | 7.55 / 1.031 / 0.105 |
 
@@ -549,7 +549,7 @@ The two arms respond to the gain the same way.
 
 **The image cost in the bands** (`hole_cost`, from `8509986`, on the laptop; self-driven PSNR / SSIM / LPIPS by region). The rectangle's band is its hole less the plain union: Raised hole's band plus the cheek wedges beside it, 10.2% of the crop.
 
-| Region | Fixed mask #1, EMA 29 | Raised hole, EMA 39 | Rectangle hole, EMA 39 |
+| Region | Union hole #1, EMA 29 | Raised hole, EMA 39 | Rectangle hole, EMA 39 |
 |---|---|---|---|
 | The plain union (28.2%; every editor generates it) | 28.18 / 0.903 / 0.0511 | 28.18 / 0.900 / 0.0533 | 28.30 / 0.902 / 0.0541 |
 | Raised hole's band (4.9%) | 37.96 / 0.964 / 0.0265 (passed through) | 35.12 / 0.946 / 0.0355 | 35.07 / 0.946 / 0.0389 |
@@ -565,7 +565,7 @@ The two arms respond to the gain the same way.
   - `output/evaluation/compare/raised-ema39_vs_rect-ema39_cross_lips-3s.mp4`: the windows where the two differ most on the lips;
   - `..._hole-3s.mp4`: the windows where they differ most over the whole hole, so the cheeks count.
 - The frame browser: `..._frames/index.html`.
-- **They are close.** On the lips they differ by a median of 2.55 levels, less than Fixed mask #1 and Raised hole did (3.00). Against the driver on the lips: A 7.87, B 7.91 levels; A is the nearer in 53% of frames. In the frame where they differ most, the mouths look alike; the difference map lights the lips' edges and the jaw line.
+- **They are close.** On the lips they differ by a median of 2.55 levels, less than Union hole #1 and Raised hole did (3.00). Against the driver on the lips: A 7.87, B 7.91 levels; A is the nearer in 53% of frames. In the frame where they differ most, the mouths look alike; the difference map lights the lips' edges and the jaw line.
 
 **The second seeds.** The two arms are within the seeds' difference of each other, so both second seeds run, on Trainer-3 from `598f133` since 18:28 UTC, about 10 h. They use the command in "The runs" with `run.seed=43`:
 - `ex25-b-raised16-s43` (Raised hole #2), GPU 1;

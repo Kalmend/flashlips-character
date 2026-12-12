@@ -17,7 +17,7 @@ python -m flash_lips.scripts.evaluation browse --spec spec.json --out output/eva
 
 ```json
 {
-  "title": ["Fixed mask #1, EMA epoch 29 against Fixed mask #2, epoch 15 (best sync)",
+  "title": ["Union hole #1, EMA epoch 29 against Union hole #2, epoch 15 (best sync)",
             "cross-driven on obama_bench_test"],
   "clip": "data/characters/obama_bench_test",
   "clip_audio": "output/ec2/trainer-1/obama-samples/output/clip/Obama_test.mp4",
@@ -25,9 +25,9 @@ python -m flash_lips.scripts.evaluation browse --spec spec.json --out output/eva
   "hole": "output/ec2/trainer-2/ex22-stage1-fixed/output/obama_bench_train/visual_editor_ema_best_sync.pt",
   "panels": [
     {"video": "output/ec2/trainer-2/da03-score-t2-arms2/output/ex22-pick-test/ema_epoch029/stage1_cross.mkv",
-     "lines": ["Fixed mask #1, EMA epoch 29", "the current model (DA-03's pick)"]},
+     "lines": ["Union hole #1, EMA epoch 29", "the current model (DA-03's pick)"]},
     {"video": "output/ec2/trainer-1/ex22-score-s43/output/best_sync/stage1_cross.mkv",
-     "lines": ["Fixed mask #2, epoch 15 (best sync)"]}
+     "lines": ["Union hole #2, epoch 15 (best sync)"]}
   ]
 }
 ```
@@ -93,7 +93,7 @@ With three renders at `--zoom 3` the video is 2610 × 1230 px, with four 3264 px
   moves otherwise, so only the lips region is compared: there the model's mouth should take the
   driver's shape. The reading mixes shape (where the lips and the teeth are) with appearance (their
   colour and sharpness), and it is not validated as a metric (EX-21's criteria). For scale, on
-  `obama_bench_test` the edited frame left unedited reads 14.3, Fixed mask #1, EMA epoch 29 8.4.
+  `obama_bench_test` the edited frame left unedited reads 14.3, Union hole #1, EMA epoch 29 8.4.
 - **Title card (2.5 s) before each window:** its rank, the measure that picked it, where it sits in
   the clip, its disagreement against the clip's median, and each model's distance from the driver
   in the window and over the clip.

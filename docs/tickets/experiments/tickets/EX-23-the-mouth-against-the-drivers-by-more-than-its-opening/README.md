@@ -385,7 +385,7 @@ The driver has 16 sealed frames by FAN and 91 by MediaPipe. It leaves out the si
 **EX-02's landmark mask against the fixed mask: yes, in the direction the eye sees.**
 - **Follows the driver more.** Every one of the six fixed-mask videos follows the driver more than either EX-02 video, beyond the floor, on every correlation with the driver. The gap is the lowest fixed-mask value minus the highest EX-02 value, over the floor:
 
-  | Reading | Fixed mask | EX-02 | Gap, × floor |
+  | Reading | Union hole | EX-02 | Gap, × floor |
   |---|---|---|---|
   | width r | 0.65-0.71 | 0.11-0.15 | 12 |
   | w/h r | 0.80-0.84 | 0.50-0.51 | 12 |
@@ -404,7 +404,7 @@ The driver has 16 sealed frames by FAN and 91 by MediaPipe. It leaves out the si
   - FAN's contour distance and LMD move the same way, but within their floors (1.2 and 0.74 px).
 - **Follows the edited frame less.** Every leak reading is lower for every fixed-mask video:
 
-  | Against the edited frame | Fixed mask | EX-02 |
+  | Against the edited frame | Union hole | EX-02 |
   |---|---|---|
   | MediaPipe width r | 0.20-0.29 | 0.83 |
   | MediaPipe w/h r | 0.23-0.26 | 0.65-0.66 |

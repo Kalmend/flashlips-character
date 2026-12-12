@@ -14,7 +14,7 @@
 ## Motivation
 
 **Two things set a hole's shape, and the half-moon differs from ours in both.**
-- **The top edge.** The half-moon's is flat across the face. Fixed mask #1's sits under the nose in the middle (row 146 of the 256-row crop) and slopes down over the cheeks to row 209 at its sides ([EX-25](../EX-25-a-larger-hole/README.md), Motivation).
+- **The top edge.** The half-moon's is flat across the face. Union hole #1's sits under the nose in the middle (row 146 of the 256-row crop) and slopes down over the cheeks to row 209 at its sides ([EX-25](../EX-25-a-larger-hole/README.md), Motivation).
 - **The bottom.** The half-moon rounds off above the crop's bottom and leaves out its corners (background, neck, collar). Ours runs to the crop's bottom between columns 28 and 227.
 
 **What EX-25 has measured about the top edge.**
@@ -53,16 +53,16 @@ Arm D's rectangle is 38.5%, Raised hole 33.1%.
 
 **Oliver's correction (2026-12-12): the lower head, not a fitted curve.** The hole should cover the whole lower head below a flat line, bounded by the head's outline (InsightFace points 0-32: the chin, the jaw, and the face's sides up to about eye level), not by the mouth-and-jaw hull above; the bottom need not be a simple shape. Only the top line is a choice: how much of the nose and the cheeks it takes.
 
-On today's crop (the same frames; picture: `output/evaluation/ex28/lower_head.png`, gitignored; Fixed mask #1's hole always included):
+On today's crop (the same frames; picture: `output/evaluation/ex28/lower_head.png`, gitignored; Union hole #1's hole always included):
 
 | Top line | Margin | Share of the crop | Beyond arm D's rectangle |
 |---|---|---|---|
 | Row 130 (arms B and D) | 0 px | 42.8% | 4.4% |
 | Row 130 | 10 px | 46.7% | 8.3% |
-| Row 146 (Fixed mask #1's top) | 0 px | 36.8% | 3.3% |
+| Row 146 (Union hole #1's top) | 0 px | 36.8% | 3.3% |
 
 - At row 130 the outline spans columns 5-250: the face's sides, the ears' lower parts and some background beside them. At the crop's bottom it spans columns 30-225, against the rectangle's 28-227: the chin is below the crop, so the outline's narrowing under the chin is cut off. V
-- **Where the nose sits** (per frame over the training frames): the nose's wings (points 77 and 83) at rows 137-153, median 144; its base (78-80, 84-85) at rows 145-168, median 155. A line at row 130 takes the nose's tip and wings in every frame; Fixed mask #1's row 146 is at the wings. V
+- **Where the nose sits** (per frame over the training frames): the nose's wings (points 77 and 83) at rows 137-153, median 144; its base (78-80, 84-85) at rows 145-168, median 155. A line at row 130 takes the nose's tip and wings in every frame; Union hole #1's row 146 is at the wings. V
 - In EX-25's Step 2 the band at rows 130-145 (the nose's base and tip) carried most of the leak and the cheeks beside the hole none, so a line above the nose's wings may add image cost without leak. I
 
 **Oliver's review of the picture (2026-12-12):**

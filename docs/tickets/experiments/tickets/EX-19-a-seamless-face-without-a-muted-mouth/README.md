@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-12): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. None separates from self-reconstruction alone (Fixed mask #1, EMA epoch 29, cross share 0), which stays. Cross samples with the larger holes ([EX-25](../EX-25-a-larger-hole/README.md)) or the stable-point crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) are not tested. Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-12): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. None separates from self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), which stays. Cross samples with the larger holes ([EX-25](../EX-25-a-larger-hole/README.md)) or the stable-point crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) are not tested. Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -317,13 +317,13 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
   - 50% #1: EMA epoch 44;
   - 50% #2: EMA epoch 39;
   - 75%: EMA epoch 69.
-- **Pooled with Fixed mask #1 and #2** (148 checkpoints, 51 metrics), each run's best place:
+- **Pooled with Union hole #1 and #2** (148 checkpoints, 51 metrics), each run's best place:
 
 | Place | Checkpoint | Final | Shape / motion / appearance / leakage |
 |---|---|---|---|
-| 1 | Fixed mask #1, EMA epoch 29 (the pick) | 14.04 | 6.70 / 6.00 / 18.80 / 24.67 |
+| 1 | Union hole #1, EMA epoch 29 (the pick) | 14.04 | 6.70 / 6.00 / 18.80 / 24.67 |
 | 2 | Shape-judged 25%, EMA epoch 29 | 14.98 | 8.60 / 11.45 / 25.80 / 14.07 |
-| 15 | Fixed mask #2, EMA epoch 44 | 21.67 | 21.65 / 9.09 / 39.80 / 16.13 |
+| 15 | Union hole #2, EMA epoch 44 | 21.67 | 21.65 / 9.09 / 39.80 / 16.13 |
 | 26 | Shape-judged 50% #2, EMA epoch 39 | 27.05 | 25.95 / 13.45 / 46.40 / 22.40 |
 | 31 | Shape-judged 50% #1, EMA epoch 44 | 28.19 | 27.70 / 23.00 / 28.60 / 33.47 |
 | 121 | Shape-judged 75%, `best` (epoch 90) | 69.34 | 80.55 / 38.27 / 95.80 / 62.73 |
@@ -333,15 +333,15 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
   - Head to head, it is better on 15 metrics and worse on 11. It wins leakage 8 to 1 and appearance 2 to 1; it loses motion 0 to 3 and shape 5 to 6.
   - Its cross Sync-C on this clip is 6.52 against 6.35.
   - Every variant of the rule keeps the pick first, except plain ranks without a threshold, which put the 25% arm first.
-- **The seeds differ more than the arms.** Fixed mask #1 and #2 place 1st and 15th, so a single-seed 25% arm in 2nd place does not separate from the incumbent.
+- **The seeds differ more than the arms.** Union hole #1 and #2 place 1st and 15th, so a single-seed 25% arm in 2nd place does not separate from the incumbent.
 
 **On `obama_bench_test`.**
-- Jobs `ex19-v2-follow-<arm>` on Trainer-3, from `0eb7d55`. Each arm's pick is scored as DA-03 scored Fixed mask #1, EMA epoch 29, on all 698 frames.
+- Jobs `ex19-v2-follow-<arm>` on Trainer-3, from `0eb7d55`. Each arm's pick is scored as DA-03 scored Union hole #1, EMA epoch 29, on all 698 frames.
 - Seed noise: cross Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
 
 | Checkpoint | Self Sync-C | Self PSNR / LPIPS | Cross Sync-C / Sync-D | Cross opening | Cross spread, FAN / MediaPipe | Cross r | r with the edited frame, FAN / MediaPipe | Seam ΔE in / out | Lip ΔE |
 |---|---|---|---|---|---|---|---|---|---|
-| Fixed mask #1, EMA epoch 29 | 8.09 | 32.53 / 0.0288 | 6.59 / 8.48 | 0.954 | 0.830 / 0.874 | 0.886 | 0.189 / 0.222 | 1.24 / 0.85 | 1.56 |
+| Union hole #1, EMA epoch 29 | 8.09 | 32.53 / 0.0288 | 6.59 / 8.48 | 0.954 | 0.830 / 0.874 | 0.886 | 0.189 / 0.222 | 1.24 / 0.85 | 1.56 |
 | Shape-judged 25%, EMA 29 | 7.87 | 32.63 / 0.0294 | 6.77 / 8.28 | 0.957 | 0.815 / 0.835 | 0.877 | 0.210 / 0.239 | 1.28 / 0.94 | 1.59 |
 | Shape-judged 50% #1, EMA 44 | 7.85 | 32.89 / 0.0293 | 6.49 / 8.53 | 0.939 | 0.833 / 0.847 | 0.875 | 0.193 / 0.263 | 1.16 / 0.86 | 1.68 |
 | Shape-judged 50% #2, EMA 39 | 7.99 | 32.84 / 0.0298 | 6.75 / 8.24 | 0.934 | 0.804 / 0.835 | 0.861 | 0.207 / 0.247 | 1.26 / 0.90 | 1.60 |
@@ -355,11 +355,11 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
 **Both references.**
 - The sync check ran on every kept EMA checkpoint and `ema_best_sync`, 21 per arm.
 - It reads the first 250 frames, as every sweep above did; the trainer's check reads the same.
-- Fixed mask #1, EMA epoch 29, was read the same way. Below, the picks:
+- Union hole #1, EMA epoch 29, was read the same way. Below, the picks:
 
 | Checkpoint | Reference | Self Sync-C | Cross Sync-C | Opening | Spread | r | r with edited frame | r with reference |
 |---|---|---|---|---|---|---|---|---|
-| Fixed mask #1, EMA epoch 29 | pool | 7.84 | 6.71 | 0.944 | 0.801 | 0.894 | 0.152 | 0.055 |
+| Union hole #1, EMA epoch 29 | pool | 7.84 | 6.71 | 0.944 | 0.801 | 0.894 | 0.152 | 0.055 |
 | | blanked | 7.90 | 6.64 | 0.944 | 0.791 | 0.892 | 0.156 | |
 | Shape-judged 25%, EMA 29 | pool | 7.81 | 6.56 | 0.953 | 0.764 | 0.899 | 0.136 | 0.039 |
 | | blanked | 5.20 | 4.61 | 0.719 | 1.044 | 0.761 | 0.028 | |
@@ -380,11 +380,11 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
 - **With the pool's reference, as in use, every arm follows the driver like the incumbent.**
 - **Its first 250 frames favour the 25% arm.** There its r with the edited frame is below the incumbent's, 0.136 against 0.152. Over all 698 frames it is above, 0.210 against 0.189. The trainer's check reads those 250 frames; the whole clip decides.
 
-**The gain sweep.** EX-09's sweep on each pick and on Fixed mask #1, EMA epoch 29, all 698 frames, pool reference:
+**The gain sweep.** EX-09's sweep on each pick and on Union hole #1, EMA epoch 29, all 698 frames, pool reference:
 
 | Checkpoint | Gain | Self Sync-C | Self spread | Cross Sync-C | Cross spread | Cross peaks | r | r with edited frame |
 |---|---|---|---|---|---|---|---|---|
-| Fixed mask #1, EMA epoch 29 | none | 8.06 | 1.009 | 6.66 | 0.825 | 0.884 | 0.884 | 0.191 |
+| Union hole #1, EMA epoch 29 | none | 8.06 | 1.009 | 6.66 | 0.825 | 0.884 | 0.884 | 0.191 |
 | | z_lips ×1.5 | 8.17 | 1.107 | 7.01 | 0.938 | 0.936 | 0.901 | 0.162 |
 | | z_lips ×2 | 8.19 | 1.151 | 7.23 | 0.989 | 0.968 | 0.903 | 0.148 |
 | Shape-judged 25%, EMA 29 | none | 7.93 | 0.979 | 6.79 | 0.807 | 0.871 | 0.890 | 0.204 |
@@ -401,18 +401,18 @@ The 0.5 arm at seed 42 differs from variant 1's 0.5 arm (`ex19-v1-p050-s42`) in 
 - The full sweeps (mouth and jawOpen gains too) are in `output/ec2/trainer-3/ex19-v2-follow-<arm>/output/` (gitignored).
 
 **What it says.**
-- **The incumbent stays.** DA-03's rule puts Fixed mask #1, EMA epoch 29, first among 148 checkpoints, and no variant opens the mouth more (this ticket's "Done when").
+- **The incumbent stays.** DA-03's rule puts Union hole #1, EMA epoch 29, first among 148 checkpoints, and no variant opens the mouth more (this ticket's "Done when").
 - **The leak in use does not come from the loss.**
   - With the pool's reference, every arm of both variants leaks about as much as the incumbent: 0.19-0.23 on the test clip.
   - It comes from the face around the hole, which EX-24 and EX-25 measured on 2026-12-11. Without training, about half of it comes from the band just above the hole, and the crop's alignment carries part of it.
 - **Variants 3-7 are untested.** Whether to run them is Oliver's call.
-- **For the eye:** EX-26's comparison of Fixed mask #1, EMA epoch 29 and Shape-judged 25%, EMA epoch 29, cross-driven on the test clip, cut to the five 3-second windows where they differ most in the hole: `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_hole-3s.mp4` (gitignored). Their mean difference in the hole is 2.36 levels of 255. By the same measure, Fixed mask #1, EMA epoch 29 and Fixed mask #2, epoch 15 differ by 2.73 (DA-03).
+- **For the eye:** EX-26's comparison of Union hole #1, EMA epoch 29 and Shape-judged 25%, EMA epoch 29, cross-driven on the test clip, cut to the five 3-second windows where they differ most in the hole: `output/evaluation/compare/fixed1-ema29_vs_sj25-ema29_cross_hole-3s.mp4` (gitignored). Their mean difference in the hole is 2.36 levels of 255. By the same measure, Union hole #1, EMA epoch 29 and Union hole #2, epoch 15 differ by 2.73 (DA-03).
 
 ### 2026-12-11: variant 1's arms by DA-03's rule, and every run pooled
 
-Variant 1's two arms were scored on the selection clip like variant 2's, and pooled with variant 2's four runs, EX-18's four and Fixed mask #1 and #2: 284 checkpoints. Scoring and the full result: [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md), "Every scored run, pooled".
+Variant 1's two arms were scored on the selection clip like variant 2's, and pooled with variant 2's four runs, EX-18's four and Union hole #1 and #2: 284 checkpoints. Scoring and the full result: [DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md), "Every scored run, pooled".
 
-- **The pick stays Fixed mask #1, EMA epoch 29**, and Shape-judged 25%, EMA epoch 29 stays second, 2.26 behind.
+- **The pick stays Union hole #1, EMA epoch 29**, and Shape-judged 25%, EMA epoch 29 stays second, 2.26 behind.
 - **Variant 1's best places:**
   - Blanked reference 50%, EMA epoch 54: 127th. Cross Sync-C 5.70, spread ratio 0.746, r with the edited frame 0.167.
   - Blanked reference 100%, `best_sync` (epoch 8): 235th. Its outputs are degenerate: the mouth is blurred (harness σ 1.6-1.8 px), shows no teeth and does not follow the driver (r 0.09).
@@ -425,11 +425,11 @@ Variant 1's two arms were scored on the selection clip like variant 2's, and poo
 | 75% | 105th | | 133rd |
 | 100% | 186th | 235th | |
 
-- **No run with cross samples places above Fixed mask #1.** Shape-judged 25% places between the two seeds of self-reconstruction alone (1st and 15th), so one seed of it does not separate from them.
+- **No run with cross samples places above Union hole #1.** Shape-judged 25% places between the two seeds of self-reconstruction alone (1st and 15th), so one seed of it does not separate from them.
 
 ### 2026-12-12: Shape-judged 25%, the second seed
 
-Shape-judged 25% placed between the two seeds of Fixed mask, so Oliver had it run at a second seed (2026-12-11). Seed 42 is now Shape-judged 25% #1, seed 43 #2 (OVERVIEW's naming).
+Shape-judged 25% placed between the two seeds of Union hole, so Oliver had it run at a second seed (2026-12-11). Seed 42 is now Shape-judged 25% #1, seed 43 #2 (OVERVIEW's naming).
 
 **The run.** `ex19-v2-p025-s43` on Trainer-2, from `1a9fb6f`, 2026-12-11 12:33 to 23:27 UTC, 100 epochs, exit code 0. Seed 42's recipe; the seed is the only difference.
 
@@ -437,12 +437,12 @@ Shape-judged 25% placed between the two seeds of Fixed mask, so Oliver had it ru
 
 **By DA-03's rule.**
 - **Alone,** it picks EMA epoch 49 (4.54), with EMA epoch 44 next (4.64).
-- **Pooled with the other 13 scored runs** (334 checkpoints), its best place is EMA epoch 44, 37th. #1's EMA epoch 29 is 18th, Fixed mask #1's 14th and Fixed mask #2's best 44th. Raised hole (EX-25) takes the first 12 places.
-- **The two seeds of each recipe are further apart than the recipes:** Fixed mask 14th and 44th, Shape-judged 25% 18th and 37th. Shape-judged 25% does not separate from self-reconstruction alone.
+- **Pooled with the other 13 scored runs** (334 checkpoints), its best place is EMA epoch 44, 37th. #1's EMA epoch 29 is 18th, Union hole #1's 14th and Union hole #2's best 44th. Raised hole (EX-25) takes the first 12 places.
+- **The two seeds of each recipe are further apart than the recipes:** Union hole 14th and 44th, Shape-judged 25% 18th and 37th. Shape-judged 25% does not separate from self-reconstruction alone.
 
 **The readings,** cross-driven on the selection clip:
 
-| Reading | Fixed mask #1, EMA 29 | Fixed mask #2, EMA 34 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 |
+| Reading | Union hole #1, EMA 29 | Union hole #2, EMA 34 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 |
 |---|---|---|---|---|
 | Opening r with the edited frame (the leak) | 0.150 | 0.148 | 0.134 | 0.108 |
 | Sync-C | 6.35 | 6.36 | 6.52 | 6.37 |
@@ -461,7 +461,7 @@ Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.
 
 **On the test clip** (job `ex19-v2-follow-p025-s43`, Trainer-2, from `0edb0e8`, 02:40 to 03:12 UTC; outputs in `output/ec2/trainer-2/ex19-v2-follow-p025-s43/output/ex19-v2-p025-s43/`, gitignored). Cross-driven, all 698 frames:
 
-| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 25% #2, EMA 44 |
+| Reading | Union hole #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 25% #2, EMA 44 |
 |---|---|---|---|---|
 | Sync-C | 6.59 | 6.77 | 6.62 | 6.67 |
 | Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.812 / 0.842 | 0.809 / 0.840 |
@@ -469,8 +469,8 @@ Then Shape-judged 15% and 20% on Trainer-2, Oliver's request.
 | Lip ΔE | 1.56 | 1.59 | 1.61 | 1.63 |
 | Seam ΔE inside | 1.24 | 1.28 | 1.21 | 1.23 |
 
-- **#2 reads as #1 does,** within seed noise of Fixed mask #1 on every reading. Its lower leak on the selection clip (0.108) does not hold here (0.188).
-- **DA-03's rule, read on this clip** (22 reports): #1's EMA 29 6th, #2's EMA 49 7th and EMA 44 8th, behind Raised hole (EX-25) and Fixed mask #1.
+- **#2 reads as #1 does,** within seed noise of Union hole #1 on every reading. Its lower leak on the selection clip (0.108) does not hold here (0.188).
+- **DA-03's rule, read on this clip** (22 reports): #1's EMA 29 6th, #2's EMA 49 7th and EMA 44 8th, behind Raised hole (EX-25) and Union hole #1.
 - **With the reference blanked** (the sync check, the first 250 frames), #2's EMA models do not lean to the edited frame either: r −0.09 to 0.13, against 0.11-0.15 with the pool's reference.
 - **The gain sweep** on EMA 49 matches #1's: z_lips ×2 gives Sync-C 6.96, spread ratio 0.962, r with the edited frame 0.156.
 - **Verdict:** with two seeds, Shape-judged 25% does not separate from self-reconstruction alone on either clip.
@@ -488,7 +488,7 @@ Variant 2 with a smaller cross share, Oliver's request; the command of the 25% a
 - 20% went to Trainer-3, which started at 04:42 UTC: Trainer-2 has disk for one run at a time.
 - **When each ends:** DA-03's rule on `obama_bench_select`, pooled with every scored run, then the follow-up the 25% arms had (the test clip, the sync check with both references, the gain sweep).
 
-### 2026-12-12: Shape-judged 20% and 15% ended: within seed noise of Fixed mask #1
+### 2026-12-12: Shape-judged 20% and 15% ended: within seed noise of Union hole #1
 
 Both runs and their jobs ended with exit code 0. The epoch-4 EMA models render no teeth and are left out, as for the other arms.
 
@@ -501,12 +501,12 @@ Reports: `output/evaluation/da03/scores_ex19-v2-p0{20,15}-s42{,-no4}.json` and `
 
 **By DA-03's rule, on the selection clip.**
 - **Alone,** 20% picks EMA epoch 39 (then 34 and 29) and 15% EMA epoch 34 (then 29 and 44).
-- **Pooled with every scored run** (409 checkpoints, 17 runs): 15%'s EMA 34 is 33rd and 20%'s EMA 39 35th. Fixed mask #1's EMA 29 is 43rd, Shape-judged 25% #1 50th and #2 83rd, Fixed mask #2 92nd. Rectangle hole (EX-25) is 1st and Raised hole's best 11th.
-- The two seeds of Fixed mask lie 43rd and 92nd, so the smaller shares fall inside one recipe's seed spread.
+- **Pooled with every scored run** (409 checkpoints, 17 runs): 15%'s EMA 34 is 33rd and 20%'s EMA 39 35th. Union hole #1's EMA 29 is 43rd, Shape-judged 25% #1 50th and #2 83rd, Union hole #2 92nd. Rectangle hole (EX-25) is 1st and Raised hole's best 11th.
+- The two seeds of Union hole lie 43rd and 92nd, so the smaller shares fall inside one recipe's seed spread.
 
 **The readings,** cross-driven on the selection clip:
 
-| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
+| Reading | Union hole #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
 |---|---|---|---|---|---|
 | Opening r with the edited frame (the leak) | 0.150 | 0.134 | 0.108 | 0.129 | 0.125 |
 | Sync-C | 6.35 | 6.52 | 6.37 | 6.45 | 6.44 |
@@ -516,7 +516,7 @@ Reports: `output/evaluation/da03/scores_ex19-v2-p0{20,15}-s42{,-no4}.json` and `
 
 **On the test clip** (`obama_bench_test`, cross-driven, all 698 frames):
 
-| Reading | Fixed mask #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
+| Reading | Union hole #1, EMA 29 | Shape-judged 25% #1, EMA 29 | Shape-judged 25% #2, EMA 49 | Shape-judged 20%, EMA 39 | Shape-judged 15%, EMA 34 |
 |---|---|---|---|---|---|
 | Sync-C | 6.59 | 6.77 | 6.62 | 6.63 | 6.70 |
 | Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.815 / 0.835 | 0.812 / 0.842 | 0.820 / 0.857 | 0.837 / 0.849 |
@@ -526,7 +526,7 @@ Reports: `output/evaluation/da03/scores_ex19-v2-p0{20,15}-s42{,-no4}.json` and `
 | Seam ΔE inside | 1.24 | 1.28 | 1.21 | 1.21 | 1.19 |
 | PSNR / LPIPS, self-driven | 32.53 / 0.0288 | 32.63 / 0.0294 | 32.70 / 0.0286 | 32.59 / 0.0289 | 32.65 / 0.0290 |
 
-- **DA-03's rule, read on this clip** (26 reports, the leaderboard's test tab): the four EX-25 checkpoints take places 1 to 4. Then 15%'s EMA 34 is 5th (final score 5.12), 20%'s EMA 39 6th (5.22) and Fixed mask #1's EMA 29 7th (5.27). Shape-judged 25% #1 is 10th and #2 11th.
+- **DA-03's rule, read on this clip** (26 reports, the leaderboard's test tab): the four EX-25 checkpoints take places 1 to 4. Then 15%'s EMA 34 is 5th (final score 5.12), 20%'s EMA 39 6th (5.22) and Union hole #1's EMA 29 7th (5.27). Shape-judged 25% #1 is 10th and #2 11th.
 - **With the reference blanked** (the sync check, the first 250 frames), neither leans to the edited frame: r −0.03 to 0.16 (15%) and 0.01 to 0.17 (20%) over the kept EMA models, against 0.12 to 0.18 and 0.10 to 0.17 with the pool's reference.
 - **The gain sweep** (z_lips ×1.25, ×1.5, ×2; Sync-C / spread ratio / r with the edited frame) matches the other arms:
 
@@ -537,7 +537,7 @@ Reports: `output/evaluation/da03/scores_ex19-v2-p0{20,15}-s42{,-no4}.json` and `
 
 The ×1 column is the sweep's own render, and its readings differ slightly from the table above.
 
-**Verdict.** These runs share one fixed mask (EX-22's region) and differ only in the training mix: Fixed mask #1 trains on self-reconstruction alone, and the Shape-judged arms add 15-25% cross samples judged by shape. On both clips, 15% and 20% sit just ahead of Fixed mask #1, by less than the gap between Fixed mask's two seeds. So with this mask and this crop, shape-judged cross samples keep the colour and the seam and neither gain nor lose sync beyond seed noise. Self-reconstruction alone stays, as the simpler recipe.
+**Verdict.** These runs share one fixed mask (EX-22's region) and differ only in the training mix: Union hole #1 trains on self-reconstruction alone, and the Shape-judged arms add 15-25% cross samples judged by shape. On both clips, 15% and 20% sit just ahead of Union hole #1, by less than the gap between Union hole's two seeds. So with this mask and this crop, shape-judged cross samples keep the colour and the seam and neither gain nor lose sync beyond seed noise. Self-reconstruction alone stays, as the simpler recipe.
 
 - **Not tested:** cross samples with a larger hole (EX-25) or the stable-point crop (EX-24). Every run of those trains on self-reconstruction alone. Both lower the leak the cross samples were meant to reduce, so there is less left for them to fix, but that is a guess, not a measurement.
 - A second seed of 15% or 20% would only narrow the noise, and is not run: the order Oliver set (OVERVIEW) moves on to the crop rework (EX-29) and the full pipeline.

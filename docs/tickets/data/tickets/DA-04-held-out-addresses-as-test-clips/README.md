@@ -52,7 +52,7 @@ The split holds out 77 whole addresses (5.2 h, seed 0; DA-01). They are from oth
 7. **Score** each clip with EX-01's `stage1`:
    - on all frames, cross-driven by the clip half its length later, one process per checkpoint;
    - with the references from `obama_bench_train`, as every other score;
-   - **the checkpoints:** Fixed mask #1, EMA epoch 29 (the pick), with videos; Fixed mask #1, epoch 33 (`best`, EX-22's headline) and epoch 99 (`final`, the most memorised); Fixed mask #2, epoch 33 (`best`), epoch 15 (`best_sync`, which the pairwise reading prefers) and EMA epoch 34 (seed 43's own pick). The Landmark-mask baselines' checkpoints are deleted.
+   - **the checkpoints:** Union hole #1, EMA epoch 29 (the pick), with videos; Union hole #1, epoch 33 (`best`, EX-22's headline) and epoch 99 (`final`, the most memorised); Union hole #2, epoch 33 (`best`), epoch 15 (`best_sync`, which the pairwise reading prefers) and EMA epoch 34 (seed 43's own pick). The Landmark-mask baselines' checkpoints are deleted.
 
    Each is reported beside its numbers on `obama_bench_test` and `obama_bench_select`. Sync-C is read against each clip's own ground truth.
 8. **How the clips enter the pick rule is Oliver's decision. It is open.** Proposal: they are reported beside the test clip, and checkpoints are picked on `obama_bench_select` alone until he decides.
@@ -143,7 +143,7 @@ done
 
 The tie thresholds are then computed on the laptop from each `matrix.json` and EX-23's between-process table, with DA-03's rule (`scripts/evaluation/pick.py`).
 
-**7. Score.** Fixed mask #1 is on Trainer-2, Fixed mask #2 on Trainer-1.
+**7. Score.** Union hole #1 is on Trainer-2, Union hole #2 on Trainer-1.
 
 ```bash
 $E job trainer-2 --name da04-score-t2 --gpu auto -- bash -c 'set -euo pipefail
@@ -412,10 +412,10 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 - the tar deleted after.
 
 **The checkpoints,** each on all three clips, one process each, cross-driven by the clip half its length later, references from `obama_bench_train`. The script is the step's command, looped over named checkpoints (scratch `da04_score.sh`).
-- **Step 7's six:** Fixed mask #1, EMA epoch 29 (with videos), epoch 33 (`best`) and `final`; Fixed mask #2, epoch 33 (`best`), epoch 15 (`best_sync`) and EMA epoch 34.
+- **Step 7's six:** Union hole #1, EMA epoch 29 (with videos), epoch 33 (`best`) and `final`; Union hole #2, epoch 33 (`best`), epoch 15 (`best_sync`) and EMA epoch 34.
 - **Two more,** the leaders since step 7 was written: Rectangle hole, EMA epoch 39, first by DA-03's rule, and Raised hole, EMA epoch 39 ([EX-25](../../../experiments/tickets/EX-25-a-larger-hole/README.md)). Aligned on stable points cannot be scored here: these clips are cut on the five points.
 
 **The jobs,** all from `598f133`:
-- `da04-score-t3`, Trainer-3, GPU 3, since 18:47 UTC: Fixed mask #1, EMA 29 (from the copy in `{data}/checkpoints/ex22-stage1-fixed/`) and Rectangle hole, EMA 39.
-- `da04-score-t2`, Trainer-2: Fixed mask #1, `best` and `final`. It starts once Shape-judged 15%'s scoring and follow-ups free the GPU.
-- `da04-score-t1`, Trainer-1: Fixed mask #2's three and Raised hole, EMA 39. It is chained after Aligned on stable points #2 trains and is scored, so it starts at about 05:30 UTC.
+- `da04-score-t3`, Trainer-3, GPU 3, since 18:47 UTC: Union hole #1, EMA 29 (from the copy in `{data}/checkpoints/ex22-stage1-fixed/`) and Rectangle hole, EMA 39.
+- `da04-score-t2`, Trainer-2: Union hole #1, `best` and `final`. It starts once Shape-judged 15%'s scoring and follow-ups free the GPU.
+- `da04-score-t1`, Trainer-1: Union hole #2's three and Raised hole, EMA 39. It is chained after Aligned on stable points #2 trains and is scored, so it starts at about 05:30 UTC.

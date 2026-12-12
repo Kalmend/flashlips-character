@@ -54,7 +54,7 @@ RUNS = Path("docs/tickets/leaderboard_runs.json")
 FAMILIES = ("shape", "motion", "appearance", "leakage")
 
 # Largest of the three between-process differences, measured on obama_bench_test (EX-23,
-# "Between processes": blur σ 4 read again, the same video scored again, Fixed mask #1's
+# "Between processes": blur σ 4 read again, the same video scored again, Union hole #1's
 # best and best_sync). Tie threshold = the selection clip's floor + this.
 BETWEEN_PROCESS: Dict[str, float] = {
     "sync_c": 0.0211, "sync_d": 0.0103, "offset": 0.0, "opening_ratio": 0.0011,

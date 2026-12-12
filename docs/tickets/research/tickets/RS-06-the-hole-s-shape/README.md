@@ -185,7 +185,7 @@ The script is kept outside the repository. The figure is `output/evaluation/rs06
 
 | Hole | Share of our crop | Top edge: centre / column 80 / 60 / 40 | Cheeks beside the mouth covered | Jaw line visible outside the hole (frames of 706) | Hole outside the face | Width at the bottom row |
 |---|---|---|---|---|---|---|
-| Fixed mask #1 (current) | 28.2% | 146 / 154 / 167 / 192 | 47% | 0 | 19% | 196 |
+| Union hole #1 (current) | 28.2% | 146 / 154 / 167 / 192 | 47% | 0 | 19% | 196 |
 | Raised hole (EX-25 B) | 33.1% | 130 / 138 / 151 / 176 | 73% | 0 | 17% | 196 |
 | Arm D, rectangle to row 130 | 38.5% | 130 flat | 97% | 0 | 18% | 200 |
 | LatentSync `mask3.png` (the half-moon) | 16.8% | 156 flat; columns 57-201 only | 45% | **706** | 0% | 0 (ends at row 252) |
@@ -201,7 +201,7 @@ V (computed), except the I rows. How the columns are measured:
 - **Hole outside the face:** inside the hole but outside the 106-point contour: background, neck, collar.
 
 What the table shows:
-- **The half-moon's flat top lies at the base of the nose, row 156 in our crop.** That is 10 rows below Fixed mask #1's top at the centre (146), and 26 below arm D's (130). The half-moon is higher than Fixed mask #1 only at its two ends (columns 57-77 and 177-201), where Fixed mask #1's sides slope down. V (computed)
+- **The half-moon's flat top lies at the base of the nose, row 156 in our crop.** That is 10 rows below Union hole #1's top at the centre (146), and 26 below arm D's (130). The half-moon is higher than Union hole #1 only at its two ends (columns 57-77 and 177-201), where Union hole #1's sides slope down. V (computed)
 - **In our crop the half-moon leaves the jaw line visible in every frame.** Its round bottom lies inside the jaw. So the jaw's outline, which follows the edited frame's opening, stays in view. That is the cue EX-22 removed from the landmark mask's outline (V there; I here).
 - **The background a round bottom saves is small.** The corners below the mouth outside the face are 5.2-5.4% of the crop in our three holes and 1.9% in LatentSync's `mask.png`. V (computed)
 - **The alignments differ.** Against LatentSync's brow-and-nose alignment, the nose's base moves in our crop with the mouth: sd 1.9 px, r −0.52 with `jawOpen`. That is EX-24's finding, from another anchor. V (computed)
@@ -216,8 +216,8 @@ What the table shows:
 - **How it anchors:** on the eyebrows and the nose, never the mouth. The template puts the brows at 20% and the nose at 40% of a 210 × 280 crop, which is then squashed to a square. V (§2)
 
 **(b) "Ours is almost the opposite: curved at the top."** In shape, yes; in position, no.
-- Fixed mask #1's top is a dome: row 146 under the nose, sloping to row 209 at its sides. The half-moon's top is flat. V
-- In the middle, though, Fixed mask #1 already reaches higher than the half-moon (146 against 156). Raised hole and arm D reach 26 rows higher than the half-moon.
+- Union hole #1's top is a dome: row 146 under the nose, sloping to row 209 at its sides. The half-moon's top is flat. V
+- In the middle, though, Union hole #1 already reaches higher than the half-moon (146 against 156). Raised hole and arm D reach 26 rows higher than the half-moon.
 - What differs at the bottom:
   - ours runs to the crop's bottom edge between columns 28 and 227;
   - the half-moon rounds off inside the jaw.
@@ -227,7 +227,7 @@ What the table shows:
 - **In our crop a jaw-containing half-moon is the rectangle.** The chin is below the bottom edge in every frame, and the face is still wide at that edge. So a half-oval that contains the jaw needs nearly vertical sides. Oliver's fitted half-oval is 39.0% of the crop with today's 20 px margin, against arm D's 38.5% ([EX-28](../../../experiments/tickets/EX-28-the-hole-s-shape/README.md), "Oliver's proposal"). V
   - Both have a flat top. In this crop they also share the bottom.
   - So arm D's result carries over to that shape almost as it is. I
-- **LatentSync's half-moon is not like arm D in our crop.** It is less than half of D's area (16.8%), its top is 26 rows lower, and it leaves the jaw line in view. I would expect it to leak more than Fixed mask #1, not less. I (from EX-22 and EX-25 Step 2: the band at the nose's base, and the outline)
+- **LatentSync's half-moon is not like arm D in our crop.** It is less than half of D's area (16.8%), its top is 26 rows lower, and it leaves the jaw line in view. I would expect it to leak more than Union hole #1, not less. I (from EX-22 and EX-25 Step 2: the band at the nose's base, and the outline)
 - **On fidelity, the caveat holds but is small here.** A half-moon has less to generate. But in our crop the difference is the margin, not the shape: 39.0% at 20 px, 31.0% at 0 px (EX-28). V
   - Without the jaw-line risk, the corners a round bottom could spare are at most about 5% of the crop. I
 
@@ -244,7 +244,7 @@ What the table shows:
 - **Says nothing about:** a half-moon whose bottom sits inside the jaw (LatentSync's). D never shows the jaw line.
 
 **What EX-28 should test, in order.**
-1. **The corners' cost, without training.** Read the self-driven image cost in the hole's part outside the face below the mouth: about 5% of the crop, collar and background. Use the existing renders (`hole_cost`, one more region), for Fixed mask #1 and arm D. This bounds what any round bottom can save in this crop. If that part costs no more than the rest of the hole, the shape of the bottom does not matter here.
+1. **The corners' cost, without training.** Read the self-driven image cost in the hole's part outside the face below the mouth: about 5% of the crop, collar and background. Use the existing renders (`hole_cost`, one more region), for Union hole #1 and arm D. This bounds what any round bottom can save in this crop. If that part costs no more than the rest of the hole, the shape of the bottom does not matter here.
 2. **The crop before the shape.** A half-moon rounds off under the chin only if the crop has room below it. LatentSync's ends about 7% below this face's chin; ours ends above it. If the full pipeline's compositing or EX-09's step 3 gives the crop a margin below the chin, test Oliver's fitted half-oval on that crop, at two margins. On today's crop it is the rectangle.
 3. **The top edge under the adopted alignment.** If EX-24's stable-point alignment is adopted, the nose stops moving with the mouth in the crop. Then test a LatentSync-style notch: cheeks covered up to the nose's middle, nose visible down to its base. Test it against a hole that covers the nose's base (Raised hole or D). FastTalk found no sync cost in leaving it visible, and LatentSync, whose alignment pins the nose, ships it visible; KeySync and EX-25, without such an alignment, found that covering it lowers the leak (§4). I
 4. **Not worth a run:** LatentSync's literal half-moon (`mask3.png`). It has the worst sync in LatentSync's own ablation, it never contains this face's chin, and in our crop it leaves the jaw line visible in every frame.

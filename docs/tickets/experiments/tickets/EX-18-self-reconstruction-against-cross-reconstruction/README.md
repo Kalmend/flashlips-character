@@ -220,8 +220,8 @@ Every kept checkpoint of the four arms was scored on the selection clip `obama_b
 
 | Arm | Best checkpoint | Place of 284 | Shape / motion / appearance / leakage | Cross Sync-C | Spread ratio | Opening r | r with the edited frame |
 |---|---|---|---|---|---|---|---|
-| 0, seed 42 (Fixed mask #1) | EMA epoch 29, DA-03's pick | 1 | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
-| 0, seed 43 (Fixed mask #2) | EMA epoch 44 | 15 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
+| 0, seed 42 (Union hole #1) | EMA epoch 29, DA-03's pick | 1 | 17.45 / 11.09 / 46.40 / 63.40 | 6.35 | 0.824 | 0.857 | 0.150 |
+| 0, seed 43 (Union hole #2) | EMA epoch 44 | 15 | 33.05 / 14.91 / 86.60 / 55.00 | 6.21 | 0.789 | 0.853 | 0.139 |
 | 0.75 | EMA epoch 64 | 105 | 119.40 / 81.73 / 39.20 / 116.87 | 5.88 | 0.737 | 0.848 | 0.145 |
 | 1 | EMA epoch 69 | 186 | 148.75 / 161.36 / 197.60 / 3.20 | 1.94 | 0.904 | 0.121 | −0.020 |
 | 0.5 | `ema_best` (epoch 62) | 216 | 181.05 / 138.09 / 102.80 / 210.00 | 4.95 | 0.674 | 0.702 | 0.262 |
