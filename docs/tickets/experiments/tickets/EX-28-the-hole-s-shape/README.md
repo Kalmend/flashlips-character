@@ -30,10 +30,32 @@
 
 Arm D's result stands in for a half-moon's: on this footage the two share the flat top, and they differ in the bottom corners. The caveat: a half-moon has less to generate than the rectangle, so it will probably have better fidelity.
 
+## Oliver's proposal: a half-oval fitted to the character (2026-12-12)
+
+One character means the hole can be fitted to its landmarks once: a flat top line, and a half-oval below it just large enough to contain the jaw and chin in every frame. It stays static, and it knows the character.
+
+**The fixed region is already half of this.** It is the union of every training frame's mouth-and-jaw hull (InsightFace points 52-71, 0, 4-8 and 20-24), grown by 20 px and mirrored (`mask_generator.fixed_region`). Its curved top is the mouth's hull; the proposal replaces it with a fitted simple shape.
+
+**Fitted on today's crop** (2026-12-12, laptop, CPU; the 5,688 training frames of `obama_bench_train`; a half-ellipse centred on the crop with its flat top at row 130, the smallest that contains each set; picture: `output/evaluation/ex28/half_oval_fits.png`, gitignored):
+
+| What the half-oval must contain | Its share of the crop | Its bottom row |
+|---|---|---|
+| The fixed region (the hulls grown by 20 px) | 39.0% | columns 28-227 |
+| The hulls grown by 10 px | 34.9% | columns 38-217 |
+| The hulls, not grown | 31.0% | columns 49-206 |
+
+Arm D's rectangle is 38.5%, Raised hole 33.1%.
+
+- **In this crop the half-oval turns into the rectangle.** The chin point lies below the crop's bottom edge in every training frame (rows 256-314 of 256; [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md) found the same on every clip), and the face is still wide at that edge. A half-ellipse that contains the jaw there needs nearly vertical sides: the best fits are 500-600 rows tall, so their curve lies far below the crop. V
+- **What shrinks it is the margin, not the shape:** 39.0% with today's 20 px, 31.0% with none. V
+- **So the half-moon's advantage needs the chin inside the crop.** A crop with room below the chin (a smaller face scale in the alignment, EX-09's step 3, set aside there because it changes every latent) would let the half-oval round off under the chin and leave the corners real. I
+- **The same edge matters for the full pipeline.** The hole runs to the crop's bottom edge, which crosses the chin. Pasted back into the full frame, the jaw below the crop stays the edited frame's; where the new mouth opens wider or less than the old one, the chin may not meet at that edge ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md), compositing; not measured). I
+
 ## What to try (when it is picked up)
 
-1. **A half-moon in this crop.** A flat top at the adopted arm's top row; a round bottom that still contains every training frame's chin and jaw, so that the bottom corners stay real. Read it against the adopted arm and arm D.
-2. **What RS-06 proposes,** once it is reviewed.
+1. **The crop with the chin inside it** (EX-09, step 3), if the full pipeline's compositing has not already made that change.
+2. **Oliver's fitted half-oval on that crop:** a flat top at the adopted arm's top row, or at a row read from the nose's base landmarks; the smallest half-oval that contains every training frame's mouth-and-jaw hull with a margin; read at two margins. Read against the adopted arm and arm D.
+3. **What RS-06 proposes,** once it is reviewed.
 
 Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, the spread ratio, DA-03's rule on the selection clip, the image cost by region (`evaluation/hole_cost.py`: the band each shape adds, the hole they share, the face outside both), and the seam.
 
