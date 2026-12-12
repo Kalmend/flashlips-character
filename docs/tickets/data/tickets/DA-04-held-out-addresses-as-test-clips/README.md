@@ -338,3 +338,28 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 - **Reusing the cached readings failed.** Both jobs resumed from `1efce02` with the same command, scored the clip's reference again and stopped at the first cached reading: `Reader.check` found that its per-frame values no longer give its own report. Only the values read from FAN's landmarks differ (opening, width, aspect, area, velocity, lag and peak, by 1e-4 to 2e-3 relative: the clean reading's opening ratio is 0.99995 against the reference, not 1); Sync, MediaPipe's and the image metrics reproduce. The cause: `face_alignment` sets `torch.backends.cudnn.benchmark = True` (its `api.py`, line 74), so cuDNN times its convolution algorithms in each process and may pick different ones, which round differently. Within one process FAN repeats itself exactly (the clean reading's opening ratio is exactly 1). A reading is consistent only with the reference of the process that made it, and the cache stores the readings but not the reference, so a cached reading is reusable only in the process that made it.
 - **So the two matrices are scored again, each in one process,** from `1efce02` (the table above). `1efce02` changes no code that makes a reading (between `598f133` and it: the revision record, the launcher, and in `metrics.py` a new `ssim_maps` and LPIPS's batching moved into a helper with the same operations). The first readings are kept in each job's `output/matrix/readings_first_process/` (39 each): read against the new ones, the same cells scored in two processes, they measure how much the GPU's choice of algorithms moves each metric. That is one part of DA-03's between-process difference.
 - **Not changed (a proposal):** turning cuDNN's benchmark mode off after FAN loads would make the harness repeat itself between processes and make the cache usable. It would also move every score by about the amounts above, against the runs already scored, and it may shrink DA-03's between-process term. The two sets of readings measure how much first.
+
+### 2026-12-12: the 2010 clip's matrix, and how much the process moves FAN
+
+**The 2010 clip's matrix is done:** `da04-matrix-obama_addr_20100410` from `1efce02`, 09:57 to 14:34 UTC (277 min), every reading made in one process. Fetched to `output/ec2/trainer-3/da04-matrix-obama_addr_20100410/output/matrix/` (gitignored). The 2016 and 2013 clips' run on (OVERVIEW). Step 6's thresholds are computed once all three are in.
+
+**The same 39 cells, scored in two processes** (`readings_first_process/` from `598f133` against `readings/` from `1efce02`; no reading code changed between them). A scratch script compares each counted metric of DA-03's rule cell by cell. The largest difference over the cells, against the parts of DA-03's tie threshold:
+
+| Metric (FAN) | Largest difference | EX-23's between-process term | Tie threshold | Difference / term | Difference / threshold |
+|---|---|---|---|---|---|
+| Spread ratio (`opening_std_ratio`) | 0.0033 | 0.0016 | 0.0090 | 2.0 | 0.36 |
+| Opening r | 0.0026 | 0.0016 | 0.0088 | 1.6 | 0.29 |
+| Width spread ratio | 0.0068 | 0.0032 | 0.0227 | 2.1 | 0.30 |
+| Area ratio | 0.0014 | 0.0009 | 0.0057 | 1.5 | 0.24 |
+| Area spread ratio | 0.0040 | 0.0027 | 0.0097 | 1.5 | 0.41 |
+| Area r | 0.0019 | 0.0014 | 0.0090 | 1.4 | 0.21 |
+| Velocity spread ratio | 0.0061 | 0.0026 | 0.0148 | 2.3 | 0.41 |
+| Velocity r | 0.0035 | 0.0031 | 0.0350 | 1.1 | 0.10 |
+| Peak ratio | 0.0060 | 0.0016 | 0.0240 | 3.7 | 0.25 |
+| LMD / contour | 0.0058 / 0.0119 | 0.0046 / 0.0102 | 0.65 / 1.04 | 1.3 / 1.2 | 0.01 |
+
+- **Every MediaPipe, blendshape, teeth, cavity and lip-colour metric is identical** in the two processes, and so are Sync, PSNR, SSIM and the seam. Besides FAN's, only LPIPS (self-driven, not ranked) and SyncNet's visual distance (0.19 of its threshold) differ.
+- **On this clip the process moves FAN's metrics by up to 3.7 times EX-23's between-process term,** which DA-03's thresholds use and which was measured on `obama_bench_test`. The largest differences are in `head_second_capture`, `warp_0.5` and `jpeg_50`, the cells that change the face most.
+- **They stay under half a tie threshold** (at most 0.41). The floor carries the rest. So they cannot make a clear win a tie. They can move a pair that differs by about the threshold across it.
+
+**The proposal stands, now with numbers:** turn cuDNN's benchmark mode off after FAN loads. Scoring would then repeat itself between processes, the cache would work, and the term above would fall to what is left. What it costs in speed is not measured yet: a short job times FAN with the mode on and off on one GPU, and checks that two processes then agree. Turning it off also moves every FAN reading slightly against the runs already scored, so it would come with a rescoring or at the crop rework (EX-29), when the leaderboard resets anyway. It is Oliver's decision.
