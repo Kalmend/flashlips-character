@@ -1,0 +1,42 @@
+# EX-30: Stage 2's training data: silences, chunk offsets, and how long it trains
+
+| | |
+|---|---|
+| **Type** | Experiment (how Stage 2's sequences and chunks are made, and its training length) |
+| **Category** | Audio (Stage 2) |
+| **Source** | The Stage 2 audit (2026-12-12) |
+| **Depends on** | [BUG-22](../../../bugs/tickets/BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md), [BUG-23](../../../bugs/tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md), [BUG-24](../../../bugs/tickets/BUG-24-stage-2-s-splits-ignore-stage-1-s-and-its-validation-follows-noise/README.md); Stage 2's data on the training addresses ([EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), "Stage 2's data") |
+| **Related** | [EX-12](../EX-12-pretrained-streaming-speech-features/README.md) (the audio features) |
+| **Baseline** | The first Stage 2 model, trained on the data as `prepare_character` makes it today |
+| **Estimate** | A day of code; a Stage 2 run per arm |
+| **Status** | Proposed (2026-12-12) |
+
+## Motivation
+
+On `obama_bench_train`, of 7,098 frames with audio, 4,244 end up in Stage 2's sequences and 2,850 in its training chunks: 114 s of the 290 s. Three causes:
+- 82 gaps where no face was found.
+- Every silence over 0.4 s is cut out, and the sequences between them must be at least 50 frames (`find_audio_aware_sequences`, `audio_sequence_pipeline.py:272`).
+- Each sequence's last partial chunk is dropped.
+
+That is 57 fixed chunks. The default 50 epochs at batch 16 make about 200 optimizer steps.
+
+**Two of these are choices of this code, not of the paper:**
+1. **The model never trains on a pause.** No training chunk holds a silence over 0.4 s, so the mouth during a pause at inference comes from inputs it never saw. It may drift or keep moving.
+2. **The chunks are fixed.** They are cut at the same frames every epoch. A chunk's first frames always see padding before them, and frames near a cut never appear with their neighbours across it.
+
+Training on the 306 training addresses (about 15 h, EX-02) gives about 180 times the frames. That does not change either choice.
+
+## What to try
+
+Against the baseline (the data as made today), each arm on the same data:
+- **Silences kept:** the sequences split only where frames are missing (no face, or a cut between videos), not at silences.
+- **Random offsets:** each epoch draws its chunks at a random offset within each sequence, so every frame appears at every position of a chunk.
+- **The length in steps:** the run's length set in optimizer steps, not epochs, the same for every arm.
+
+## Measured by
+
+The audio-driven evaluation on the test clip and the selection clip (`evaluation audio_driven`): Sync-C and the mouth-opening correlation with the ground truth. Also the mouth during pauses: the lips-closed share in the silent frames against the ground truth's.
+
+## Done when
+
+- [ ] Each arm is trained and scored; the better recipe is adopted by Oliver.

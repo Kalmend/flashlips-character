@@ -21,6 +21,7 @@ Group 2 (training and measurement are correct): BUG-07, BUG-08, BUG-09, BUG-10, 
 Group 3 (the Stage 2 paths run): BUG-11, BUG-12, BUG-13, BUG-16, BUG-17, BUG-20
 Group 4 (hygiene): BUG-14, BUG-15, BUG-18
 then EX-01 and EX-02
+Group 5 (Stage 1.5 and Stage 2 on today's Stage 1): BUG-21, BUG-22, BUG-24, BUG-23
 ```
 
 ## Tickets
@@ -55,6 +56,17 @@ then EX-01 and EX-02
 | [BUG-16](tickets/BUG-16-stage-2-audio-comes-from-the-wrong-time-when-frames-are-skipped/README.md) | Stage 2's audio comes from the wrong time when frames are skipped (50 and 60 fps sources) | Half a day | Done |
 | [BUG-17](tickets/BUG-17-the-frame-rate-is-neither-normalised-nor-tracked-per-video/README.md) | The frame rate is neither normalised nor tracked per video (29.97 fps stays ~30; mixed rates lose audio) | 1 day | Done |
 | [BUG-20](tickets/BUG-20-the-videos-of-a-character-run-into-each-other/README.md) | The videos of a character run into each other: chunks, Stage 2 sequences and Stage 1 segments can span two videos, and nothing records which frames are whose | Half a day | Done (Oliver: fix it now, 2026-12-07) |
+
+### Group 5: Stage 1.5 and Stage 2 on today's Stage 1
+
+Found by the audits of 2026-12-12, before Stage 1.5's rehearsal and Stage 2's first training on this dataset. Neither stage has run since Stage 1 gained a fixed hole, EMA checkpoints and stable-point crops.
+
+| Ticket | What | Estimate | Status |
+|---|---|---|---|
+| [BUG-21](tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) | LipsChange cannot train on today's Stage 1 (landmark-mask latents), takes the wrong lips encoder, keeps a quarter of its pairs unchanged, and validates on neighbouring frames with fresh draws | Half a day | Done (2026-12-12); a rehearsal is next |
+| [BUG-22](tickets/BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md) | Nothing ties an editor, its lips encoder and a Stage 2 model together, nor records the character's alignment | Half a day | In progress: editors and encoders done; Stage 2 next |
+| [BUG-23](tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md) | Stage 2 sees up to 253 frames of history at inference, 50 in training; the taps beyond are untrained | Half a day | Open; fix proposed |
+| [BUG-24](tickets/BUG-24-stage-2-s-splits-ignore-stage-1-s-and-its-validation-follows-noise/README.md) | Stage 2's splits ignore Stage 1's held-out segments, and its validation draws new noise each pass | Half a day | Open |
 
 ### Group 4: hygiene
 

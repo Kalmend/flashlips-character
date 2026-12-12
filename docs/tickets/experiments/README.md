@@ -86,6 +86,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 | [EX-13](tickets/EX-13-stage-2-conditioning-from-v3/README.md) | Stage 2 conditioning from v3: K = 4 reference lips vectors and an audio emotion class | EX-12 | 2 days + training | Proposed |
 | [EX-14](tickets/EX-14-audio2face-3d-drives-the-blendshape-branch/README.md) | NVIDIA Audio2Face-3D drives the blendshape branch | EX-02 | 3-4 days | Proposed |
 | [EX-15](tickets/EX-15-cross-audio-supervision-end-to-end/README.md) | Cross-audio supervision in an end-to-end fine-tune of Stage 2 and the editor | EX-11, EX-12 | 3 days + training | Proposed |
+| [EX-30](tickets/EX-30-stage-2-s-training-data/README.md) | Stage 2's training data: pauses kept in the sequences, chunks at a random offset each epoch, the length in steps; today 40% of the speech reaches a training chunk and none of the pauses | BUG-22, BUG-23, BUG-24, Stage 2's data | A day + a Stage 2 run per arm | Proposed (2026-12-12) |
 
 ### Training recipe
 
