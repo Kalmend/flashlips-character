@@ -57,6 +57,21 @@ def ssim(output: np.ndarray, target: np.ndarray) -> np.ndarray:
     ])
 
 
+def ssim_maps(output: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """(T, H, W) ssim's per-pixel map, averaged over the RGB channels. ssim is the map's
+    mean without the border half a window wide; a mean over a region of the map counts
+    the border pixels the region holds."""
+    from skimage.metrics import structural_similarity
+
+    return np.stack([
+        structural_similarity(
+            o, t, channel_axis=-1, data_range=1.0, gaussian_weights=True,
+            sigma=IMAGE_CONFIG.SSIM_SIGMA, use_sample_covariance=False, full=True,
+        )[1].mean(-1)
+        for o, t in zip(_unit(output), _unit(target))
+    ])
+
+
 class Lpips:
     """Per-frame LPIPS (AlexNet); the weights download on first use."""
 
@@ -65,17 +80,32 @@ class Lpips:
 
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.net = lpips.LPIPS(net=IMAGE_CONFIG.LPIPS_NET, verbose=False).to(self.device).eval()
+        self._spatial_net = None
 
-    @torch.no_grad()
-    def __call__(self, output: np.ndarray, target: np.ndarray) -> np.ndarray:
-        values = []
+    def _batches(self, output: np.ndarray, target: np.ndarray):
         for i in range(0, len(output), IMAGE_CONFIG.LPIPS_BATCH):
             a = torch.from_numpy(output[i:i + IMAGE_CONFIG.LPIPS_BATCH]).to(self.device)
             b = torch.from_numpy(target[i:i + IMAGE_CONFIG.LPIPS_BATCH]).to(self.device)
-            a = a.permute(0, 3, 1, 2).float() / 255.0
-            b = b.permute(0, 3, 1, 2).float() / 255.0
-            values.append(self.net(a, b, normalize=True).flatten().cpu().numpy())
-        return np.concatenate(values)
+            yield a.permute(0, 3, 1, 2).float() / 255.0, b.permute(0, 3, 1, 2).float() / 255.0
+
+    @torch.no_grad()
+    def __call__(self, output: np.ndarray, target: np.ndarray) -> np.ndarray:
+        return np.concatenate([self.net(a, b, normalize=True).flatten().cpu().numpy()
+                               for a, b in self._batches(output, target)])
+
+    @torch.no_grad()
+    def maps(self, output: np.ndarray, target: np.ndarray) -> np.ndarray:
+        """(T, H, W) LPIPS per pixel: each layer's distance map upsampled to the frame and
+        summed (lpips' spatial mode). Its mean over a frame differs from the frame's LPIPS
+        only by the upsampling; each pixel's value draws on the layers' receptive fields,
+        tens of pixels wide."""
+        import lpips
+
+        if self._spatial_net is None:
+            self._spatial_net = lpips.LPIPS(net=IMAGE_CONFIG.LPIPS_NET, spatial=True,
+                                            verbose=False).to(self.device).eval()
+        return np.concatenate([self._spatial_net(a, b, normalize=True)[:, 0].cpu().numpy()
+                               for a, b in self._batches(output, target)])
 
 
 def mouth_boxes(lips_masks: np.ndarray) -> np.ndarray:

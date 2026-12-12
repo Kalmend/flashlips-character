@@ -432,9 +432,7 @@ class TestReadings:
         colours = {"inside": [M.BandColour(float(t), (0.0, 0.0, 0.0), 1) for t in range(n)],
                    "outside": [M.BandColour(10.0 + t, (0.0, 0.0, 0.0), 1) for t in range(n)]}
         monkeypatch.setattr(L, "seam_band_colours", lambda *a: colours)
-        clip = SimpleNamespace(frames=None, landmarks=None)
-        reference = SimpleNamespace(editor_masks=None, lips_masks=None)
-        out = L.seam_by_disagreement(None, clip, reference, np.arange(n, dtype=float))
+        out = L.seam_by_disagreement(None, None, None, None, None, np.arange(n, dtype=float))
         assert [q["frames"] for q in out["quartiles"]] == [2, 2, 2, 2]
         assert [q["de_inside"] for q in out["quartiles"]] == [0.5, 2.5, 4.5, 6.5]
         assert out["quartiles"][3]["de_outside"] == 16.5

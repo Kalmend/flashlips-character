@@ -72,7 +72,7 @@ from .config import LEAK_CONFIG, SYNC_CONFIG
 from .gain import blendshape_names
 from .metrics import seam_band_colours
 from .mouth_metrics import frame_series, openings
-from .score import ClipReference, MouthTarget, Scorers, clip_reference, mouth_target, score_output
+from .score import MouthTarget, Scorers, clip_reference, mouth_target, score_output
 from .stage1 import Driver, reference_pool, run_editor, shifted_driver
 
 logger = logging.getLogger(__name__)
@@ -225,11 +225,12 @@ def leak_block(output_series: Dict[str, np.ndarray], edited: Dict[str, np.ndarra
     return block
 
 
-def seam_by_disagreement(output: np.ndarray, clip: HeldOutClip, reference: ClipReference,
-                         disagreement: np.ndarray) -> Dict[str, object]:
-    """The seam ΔE of each frame (metrics.seam_band_colours, against the arm's edited
-    frames) averaged by quartile of `disagreement`, (T,) per frame."""
-    colours = seam_band_colours(output, clip.frames, reference.editor_masks, reference.lips_masks, clip.landmarks)
+def seam_by_disagreement(output: np.ndarray, edited: np.ndarray, landmarks: np.ndarray, editor_masks: np.ndarray,
+                         lips_masks: np.ndarray, disagreement: np.ndarray) -> Dict[str, object]:
+    """The seam ΔE of each frame (metrics.seam_band_colours, against the edited frames,
+    with their InsightFace landmarks and masks: ClipReference's editor_masks and
+    lips_masks) averaged by quartile of `disagreement`, (T,) per frame."""
+    colours = seam_band_colours(output, edited, editor_masks, lips_masks, landmarks)
     inside = np.array([c.delta_e for c in colours["inside"]])
     outside = np.array([c.delta_e for c in colours["outside"]])
     edges = np.quantile(disagreement, [0.25, 0.5, 0.75])
@@ -337,7 +338,8 @@ def run_arm(arm: Arm, setting: Setting, models, scorers: Scorers, targets: Targe
         "cross": cross,
         "other_moment": other,
         "leak": leak_block(details["series"], edited, moments),
-        "seam_by_disagreement": seam_by_disagreement(output, arm.clip, reference, disagreement),
+        "seam_by_disagreement": seam_by_disagreement(output, arm.clip.frames, arm.clip.landmarks,
+                                                     reference.editor_masks, reference.lips_masks, disagreement),
         "geometry": geometry(arm, setting.region, jaw_open),
     }
     if args.save_videos:

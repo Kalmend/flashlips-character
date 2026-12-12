@@ -361,13 +361,16 @@ POOLED = P.repo_path(Path("output/evaluation/da03/pick_pooled.json"))
 @pytest.mark.skipif(not POOLED.exists() or not P.repo_path(P.SELECT_MATRIX).exists(),
                     reason="the laptop's score files and DA-03's pooled result are gitignored")
 def test_the_rule_reproduces_the_pooled_pick():
-    """DA-03's pooled pick of every scored run (pick_pooled.json, made by the scratch script the
-    rule was first run with): the same order and the same final score for every checkpoint."""
+    """DA-03's pooled pick (pick_pooled.json, made by the scratch script the rule was first run
+    with): the same order and the same final score for every checkpoint it ranked. Checkpoints
+    scored since are left out, since a rank counts the other checkpoints ranked with it."""
     runs = P.load_runs(P.RUNS)
     ms, _ = P.counted_metrics(P.load_matrix(P.SELECT_MATRIX), P.load_matrix(P.TEST_MATRIX))
     es, _ = P.load_scores([(r.label, r.scores) for r in runs])
-    res = P.score(es, ms)
     pooled = json.loads(POOLED.read_text(encoding="utf-8"))
+    es = [e for e in es if e.name in pooled["checkpoints"]]
+    assert {e.name for e in es} == set(pooled["checkpoints"])
+    res = P.score(es, ms)
     assert [res["names"][i] for i in res["order"]] == pooled["order"]
     assert {n: float(res["final"][i]) for i, n in enumerate(res["names"])} == \
         {n: c["final"] for n, c in pooled["checkpoints"].items()}
