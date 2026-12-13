@@ -4,7 +4,7 @@
 |---|---|
 | **Type** | Experiment |
 | **Category** | Stage 1.5 (LipsChange) |
-| **Source** | The PAPER.md addendum (2026-12-13): v3 trains LipsChange for 200k iterations at batch 32; ours trained about 14k steps at batch 4 |
+| **Source** | The PAPER.md addendum (2026-12-13): v3 trains LipsChange for 200k iterations (its batch is stated for Stage 1 only: 32); ours trained about 14k steps at batch 4 |
 | **Depends on** | [RS-08](../../../research/tickets/RS-08-why-our-lipschange-moves-the-mouth-less/README.md) (a bug it finds comes first, D2) |
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) Step 2 (the first LipsChange run), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md) (what LipsChange is for) |
 | **Baseline** | LipsChange as the rehearsal ran it: 10 epochs, batch 4, learning rate 5e-5 cosine (`lipschange-uh1-ema29`, `1eba2e2`) |
@@ -13,13 +13,13 @@
 
 ## Motivation
 
-In v3, LipsChange is the model that runs at inference; the masked reconstruction editor is used only to train it. Ours runs the masked editor, because LipsChange has twice moved the mouth less than the editor it starts from ([EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md)). Both runs were short: about 14k steps at batch 4, some 56k samples, against v3's 200k iterations at batch 32, 6.4M samples. The rehearsal's validation loss was still falling at its last epoch (EMA model: 63.51 after the first epoch, 58.15 at the last).
+In v3, LipsChange is the model that runs at inference; the masked reconstruction editor is used only to train it. Ours runs the masked editor, because LipsChange has twice moved the mouth less than the editor it starts from ([EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md)). Both runs were short: about 14k steps at batch 4, some 56k samples, against v3's 200k iterations (6.4M samples if LipsChange keeps Stage 1's batch of 32, which v3 does not say; [RS-09](../../../research/tickets/RS-09-paper-md-s-addendum-checked/README.md)). The rehearsal's validation loss was still falling at its last epoch (EMA model: 63.51 after the first epoch, 58.15 at the last).
 
 Oliver (2026-12-13), on whether LipsChange is for us: he expected it to improve the mouth's motion, and wants a model fit for real time, which in v3's design means running LipsChange rather than the masked editor. Whether the short budget is why ours loses motion "should test".
 
 ## What changes
 
-The budget alone: 50 epochs instead of 10, every other setting as the rehearsal (batch 4, learning rate 5e-5 cosine over the run, the same pairs). About 70k steps, 280k samples: five times the rehearsal, still a twenty-third of v3's samples. The EMA of every 5th epoch is kept, so the readings can be followed over the run.
+The budget alone: 50 epochs instead of 10, every other setting as the rehearsal (batch 4, learning rate 5e-5 cosine over the run, the same pairs). About 70k steps, 280k samples: five times the rehearsal, still a third of v3's steps. The EMA of every 5th epoch is kept, so the readings can be followed over the run.
 
 | Arm | Base editor | Seed | Epochs |
 |---|---|---|---|

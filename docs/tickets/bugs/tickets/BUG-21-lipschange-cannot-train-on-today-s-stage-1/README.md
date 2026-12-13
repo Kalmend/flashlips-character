@@ -62,7 +62,7 @@ LipsChange (`train_lipschange.py`, `lipschange_trainer.py`) was written for the 
 - the pseudo-pairs, two thirds with R_φ's output as the target (paper §A.2);
 - the loss and its weights;
 - the frozen R_φ, VAE and lips encoder;
-- the learning rate, 5e-5 cosine over 10 epochs at batch 4 (the paper: OneCycle from 1e-4, 200k iterations at batch 32);
+- the learning rate, 5e-5 cosine over 10 epochs at batch 4 (the paper: OneCycle from 1e-4, 200k iterations; its batch, 32, is stated for Stage 1 only);
 - the in-batch draw of z_lips (the paper samples lips vectors across identities; this character has one).
 
 ## Tests

@@ -5,7 +5,7 @@
 | **Type** | Experiment (a speed-up of the inference path; no quality gain expected) |
 | **Category** | Lips representation and expressiveness |
 | **Source** | The stages re-read of 2026-12-13 ([PAPER.md](../../../research/PAPER.md), addendum) |
-| **Depends on** | A locked-in Stage 1 recipe: [EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md) (the crop), [EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md) (the footage) |
+| **Depends on** | A locked-in Stage 1 recipe: [EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md) (the crop), [EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md) (the footage). It matters only once [EX-13](../EX-13-stage-2-conditioning-from-v3/README.md)'s reference vectors run at inference |
 | **Related** | [EX-08](../EX-08-z-lips-as-in-v3/README.md) (the lips vector's shape), [EX-13](../EX-13-stage-2-conditioning-from-v3/README.md) (Stage 2 conditioning) |
 | **Baseline** | The lips encoder as it is: blendshapes, an MLP and a mouth-crop CNN, summed into a 32-D z_lips |
 | **Estimate** | A day of code; one fine-tune of the locked-in Stage 1 |
@@ -13,7 +13,7 @@
 
 ## Motivation
 
-v3 distils its lips encoder so that inference needs no alignment or cropping: "the expression backbone requires several alignment/cropping steps" (§4.2). Ours needs MediaPipe blendshapes and a mouth crop on every frame. For real-time use that is the cost the distillation removes. For a first pass it does not matter: the teacher runs once per frame offline, and nothing in Stage 1, LipsChange or Stage 2 uses the student.
+v3 distils its lips encoder so that inference needs no alignment or cropping: "the expression backbone requires several alignment/cropping steps" (§4.2). In v3 the student's job at inference is Stage 2's K reference latents (Fig. 4's caption; [RS-09](../../../research/tickets/RS-09-paper-md-s-addendum-checked/README.md)). Our audio-driven inference runs no lips encoder at all: Stage 2 takes audio alone (`scripts/inference/audio_to_video.py`). Ours needs MediaPipe blendshapes and a mouth crop on every frame it encodes, which today is training, Stage 2's targets and video-driven scoring, all offline. So a student speeds up nothing until reference vectors ([EX-13](../EX-13-stage-2-conditioning-from-v3/README.md)) are computed at inference; nothing in Stage 1, LipsChange or Stage 2 uses it.
 
 **Example.** Today a frame goes through face landmarks, blendshape extraction and a mouth crop before the lips encoder runs. The student would take the frame and return the same 32-D z_lips in one network.
 

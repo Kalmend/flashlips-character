@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` (2026-06-16) |
-| **Status** | In progress (2026-12-13): RS-07 to RS-09 (LipsChange's purpose, our LipsChange's lost motion, the PAPER.md addendum checked) running. RS-01 to RS-05 done 2026-12-07; RS-06 (the hole's shape, for EX-28) done 2026-12-12. The audit's bugs are tickets in [bugs](../bugs/README.md), first; the ideas to try are tickets in [experiments](../experiments/README.md) |
+| **Status** | In progress (2026-12-13): RS-07 and RS-08 (LipsChange's purpose, our LipsChange's lost motion) running; RS-09 (the PAPER.md addendum checked) done. RS-01 to RS-05 done 2026-12-07; RS-06 (the hole's shape, for EX-28) done 2026-12-12. The audit's bugs are tickets in [bugs](../bugs/README.md), first; the ideas to try are tickets in [experiments](../experiments/README.md) |
 | **Documents** | [PAPER.md](PAPER.md) (RS-01), [LANDSCAPE.md](LANDSCAPE.md) (RS-02), [AUDIT.md](AUDIT.md) (RS-03), [DATASET.md](DATASET.md) (RS-04), [COHESION.md](COHESION.md) (RS-05), [DECISIONS.md](DECISIONS.md) (Oliver's decisions, which win over the research) |
 | **Owner** | Oliver |
 
@@ -36,4 +36,4 @@ The answers lead to one decision: **fix this design, change parts of it, or repl
 | [RS-06](tickets/RS-06-the-hole-s-shape/README.md) | The hole's shape: the published half-moons, how LatentSync anchors its mask, the evidence on shape and size, and the published holes in this project's crop | | Done: LatentSync uses a notched mask (`mask.png`); the half-moon is an unused file with the worst sync of its ablation; no paper compares shapes at the same area; in this crop the chin is below the edge, so a jaw-containing half-moon is arm D's rectangle. Input for [EX-28](../experiments/tickets/EX-28-the-hole-s-shape/README.md) |
 | [RS-07](tickets/RS-07-what-lipschange-is-for/README.md) | What LipsChange is for in the paper, what its numbers show it changes, and whether the case holds for one character | | In progress (2026-12-13): Opus subagent |
 | [RS-08](tickets/RS-08-why-our-lipschange-moves-the-mouth-less/README.md) | Why our LipsChange moves the mouth less and leaks more, and the variants a single-character LipsChange could try | | In progress (2026-12-13): Opus subagent |
-| [RS-09](tickets/RS-09-paper-md-s-addendum-checked/README.md) | PAPER.md's addendum (the training stages, the distillation) checked claim by claim against v3, and the differences no ticket covers | | In progress (2026-12-13): Opus subagent |
+| [RS-09](tickets/RS-09-paper-md-s-addendum-checked/README.md) | PAPER.md's addendum (the training stages, the distillation) checked claim by claim against v3, and the differences no ticket covers | | Done (2026-12-13): 39 of 49 claims confirmed, 7 wrong (corrected in PAPER.md), 3 not checkable; four uncovered differences now in DECISIONS.md |
