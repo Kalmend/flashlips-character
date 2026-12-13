@@ -89,15 +89,15 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 08:30 UTC)
+### Running (2026-12-13, 08:50 UTC)
 
-- **Trainer-1:** DA-04's step 7 since 05:15 UTC, from `805f564`: Union hole #2's `best`, `best_sync` and EMA 34, and Raised hole, EMA 39 ([DA-04][da04]). After it, Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`). Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]).
+- **Trainer-1:** Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`, from `805f564`) since 08:45 UTC, about 35 min. Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]). DA-04's step 7 finished there at 08:45 UTC ([DA-04][da04]).
 - **Trainer-2:** idle. Stage 2 and EX-29's data are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
 - **Trainer-3**, all four GPUs busy:
   - Raised hole #2 and Rectangle hole #2 are scored on the selection clip and picked ([EX-25][ex25]). Their test-clip reports (`ex25-b-follow-s43`, `ex25-d-follow-s43`, from `805f564`) are queued for the next free GPU.
   - Stable rectangle #1 (`combined-rect-stable-s42`) finished; its scoring on the selection clip runs since 07:24 UTC, from `188b03b`, done about 09:45. Stable rectangle, Shape-judged 15% #1 finished at 08:25 UTC; its scoring runs since 08:28 UTC, done about 10:45 ([EX-19][ex19]).
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
-- **DA-04's step 7** ([DA-04][da04]): Trainer-3's and Trainer-2's parts are done; Trainer-1's runs. All three clips' matrices and step 6's tie thresholds are done.
+- **DA-04's step 7** ([DA-04][da04]): all three hosts' scores are in, with a FAN timing job (cuDNN's benchmark mode on and off); being written up. All three clips' matrices and step 6's tie thresholds are done.
 
 **Decided by Oliver (2026-12-12):**
 - **The stable-point alignment is adopted** ([EX-24][ex24]), and EX-29's two crops are fitted on it. It does not undo head turns (a rotation out of the image plane); those are left to the hole's shape ([EX-28][ex28]).
