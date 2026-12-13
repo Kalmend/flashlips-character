@@ -94,14 +94,13 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 11:35 UTC)
+### Running (2026-12-13, 12:35 UTC)
 
 - **Trainer-1:** idle since 10:57 UTC. Aligned on stable points #2's test-clip report repeats the first seed within seed noise (cross Sync-C 7.29 against 7.41, FAN leak 0.081 against 0.099) ([EX-24][ex24]).
 - **Trainer-2:** idle. Stage 2, EX-29's data and DA-04's FAN job are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
-- **Trainer-3**, all four GPUs busy:
-  - Stable rectangle #1's test-clip report (`combined-follow-s42`, from `188b03b`) since 11:21 UTC, about 40 min. Stable rectangle, Shape-judged 15% #1's (`combined-follow-sj15-s42`) is queued for the next free GPU ([EX-19][ex19]).
+- **Trainer-3**, two GPUs busy:
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
-  - Finished today: both EX-25 second seeds' test-clip reports (each repeats its first; Rectangle hole #2 places below both Raised hole seeds on the test clip, [EX-25][ex25]); Stable rectangle, Shape-judged 15% #1's scoring (first on every count on seed 42, [EX-19][ex19]). DA-04's probe with the 2016 clip's own references and its comparison video: the references change nothing ([DA-04][da04]).
+  - Finished today: both EX-25 second seeds' test-clip reports (each repeats its first; Rectangle hole #2 places below both Raised hole seeds on the test clip, [EX-25][ex25]); Stable rectangle, Shape-judged 15% #1's scoring (first on every count on seed 42, [EX-19][ex19]). DA-04's probe with the 2016 clip's own references and its comparison video: the references change nothing ([DA-04][da04]). Both seed-42 combined picks' test-clip reports: the test clip agrees with the selection clip ([EX-19][ex19]).
 
 **Decided by Oliver (2026-12-12):**
 - **The stable-point alignment is adopted** ([EX-24][ex24]), and EX-29's two crops are fitted on it. It does not undo head turns (a rotation out of the image plane); those are left to the hole's shape ([EX-28][ex28]).
@@ -111,7 +110,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 
 **The combined run, Stable rectangle:** the stable-point crops and the Rectangle hole together, on today's 256 crop (the chin still below it). It tests whether the two gains add up. If it outperforms, it is the model locked in on today's crop and EX-29's baseline.
 - **Its data** is prepared on Trainer-3 (`combined-stable-data4`, from `47f71d4`, done 21:09 UTC). The rectangle refitted on the stable-point crops covers rows 127-255, columns 32-223 ([EX-25][ex25]).
-- **Seed 42** of both mixes trained on Trainer-3 from `188b03b`. Stable rectangle #1 is scored: on its own crops of the selection clip its checkpoints take the first 14 places pooled with Aligned on stable points #1 and #2, with cross Sync-C 7.13-7.17 against 7.01-7.02, and the leak lower on every reader (FAN 0.022 against 0.034). Its range is a little smaller (spread ratio 0.88 against 0.91), and the larger hole costs as much image fidelity as on the five-point crops. Shape-judged 15% #1 gives the range back and adds to the sync: its checkpoints take the first 12 places against Stable rectangle #1's, with cross Sync-C 7.27-7.31, spread ratio 0.90-0.91, the leak as low or lower (FAN 0.004-0.021) and no measured cost. The rule needs seed 43 as well.
+- **Seed 42** of both mixes trained on Trainer-3 from `188b03b`. Stable rectangle #1 is scored: on its own crops of the selection clip its checkpoints take the first 14 places pooled with Aligned on stable points #1 and #2, with cross Sync-C 7.13-7.17 against 7.01-7.02, and the leak lower on every reader (FAN 0.022 against 0.034). Its range is a little smaller (spread ratio 0.88 against 0.91), and the larger hole costs as much image fidelity as on the five-point crops. Shape-judged 15% #1 gives the range back and adds to the sync: its checkpoints take the first 12 places against Stable rectangle #1's, with cross Sync-C 7.27-7.31, spread ratio 0.90-0.91, the leak as low or lower (FAN 0.004-0.021) and no measured cost. The test clip agrees: Stable rectangle #1 reads cross Sync-C 7.39-7.46 and its 15% mix 7.54-7.58, the highest of any model there, with the lowest MediaPipe and blendshape leaks; the z_lips gain adds at most 0.12-0.15. The rule needs seed 43 as well.
 - **Seed 43** of both trains on Trainer-3: the Shape-judged 15% mix since 06:54 UTC, self-reconstruction alone since 07:36 UTC.
 - **All four are scored** by about 21:00 UTC on 2026-12-13.
 

@@ -5,7 +5,7 @@ As of 2026-12-13.
 One row per design choice in the pipeline. Each row gives what the recipe uses today, what lost to it, what is running or agreed, and what nobody has tried yet. The detail of each is in its ticket. The trained models and their numbers are in [OVERVIEW.md](OVERVIEW.md); every scored checkpoint is in [the leaderboard](leaderboard.html).
 
 **The recipe today.** Stage 1 trains on crops fitted on stable points, with the Rectangle hole, on self-reconstruction alone, for 100 epochs. Its checkpoint is picked by DA-03's rule on the selection clip.
-- Stable rectangle #1 (`combined-rect-stable-s42`) trains with exactly this recipe. On its own crops of the selection clip it beats both its parts: cross Sync-C 7.13-7.17 and a FAN leak of 0.022, against 7.01 and 0.035 for the stable-point crops with the union hole ([EX-19][ex19], 2026-12-13). With 15% of shape-judged cross batches (seed 42), its checkpoints take the first 12 places against self-reconstruction alone's: cross Sync-C 7.27-7.31, spread ratio 0.90-0.91 against 0.88. Both seeds of both mixes decide it tonight.
+- Stable rectangle #1 (`combined-rect-stable-s42`) trains with exactly this recipe. On its own crops of the selection clip it beats both its parts: cross Sync-C 7.13-7.17 and a FAN leak of 0.022, against 7.01 and 0.035 for the stable-point crops with the union hole ([EX-19][ex19], 2026-12-13). With 15% of shape-judged cross batches (seed 42), its checkpoints take the first 12 places against self-reconstruction alone's: cross Sync-C 7.27-7.31, spread ratio 0.90-0.91 against 0.88. On the test clip the two read cross Sync-C 7.39-7.46 and 7.54-7.58, the highest of any model there. Both seeds of both mixes decide it tonight.
 - Until then, the best scored checkpoint on the pooled leaderboard is Rectangle hole, EMA epoch 39: first of 467 by DA-03's rule.
 - Stage 1.5 and Stage 2 are not in the recipe yet. Each has trained once, on Union hole #1, EMA epoch 29: LipsChange does not beat its base, and Stage 2 from audio syncs but rarely closes the mouth (their rows below).
 
@@ -56,7 +56,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 ## Combinations nobody has tried
 
-- **The gain test** has not run on Stable rectangle. It is the check every training fix gets: a fix that works moves the best gain toward 1 ([EX-09][ex09]). On Raised hole, Rectangle hole and Aligned on stable points it ran with their test-clip reports ([EX-24][ex24], [EX-25][ex25]).
+- **The gain test** is the check every training fix gets: a fix that works moves the best gain toward 1 ([EX-09][ex09]). On Stable rectangle #1 the z_lips gain adds 0.15 Sync-C at most (at ×1.25), on its Shape-judged 15% mix 0.12; Rectangle hole gained 0.50 and Union hole #1 0.57 ([EX-19][ex19], 2026-12-13).
 - **LipsChange and Stage 2** are trained only on Union hole #1. A combined model gets them once its recipe is locked in.
 - **No choice above has trained on more than the 4.7 minutes** ([EX-27][ex27]).
 - **No colour fix** has run on any model ([EX-04][ex04], [EX-05][ex05], [EX-07][ex07]).

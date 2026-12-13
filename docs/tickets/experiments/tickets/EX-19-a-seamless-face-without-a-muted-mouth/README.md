@@ -708,3 +708,40 @@ Each run's scoring is chained after it, from `188b03b`: DA-03 on the stable-poin
 - **One seed.** The rule needs both: 15% is adopted only if both its seeds place above both self-only seeds on the selection clip, and the test clip does not reverse it. Seed 43 of both mixes is scored tonight.
 
 **The test clip.** Jobs `combined-follow-s42` (Stable rectangle #1, EMA 29 and 39) and `combined-follow-sj15-s42` (this run, EMA 49 and 29) on Trainer-3, from `188b03b`, queued for the next free GPU at 10:55 UTC: each pick on `obama_bench_test_stable` with renders, every kept EMA checkpoint through the sync check with both references, and the gain test on the first.
+
+### 2026-12-13: both seed-42 picks on the test clip
+
+**The jobs,** on Trainer-3, from `188b03b`: `combined-follow-s42` (Stable rectangle #1, EMA 29 and 39), 11:21 to 11:53 UTC, and `combined-follow-sj15-s42` (Stable rectangle, Shape-judged 15% #1, EMA 49 and 29), 11:54 to 12:27 UTC. Outputs: `output/ec2/trainer-3/combined-follow{,-sj15}-s42/output/` (gitignored), each with the two test-clip reports and their renders, the gain sweep on the first and `sync_check.json`.
+
+**All 698 frames, cross-driven unless marked self,** each model on its own crops of `Obama_test.mp4`'s frames: `obama_bench_test` for Union hole #1 and Rectangle hole, `obama_bench_test_stable` for the rest. EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Union hole #1, EMA 29 | Rectangle hole, EMA 39 | Aligned on stable points, EMA best | Stable rectangle #1, EMA 29 | Stable rectangle #1, EMA 39 | Shape-judged 15% #1, EMA 49 (pick) | Shape-judged 15% #1, EMA 29 |
+|---|---|---|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 8.39 | 8.38 | 8.28 | 8.28 | 8.29 | 8.28 | 8.28 |
+| Sync-C / Sync-D | 6.59 / 8.48 | 7.08 / 8.06 | 7.41 / 7.69 | 7.46 / 7.76 | 7.39 / 7.81 | **7.58 / 7.62** | **7.54 / 7.66** |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | 0.866 / 0.868 | 0.942 / 0.902 | 0.923 / 0.925 | 0.923 / 0.915 | **0.954 / 0.945** | **0.963 / 0.947** |
+| Opening r with the driver | 0.886 | 0.892 | 0.910 | **0.920** | 0.913 | 0.911 | 0.914 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.189 / 0.222 | 0.168 / 0.168 | 0.099 / 0.183 | 0.089 / 0.127 | 0.076 / 0.134 | **0.075 / 0.117** | **0.072 / 0.117** |
+| Blendshapes' mean r with the edited frame | 0.190 | 0.073 | 0.104 | 0.019 | 0.028 | 0.021 | **0.016** |
+| Closures made, of the driver's (MediaPipe) | 0.76 | 0.73 | 0.61 | 0.70 | 0.70 | **0.80** | 0.77 |
+| Area ratio | 0.965 | 0.962 | 0.966 | 0.970 | 0.962 | 0.955 | 0.951 |
+| Lip ΔE | **1.56** | 1.62 | 1.57 | 1.71 | 1.67 | 1.66 | 1.71 |
+| Teeth ratio | 0.721 | 0.748 | 0.820 | 0.860 | 0.841 | 0.834 | 0.851 |
+| Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 0.88 / 0.94 | 1.14 / 0.82 | 0.91 / 0.90 | 0.86 / 0.85 | **0.84 / 0.78** | 0.91 / 0.84 |
+| Self PSNR / PSNR in the mouth box / LPIPS (the five-point crops are other images) | 32.53 / 31.02 / 0.0288 | 32.45 / 30.75 / 0.0327 | 32.78 / 30.90 / 0.0294 | 32.63 / 30.71 / 0.0333 | 32.71 / 30.71 / 0.0328 | **32.82 / 30.84** / 0.0322 | 32.72 / 30.76 / 0.0327 |
+
+- **The selection clip's picture repeats.** Stable rectangle #1 beats both its parts on sync and the leak: cross Sync-C 7.39-7.46 against 7.41 and 7.08, the MediaPipe leak 0.127-0.134 against 0.168-0.183, the blendshapes' 0.019-0.028 against 0.073-0.104. Its lip colour is a little further off (lip ΔE 1.67-1.71 against 1.57-1.62).
+- **The 15% mix reads better again, by about seed noise:** Sync-C 7.54-7.58 against 7.39-7.46 (0.08-0.19 higher, noise 0.27), the spread ratio 0.954-0.963 against 0.923 (0.03-0.04, noise 0.031), the leak a little lower on every reader, and more closures (0.77-0.80 against 0.70). Lip colour, seam and image metrics are level or a little better.
+- **So the test clip does not reverse the selection clip** on seed 42, the rule's second condition. The mix is decided when seed 43 of both mixes is scored.
+- These are the highest cross Sync-C and the lowest MediaPipe and blendshape leaks of any model on this clip.
+
+**The gain sweep** (z_lips; Sync-C / spread ratio / r with the edited frame):
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Aligned on stable points, EMA best | 7.31 / 0.928 / 0.097 | 7.41 / 1.000 / 0.083 | 7.48 / 1.051 / 0.073 | 7.52 / 1.122 / 0.065 |
+| Rectangle hole, EMA 39 | 7.05 / 0.847 / 0.152 | 7.32 / 0.908 / 0.136 | 7.44 / 0.959 / 0.129 | 7.55 / 1.031 / 0.105 |
+| Stable rectangle #1, EMA 29 | 7.47 / 0.913 / 0.087 | 7.62 / 0.995 / 0.066 | 7.57 / 1.043 / 0.061 | 7.59 / 1.126 / 0.051 |
+| Shape-judged 15% #1, EMA 49 | **7.64 / 0.944 / 0.081** | 7.74 / 1.011 / 0.063 | 7.76 / 1.050 / 0.054 | 7.73 / 1.118 / 0.041 |
+
+- **The best gain moves further toward 1,** the gain test's sign of a fix that works (EX-09). Stable rectangle #1 peaks at ×1.25 (+0.15 Sync-C), and the 15% mix gains 0.12 at most. Rectangle hole gained 0.50 and Union hole #1 0.57.
