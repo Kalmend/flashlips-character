@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`); which one is Oliver's pick |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13); its latents are next, then a run per framing |
 
 ## Motivation
 
@@ -223,7 +223,8 @@ Code at `d5b51af` (laptop, CPU; the 5,688 training frames of `obama_bench_train_
 - **On these framings the rectangle leaves the jaw line visible** beside it in most frames: the face is smaller in the crop, and the rectangle's width comes from the mouth-and-jaw hulls, not the outline. The jaw line moves with the opening, so it may leak it. **I**
 - **The two outline shapes nearly coincide** (0.9% of the crop apart): the outline over every frame, with the margin, is already close to an ellipse. Neither is smaller than the rectangle; they trade the jaw's sides for the bottom corners.
 - **What covering every frame costs:** the outline is 159 px wide at the top row in a median frame (A), 190 px over every frame and 196 px mirrored; at mouth level 140, 169 and 176 px. The head's turns add 30-37 px, the mirror 6-9 px. A hole that moves with the turn would save most of it ([EX-28](../EX-28-the-hole-s-shape/README.md)).
-- **Which one trains is Oliver's pick.**
+- **Oliver's pick (2026-12-13): the lower head, `fixed_lower_head10_raised16`,** on both framings. Its training latents are made again with it, and A and B train with the combined recipe (stable-point crops, Shape-judged 15% mix) in place of the Rectangle hole.
+- **Later, a trade-off of leak against quality (Oliver):** on turned heads, not all of the turned jaw may need covering; the hole could be brought in a bit. This is [EX-28](../EX-28-the-hole-s-shape/README.md)'s, after the framings train.
 
 ## Done when
 
