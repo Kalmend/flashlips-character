@@ -87,16 +87,16 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 04:45 UTC)
+### Running (2026-12-13, 05:30 UTC)
 
-- **Trainer-1:** Aligned on stable points #2 (`ex24-stable-align-s43`) finished at 02:54 UTC. Its scoring on its own crops of the selection clip runs since 02:55 UTC from `805f564`, done about 05:15 ([EX-24][ex24]). DA-04's step 7 on this host is chained after it: Union hole #2's `best`, `best_sync` and EMA 34, and Raised hole, EMA 39 ([DA-04][da04]).
+- **Trainer-1:** DA-04's step 7 since 05:15 UTC, from `805f564`: Union hole #2's `best`, `best_sync` and EMA 34, and Raised hole, EMA 39 ([DA-04][da04]). After it, Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`). Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]).
 - **Trainer-2:** idle. Stage 2 and EX-29's data are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
 - **Trainer-3**, all four GPUs busy:
-  - Raised hole #2 (`ex25-b-raised16-s43`), epoch 94 of 100, done about 05:15 UTC. Its scoring on the selection clip is chained after it ([EX-25][ex25]).
+  - Raised hole #2 (`ex25-b-raised16-s43`) finished at 05:13 UTC. Its scoring on the selection clip runs since 05:15 UTC from `805f564`, done about 07:30 ([EX-25][ex25]).
   - Rectangle hole #2 (`ex25-d-rect130-s43`) finished at 04:35 UTC. Its scoring on the selection clip runs since 04:36 UTC from `805f564`, done about 07:00 ([EX-25][ex25]).
   - Stable rectangle #1 and Stable rectangle, Shape-judged 15% #1, epochs 72 and 65 of 100, done about 07:30 and 08:40 UTC. Each one's scoring is chained after it ([EX-19][ex19]).
   - Seed 43 of both mixes waits for a free GPU. The chains retry every 10 minutes, so they start as the scorings above end, about 07:00 and 07:40 UTC.
-- **DA-04's step 7** ([DA-04][da04]): Trainer-3's and Trainer-2's parts are done; Trainer-1's runs after the EX-24 scoring. All three clips' matrices and step 6's tie thresholds are done.
+- **DA-04's step 7** ([DA-04][da04]): Trainer-3's and Trainer-2's parts are done; Trainer-1's runs. All three clips' matrices and step 6's tie thresholds are done.
 
 **Decided by Oliver (2026-12-12):**
 - **The stable-point alignment is adopted** ([EX-24][ex24]), and EX-29's two crops are fitted on it. It does not undo head turns (a rotation out of the image plane); those are left to the hole's shape ([EX-28][ex28]).
@@ -181,9 +181,9 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Shape-judged 25% #2 (`ex19-v2-p025-s43`) | The same, second seed ([EX-19][ex19]) | fixed | 0.25 | 2 | 43 | 100 | `1a9fb6f` | Trainer-2 | Checkpoints deleted (2026-12-13) | None: excluded from selection, as a lower share placed higher (Oliver, 2026-12-13). Scores, logs and code kept |
 | Raised hole (`ex25-b-raised16-s42`) | A larger fixed hole: each column's top edge raised 16 rows, hiding the band under the nose ([EX-25][ex25]'s arm B) | `fixed_raised16` | 0 | | 42 | 100 | `2c60a37` | Trainer-1 | Finished (2026-12-11) | The six and the EMA of every 5th epoch |
 | Aligned on stable points (`ex24-stable-align-s42`) | The crop fitted on seven points that do not move with the mouth, so its scale no longer follows the opening; data `obama_bench_*_stable` ([EX-24][ex24]) | fixed | 0 | | 42 | 100 | `297927e` | Trainer-1 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
-| Aligned on stable points #2 (`ex24-stable-align-s43`) | The same, second seed ([EX-24][ex24]) | fixed | 0 | | 43 | 100 | `598f133` | Trainer-1 | Finished (2026-12-13 02:54 UTC); scoring on its own crops of the selection clip | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
+| Aligned on stable points #2 (`ex24-stable-align-s43`) | The same, second seed ([EX-24][ex24]) | fixed | 0 | | 43 | 100 | `598f133` | Trainer-1 | Finished (2026-12-13 02:54 UTC); picked on its own crops of the selection clip (EMA epoch 29), repeating the first seed; the test clip chained | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Rectangle hole (`ex25-d-rect130-s42`) | A larger fixed hole: the rectangle rows 130-255, columns 28-227, a flat top at the base of the nose ([EX-25][ex25]'s arm D) | `fixed_rectangle_raised16` | 0 | | 42 | 100 | `598f133` | Trainer-3 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
-| Raised hole #2 (`ex25-b-raised16-s43`) | Raised hole, second seed ([EX-25][ex25]) | `fixed_raised16` | 0 | | 43 | 100 | `805f564` | Trainer-3 | Training (since 2026-12-12 18:59 UTC); the first launch, from `598f133`, stopped at epoch 3 (Running) | |
+| Raised hole #2 (`ex25-b-raised16-s43`) | Raised hole, second seed ([EX-25][ex25]) | `fixed_raised16` | 0 | | 43 | 100 | `805f564` | Trainer-3 | Finished (2026-12-13 05:13 UTC); scoring on the selection clip. The first launch, from `598f133`, stopped at epoch 3 | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Rectangle hole #2 (`ex25-d-rect130-s43`) | Rectangle hole, second seed ([EX-25][ex25]) | `fixed_rectangle_raised16` | 0 | | 43 | 100 | `598f133` | Trainer-3 | Finished (2026-12-13 04:35 UTC); scoring on the selection clip | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Shape-judged 20% (`ex19-v2-p020-s42`) | Variant 2, a fifth cross (Oliver's request, [EX-19][ex19]) | fixed | 0.2 | 2 | 42 | 100 | `598f133` | Trainer-3 | Checkpoints deleted (2026-12-13) | None: excluded from selection, as a lower share placed higher (Oliver, 2026-12-13). Scores, logs and code kept |
 | Shape-judged 15% (`ex19-v2-p015-s42`) | Variant 2, 15% cross (Oliver's request, [EX-19][ex19]) | fixed | 0.15 | 2 | 42 | 100 | `297927e` | Trainer-2 | Finished (2026-12-12) | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
@@ -193,7 +193,7 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Stable rectangle #1 (`combined-rect-stable-s42`) | The combined model: stable-point crops and the Rectangle hole, self-reconstruction alone ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 42 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-12 21:11 UTC) | |
 | Stable rectangle, Shape-judged 15% #1 (`combined-rect-stable-sj15-s42`) | The combined model at Shape-judged 15% ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 42 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-12 21:11 UTC) | |
 | Stable rectangle #2 (`combined-rect-stable-s43`) | Stable rectangle, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 43 | 100 | `188b03b` | Trainer-3 | Chained: waits for a free GPU on Trainer-3 | |
-| Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) | The same mix, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 43 | 100 | `188b03b` | Trainer-3 | Chained: waits for Raised hole #2 to end, then for a free GPU | |
+| Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) | The same mix, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 43 | 100 | `188b03b` | Trainer-3 | Chained: waits for a free GPU on Trainer-3 | |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
 

@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Union hole #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | **Adopted by Oliver (2026-12-12)**, and EX-29's two crops are fitted on these points. In progress: Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed trains since 16:53 UTC |
+| **Status** | **Adopted by Oliver (2026-12-12)**, and EX-29's two crops are fitted on these points. In progress: Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed (Aligned on stable points #2) repeats the first on the selection clip, within 0.01 Sync-C and 0.002 spread ratio (2026-12-13); its test-clip report is chained on Trainer-1 |
 
 ## Motivation
 
@@ -483,3 +483,33 @@ python -m scripts.deployment.ec2 train trainer-1 --run ex24-stable-align-s42 -- 
 | Oliver's lower-head hole from row 130, mirrored, covering every frame | 42.4% of the crop | 40.2% |
 
 The turn stays, and the outline's centre follows it (r −0.99). Its constant part, a median 9.6 px, is the placement EX-29 fixes. What varies with the turn (sd about 5 px) is left to the hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md)). V (computed)
+
+### 2026-12-13: the second seed, picked on the selection clip
+
+**The run.** `ex24-stable-align-s43` (Aligned on stable points #2) on Trainer-1, from `598f133`, 2026-12-12 16:53 to 2026-12-13 02:54 UTC, 100 epochs, exit code 0. It is the first seed's command with `run.seed=43`. Log and metrics: `output/ec2/trainer-1/ex24-stable-align-s43/` (gitignored).
+
+**Scoring.** Job `da03-score-t1-ex24-s43` on Trainer-1, from `805f564`, 02:55 to 05:13 UTC, as for the first seed: the 26 kept checkpoints on `obama_bench_select_stable`. The epoch-4 EMA model is left out (lip ΔE 14.2). Reports: `output/evaluation/da03/scores_ex24-stable-align-s43{,-no4}.json` (gitignored).
+
+**DA-03's rule picks EMA epoch 29** (final 3.17 of 25), ranked with `--thresholds-for obama_bench_select_stable` as the first seed was. EMA epoch 24 is second (3.62) and EMA epoch 44 third (3.67); `ema_best` is fifth (3.89). Pick: `output/evaluation/da03/pick_ex24_s43.md` (gitignored).
+
+**The readings,** cross-driven on each run's own selection clip unless marked:
+
+| Reading | Union hole #1, EMA 29 | Union hole #2, EMA 34 | Aligned on stable points, EMA best | Aligned on stable points #2, EMA 29 | Aligned on stable points #2, EMA 24 |
+|---|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 7.95 | 7.95 | 8.04 | 8.04 | 8.04 |
+| Sync-C / Sync-D | 6.35 / 8.77 | 6.36 / 8.74 | **7.01 / 8.35** | **7.02 / 8.39** | **6.99 / 8.43** |
+| Opening r with the driver | 0.857 | 0.850 | 0.869 | 0.869 | 0.867 |
+| Spread ratio | 0.824 | 0.801 | **0.906** | **0.904** | **0.901** |
+| Opening r with the edited frame, FAN (the leak) | 0.150 | 0.148 | **0.035** | **0.034** | **0.041** |
+| Opening r with the edited frame, MediaPipe | 0.124 | 0.104 | 0.077 | 0.065 | 0.065 |
+| Area ratio | 0.996 | 0.971 | 0.997 | 0.997 | 0.993 |
+| Teeth ratio | 0.616 | 0.611 | 0.626 | 0.640 | 0.580 |
+| Lip ΔE | 3.59 | 3.79 | 3.79 | 3.64 | 3.63 |
+| Seam ΔE inside / outside, at each run's own edge | 2.95 / 1.58 | 2.96 / 1.58 | 3.08 / 1.69 | 2.98 / 1.61 | 3.03 / 1.63 |
+| Self PSNR / PSNR in the mouth box / LPIPS (other images) | 30.64 / 27.41 / 0.0485 | 30.68 / 27.49 / 0.0478 | 30.76 / 27.27 / 0.0493 | 30.82 / 27.44 / 0.0491 | 30.70 / 27.19 / 0.0497 |
+
+- **The second seed repeats the first.** Its picks' Sync-C differ by 0.01, the spread ratio by 0.002 and the FAN leak by 0.001. The two Union hole seeds differ by 0.01, 0.023 and 0.002 on this clip. So the gain over Union hole #1 (Sync-C +0.67, spread ratio +0.08, FAN leak 0.150 to 0.034) holds on both seeds.
+- **MediaPipe's leak** reads 0.065 on this seed against 0.077 on the first, still above Raised hole's 0.055.
+- **No cost:** lip colour and the seam are a little better than the first seed's (lip ΔE 3.64 against 3.79; the seam 0.10 lower inside).
+
+**Next.** Its test-clip report, as the first seed's: `follow_stable.sh` with EMA epochs 29 and 24 on `obama_bench_test_stable` with videos, the sync check on every kept EMA checkpoint and EX-09's gain sweep on EMA epoch 29. Job `ex24-stable-follow-s43` on Trainer-1, from `805f564`, chained after DA-04's scoring there (`da04-score-t1`, since 05:15 UTC).
