@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-13): the three clips are scored with eight checkpoints (Progress). They do not confirm the benchmark clips' top: Rectangle hole, first on the selection and test clips, is 5th of 8 on the 2010 clip and last on the 2016 clip, where its mouth follows the driver at r 0.50; Raised hole and Union hole #2, epoch 15 win there. On every clip the colour and sync fall (lip ΔE 4-24, cross Sync-C 48-77% of the clip's truth, against 73-84% on the selection clip). On the 2016 clip Rectangle hole repaints the lower face pale, with almost no mouth (comparison video); a probe with the clip's own references is queued. Step 8 (how the clips enter the pick) is Oliver's. With cuDNN's benchmark mode held off, FAN's face boxes repeat exactly between processes and its landmarks flip a third as often, at no cost in speed; whether the harness turns it off is Oliver's (recommended with EX-29's rescoring) |
+| **Status** | In progress (2026-12-13): the three clips are scored with eight checkpoints (Progress). They do not confirm the benchmark clips' top: Rectangle hole, first on the selection and test clips, is 5th of 8 on the 2010 clip and last on the 2016 clip, where its mouth follows the driver at r 0.50; Raised hole and Union hole #2, epoch 15 win there. On every clip the colour and sync fall (lip ΔE 4-24, cross Sync-C 48-77% of the clip's truth, against 73-84% on the selection clip). On the 2016 clip Rectangle hole repaints the lower face pale, with almost no mouth (comparison video); scoring with the clip's own references changes no reading by more than 0.03, so the look comes from the weights, not the references. Step 8 (how the clips enter the pick) is Oliver's. With cuDNN's benchmark mode held off, FAN's face boxes repeat exactly between processes and its landmarks flip a third as often, at no cost in speed; whether the harness turns it off is Oliver's (recommended with EX-29's rescoring) |
 
 ## Motivation
 
@@ -163,7 +163,7 @@ done'
 ## Open questions for Oliver
 
 1. **How the clips enter the pick rule.** Proposal: reported beside the test clip; the pick stays on `obama_bench_select` alone. Other choices: rank on the selection clip and the new clips together, or use the new clips as a second gate.
-2. **Which references.** Every score so far takes its references from the trained character, `obama_bench_train`. On another day that pool shows another light and suit than the frame being edited. That is the deployed case, and the proposal. Each clip's own reference pool is the other choice, as a probe of how much the mismatch costs.
+2. **Which references.** Every score so far takes its references from the trained character, `obama_bench_train`. On another day that pool shows another light and suit than the frame being edited. That is the deployed case, and the proposal. Each clip's own reference pool is the other choice, as a probe of how much the mismatch costs. Measured on the 2016 clip (2026-12-13): it changes no reading by more than 0.03 (Progress), so the proposal stands.
 3. **The matrix's cost**, about 6-8 GPU-hours per clip. The proposal is the full matrix on each clip. Running it on each clip's first frames (`--max-frames`) is cheaper; its floors are larger, so it calls more ties. Borrowing the selection clip's floors is cheaper still, but they belong to another length, light and compression.
 4. **The clip length.** The proposal is up to 4 minutes. That fits `Obama_train.mp4` as the matrix's other speech, and keeps a score under 35 minutes.
 5. **The checkpoints scored.** Six are proposed (step 7). Others can be added for about 34 minutes per clip each.
@@ -606,6 +606,25 @@ Self-driven PSNR (dB, against the clip's own frames):
 - It scores Union hole #1, EMA 29 and Rectangle hole, EMA 39 on the 2016 clip with the clip's own reference pool (`--references` the clip). It runs with `--allow-unrecorded-crop`, since neither checkpoint records its crop; with no placement the scores are the same, bit for bit, as at `805f564`.
 - It saves the renders, then makes a comparison video of four panels: each model with the training session's references and with the clip's.
 - The clip's pool is cut from the same four minutes, so now and then a frame's reference is a frame near the one being edited. That flatters the appearance scores slightly. The probe measures what the mismatch costs; it is not a deployed setting.
+
+**The probe's result: the references change nothing.** The job ran 11:09 to 12:00 UTC. Both scorings finished. Its comparison video stopped on a line of text too wide for four panels at zoom 2; it runs again at zoom 3 (`da04-ownref-compare`, from `bade1db`). The own-reference renders are kept on Trainer-3 in `{root}/renders/da04-ownref-2016/`, and the reports are in `output/ec2/trainer-3/da04-ownref-2016/output/obama_addr_20161124/` (gitignored). The training-reference reports are step 7's (`da04-score-t3`).
+
+| Reading, on the 2016 clip (cross-driven unless marked self) | Union hole #1, EMA 29, training references | Union hole #1, EMA 29, own references | Rectangle hole, EMA 39, training references | Rectangle hole, EMA 39, own references |
+|---|---|---|---|---|
+| Sync-C / Sync-D (real frames: 7.77) | 5.18 / 9.26 | 5.21 / 9.24 | 4.13 / 9.64 | 4.14 / 9.62 |
+| Opening r with the driver | 0.788 | 0.793 | 0.501 | 0.505 |
+| Spread ratio | 1.069 | 1.068 | 0.889 | 0.897 |
+| Opening r with the edited frame, FAN / MediaPipe | 0.157 / 0.163 | 0.156 / 0.159 | 0.132 / 0.098 | 0.134 / 0.095 |
+| Area ratio / teeth ratio | 1.001 / 0.350 | 1.001 / 0.356 | 0.551 / 0.042 | 0.552 / 0.043 |
+| Lip ΔE | 10.57 | 10.57 | 10.71 | 10.70 |
+| Seam ΔE inside / outside | 7.18 / 2.16 | 7.18 / 2.17 | 9.70 / 2.82 | 9.71 / 2.82 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 23.48 / 19.02 / 0.135 | 23.48 / 19.03 / 0.134 | 21.56 / 18.60 / 0.190 | 21.55 / 18.61 / 0.190 |
+| Self Sync-C | 6.39 | 6.41 | 4.80 | 4.85 |
+
+- **Every reading moves by 0.03 or less** (self-driven Sync-C by 0.06), inside the scoring's own noise. The references were the clip's own frames: the report records the pool, and the harness reads the frames from it.
+- **So on another day's footage these models take almost nothing from the reference.** The lips keep the training session's colour whichever reference they are shown (lip ΔE 10.57 with either), so the look is in the weights. Training blurs the reference's mouth in 80% of batches (σ up to 15 px, `REF_CORRUPT_*` in `config.py`), which teaches the editor not to rely on it.
+- **Open question 2:** the clip's own pool would change no reading, so the proposal (the trained character's pool, the deployed case) stands, now with a measurement behind it.
+- **Rectangle hole's pale lower face on this clip is not the references.** Its larger hole makes the editor generate more of the face from what it learned, and it learned one session's light and suit. Its mouth on this clip has about half the real one's area (area ratio 0.55) and shows almost no teeth (teeth ratio 0.04). Footage from other days in training (EX-27) is the change that addresses this; no reference choice does.
 
 ### 2026-12-13: FAN with cuDNN's benchmark mode on and off
 
