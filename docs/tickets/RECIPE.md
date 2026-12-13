@@ -1,0 +1,93 @@
+# The recipe: every design choice, tried and open
+
+As of 2026-12-13.
+
+One row per design choice in the pipeline. Each row gives what the recipe uses today, what lost to it, what is running or agreed, and what nobody has tried yet. The detail of each is in its ticket. The trained models and their numbers are in [OVERVIEW.md](OVERVIEW.md); every scored checkpoint is in [the leaderboard](leaderboard.html).
+
+**The recipe today.** Stage 1 trains on crops fitted on stable points, with the Rectangle hole, on self-reconstruction alone, for 100 epochs. Its checkpoint is picked by DA-03's rule on the selection clip.
+- No model trained with exactly this recipe is scored yet. The first is Stable rectangle #1 (`combined-rect-stable-s42`), scored later today.
+- Until then, the best scored checkpoint on the pooled leaderboard is Rectangle hole, EMA epoch 39: first of 409 by DA-03's rule.
+- Stage 1.5 and Stage 2 are not in the recipe yet. Each is training for the first time on an editor with a fixed hole.
+
+**How to read a row.** "Lost" means a run measured it and it did worse; the ticket has the numbers. "Not tried" means it is an idea with a ticket, and nothing has run.
+
+## Stage 1: the editor
+
+| Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
+|---|---|---|---|---|---|
+| **The hole** the editor fills | Rectangle hole, rows 130-255 (Oliver, 2026-12-12), until the crop holds the chin | Each frame's landmark mask: it follows the edited frame's jaw and leaks its mouth (cross Sync-C 4.3-4.5 against 6.5-6.6 for the union hole). Union hole: Rectangle hole ranks above it | Rectangle hole #2 and Raised hole #2, the second seeds | A half-moon with the nose cut out, fitted to this character: parked until the crop holds the chin | [EX-22][ex22], [EX-25][ex25], [EX-28][ex28] |
+| **Crop alignment** | Fitted on seven points that do not move with the mouth (Oliver, 2026-12-12) | Five points with the mouth corners: the face shrinks about 3% as the mouth opens, and the editor can read the opening from it (leak 0.189 against 0.099 on the test clip) | Aligned on stable points #2, the second seed | Smoothing the alignment across frames | [EX-24][ex24], [EX-16][ex16] |
+| **Crop framing** | 256 px, the chin below the crop in every frame | | Agreed: a 256 crop with a smaller face against a 320 crop with today's face, once today's choices are locked in. The leaderboard resets then | | [EX-29][ex29] |
+| **Training mix** | Self-reconstruction alone | Cross samples judged against both frames, 25-100% (every arm 155th or lower). B's mouth blanked in the reference, 50% and 100% (leans to the edited frame). Shape-judged cross samples at 20% and above (a lower share placed higher) | Shape-judged 15% against self-reconstruction alone on the combined model, two seeds each. 15% is adopted only if both its seeds rank above both self-only seeds, and the test clip does not reverse it | Near pairs; the region split with colour fixed at compositing; a colour-matched target; a discriminator; a gradient-domain mouth loss | [EX-18][ex18], [EX-19][ex19] |
+| **Training footage** | 4.7 minutes of one address (`obama_bench_train`), so that every model compares | | | About an hour, from 310 addresses; a warm-up on other faces or a rendered face (parked) | [EX-27][ex27] |
+| **Training length** | 100 epochs, about 35k steps; every model memorises from about epoch 33 | | | The paper's budget, about 1M steps | [EX-17][ex17] |
+| **Optimiser** | Batch 16, learning rate 1e-4 (`l40s.yaml`) | Learning rate 2e-4 (10-epoch check) | | | [EX-02][ex02] |
+| **The mouth code, z_lips** | 32-D, the sum of the blendshape branch and the mouth-crop branch | | | v3's 12-D concatenation; blendshapes alone, without the mouth crop | [EX-08][ex08] |
+| **z_lips strength** | Gain 1. A gain is a per-model setting at inference if a model still needs one, never a default | | | The gain test on any model since Union hole #1 and #2 | [EX-09][ex09] |
+| **The reference frame** | A frame from a curated pool, its mouth sometimes masked or blurred | | | One random frame from the whole training set; a reference whose mouth is always masked | [EX-10][ex10] |
+| **Colour augmentation** | On the lips encoder's input only | | | On the whole Stage 1 sample (a cheap shift test first) | [EX-06][ex06] |
+| **A sync loss** on the output | None | | | A SyncNet or lip-reading loss | [EX-11][ex11] |
+| **The VAE** | SDXL's, in fp32 | | Agreed: the fp16-fix VAE, perhaps twice as fast | | [EX-20][ex20] |
+| **The checkpoint pick** | DA-03's rule on the selection clip; results reported on the test clip | | The held-out addresses scored as more test clips | | [DA-03][da03], [DA-04][da04] |
+
+## At inference: colour and compositing
+
+| Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
+|---|---|---|---|---|---|
+| **Colour match** of the generated region | None | | | LAB harmonisation from a ring of skin; the source's latents outside the mouth | [EX-04][ex04], [EX-05][ex05] |
+| **Pasting into the full frame** | Not built: the seam in a full frame is not measured | | | The seam away from the lips, no switching between generated and original frames | [EX-07][ex07] |
+
+## Stage 1.5: the LipsChange fine-tune
+
+| Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
+|---|---|---|---|---|---|
+| **LipsChange** | Not in the recipe | On Landmark-mask baseline #1: no better cross-driven than its base | On Union hole #1, EMA 29: trained, being scored against its base | On the combined model | [EX-02][ex02], [BUG-21][bug21] |
+
+## Stage 2: audio to z_lips
+
+| Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
+|---|---|---|---|---|---|
+| **The audio model** | Mel spectrogram, a CNN and a causal TCN, trained by flow matching | | The first run on this dataset (3,000 steps), then scored audio-driven through Union hole #1 and its LipsChange | Pretrained streaming speech features | [EX-12][ex12] |
+| **Inference** | Each frame predicted from a 2-second window, as in training | One pass over the whole clip: frames after the first 2 seconds see more history than training gave | | | [BUG-23][bug23] |
+| **Training data** | 2-second chunks cut along Stage 1's splits: 47 chunks; pauses dropped | | | Pauses kept; chunks at a random offset each epoch; the step budget | [EX-30][ex30] |
+| **Conditioning** | Audio alone | | | Four reference lips vectors and an emotion class, as in v3 | [EX-13][ex13] |
+| **Other drivers** | | | | Audio2Face-3D driving the blendshape branch; a fine-tune of Stage 2 and the editor together, with cross-audio supervision | [EX-14][ex14], [EX-15][ex15] |
+
+## Combinations nobody has tried
+
+- **The gain test** has not run on Rectangle hole, Raised hole, Aligned on stable points or Stable rectangle. It is the check every training fix gets: a fix that works moves the best gain toward 1 ([EX-09][ex09]).
+- **LipsChange and Stage 2** are trained only on Union hole #1. A combined model gets them once its recipe is locked in.
+- **No choice above has trained on more than the 4.7 minutes** ([EX-27][ex27]).
+- **No colour fix** has run on any model ([EX-04][ex04], [EX-05][ex05], [EX-07][ex07]).
+- **Other editors on our footage** (ComplexSync, MuseTalk 1.5) have not been measured, so nothing places our numbers against theirs ([EX-03][ex03]).
+
+[ex02]: experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md
+[ex03]: experiments/tickets/EX-03-other-editors-on-the-same-footage/README.md
+[ex04]: experiments/tickets/EX-04-lab-colour-harmonisation-after-decoding/README.md
+[ex05]: experiments/tickets/EX-05-source-latents-outside-the-mouth/README.md
+[ex06]: experiments/tickets/EX-06-colour-augmentation-of-the-whole-stage-1-sample/README.md
+[ex07]: experiments/tickets/EX-07-compositing-where-the-seam-sits/README.md
+[ex08]: experiments/tickets/EX-08-z-lips-as-in-v3/README.md
+[ex09]: experiments/tickets/EX-09-can-the-editor-open-the-mouth-wider/README.md
+[ex10]: experiments/tickets/EX-10-the-reference-must-not-supply-the-mouth/README.md
+[ex11]: experiments/tickets/EX-11-a-sync-or-lip-reading-loss/README.md
+[ex12]: experiments/tickets/EX-12-pretrained-streaming-speech-features/README.md
+[ex13]: experiments/tickets/EX-13-stage-2-conditioning-from-v3/README.md
+[ex14]: experiments/tickets/EX-14-audio2face-3d-drives-the-blendshape-branch/README.md
+[ex15]: experiments/tickets/EX-15-cross-audio-supervision-end-to-end/README.md
+[ex16]: experiments/tickets/EX-16-smoothed-face-alignment/README.md
+[ex17]: experiments/tickets/EX-17-train-as-long-as-the-paper/README.md
+[ex18]: experiments/tickets/EX-18-self-reconstruction-against-cross-reconstruction/README.md
+[ex19]: experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md
+[ex20]: experiments/tickets/EX-20-an-fp16-vae/README.md
+[ex22]: experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md
+[ex24]: experiments/tickets/EX-24-an-alignment-that-ignores-the-mouth/README.md
+[ex25]: experiments/tickets/EX-25-a-larger-hole/README.md
+[ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
+[ex28]: experiments/tickets/EX-28-the-hole-s-shape/README.md
+[ex29]: experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md
+[ex30]: experiments/tickets/EX-30-stage-2-s-training-data/README.md
+[da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md
+[da04]: data/tickets/DA-04-held-out-addresses-as-test-clips/README.md
+[bug21]: bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md
+[bug23]: bugs/tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md

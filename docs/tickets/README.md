@@ -6,6 +6,8 @@ Every piece of work has a ticket, and every ticket opens with a **Motivation** s
 
 **Where things stand**, every trained model and what comes next: [OVERVIEW.md](OVERVIEW.md).
 
+**Every design choice**, what lost to it and what is still open: [RECIPE.md](RECIPE.md).
+
 ## Epics
 
 | Item | What |

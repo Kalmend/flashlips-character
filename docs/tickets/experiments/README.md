@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Baseline** | `main` @ `ef8f068` |
-| **Status** | In progress (2026-12-10): EX-21 and EX-22 done; EX-01, EX-02, EX-09 and EX-23 in progress; EX-18's seed 42 done; EX-19 running; EX-20 agreed; the rest proposed. Where things stand, and every trained model: [OVERVIEW.md](../OVERVIEW.md) |
+| **Status** | In progress (2026-12-10): EX-21 and EX-22 done; EX-01, EX-02, EX-09 and EX-23 in progress; EX-18's seed 42 done; EX-19 running; EX-20 agreed; the rest proposed. Where things stand, and every trained model: [OVERVIEW.md](../OVERVIEW.md). Every design choice, tried and open: [RECIPE.md](../RECIPE.md) |
 | **Sources** | [LANDSCAPE.md](../research/LANDSCAPE.md) (RS-02, §1 and §7), [PAPER.md](../research/PAPER.md) (RS-01, §3 and §4), [AUDIT.md](../research/AUDIT.md) (RS-03, §2 to §4), [DECISIONS.md](../research/DECISIONS.md) (D3), the old design records in `docs/old-stale-docs/design_decisions/` |
 | **Owner** | Oliver |
 
