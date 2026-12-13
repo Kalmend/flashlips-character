@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-12): the three approved addresses are cut, prepared and checked; all three pass. The matrices (step 6) run on Trainer-3 since 05:04 UTC (Progress) |
+| **Status** | In progress (2026-12-13): the three clips are scored with eight checkpoints (Progress). They do not confirm the benchmark clips' top: Rectangle hole, first on the selection and test clips, is 5th of 8 on the 2010 clip and last on the 2016 clip, where its mouth follows the driver at r 0.50; Raised hole and Union hole #2, epoch 15 win there. On every clip the colour and sync fall (lip ΔE 4-24, cross Sync-C 48-77% of the clip's truth, against 73-84% on the selection clip). Step 8 (how the clips enter the pick) is Oliver's; the FAN benchmark-mode job must run again with the mode held off |
 
 ## Motivation
 
@@ -179,10 +179,10 @@ done'
 ## Done when
 
 - [x] The 77 held-out addresses are screened, and the table and the contact sheets are on the laptop.
-- [ ] Two or three are chosen and approved by Oliver, with their frame ranges recorded here.
-- [ ] Each is cut, prepared, validated, and checked against the benchmark clips, with the numbers recorded here.
-- [ ] Each has its floors and tie thresholds from EX-23's matrix.
-- [ ] The pick and the reference checkpoints are scored on each, and reported beside `obama_bench_test`.
+- [x] Two or three are chosen and approved by Oliver, with their frame ranges recorded here.
+- [x] Each is cut, prepared, validated, and checked against the benchmark clips, with the numbers recorded here.
+- [x] Each has its floors and tie thresholds from EX-23's matrix.
+- [x] The pick and the reference checkpoints are scored on each, and reported beside `obama_bench_test`.
 - [ ] Oliver has decided how the clips enter the pick rule.
 
 ## Progress
@@ -419,3 +419,205 @@ The 2010 clip's clean reference took 195 s; the log reads all 2,852 frames. A re
 - `da04-score-t3`, Trainer-3, GPU 3, since 18:47 UTC: Union hole #1, EMA 29 (from the copy in `{data}/checkpoints/ex22-stage1-fixed/`) and Rectangle hole, EMA 39.
 - `da04-score-t2`, Trainer-2: Union hole #1, `best` and `final`. It starts once Shape-judged 15%'s scoring and follow-ups free the GPU.
 - `da04-score-t1`, Trainer-1: Union hole #2's three and Raised hole, EMA 39. It is chained after Aligned on stable points #2 trains and is scored, so it starts at about 05:30 UTC.
+
+### 2026-12-13: step 7, the scores on the three clips
+
+**The jobs:** step 7's command, looped over named checkpoints, one process per checkpoint per clip. Each report is `output/ec2/<host>/<job>/output/<clip>/<label>.json` (gitignored).
+
+| Job | Host | Commit | UTC | Checkpoints (label) |
+|---|---|---|---|---|
+| `da04-score-t3` | Trainer-3 | `598f133` | 2026-12-12, 18:47-20:33 | Union hole #1, EMA epoch 29 (`fixed1-ema29`, with renders); Rectangle hole, EMA epoch 39 (`rect-ema39`) |
+| `da04-score-t2` | Trainer-2 | `805f564` | 2026-12-12, 19:44-21:30 | Union hole #1, epoch 33 (lowest validation loss; `fixed1-best`) and final, epoch 99 (`fixed1-final`) |
+| `da04-score-t1` | Trainer-1 | `805f564` | 2026-12-13, 05:15-08:45 | Union hole #2, epoch 15 (best sync; `fixed2-best-sync`), epoch 33 (lowest validation loss; `fixed2-best`) and EMA epoch 34 (`fixed2-ema34`); Raised hole, EMA epoch 39 (`raised-ema39`) |
+
+- **Two of the jobs ran from `805f564`,** not `598f133` as "step 7, the scoring jobs" above says. Between the two commits, one change touches a reading: `mouth_aspect` gives NaN, instead of raising, in a frame whose outer lip has no height. No report holds a NaN counted reading; the rule would stop on one.
+- All three jobs exited 0 with every report written. Each log ends in a MediaPipe error at interpreter exit (`FaceLandmarker.__del__`: `'NoneType' object has no attribute 'SHUTTING_DOWN'`), after its report is written.
+- A checkpoint took 15-16 min on the 2010 clip, 13-14 min on the 2013 clip and 24 min on the 2016 clip. That is about 0.32 s a frame, or 32 min per 6,000 frames against the estimated 34.
+- Every report scores the checkpoint its label names (by the path it recorded). Each covers all the clip's frames (2,852, 2,450 and 4,571, the 2016 clip without frames 1632-1634), cross-driven by the clip shifted by half its length, with the references from `obama_bench_train`.
+- The renders of Union hole #1, EMA epoch 29 are `stage1_self.mkv` and `stage1_cross.mkv` in `output/ec2/trainer-3/da04-score-t3/output/<clip>/fixed1-ema29/` (gitignored; 180-323 MB each, 1.5 GB in all).
+- The same checkpoints on the other clips: the selection clip's reports come from DA-03's score files, as `docs/tickets/leaderboard_runs.json` lists them (`output/evaluation/da03/scores_*-no4.json`); the test clip's come from that file's `test_clip` list. **Union hole #2, EMA epoch 34 has no test-clip report:** step 7's plan had `da04-score-t1` score it there, and the job's command did not.
+
+**The order by DA-03's rule on each clip.** A scratch script ranks the eight with `pick.py`'s code, the way the leaderboard's test tab ranks the test clip. It uses DA-03's 51 counted metrics, each clip's own tie thresholds (`pick.with_floors` on the clip's matrix; they match `output/evaluation/da04/tie_thresholds.json`) and `pick.score`. No code changed. The places are among these eight only (seven on the test clip), so the final scores are not the leaderboard's.
+- **The metrics a clip fails in its own matrix are left out of its ranking:** they are reported, not ranked, until step 8.
+  - The 2010 clip: MediaPipe's velocity r, its leak reading and the flicker ratio (48 metrics ranked).
+  - The 2013 clip: the spread ratio and the flicker ratio (49).
+  - The 2016 clip: the spread ratio (50).
+- If they are counted as well, as the test tab counts all 51 on the test clip, only places 2-4 on the 2010 clip change: Union hole #1, EMA epoch 29 is second (2.81), Union hole #2, epoch 15 third (2.87) and Union hole #2, EMA epoch 34 fourth (2.89).
+- A gap of a few hundredths is one or two metrics' ranks. One place on one metric moves the final score by 0.0125 to 0.05, depending on the size of the metric's family.
+
+Place (final score; lowest is best):
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 3 (2.74) | 3 (2.62) | 3 (2.83) | 4 (3.22) | 2 (2.84) |
+| Union hole #1, epoch 33 (lowest validation loss) | 6 (3.93) | 5 (3.48) | 7 (4.29) | 6 (4.33) | 6 (4.34) |
+| Union hole #1, final (epoch 99) | 8 (5.23) | 7 (4.17) | 8 (5.18) | 8 (5.52) | 7 (4.76) |
+| Union hole #2, epoch 15 (best sync) | 4 (3.23) | 4 (2.64) | 4 (2.92) | 2 (2.82) | 1 (2.19) |
+| Union hole #2, EMA epoch 34 | 5 (3.42) | no report | 2 (2.80) | 5 (3.66) | 3 (3.10) |
+| Union hole #2, epoch 33 (lowest validation loss) | 7 (4.73) | 6 (3.74) | 6 (3.98) | 7 (4.47) | 5 (3.87) |
+| Raised hole, EMA epoch 39 | 2 (1.77) | 2 (1.51) | 1 (2.57) | 3 (2.96) | 4 (3.17) |
+| Rectangle hole, EMA epoch 39 | 1 (1.49) | 1 (1.47) | 5 (3.65) | 1 (2.28) | 8 (4.88) |
+
+**What the scores say:**
+- **The new clips do not confirm the benchmark clips' order at the top.**
+  - The selection and test clips give the same order: Rectangle hole, Raised hole, Union hole #1, EMA epoch 29, Union hole #2, epoch 15, then the rest.
+  - Each new clip has a different winner: Raised hole on the 2010 clip (2.57), Rectangle hole on the 2013 clip (2.28) and Union hole #2, epoch 15 on the 2016 clip (2.19).
+  - On both benchmark clips, both larger holes place above every Union hole checkpoint. On no new clip do both.
+  - The Rectangle hole, first on the selection clip, is fifth on the 2010 clip and last on the 2016 clip.
+- **The bottom agrees on every clip.** Epoch 33 (lowest validation loss) of both seeds and Union hole #1's final are the checkpoints trained longest. They are in the bottom four on all five clips, and the final is last or next to last on each.
+- **Which Union hole checkpoint leads depends on the clip.**
+  - On the benchmark clips it is Union hole #1, EMA epoch 29. On the test clip it is only 0.02 ahead of Union hole #2, epoch 15.
+  - Union hole #2, epoch 15 leads on the 2013 clip (2.82 against EMA epoch 29's 3.22) and on the 2016 clip (2.19 against 2.84).
+  - On the 2010 clip, three are within 0.12: Union hole #2, EMA epoch 34 (2.80), Union hole #1, EMA epoch 29 (2.83) and Union hole #2, epoch 15 (2.92).
+  - Union hole #1, EMA epoch 29, the current model, is in the top four on every clip.
+- **Sync falls on other days, most for the checkpoints trained longest.**
+  - Cross Sync-C as a share of the clip's own truth, selection clip against the new clips: Union hole #1, EMA epoch 29 80% against 67-68%; Union hole #1's final 73% against 48-52%; Union hole #2, epoch 15 81% against 70-74%.
+  - Self-driven, with the frame's own mouth as the driver, EMA epoch 29 reaches 98% of the truth on the selection clip and 82-89% on the new ones.
+  - Opening r falls too: 0.59-0.79 (2010), 0.71-0.87 (2013) and 0.50-0.79 (2016), against 0.84-0.90 on the benchmark clips.
+  - This fits EX-27's finding that the models memorise their session from about epoch 33.
+- **Colour moves most: the output keeps the lightness of the session the model was trained on.**
+  - Lip ΔE is 1.5-1.8 on the test clip and 3.3-4.4 on the selection clip. On the new clips it is 4.1-5.2 (2010), 22.8-24.0 (2013) and 9.7-10.7 (2016), with the eight checkpoints within 1.0-1.2 of each other on each clip.
+  - The output's lips have an L* of 33-35 on every new clip, whatever the frame's (37.3, 54.7 and 37.5). On the benchmark clips the output reads 31-32 against frames at 31.1-34.3.
+  - The seam ΔE inside the hole's edge goes from 0.9-1.4 (test) and 2.8-3.5 (selection) to 9.6-11.9, 18.5-20.5 and 7.1-9.7.
+  - Self PSNR goes from 31.9-32.5 and 29.8-30.9 dB to 20.4-22.7, 15.9-17.6 and 21.6-23.6 dB.
+  - The 2013 clip moves most; it is the brightest (screen brightness 112, against 80 and 71 for the other two).
+  - Open question 2's probe, each clip's own references, would show how much of this comes from the references.
+- **The larger holes pay more for the light.**
+  - On the benchmark clips, the hole's size costs no self PSNR: the Rectangle hole's 29.91 and 32.45 dB lie inside Union hole's 29.75-30.88 and 31.92-32.53.
+  - On the new clips, the Rectangle hole (38.5% of the crop) has the lowest self PSNR (20.37, 15.85 and 21.56 dB, against Union hole's 22.24-22.69, 17.34-17.59 and 23.33-23.63). It also has the largest seam ΔE inside (11.92, 20.45 and 9.70).
+  - Raised hole (33.1%) lies between on self PSNR (21.69, 16.60 and 22.68 dB).
+- **Surprising: on the 2010 and 2016 clips, the Rectangle hole's mouth fails beyond colour.**
+  - It opens to 0.62 and 0.61 of the driver's opening, against 0.97 on the selection clip. This opening ratio is not counted: it fails every clip's matrix.
+  - Its opening r is the lowest of the eight (0.590 and 0.501), and its shape family scores the worst of the eight (6.10 and 7.21).
+  - On the 2016 clip even its self-driven Sync-C is the lowest of the eight: 4.79, 62% of the truth.
+  - On the 2013 clip it is first, with opening r 0.866 and Sync-C 6.06.
+  - What sets those two clips apart is not known. Only Union hole #1, EMA epoch 29 saved renders; a render of the Rectangle hole on the 2016 clip would show what its mouth does.
+- **The spread ratio rises on the new clips,** to 0.86-1.07 against 0.78-0.89 on the benchmark clips: the outputs move the mouth about as much as the driver does, or more. The new clips' own mouths move less: FAN's opening std is 0.044-0.048 against 0.053 (step 5). The spread ratio fails the 2013 and 2016 clips' matrices, so on those clips it is shown, not ranked.
+- **The leak:**
+  - Raised hole leaks least by MediaPipe on the 2010 and 2016 clips (0.063 and 0.033), as on the benchmark clips.
+  - On the selection clip, the Rectangle hole leaks less than Union hole (0.101 / 0.065 against EMA epoch 29's 0.150 / 0.124, FAN / MediaPipe). That lead is gone on the 2010 clip (0.159 / 0.170 against 0.153 / 0.145).
+
+**The readings.** Cross-driven unless marked. The selection and test columns are the same checkpoints' reports on those clips.
+
+Cross-driven Sync-C, against each clip's own truth (the ground truth's Sync-C, in the header; it varies by up to 0.006 between scoring processes):
+
+| Checkpoint | Selection (truth 7.95) | Test (truth 8.38) | 2010 (truth 8.75) | 2013 (truth 7.89) | 2016 (truth 7.77) |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 6.35 | 6.59 | 5.91 | 5.39 | 5.18 |
+| Union hole #1, epoch 33 (lowest validation loss) | 6.25 | 6.42 | 5.20 | 4.94 | 4.63 |
+| Union hole #1, final (epoch 99) | 5.79 | 6.11 | 4.42 | 4.09 | 3.71 |
+| Union hole #2, epoch 15 (best sync) | 6.43 | 6.80 | 6.48 | 5.62 | 5.41 |
+| Union hole #2, EMA epoch 34 | 6.36 | no report | 5.73 | 5.08 | 4.68 |
+| Union hole #2, epoch 33 (lowest validation loss) | 6.22 | 6.55 | 5.50 | 4.79 | 4.57 |
+| Raised hole, EMA epoch 39 | 6.58 | 7.05 | 6.19 | 6.11 | 5.30 |
+| Rectangle hole, EMA epoch 39 | 6.68 | 7.08 | 5.58 | 6.06 | 4.13 |
+
+Opening r with the driver (FAN):
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 0.857 | 0.886 | 0.793 | 0.854 | 0.788 |
+| Union hole #1, epoch 33 (lowest validation loss) | 0.856 | 0.889 | 0.683 | 0.773 | 0.678 |
+| Union hole #1, final (epoch 99) | 0.842 | 0.866 | 0.600 | 0.710 | 0.638 |
+| Union hole #2, epoch 15 (best sync) | 0.854 | 0.882 | 0.735 | 0.802 | 0.770 |
+| Union hole #2, EMA epoch 34 | 0.850 | no report | 0.733 | 0.822 | 0.720 |
+| Union hole #2, epoch 33 (lowest validation loss) | 0.843 | 0.870 | 0.704 | 0.801 | 0.674 |
+| Raised hole, EMA epoch 39 | 0.880 | 0.901 | 0.736 | 0.868 | 0.761 |
+| Rectangle hole, EMA epoch 39 | 0.855 | 0.892 | 0.590 | 0.866 | 0.501 |
+
+Spread ratio (FAN). It fails the 2013 and 2016 clips' matrices, so it is shown there, not ranked:
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 0.824 | 0.830 | 0.964 | 0.911 | 1.069 |
+| Union hole #1, epoch 33 (lowest validation loss) | 0.788 | 0.794 | 0.934 | 0.877 | 1.003 |
+| Union hole #1, final (epoch 99) | 0.776 | 0.795 | 0.885 | 0.911 | 0.989 |
+| Union hole #2, epoch 15 (best sync) | 0.843 | 0.890 | 1.026 | 0.914 | 1.011 |
+| Union hole #2, EMA epoch 34 | 0.801 | no report | 0.971 | 0.887 | 0.970 |
+| Union hole #2, epoch 33 (lowest validation loss) | 0.786 | 0.789 | 0.954 | 0.877 | 1.033 |
+| Raised hole, EMA epoch 39 | 0.830 | 0.844 | 0.947 | 0.867 | 0.861 |
+| Rectangle hole, EMA epoch 39 | 0.822 | 0.866 | 1.038 | 0.914 | 0.889 |
+
+The leak: opening r with the edited frame, FAN / MediaPipe (lower is less leak). The first row is the driver's own reading against the edited frame, the level with no leak; it varies by up to 0.003 between scoring processes:
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| The driver's own (no leak) | −0.103 / −0.065 | 0.006 / 0.058 | −0.001 / 0.030 | −0.013 / 0.004 | 0.054 / 0.013 |
+| Union hole #1, EMA epoch 29 | 0.150 / 0.124 | 0.189 / 0.222 | 0.153 / 0.145 | 0.072 / 0.118 | 0.157 / 0.163 |
+| Union hole #1, epoch 33 (lowest validation loss) | 0.144 / 0.125 | 0.179 / 0.222 | 0.178 / 0.155 | 0.059 / 0.101 | 0.163 / 0.188 |
+| Union hole #1, final (epoch 99) | 0.156 / 0.144 | 0.202 / 0.264 | 0.194 / 0.197 | 0.112 / 0.133 | 0.158 / 0.181 |
+| Union hole #2, epoch 15 (best sync) | 0.106 / 0.103 | 0.166 / 0.226 | 0.131 / 0.106 | 0.026 / 0.125 | 0.078 / 0.128 |
+| Union hole #2, EMA epoch 34 | 0.148 / 0.104 | no report | 0.152 / 0.124 | 0.040 / 0.100 | 0.097 / 0.130 |
+| Union hole #2, epoch 33 (lowest validation loss) | 0.136 / 0.105 | 0.180 / 0.215 | 0.138 / 0.137 | 0.019 / 0.088 | 0.042 / 0.122 |
+| Raised hole, EMA epoch 39 | 0.077 / 0.055 | 0.136 / 0.164 | 0.090 / 0.063 | 0.082 / 0.103 | 0.124 / 0.033 |
+| Rectangle hole, EMA epoch 39 | 0.101 / 0.065 | 0.168 / 0.168 | 0.159 / 0.170 | 0.084 / 0.127 | 0.132 / 0.098 |
+
+Lip ΔE: the lips' mean colour against the frame being edited (tie thresholds 0.118-0.175, step 6):
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 3.59 | 1.56 | 4.88 | 23.64 | 10.57 |
+| Union hole #1, epoch 33 (lowest validation loss) | 3.29 | 1.75 | 4.41 | 22.91 | 10.49 |
+| Union hole #1, final (epoch 99) | 4.05 | 1.63 | 4.38 | 22.80 | 9.71 |
+| Union hole #2, epoch 15 (best sync) | 4.43 | 1.47 | 5.17 | 23.61 | 10.47 |
+| Union hole #2, EMA epoch 34 | 3.79 | no report | 4.69 | 23.11 | 10.30 |
+| Union hole #2, epoch 33 (lowest validation loss) | 3.67 | 1.70 | 4.61 | 23.04 | 10.63 |
+| Raised hole, EMA epoch 39 | 4.04 | 1.66 | 4.15 | 23.82 | 10.27 |
+| Rectangle hole, EMA epoch 39 | 3.74 | 1.62 | 4.58 | 24.04 | 10.71 |
+
+Seam ΔE inside / outside the hole's edge, against the frame being edited:
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 2.95 / 1.58 | 1.24 / 0.85 | 9.59 / 3.11 | 18.79 / 3.92 | 7.18 / 2.16 |
+| Union hole #1, epoch 33 (lowest validation loss) | 2.79 / 1.62 | 1.33 / 0.97 | 9.65 / 3.24 | 18.51 / 4.04 | 7.12 / 2.36 |
+| Union hole #1, final (epoch 99) | 3.03 / 1.49 | 1.06 / 0.76 | 10.20 / 3.05 | 19.21 / 3.89 | 7.69 / 2.19 |
+| Union hole #2, epoch 15 (best sync) | 3.54 / 1.84 | 1.44 / 0.94 | 10.41 / 3.49 | 19.10 / 4.02 | 7.83 / 2.23 |
+| Union hole #2, EMA epoch 34 | 2.96 / 1.58 | no report | 9.92 / 3.21 | 18.84 / 3.85 | 7.33 / 2.11 |
+| Union hole #2, epoch 33 (lowest validation loss) | 3.26 / 2.03 | 1.20 / 1.13 | 10.21 / 3.42 | 19.04 / 3.90 | 7.44 / 2.14 |
+| Raised hole, EMA epoch 39 | 3.30 / 1.74 | 1.10 / 0.99 | 11.02 / 3.55 | 18.55 / 4.58 | 8.08 / 2.77 |
+| Rectangle hole, EMA epoch 39 | 3.01 / 1.46 | 0.88 / 0.94 | 11.92 / 3.07 | 20.45 / 4.25 | 9.70 / 2.82 |
+
+Self-driven PSNR (dB, against the clip's own frames):
+
+| Checkpoint | Selection | Test | 2010 | 2013 | 2016 |
+|---|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 30.64 | 32.53 | 22.44 | 17.45 | 23.48 |
+| Union hole #1, epoch 33 (lowest validation loss) | 30.88 | 32.11 | 22.69 | 17.59 | 23.63 |
+| Union hole #1, final (epoch 99) | 30.33 | 32.31 | 22.31 | 17.34 | 23.33 |
+| Union hole #2, epoch 15 (best sync) | 29.75 | 31.92 | 22.24 | 17.40 | 23.38 |
+| Union hole #2, EMA epoch 34 | 30.68 | no report | 22.61 | 17.42 | 23.60 |
+| Union hole #2, epoch 33 (lowest validation loss) | 30.39 | 32.31 | 22.46 | 17.39 | 23.48 |
+| Raised hole, EMA epoch 39 | 30.16 | 32.42 | 21.69 | 16.60 | 22.68 |
+| Rectangle hole, EMA epoch 39 | 29.91 | 32.45 | 20.37 | 15.85 | 21.56 |
+
+### 2026-12-13: FAN with cuDNN's benchmark mode on and off
+
+**The job:** `da04-fan-repeat` on Trainer-2 (one L40S; torch 2.9.1+cu128, cuDNN 9.10.2), from `0d9b119`, 21:30:55-21:33:45 UTC on 2026-12-12 (3 min).
+- It runs `scripts/evaluation/fan_repeat.py` on every frame of `obama_bench_test` (698), in six fresh processes. They alternate between the mode "on" and "off", three of each.
+- Each process loads FAN, sets `torch.backends.cudnn.benchmark`, finds the face boxes (S3FD) and fits the landmarks in them. It saves both, with its timings.
+- The report compares each mode's later runs with its first, and the first "off" run with the first "on".
+- The output is in `output/ec2/trainer-2/da04-fan-repeat/output/fan_repeat/` (gitignored).
+
+**No run had the mode off.**
+- Each run saves the flag as it stands after reading, and all six read `True`.
+- face_alignment's S3FD detector sets `torch.backends.cudnn.benchmark = True` at every call on CUDA (`face_alignment/detection/sfd/detect.py`, line 27, in 1.4.1). That is besides the line in its `api.py` found above.
+- So setting the mode once after FAN loads is undone at the first face detection. The script does that, and so does the proposal as it reads.
+- The job therefore compares six processes with the mode on, and says nothing about the mode off.
+
+**With the mode on, FAN differs between processes,** as the 2010 clip's matrix showed. Any two of the six runs differ:
+- the face boxes by up to 0.0095 px;
+- the landmarks by up to 4 px, on 39-112 of the 698 frames. The landmarks are whole pixels, so the differences are 1, 3 or 4 px;
+- the mouth opening by up to 0.021, 6.9% of the clip's opening range, in the pairs the report compares.
+
+**Speed:** 2.83-2.94 s for the boxes and 16.68-16.83 s for the landmarks per run, all six with the mode on. What the mode costs is not measured.
+
+**What it means for the proposal** in the section on the 2010 clip's matrix:
+- As written, turning the mode off after FAN loads would not turn it off.
+- A valid test keeps the mode off through every detection, for example by running S3FD's network call inside `torch.backends.cudnn.flags(benchmark=False)`. The script would check the flag where the convolutions run; the job then runs again, 3 minutes on one GPU.
+- That run also measures whether the mode explains the differences at all. With the mode off, cuDNN can still pick algorithms that do not repeat themselves; `torch.backends.cudnn.deterministic` rules those out.
+
+**For Oliver:** the decision is whether the harness turns cuDNN's benchmark mode off.
+- What it would gain, if the mode is what moves FAN: FAN would repeat itself between processes, so the readings cache would work across processes and the between-process part of the tie thresholds would shrink.
+- What it would cost: every FAN reading would move slightly against the runs already scored, so it would come with a rescoring, or at the crop rework (EX-29) when the leaderboard resets anyway.
+- **Recommendation:** decide after a corrected run. This one shows neither that the mode off makes FAN repeat itself nor what it costs.
