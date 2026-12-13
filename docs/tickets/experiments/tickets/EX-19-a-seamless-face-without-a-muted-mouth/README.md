@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-12): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. Ranked among the union-hole runs alone, Shape-judged 15% and 20% place first on both clips, ahead of self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), by less than the two Union hole seeds differ: a near-tie with a trade, less leak against a little shape, motion and appearance. Whether a low share of shape-judged cross samples joins the recipe is Oliver's call. Cross samples with the larger holes ([EX-25](../EX-25-a-larger-hole/README.md)) or the stable-point crop ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) are not tested. Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-13): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. Ranked among the union-hole runs alone, Shape-judged 15% and 20% place first on both clips, ahead of self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), by less than the two Union hole seeds differ: a near-tie with a trade, less leak against a little shape, motion and appearance. On the combined model (the stable-point crops with Rectangle hole) the mix is settled by four runs and a rule set before them (Oliver, 2026-12-12). Seed 42: Shape-judged 15% #1's checkpoints take the first 12 places against Stable rectangle #1's on the selection clip, with Sync-C 7.27-7.31 against 7.13-7.17 and the range back (spread ratio 0.90-0.91 against 0.88), at no measured cost; seed 43 is scored tonight. Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -626,7 +626,7 @@ The data job is in EX-25.
 | Name | Run | Mix | Seed | Status |
 |---|---|---|---|---|
 | Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Finished 07:22 UTC; scored and picked (below) |
-| Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scoring since 08:28 UTC |
+| Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scored and picked (below) |
 | Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Training since 07:36 UTC |
 | Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Training since 06:54 UTC |
 
@@ -671,4 +671,40 @@ Each run's scoring is chained after it, from `188b03b`: DA-03 on the stable-poin
 - **The cost is the larger hole's, as on the five-point crops:** LPIPS 0.058-0.059 against 0.049, self PSNR 0.6 dB lower; lip ΔE 0.1-0.3 higher than the stable-point runs'.
 - **Footage from other days is not covered.** On DA-04's held-out clips, cut on the five points, Rectangle hole is 5th and 8th of 8 on two of the three ([DA-04](../../../data/tickets/DA-04-held-out-addresses-as-test-clips/README.md), 2026-12-13). Those clips are not prepared on the stable points, so Stable rectangle cannot be scored on them yet.
 
-**Next.** Stable rectangle, Shape-judged 15% #1's scoring (done about 10:45 UTC), then the two seed-43 runs (trained by about 17:40, scored by about 21:00). The mix is then decided by the rule above. The test clip follows for each run's pick.
+**Next.** Stable rectangle, Shape-judged 15% #1's scoring, then the two seed-43 runs (trained by about 17:40, scored by about 21:00). The mix is then decided by the rule above. The test clip follows for each run's pick.
+
+### 2026-12-13: Stable rectangle, Shape-judged 15% #1 scored: first on every count
+
+**The run.** `combined-rect-stable-sj15-s42` on Trainer-3, from `188b03b`, 2026-12-12 21:11 to 2026-12-13 08:25 UTC, 100 epochs, exit code 0. Log: `output/ec2/trainer-3/combined-rect-stable-sj15-s42/` (gitignored); the checkpoints stay on Trainer-3, and no non-EMA latest weights are left.
+
+**Scoring.** Job `da03-score-t3-combined-sj15-s42` on Trainer-3, from `188b03b`, 08:28 to 10:42 UTC: the 26 kept checkpoints on `obama_bench_select_stable` with the pool of `obama_bench_train_stable`. The epoch-4 EMA model is left out (lip ΔE 13.9). Reports: `output/evaluation/da03/scores_combined-rect-stable-sj15-s42{,-no4}.json` (gitignored).
+
+**DA-03's rule,** with `obama_bench_select`'s thresholds (`--thresholds-for obama_bench_select_stable`):
+- **Alone,** its pick is EMA epoch 49 (3.35), then EMA 59 and 64 (3.88). Pick: `output/evaluation/da03/pick_combined-sj15-s42.md`.
+- **With Stable rectangle #1 alone** (50 checkpoints, the two mixes on seed 42): its checkpoints take the first 12 places. First is its EMA epoch 49 (5.46), then EMA 39 (6.01) and 64 (6.12). Stable rectangle #1's best is 13th (EMA 24, 8.84). Pick: `output/evaluation/da03/pick_combined_mix_s42.md`.
+- **Pooled with Stable rectangle #1 and Aligned on stable points #1 and #2** (100 checkpoints): its checkpoints take the first 10 places, EMA epoch 49 first (8.18). Stable rectangle #1's best is 11th (EMA 39, 12.88), Aligned on stable points' 39th. Pick: `output/evaluation/da03/pick_stable_pool4.md`.
+- In the pool of 100, under the rule's other readings (mid-rank, plain ranks, ties dropped, EX-21's motion), the first three are always this run's checkpoints.
+
+**The readings,** cross-driven on the stable-point selection clip unless marked self. The two runs differ in the training mix alone:
+
+| Reading | Stable rectangle #1, EMA 29 | Stable rectangle #1, EMA 39 | Shape-judged 15% #1, EMA 29 | Shape-judged 15% #1, EMA 39 | Shape-judged 15% #1, EMA 49 (pick) |
+|---|---|---|---|---|---|
+| Sync-C / Sync-D (real frames: 8.04) | 7.17 / 8.24 | 7.13 / 8.29 | 7.27 / 8.20 | **7.31 / 8.14** | 7.27 / 8.15 |
+| Opening r with the driver | 0.877 | 0.876 | **0.891** | 0.889 | 0.888 |
+| Spread ratio | 0.876 | 0.879 | 0.908 | **0.913** | 0.900 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.022 / 0.035 | 0.023 / 0.039 | **0.004 / 0.023** | 0.009 / 0.028 | 0.021 / 0.026 |
+| Blendshapes' mean r with the edited frame | 0.011 | 0.013 | **0.005** | 0.006 | 0.007 |
+| Closures made, of the driver's (MediaPipe) | 0.91 | 0.90 | 0.91 | 0.91 | 0.89 |
+| Area ratio | 0.988 | 0.989 | 0.987 | 0.985 | 0.983 |
+| Teeth ratio | 0.673 | 0.651 | 0.671 | 0.637 | 0.644 |
+| Lip ΔE | **3.85** | 3.95 | 3.88 | 3.91 | 3.94 |
+| Seam ΔE inside / outside | 3.12 / 1.67 | 3.09 / 1.61 | 3.08 / 1.58 | 3.03 / 1.53 | **3.04 / 1.51** |
+| Self PSNR / PSNR in the mouth box / LPIPS | 30.16 / 27.04 / 0.0590 | 30.20 / 27.12 / 0.0580 | 30.18 / 27.01 / 0.0583 | **30.30 / 27.17** / 0.0574 | 30.27 / 27.18 / **0.0569** |
+
+- **The mix gives back the range the larger hole took.** Spread ratio 0.90-0.91, against 0.88 with self-reconstruction alone and 0.90-0.91 for the stable-point crops with the union hole (above). Sync-C rises again, to 7.27-7.31, and the opening follows the driver more closely (r 0.888-0.891 against 0.876-0.877).
+- **The leak stays as low or lower:** FAN 0.004-0.021, MediaPipe 0.023-0.028, the blendshapes 0.005-0.007.
+- **It costs nothing measurable:** closures 0.89-0.91, lip ΔE within 0.1, the seam and the image metrics level or slightly better.
+- **Its pick is later.** Its own pick is EMA epoch 49; self-reconstruction alone picked EMA 29. Its EMA 29 already reads as well on the mouth, and EMA 39-64 rank close together.
+- **One seed.** The rule needs both: 15% is adopted only if both its seeds place above both self-only seeds on the selection clip, and the test clip does not reverse it. Seed 43 of both mixes is scored tonight.
+
+**The test clip.** Jobs `combined-follow-s42` (Stable rectangle #1, EMA 29 and 39) and `combined-follow-sj15-s42` (this run, EMA 49 and 29) on Trainer-3, from `188b03b`, queued for the next free GPU at 10:55 UTC: each pick on `obama_bench_test_stable` with renders, every kept EMA checkpoint through the sync check with both references, and the gain test on the first.

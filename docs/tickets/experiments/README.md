@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-11): variants 1 and 2 measured; neither beats the incumbent (the whole-image perceptual term), which stays. Variant 2 removes variant 1's lean to the edited frame, but leaks as much in use. Ranked with every run by DA-03's rule, Shape-judged 25% is second of 284. Variants 3-7 untested |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-13): on the union hole no arm beats self-reconstruction alone by more than seed noise. On the combined model (stable-point crops, Rectangle hole) the mix is settled by two seeds of each: on seed 42, Shape-judged 15% places above self-reconstruction alone on every count (Sync-C 7.27-7.31 against 7.13-7.17, spread ratio 0.90 against 0.88); seed 43 is scored tonight. Variants 3-7 untested |
 
 ### Colour seam
 
