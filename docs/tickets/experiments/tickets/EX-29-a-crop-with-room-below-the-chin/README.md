@@ -230,7 +230,7 @@ Code at `d5b51af` (laptop, CPU; the 5,688 training frames of `obama_bench_train_
 
 **The lower head's latents:** job `ex29-lower-head-latents` on Trainer-2, from `9ca1ba0`, 16:19-16:24 UTC: `precompute_latents --editor-mask fixed_lower_head10_raised16` for `obama_bench_train_stable_a` and `_b`. The full latents are reused; only the masked ones are new. The hole made on the host is 35.61% of crop A and 35.46% of crop B, as on the laptop. **V**
 
-**Framing A's data moved to Trainer-1** so that both framings train at once: the three `_stable_a` characters packed on Trainer-2 (job `ex29-pack-a`), fetched, pushed and unpacked, with the same MD5 at both ends. The pack is still in that job's output on Trainer-2 (1.3 GB).
+**Framing A's data moved to Trainer-1** so that both framings train at once: the three `_stable_a` characters packed on Trainer-2 (job `ex29-pack-a`), fetched, pushed and unpacked, with the same MD5 at both ends. The pack was deleted from that job's output on Trainer-2 afterwards (Oliver, 2026-12-13); the job's log stays.
 
 **The two runs**, seed 42, both from `9ca1ba0`, the `l40s` config (batch 16), 100 epochs, the EMA of every 5th epoch kept. The recipe is the combined model's (EX-19: stable points, Shape-judged 15%); only the crop and the hole differ from it. Their names follow OVERVIEW's scheme.
 
