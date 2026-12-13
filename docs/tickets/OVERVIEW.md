@@ -32,6 +32,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 | Aligned on stable points / #2 | `ex24-stable-align-s42` / `ex24-stable-align-s43` | union, made again from its own crops' landmarks | self only | **fitted on seven points that do not move with the mouth** | [EX-24][ex24] |
 | Stable rectangle #1 / #2 | `combined-rect-stable-s42` / `combined-rect-stable-s43` | the rectangle, refitted on the stable-point crops: rows 127-255, columns 32-223 | self only | stable points | the combined model ([EX-19][ex19], [EX-24][ex24], [EX-25][ex25]); differs from Union hole #1 in hole and crop, both adopted |
 | Stable rectangle, Shape-judged 15% #1 / #2 | `combined-rect-stable-sj15-s42` / `combined-rect-stable-sj15-s43` | as Stable rectangle | 15% cross batches, the mouth judged by its shape alone | stable points | the training mix on the combined model ([EX-19][ex19]) |
+| LipsChange on real pairs #1 | `ex33-real-sj15-s42` | none: Stage 1.5 edits the whole frame | real pairs: a donor frame's hole region pasted in, the real frame as target | stable points | Stage 1.5 on real pairs ([EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) |
 
 - **Numbering:** #1 is always seed 42, #2 seed 43. A name without a number ran at seed 42 only.
 - **Checkpoints:** "<name>, EMA epoch N" for an EMA model; "<name>, epoch N (lowest validation loss / best sync / final)" for the live weights. Example: today's pick is **Union hole #1, EMA epoch 29**.
@@ -96,11 +97,12 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 12:35 UTC)
+### Running (2026-12-13, 15:45 UTC)
 
 - **Trainer-1:** idle since 10:57 UTC. Aligned on stable points #2's test-clip report repeats the first seed within seed noise (cross Sync-C 7.29 against 7.41, FAN leak 0.081 against 0.099) ([EX-24][ex24]).
 - **Trainer-2:** idle. Stage 2, EX-29's data and DA-04's FAN job are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
-- **Trainer-3**, two GPUs busy:
+- **Trainer-3**, three GPUs busy:
+  - LipsChange on real pairs #1 (`ex33-real-sj15-s42`, [EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) trains since 15:37 UTC, from `9ce082d`, done about 17:00; its scoring on the selection clip, with its base, is chained after it.
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
   - Finished today: both EX-25 second seeds' test-clip reports (each repeats its first; Rectangle hole #2 places below both Raised hole seeds on the test clip, [EX-25][ex25]); Stable rectangle, Shape-judged 15% #1's scoring (first on every count on seed 42, [EX-19][ex19]). DA-04's probe with the 2016 clip's own references and its comparison video: the references change nothing ([DA-04][da04]). Both seed-42 combined picks' test-clip reports: the test clip agrees with the selection clip ([EX-19][ex19]).
 
@@ -209,6 +211,7 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Stable rectangle, Shape-judged 15% #1 (`combined-rect-stable-sj15-s42`) | The combined model at Shape-judged 15% ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 42 | 100 | `188b03b` | Trainer-3 | Finished (2026-12-13 08:25 UTC); picked on its own crops of the selection clip (EMA epoch 49). Its checkpoints take the first 12 places against Stable rectangle #1's, and the first 10 of 100 pooled with Aligned on stable points #1 and #2 | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Stable rectangle #2 (`combined-rect-stable-s43`) | Stable rectangle, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 07:36 UTC) | |
 | Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) | The same mix, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 06:54 UTC) | |
+| LipsChange on real pairs #1 (`ex33-real-sj15-s42`) | Stage 1.5 on real pairs: a donor frame's hole region pasted into the input, the real frame as the target, fine-tuned from Stable rectangle, Shape-judged 15% #1, EMA epoch 49 ([EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) | none (whole frame) | | | 42 | 10 | `9ce082d` | Trainer-3 | Training (since 2026-12-13 15:37 UTC); scoring chained | |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
 

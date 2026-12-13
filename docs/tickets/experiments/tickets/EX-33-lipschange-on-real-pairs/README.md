@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | Agreed (2026-12-13): code in progress |
+| **Status** | In progress (2026-12-13): the pair mode is committed (`9ce082d`); seed 42 trains on Trainer-3 since 15:37 UTC, its scoring chained |
 
 ## Motivation
 
@@ -41,7 +41,19 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 
 ## Runs
 
-None yet.
+| Name | Run | Base | Seed | Commit | Host | Status |
+|---|---|---|---|---|---|---|
+| LipsChange on real pairs #1 | `ex33-real-sj15-s42` | Stable rectangle, Shape-judged 15% #1, EMA epoch 49 | 42 | `9ce082d` | Trainer-3 | Training (since 2026-12-13 15:37 UTC): 10 epochs of 1,422 steps at batch 4, about 7 min each. Scoring chained (`da03-score-t3-ex33-s42`: the base and every kept editor on `obama_bench_select_stable`) |
+
+- `train_lipschange --pairs real --config l40s --character obama_bench_train_stable --keep-ema-every 2 --seed 42 --allow-unrecorded-crop`. The base predates crop records; it was trained on these stable-point crops at the default placement.
+- A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
+- **The donors on stable-point crops:** pose distance median 0.16 px, p90 0.26 px (validation split). The crop pins the stable points, so the distance reads only what the fit leaves: the head's turn and tilt.
+
+## The code (`9ce082d`)
+
+- `data/real_pairs.py`: the donor table (training split, at least 25 frames away, five opening groups by the inner-lip gap, the nearest pose by the stable landmarks within the drawn group), the paste (the hole all B, blended into A over 4 px outside its edge), `RealPairDataset` (training draws the group on every load; validation once, from the dataset's seed).
+- `training/lipschange_trainer.py`: `pair_mode` (`synthetic` default, `real`); R_φ is not run or kept in real mode; every checkpoint records the mode, and real runs record the donors' and the paste's settings.
+- The masked losses cover the hole, as in the synthetic mode. Checked on the five-point `obama_bench_train`: donor pose median 0.65 px, p90 1.09 px, A-B opening r 0.044 (RS-08: 0.66 / 1.17 and 0.03-0.06).
 
 ## Done when
 
