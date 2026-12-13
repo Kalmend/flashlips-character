@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12) |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a half-oval hole that contains the face and the chin, not the Rectangle hole (Oliver, 2026-12-13); its fit comes next |
 
 ## Motivation
 
@@ -191,6 +191,16 @@ Job `ex29-data` on Trainer-2, from `0c9e480`, 02:58 to 03:20 UTC: `data_job.sh` 
 One consequence to weigh before training: with room below the chin, the Rectangle hole runs from the nose's base to the bottom edge, so it now covers the neck and the shirt's collar under the chin as well as the jaw. The rule is unchanged (the bounding box of the jaw's region over the training frames, which reaches the bottom edge); what it covers has grown. The hole's shape is [EX-28](../EX-28-the-hole-s-shape/README.md)'s question. **V** (by eye); **I** (the consequence)
 
 Training waits for the locked-in recipe (the combined runs, EX-19) and Oliver's order: the full pipeline first.
+
+### 2026-12-13: the hole on the new framings (Oliver)
+
+Oliver (2026-12-13): "Since we zoomed out the framing, we now capture more of the head, as a result the rectangle is no longer a good fit in my opinion. It captures too much of the shirt and shoulders and background. To the point im not sure its worth running the rectangle as a separate experiment. It should be enough to have the lower part be an oval that we can programmatically ensure always includes the face and bottom of the chin. [...] This is more equivalent to our earlier rectangle experiments, where the clip didnt have the lower chin at all in it, so rectangle worked well. The other masks we need to experiment as a followup after that is cutting out the nose from the mask."
+
+- **No Rectangle hole arm on the new framings.** No training had started on them, so nothing is stopped.
+- **The hole on both framings:** the top line stays where the Rectangle hole's top sits; below it, a half-oval, the smallest that contains every training frame's face outline and chin (InsightFace points 0-32) with a margin, mirrored for flipped samples. It is fitted once per framing from the training split's landmarks, so it is fixed for every frame, as every hole since EX-22. This is EX-28's lower-head hole in a simple shape.
+- **The comparison stays one axis between the framings:** A and B train with the same rule. Against today's crop both the crop and the hole differ; readings compare across crops only where they do not depend on the crop (above).
+- **Next:** fit the half-oval on both framings' training landmarks and look at it before any training. The training latents were pre-computed with the Rectangle hole, so the half-oval's are made again (`precompute_latents --editor-mask <the half-oval>`).
+- **After it:** the nose cut out of the hole ([EX-28](../EX-28-the-hole-s-shape/README.md)).
 
 ## Done when
 

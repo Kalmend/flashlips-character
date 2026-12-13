@@ -9,7 +9,7 @@
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
 | **Estimate** | 1 day for step 1; then 1 day and a Stage 1 run per variant |
-| **Status** | In progress (2026-12-13): every arm, [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md)'s and this ticket's, trains with the same fixed mask (EX-22's region); only the training mix differs. Variant 0 (EX-18's Cross-share runs), variant 1, and variant 2 at cross shares of 15%, 20%, 25% (two seeds), 50% (two seeds) and 75% are measured and ranked together by DA-03's rule. Ranked among the union-hole runs alone, Shape-judged 15% and 20% place first on both clips, ahead of self-reconstruction alone (Union hole #1, EMA epoch 29, cross share 0), by less than the two Union hole seeds differ: a near-tie with a trade, less leak against a little shape, motion and appearance. On the combined model (the stable-point crops with Rectangle hole) the mix is settled by four runs and a rule set before them (Oliver, 2026-12-12). Seed 42: Shape-judged 15% #1's checkpoints take the first 12 places against Stable rectangle #1's on the selection clip, with Sync-C 7.27-7.31 against 7.13-7.17 and the range back (spread ratio 0.90-0.91 against 0.88), at no measured cost; seed 43 is scored tonight. Variants 3-7 untested; whether to run them is Oliver's call |
+| **Status** | In progress (2026-12-13): **Shape-judged 15% is adopted for the combined model** (Oliver, 2026-12-13), ahead of the rule's second seed; seed 43 of both mixes, scored tonight, checks it. Seed 42: Shape-judged 15% #1's checkpoints take the first 12 places against Stable rectangle #1's on the selection clip (Sync-C 7.27-7.31 against 7.13-7.17, spread ratio 0.90-0.91 against 0.88), and lead on the test clip (Sync-C 7.54-7.58 against 7.39-7.46). On the union hole no arm beats self-reconstruction alone by more than seed noise, though 15% and 20% place first among those runs on both clips. Variants 3-7 untested; whether to run them is Oliver's call |
 
 ## Motivation
 
@@ -745,3 +745,11 @@ Each run's scoring is chained after it, from `188b03b`: DA-03 on the stable-poin
 | Shape-judged 15% #1, EMA 49 | **7.64 / 0.944 / 0.081** | 7.74 / 1.011 / 0.063 | 7.76 / 1.050 / 0.054 | 7.73 / 1.118 / 0.041 |
 
 - **The best gain moves further toward 1,** the gain test's sign of a fix that works (EX-09). Stable rectangle #1 peaks at ×1.25 (+0.15 Sync-C), and the 15% mix gains 0.12 at most. Rectangle hole gained 0.50 and Union hole #1 0.57.
+
+### 2026-12-13: Oliver adopts the 15% mix
+
+Oliver (2026-12-13), on the seed-42 test-clip reports: "We keep seeing it as a trend, its always ahead. I think its just better."
+
+- **Adopted:** the combined model trains with 15% shape-judged cross samples beside self-reconstruction. With the stable-point crops and the Rectangle hole it is the default and the baseline from here (Oliver, 2026-12-13).
+- **The evidence it rests on:** on seed 42, 15% leads on the selection clip (the first 12 places) and on the test clip (Sync-C 7.54-7.58 against 7.39-7.46, spread ratio 0.954-0.963 against 0.923); on the union hole, 15% and 20% placed first among those runs on both clips.
+- **The rule set before the runs** asked for both seeds. Seed 43 of both mixes is scored tonight and checks the adoption. If both seed-43 runs place the other way, that goes to Oliver.

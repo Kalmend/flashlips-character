@@ -31,6 +31,7 @@ the files below.
 | `docs/tickets/` | Every piece of work as a ticket; the conventions are in its `README.md`. Each epic has an index with a short status per ticket |
 | `docs/tickets/OVERVIEW.md` | Where things stand: every trained model (name, run folder, commit, host, status, checkpoints kept), what is running, the roadmap and Oliver's order. Read it first |
 | `docs/tickets/RECIPE.md` | One row per design choice: what the recipe uses, what lost to it, what is running, what nobody has tried |
+| `docs/PIPELINE.md` | The pipeline step by step, from a video to a lip-synced video, and the paper's against it |
 | `docs/tickets/leaderboard.html` | Every scored Stage 1 checkpoint, built from `docs/tickets/leaderboard_runs.json` by `python -m flash_lips.scripts.evaluation.leaderboard` |
 | `docs/tickets/research/DECISIONS.md` | Oliver's decisions; they win over the research documents |
 | `scripts/deployment/README.md` | How to use the training hosts |

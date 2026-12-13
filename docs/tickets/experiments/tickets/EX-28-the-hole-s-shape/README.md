@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
 | **Estimate** | Code: a shape is one more entry in `models/editor_mask.FIXED_REGIONS` and its latents (EX-25's code). Then a Stage 1 run per shape, about 10 h |
-| **Status** | Parked (2026-12-12). Decided by Oliver: Rectangle hole ([EX-25](../EX-25-a-larger-hole/README.md)'s arm D) is the default until the crop holds the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). On that crop this ticket tries the half-moon in LatentSync's style, with the nose cut out, fitted to this character from its landmarks |
+| **Status** | Parked (2026-12-12). Decided by Oliver: Rectangle hole ([EX-25](../EX-25-a-larger-hole/README.md)'s arm D) is the default until the crop holds the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). On that crop this ticket tries the half-moon in LatentSync's style, with the nose cut out, fitted to this character from its landmarks. On EX-29's framings the half-oval that contains the face and the chin is the default hole (Oliver, 2026-12-13); the nose cut out of it is this ticket's next shape |
 
 ## Motivation
 
