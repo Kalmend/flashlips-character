@@ -175,6 +175,8 @@ Job `ex29-placement-fit` on Trainer-3, from `5902a1a`, on the 5688 training fram
 
 B's placement scale is 0.8 as well: the scale is a fraction of the crop's side, and the face at 256 px in a 320 px crop is 0.8 of it. B is A's field of view at 1.25 times the resolution (A's offset and B's differ by under 0.0008 of the side). The data of each framing is prepared with the commands above.
 
+**The data job:** `data_job.sh` in this folder, one framing per call: for test, select, then train, `prepare_character` with the stable points and the framing's placement `--same-frames-as` the five-point original, `extract_blendshapes`, for the training character `precompute_latents --editor-mask fixed_rectangle_raised16`, then `--validate-only` and the same-frames check. It refuses to overwrite a `_stable_<framing>` character.
+
 ## Done when
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.
