@@ -627,7 +627,7 @@ The data job is in EX-25.
 |---|---|---|---|---|
 | Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Finished 07:22 UTC; scored and picked (below) |
 | Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scored and picked (below) |
-| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Training since 07:36 UTC |
+| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Finished 17:41 UTC; scoring on the selection clip since 17:41 UTC. Non-EMA latest weights deleted |
 | Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Training since 06:54 UTC |
 
 ```
