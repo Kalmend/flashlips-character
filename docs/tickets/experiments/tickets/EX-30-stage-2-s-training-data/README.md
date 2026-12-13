@@ -9,7 +9,7 @@
 | **Related** | [EX-12](../EX-12-pretrained-streaming-speech-features/README.md) (the audio features) |
 | **Baseline** | The first Stage 2 model, trained on the data as `prepare_character` makes it today |
 | **Estimate** | A day of code; a Stage 2 run per arm |
-| **Status** | Proposed (2026-12-12) |
+| **Status** | Agreed (2026-12-13): Oliver wants Stage 2 to train with pauses, at least some, so that the mouth learns to rest when no speech comes. The silence arms run first, on the trial data, against the first Stage 2 run |
 
 ## Motivation
 
@@ -31,16 +31,24 @@ That is 57 fixed chunks. The default 50 epochs at batch 16 make about 200 optimi
 
 Training on the 306 training addresses (about 15 h, EX-02) gives about 180 times the frames. That does not change either choice.
 
+## Oliver's direction (2026-12-13)
+
+"We should be training with some pauses at least - otherwise if no audio is coming in the mouth will have a difficult time being still."
+
+- **The order:** the two silence arms (kept, capped) run first, on `obama_bench_train`, against the first Stage 2 run (`stage2-uh1-ema29-s42`), which cuts the silences out as the code does today. The better arm becomes the default for Stage 2's data on the training addresses.
+- **The data is prepared once either way.** The crops, latents and blendshapes cover every frame; the silences are cut only when the sequences are built (`create_stage2_splits`, the `--stage2-splits-only` step), which takes seconds. So the choice does not hold up the preparation of the training addresses.
+
 ## What to try
 
 Against the baseline (the data as made today), each arm on the same data:
 - **Silences kept:** the sequences split only where frames are missing (no face, or a cut between videos), not at silences.
+- **Pauses capped:** each pause kept up to about 1 s on either side of speech, so that the model learns the mouth at rest without long silences outweighing speech. A muted mouth is the project's main symptom, and a training set heavy in silence could pull toward it.
 - **Random offsets:** each epoch draws its chunks at a random offset within each sequence, so every frame appears at every position of a chunk.
 - **The length in steps:** the run's length set in optimizer steps, not epochs, the same for every arm.
 
 ## Measured by
 
-The audio-driven evaluation on the test clip and the selection clip (`evaluation audio`): Sync-C and the mouth-opening correlation with the ground truth. Also the mouth during pauses: the lips-closed share in the silent frames against the ground truth's.
+The audio-driven evaluation on the test clip and the selection clip (`evaluation audio`): Sync-C and the mouth-opening correlation with the ground truth. Also the mouth during pauses: the lips-closed share in the silent frames against the ground truth's, and the silent frames' share of the training chunks in each arm.
 
 ## Done when
 
