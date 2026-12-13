@@ -28,6 +28,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 | **Colour augmentation** | On the lips encoder's input only | | | On the whole Stage 1 sample (a cheap shift test first) | [EX-06][ex06] |
 | **A sync loss** on the output | None | | | A SyncNet or lip-reading loss | [EX-11][ex11] |
 | **The VAE** | SDXL's, in fp32 | | Agreed: the fp16-fix VAE, perhaps twice as fast | | [EX-20][ex20] |
+| **The distilled lips encoder** | None: inference runs the teacher (blendshapes, an MLP, the mouth crop). The paper distils it for speed only | | | A student that predicts z_lips from the image, once the recipe is locked in | [EX-31][ex31] |
 | **The checkpoint pick** | DA-03's rule on the selection clip; results reported on the test clip | | The held-out addresses scored as more test clips | | [DA-03][da03], [DA-04][da04] |
 
 ## At inference: colour and compositing
@@ -86,6 +87,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 [ex27]: experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md
 [ex28]: experiments/tickets/EX-28-the-hole-s-shape/README.md
 [ex29]: experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md
+[ex31]: experiments/tickets/EX-31-the-distilled-lips-encoder/README.md
 [ex30]: experiments/tickets/EX-30-stage-2-s-training-data/README.md
 [da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md
 [da04]: data/tickets/DA-04-held-out-addresses-as-test-clips/README.md

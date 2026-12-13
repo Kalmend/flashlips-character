@@ -187,3 +187,36 @@ These turned up in searches, but none mentions FlashLips (checked in their HTML 
 - The supplementary comparison video was not watched.
 - Google Scholar citations were not reachable. The Semantic Scholar paper-details endpoint was rate-limited, though its citations endpoint worked.
 - The thesis was read only for chapter 5 and §6.3.
+
+## Addendum (2026-12-13): the training stages and the distillation, read again in v3's HTML
+
+Oliver asked whether the stages are mixed up or missing one. I re-read v3's §3, §4.2 and Appendix A (the arXiv HTML) and kept only what §§1-7 above do not already say. Marks as above.
+
+**Caution on the HTML.** Its maths is extracted with doubled characters: "88D encoder + 44D residual" in §5 is 8D + 4D, "moving from 11 to 44 references" is 1 to 4, "KK" is K, and "11 million iterations" in §4.2 is 1M, which is what AUDIT.md §2 and EX-17 record. Read numbers in the figures and tables, not in running text. **V**
+
+### The stages, in the order v3 trains them
+
+| # | Stage | What it trains | Budget | Where |
+|---|---|---|---|---|
+| 1a | Reconstruction | Reference backbone, editor, and the lips-encoder head together, on images alone: no audio, no sync labels, only frames with a visible mouth | 1M iterations, batch 32, AdamW, OneCycle 1e-4 to 1e-8 | §4.1, §4.2 |
+| 1a, last 200k iterations | **Distillation of the lips encoder** | A student that predicts the lips vector from the whole image, so inference needs none of the teacher's alignment and cropping | Inside Stage 1a, no extra run | §3.1.1, §4.2 |
+| 1b | LipsChange self-refinement | `L_θ`, initialised from `R_φ`, on pseudo-pairs `R_φ` makes itself | 200k iterations | §3.1.2, §A.2, §4.2 |
+| 2 | Audio to lips | A 150M-parameter transformer (FMT) by flow matching | AdamW, constant 5e-5. No steps, batch or hardware given | §3.2, §4.2, Table A.3 |
+
+Pretrained and never trained: the SDXL VAE, the expression encoder inside the teacher, wav2vec 2.0 and the audio emotion encoder `e(a)`. Stage 1 uses images only; Stage 2 uses audio-video data (§4.1). **V**
+
+### What is not in the sections above
+
+1. **Distillation is not a stage of its own and nothing downstream depends on it.** It is the only distillation in the paper. The teacher is the frozen expression encoder with its MLP, plus the mouth-crop CNN residual; the student is one ResNet. It is trained by "matching the outputs of the full pipeline over the last 200k iterations of Stage 1 reconstruction training" (§4.2). The reason given is speed: "the expression backbone requires several alignment/cropping steps" at inference. It adds nothing to quality, and LipsChange does not use it (§3.1.2 does not call self-refinement distillation either). **V**
+2. **What the paper does not say about it.** The distillation loss; whether the student runs alone or beside the teacher while it trains; whether it replaces the face-parsing mouth crop (§3.1.3 and §5 say the lips mask and the residual's crop come from face parsing, and nothing says that stops at inference); whether Stage 2's z_lips targets come from the teacher or the student. §7 above has the ResNet-34/ResNet-50 conflict. **V (absence)**
+3. **Stage 2 inputs.** `d_cond = 12·n_id + 512 + 7`: K identity lips vectors of 12-D each, wav2vec 2.0 at 512-D and a 7-D emotion. At training the K lips latents are "randomly sampled"; v3 never says how they are computed at inference. The emotion encoder is not named, and §3.2 (a pre-trained audio emotion encoder) and §4.2 (an emotion class inferred from audio) differ. The text calls the target `z_mouth` in §3.2 and `z_lips` in Eqs. 10-12. Nothing says how Stage 2's training targets are computed from video. **V (absence)**
+4. **FMT (Table A.3).** 8 blocks, hidden size 1024, 8 heads of 128, MLP 4096, adaptive layer norm in every block, 60-frame sequences, sinusoidal positions and time embedding. It decodes with LayerNorm and AdaLN, then Linear to 12. The transformer editor (Table A.2) is 16 blocks at width 1024 with 16 heads. **V**
+5. **LipsChange.** No loss of its own ("the same objective as in Section 3.1.3"), no learning rate of its own (§4.2 gives the OneCycle schedule once, for "Stage 1 (Reconstruction & LipsChange)"), and nothing on whether `R_φ` is frozen while it makes pairs or on the distribution the pair's lips vector is sampled from. **V (absence)**
+6. **Inference never runs `R_φ`.** Audio goes through wav2vec 2.0 and `e(a)`, the FMT predicts z_lips from it and the K reference lips latents, `L_θ` edits the unmasked frame in one pass, and the frozen VAE decodes. The reconstruction editor and the teacher are training-only. The paper gives no number of flow-matching sampling steps. **V; the order of the first two steps I**
+7. **The lips encoder is trained inside Stage 1a**, not on its own: "during the Stage 1 reconstruction phase" (§4.2). **V**
+
+### What it means for us
+
+- **The first pass end to end does not need the distilled encoder.** Our lips encoder (blendshapes, an MLP, the mouth crop) is cheap and already runs at inference. A student would have to copy a teacher that is still changing (EX-29, EX-27 and the Stage 2 work may each change the crop or the footage), so it is parked until the recipe is locked in: [EX-31](experiments/tickets/EX-31-the-distilled-lips-encoder/README.md). **I**
+- **Our Stage 1.5 matches v3's 1b by design but trains about 14k steps against 200k.** **V** (EX-02, §3.1.2)
+- **Stage 2's gaps against v3** (wav2vec 2.0, `e(a)`, K references, a 150M transformer on 60-frame windows) are in EX-12 and EX-13. **V**
