@@ -18,6 +18,112 @@
   account numbers or other projects' names. Those settings live in the gitignored
   `.env` (see `.env.example`).
 
+## Project management
+
+The project's state lives in the repository, not in any agent's private memory. Whatever
+another agent, or the same agent on another machine, needs in order to carry on goes into
+the files below.
+
+### Where things are recorded
+
+| File | What it holds |
+|---|---|
+| `docs/tickets/` | Every piece of work as a ticket; the conventions are in its `README.md`. Each epic has an index with a short status per ticket |
+| `docs/tickets/OVERVIEW.md` | Where things stand: every trained model (name, run folder, commit, host, status, checkpoints kept), what is running, the roadmap and Oliver's order. Read it first |
+| `docs/tickets/RECIPE.md` | One row per design choice: what the recipe uses, what lost to it, what is running, what nobody has tried |
+| `docs/tickets/leaderboard.html` | Every scored Stage 1 checkpoint, built from `docs/tickets/leaderboard_runs.json` by `python -m flash_lips.scripts.evaluation.leaderboard` |
+| `docs/tickets/research/DECISIONS.md` | Oliver's decisions; they win over the research documents |
+| `scripts/deployment/README.md` | How to use the training hosts |
+
+### Keeping the record current
+
+Update the record in the same session as the event, and commit it.
+
+| When | Update |
+|---|---|
+| A run is launched | Its row in OVERVIEW's models table (plain name, run folder, what it tests, commit, host, "Training (since <time> UTC)"), and the ticket's list of runs with the commit |
+| A run ends or is stopped | Its row's status. For a stopped run, the ticket says at which epoch and why |
+| A run is scored on the selection clip | Its entry in `leaderboard_runs.json` and the rebuilt `leaderboard.html`; the results in its ticket; OVERVIEW's "Where we are" if they change the picture |
+| Oliver decides | The ticket's status and its decision; RECIPE.md's row; the epic's index; OVERVIEW's decisions and roadmap; `DECISIONS.md` if the decision holds for the whole project |
+| Checkpoints are deleted | The "Checkpoints kept" column of OVERVIEW's models table |
+| A ticket's status changes | Its row in the epic's index |
+
+- Date every status: "In progress (2026-12-13): ...".
+- An index row's status is a sentence or two. The detail stays in the ticket.
+
+### Experiments
+
+- **A deviation from the paper is not a defect** (D1). The repo's choice is the incumbent: it
+  stays until a run on the same data and budget shows that the alternative is better without
+  losing elsewhere, speed included. Code that contradicts its own comments, README or config
+  is a bug, and bugs are fixed before experiments (D2).
+- **One change at a time.** A Stage 1 model differs from the reference model in one axis (the
+  hole, the training mix or the crop). A combined run then tests whether the gains add up.
+- **Two seeds, 42 and 43,** for any arm a decision rests on. Write the adoption rule into the
+  ticket before the runs, for example: "adopted only if both its seeds place above both
+  incumbent seeds by DA-03's rule on the selection clip, and the test clip does not reverse it".
+- **Checkpoints are picked on the selection clip** by DA-03's rule
+  (`scripts/evaluation/pick.py`) and reported on the test clip. Never pick on the test clip.
+- **Early-stop rules only alert.** When one trips (EX-18's: from epoch 10, three epochs in a
+  row with self-driven Sync-C below 4.0 and cross-driven r below 0.3), look at the curves and
+  decide whether to stop the run with `ec2 kill`. Nothing kills a run on its own.
+- **Research tickets** go to a subagent on the strongest available model, with a
+  self-contained brief. It writes only its output document; the main session updates the
+  statuses.
+- **Experiment tracking stays local and portable:** the tickets, the leaderboard, the score
+  files and TensorBoard logs. No hosted tracker (Weights & Biases and the like). A
+  self-hosted one is added only when these stop being enough.
+
+### Naming models
+
+The scheme is in OVERVIEW's "How models are named":
+- A name says what the training tested: the one axis in which it differs from the reference
+  model, for example "Rectangle hole".
+- #1 is seed 42, #2 is seed 43.
+- A checkpoint is "<name>, EMA epoch N", or "<name>, epoch N (lowest validation loss / best
+  sync / final)": "Union hole #1, EMA epoch 29".
+- In reports, never a seed or a run folder alone. Lead with the plain name, the ticket ID after it.
+
+### Training hosts
+
+Usage is in `scripts/deployment/README.md`. Beyond it:
+- **Launch from a committed revision.** `ec2 train` and `ec2 job` upload the working tree,
+  uncommitted and untracked files included, so launch from a separate worktree checked out at
+  the commit (`git worktree add --detach ../flashlips-character-wt <rev>`, then
+  `git -C ../flashlips-character-wt checkout --detach <rev>` for the next launch). Record the
+  commit in the ticket.
+- **GPUs:** take one with `--gpu auto`, and never override another job's GPU lock. A host with
+  four GPUs pays only with several jobs at once.
+- **Disk:** check `df -h /` before a run. A Stage 1 run with
+  `training.keep_ema_every_n_epochs=5` takes about 30 GB, and a full disk loses the
+  checkpoint being saved.
+- **Waiting for a run:** poll `{root}/runs/<run>/exit_code`, which appears when the run ends.
+  Never count log lines. Raise one alert per run, as it ends or fails.
+- **Deleting on a host** (Oliver's rules; anything else is his call):
+  - a finished run's non-EMA `*_latest_epochNNN.pt` files, once its `*_final.pt` exists;
+  - the checkpoints of a run whose arm has been ruled out. Its logs, code and scores stay;
+    name the runs in the report.
+- **Ours on a host:** only `EC2_REMOTE_ROOT` and the idle watchdog's files. Leave `~/.cache`
+  alone.
+- **No changes to cloud infrastructure** (instance types, volumes, networks) without Oliver's
+  approval.
+- **Score on the hosts.** Fetch only the checkpoints someone will open:
+  `--checkpoints none` or `ema-best` by default.
+
+### The development machine
+
+- One heavy job at a time: anything on the GPU, scoring, tests that build models. Check the
+  running processes first, and tell subagents to.
+- Cap threads at 8: `OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `torch.set_num_threads`.
+- Its GPU is for tests and small experiments. Training goes to the hosts.
+
+### Reporting to Oliver
+
+- A question for a decision stands on its own: what the thing is, in plain words; the options;
+  their trade-offs; a recommendation.
+- Results or videos he is asked to look at come with what they test, what each panel is, and
+  the numbers to compare against what he sees.
+
 ## Running Tests
 
 Always run pytest **without** `2>&1` redirection on Windows PowerShell:
@@ -101,7 +207,7 @@ or clarify a subtle invariant. They do not narrate what changed.
 
 ### Documentation Files
 
-**Ticket files** (`tickets/`) are the correct place to record design decisions within the scope of a ticket:
+**Ticket files** (`docs/tickets/`) are the correct place to record design decisions within the scope of a ticket:
 - What alternatives were considered
 - What was changed and why
 - Historical context
