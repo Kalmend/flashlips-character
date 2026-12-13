@@ -177,6 +177,21 @@ B's placement scale is 0.8 as well: the scale is a fraction of the crop's side, 
 
 **The data job:** `data_job.sh` in this folder, one framing per call: for test, select, then train, `prepare_character` with the stable points and the framing's placement `--same-frames-as` the five-point original, `extract_blendshapes`, for the training character `precompute_latents --editor-mask fixed_rectangle_raised16`, then `--validate-only` and the same-frames check. It refuses to overwrite a `_stable_<framing>` character.
 
+### 2026-12-13: the data of both framings
+
+Job `ex29-data` on Trainer-2, from `0c9e480`, 02:58 to 03:20 UTC: `data_job.sh` for framing A, then B. Every clip passed `--validate-only` and has the same frames, Stage 1 splits and reference pool as its five-point original. On Trainer-2: `obama_bench_{test,select,train}_stable_a` and `_stable_b`. The job's outputs (metadata, landmarks, validations, the hole's records) are in `output/ec2/trainer-2/ex29-data/output/`. **V**
+
+| | A | B |
+|---|---|---|
+| The Rectangle hole (`fixed_rectangle_raised16`), share of the crop | 35.2% | 34.8% |
+| Its raise above the mouth's region | 13 px | 16 px |
+
+**Looked at** (`output/ec2/trainer-2/ex29-data/output/check/framings.png`: today's five-point crop, A and B, test-clip frames 100 and 505, the hole outlined). In A and B the whole face shows: the chin, with the collar below it, and the face centred; in today's crop the chin is cut off. The two framings look the same but for the resolution. **V** (by eye)
+
+One consequence to weigh before training: with room below the chin, the Rectangle hole runs from the nose's base to the bottom edge, so it now covers the neck and the shirt's collar under the chin as well as the jaw. The rule is unchanged (the bounding box of the jaw's region over the training frames, which reaches the bottom edge); what it covers has grown. The hole's shape is [EX-28](../EX-28-the-hole-s-shape/README.md)'s question. **V** (by eye); **I** (the consequence)
+
+Training waits for the locked-in recipe (the combined runs, EX-19) and Oliver's order: the full pipeline first.
+
 ## Done when
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.
