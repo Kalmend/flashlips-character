@@ -99,10 +99,9 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **Trainer-1:** idle since 10:57 UTC. Aligned on stable points #2's test-clip report repeats the first seed within seed noise (cross Sync-C 7.29 against 7.41, FAN leak 0.081 against 0.099) ([EX-24][ex24]).
 - **Trainer-2:** idle. Stage 2, EX-29's data and DA-04's FAN job are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
 - **Trainer-3**, all four GPUs busy:
-  - DA-04's probe with the 2016 clip's own references is scored: no reading moves by more than 0.03. Its four-panel comparison video runs again at zoom 3 (`da04-ownref-compare`, from `bade1db`) ([DA-04][da04]).
   - Stable rectangle #1's test-clip report (`combined-follow-s42`, from `188b03b`) since 11:21 UTC, about 40 min. Stable rectangle, Shape-judged 15% #1's (`combined-follow-sj15-s42`) is queued for the next free GPU ([EX-19][ex19]).
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
-  - Finished today: both EX-25 second seeds' test-clip reports (each repeats its first; Rectangle hole #2 places below both Raised hole seeds on the test clip, [EX-25][ex25]); Stable rectangle, Shape-judged 15% #1's scoring (first on every count on seed 42, [EX-19][ex19]).
+  - Finished today: both EX-25 second seeds' test-clip reports (each repeats its first; Rectangle hole #2 places below both Raised hole seeds on the test clip, [EX-25][ex25]); Stable rectangle, Shape-judged 15% #1's scoring (first on every count on seed 42, [EX-19][ex19]). DA-04's probe with the 2016 clip's own references and its comparison video: the references change nothing ([DA-04][da04]).
 
 **Decided by Oliver (2026-12-12):**
 - **The stable-point alignment is adopted** ([EX-24][ex24]), and EX-29's two crops are fitted on it. It does not undo head turns (a rotation out of the image plane); those are left to the hole's shape ([EX-28][ex28]).
