@@ -8,13 +8,23 @@
 | **Depends on** | [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) |
 | **Related** | [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md) |
 | **Estimate** | 1 day, plus a Stage 1 run per variant |
-| **Status** | Proposed (2026-12-07) |
+| **Status** | Proposed (2026-12-07). Oliver asked (2026-12-13) whether the reference's mouth blur was ever shown to help: it was not. Step 1 is proposed first (no training) |
 
 ## Motivation
 
 The editor sees a reference frame of the same character. If the reference shows a mouth, the editor can copy it instead of following z_lips: a shortcut that keeps the reconstruction loss low and the mouth close to the reference's pose. Several 2026 editors name this and break it. This repo already has its own answers, which are the incumbent ([D1](../../../research/DECISIONS.md#d1-a-deviation-from-the-paper-is-not-a-defect-until-an-experiment-shows-it-is-worse)): a curated reference pool that deliberately includes mouth-open frames (`reference_selection.py`), and a blur of the reference's mouth in training (σ ≤ 15, p = 0.8). Whether the shortcut happens at all is not measured. One thing is measured: the Stage 1 runner uses **the frame being edited** as its own reference, with the mouth sharp, which training never does ([AUDIT.md](../../../research/AUDIT.md) §3 E10).
 
 **Example.** ComplexSync trains its sync stream with one random reference frame; without it, the generated teeth copy the reference's teeth. The paper reports that more than 4 reference vectors in Stage 2 can hurt sync, "likely because too much identity information reduces the work done by audio-to-lips".
+
+## Oliver's question (2026-12-13)
+
+"have we ever proven this was a good and correct choice. 80% blur seems extreme on first though."
+
+- **What it does** (`training/training_strategy.py`, `corrupt_reference_mouth`): only the reference's landmark mouth region is blurred, not the whole frame. In each batch, with probability 0.8, σ is drawn uniformly from 0 to 15 px. So about 20% of batches see a sharp reference, about 16% a barely blurred one (σ under 3 px), and about 64% a mouth blurred by 3-15 px; the mouth is about 75 px wide and the lips about 10 px thick, so from about σ 5 the lips are a smear. Inference gives a sharp reference.
+- **Why it is there** (its docstring): a sharp reference mouth lets the editor copy its shape instead of following z_lips; blurred, it cannot, and drawing σ per batch keeps the editor from learning "blurred: use z_lips, sharp: copy".
+- **Never tested.** It is a repo addition without a recorded reason, an incumbent under D4. Step 1 below never ran.
+- **What is known:** DA-04's probe (2026-12-13) scored Union hole #1 and Rectangle hole with another day's references instead of the training session's, and no reading moved by more than 0.03; the lips kept the training session's colour. The editor uses little of the reference, for shape or for colour. A blur keeps a region's mean colour, so it is not why the colour is not copied; it does remove the teeth's and lips' detail, so it may be part of why the mouth's detail comes out soft. **I**
+- **Proposal:** step 1 on the combined model's pick: references with open, closed, sharp and blurred mouths, and how much of the output's opening, teeth and lip colour follows them. If the reference barely matters, the blur off (p = 0) on the combined model, two seeds, judged on sharpness and teeth as well as sync and leak.
 
 ## What to try
 

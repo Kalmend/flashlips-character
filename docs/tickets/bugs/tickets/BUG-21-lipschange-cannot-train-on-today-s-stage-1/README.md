@@ -107,6 +107,12 @@ Run on Union hole #1, EMA epoch 29 rather than the combined model, which was sti
 - **A trap in reading it:** ranked among its own run's nine checkpoints alone, LipsChange's live best places first and the base sixth. A rank counts the checkpoints better than one, so a single base among eight LipsChange checkpoints ranks behind all eight where it is worse, and they rank behind it by one place where it is better. Only the pooled ranking compares like with like.
 - **What it suggests:** LipsChange sees the whole frame, the edited frame's mouth included, which may explain the larger leak. Its loss was still falling at its last epoch, so 10 epochs may be short.
 
+### 2026-12-13: the lips' colour looked at again
+
+Oliver, on the comparison video: the colour difference shows, but LipsChange's lips do not look clearly better than Union hole #1's, and the real lips look redder; perhaps blur washes out the generated lips' colour.
+
+Blur does not explain it. Blurred to the generated mouth's sharpness (σ 1 px), the real lips' mean colour moves by ΔE 0.2 (a* −0.03; 300 frames of the selection clip) and looks the same. Measured against the edited frame's own lips, LipsChange's lips are the real colour (shift L* −0.4, a* +0.1, b* +0.6), and the base's are darker and more purple (L* −2.7, a* +1.7, b* −1.0). The driver is another moment: its open mouth shows the wet inner lip and the tongue, pinker than the outer lips, and the generated mouths show the shape without that pink interior, which no metric reads. Picture: `output/evaluation/lip_colour/lips_blur_check.png` (four frames: the edited frame, it blurred, the driver, Union hole #1, EMA 29 and LipsChange, EMA best).
+
 ## Done when
 
 - [x] The tests pass.
