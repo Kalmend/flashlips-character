@@ -7,6 +7,8 @@
 # lipschange_ema_best only, to spare the host's disk. Reports go to {out}/<run>/<tag>.json; exits 1
 # if any is missing.
 # Arguments: {out} {python} {data} {root} <run> <base run's checkpoint dir> <base tag> <clip dir> <audio> <reference character dir>
+# A checkpoint that records no crop is scored on the clip's crop (--allow-unrecorded-crop); one that
+# records a crop is still checked against the clip's and the references'.
 set -euo pipefail
 OUT="$1"; PY="$2"; DATA="$3"; ROOT="$4"; run="$5"; BASE_OUT="$6"; BASE_TAG="$7"; CLIP="$8"; AUDIO="$9"; REFS="${10}"
 RUN_OUT="$ROOT/runs/$run/output"
@@ -33,7 +35,7 @@ stream() {
         --clip "$CLIP" --audio "$AUDIO" \
         --editor "$editor" --encoder "$encoder" --references "$REFS" \
         --face-landmarker "$DATA/models/face_landmarker.task" \
-        --amp --batch-size 4 --no-speed --out "$tag.json" "${save[@]}" > "$tag.log" 2>&1 || echo "FAILED $run $tag"
+        --amp --batch-size 4 --no-speed --allow-unrecorded-crop --out "$tag.json" "${save[@]}" > "$tag.log" 2>&1 || echo "FAILED $run $tag"
       tail -1 "$tag.log"
     fi
     i=$((i + 1))

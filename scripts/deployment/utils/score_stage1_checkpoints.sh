@@ -6,6 +6,8 @@
 #   <checkpoint>  label:checkpoint dir:tag, for visual_editor_<tag>.pt and lips_encoder_<tag>.pt in
 #                 that dir. A label ending in +v also saves the videos (under the label without +v).
 # Exits 1 if any report is missing.
+# A checkpoint that records no crop is scored on the clip's crop (--allow-unrecorded-crop); one that
+# records a crop is still checked against the clip's and the references'.
 set -euo pipefail
 OUT="$1"; PY="$2"; DATA="$3"; REFS="$4"; shift 4
 CLIPS=()
@@ -23,7 +25,7 @@ for clip in "${CLIPS[@]}"; do
     echo "SCORING $name $label $(date -u +%H:%M:%S)"
     "$PY" -m flash_lips.scripts.evaluation stage1 --clip "$clip_dir" --audio "$audio" \
       --editor "$dir/visual_editor_$tag.pt" --encoder "$dir/lips_encoder_$tag.pt" --references "$REFS" \
-      --face-landmarker "$DATA/models/face_landmarker.task" --amp --batch-size 4 --no-speed --out "$label.json" "${save[@]}" > "$label.log" 2>&1 \
+      --face-landmarker "$DATA/models/face_landmarker.task" --amp --batch-size 4 --no-speed --allow-unrecorded-crop --out "$label.json" "${save[@]}" > "$label.log" 2>&1 \
       || echo "FAILED $name $label"
     tail -1 "$label.log"
   done

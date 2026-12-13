@@ -7,6 +7,8 @@
 # the other those at odd ones. Videos are saved for every tag but the ema_epochNNN ones.
 # Reports go to {out}/<run>/<tag>.json; exits 1 if any is missing.
 # Arguments: {out} {python} {data} {root} <clip dir> <audio> <reference character dir> <run> [<run> ...]
+# A checkpoint that records no crop is scored on the clip's crop (--allow-unrecorded-crop); one that
+# records a crop is still checked against the clip's and the references'.
 set -euo pipefail
 OUT="$1"; PY="$2"; DATA="$3"; ROOT="$4"; CLIP="$5"; AUDIO="$6"; REFS="$7"; shift 7
 [ $# -ge 1 ] || { echo "give at least one run after the reference character dir"; exit 2; }
@@ -25,7 +27,7 @@ stream() {
         --clip "$CLIP" --audio "$AUDIO" \
         --editor "$editor" --encoder "$encoder" --references "$REFS" \
         --face-landmarker "$DATA/models/face_landmarker.task" \
-        --amp --batch-size 4 --no-speed --out "$tag.json" "${save[@]}" > "$tag.log" 2>&1 || echo "FAILED $run $tag"
+        --amp --batch-size 4 --no-speed --allow-unrecorded-crop --out "$tag.json" "${save[@]}" > "$tag.log" 2>&1 || echo "FAILED $run $tag"
       tail -1 "$tag.log"
     fi
     i=$((i + 1))
