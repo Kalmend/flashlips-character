@@ -42,7 +42,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 | Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
 |---|---|---|---|---|---|
-| **LipsChange** | Not in the recipe | On Landmark-mask baseline #1: no better cross-driven than its base | On Union hole #1, EMA 29 (2026-12-13): lip colour ΔE 3.59 to 1.44, but the mouth closes less and leaks more; 181st of 417 against its base's 43rd | Longer than 10 epochs (its loss still fell); without the edited frame's mouth in view; on the combined model | [EX-02][ex02], [BUG-21][bug21] |
+| **LipsChange** | Not in the recipe: inference runs the masked editor, where v3 runs LipsChange mask-free | 10 epochs, on Landmark-mask baseline #1: no better cross-driven than its base. 10 epochs, on Union hole #1, EMA 29 (2026-12-13): lip colour ΔE 3.59 to 1.44, but the mouth closes less and leaks more; 181st of 417 against its base's 43rd | 50 epochs on Union hole #1 and #2 (agreed 2026-12-13, after RS-08); what it is for and why ours loses motion (RS-07, RS-08) | Without the edited frame's mouth in view; on the combined model | [EX-02][ex02], [BUG-21][bug21], [EX-32][ex32] |
 
 ## Stage 2: audio to z_lips
 
@@ -88,6 +88,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 [ex28]: experiments/tickets/EX-28-the-hole-s-shape/README.md
 [ex29]: experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md
 [ex31]: experiments/tickets/EX-31-the-distilled-lips-encoder/README.md
+[ex32]: experiments/tickets/EX-32-lipschange-trained-longer/README.md
 [ex30]: experiments/tickets/EX-30-stage-2-s-training-data/README.md
 [da03]: data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md
 [da04]: data/tickets/DA-04-held-out-addresses-as-test-clips/README.md

@@ -35,6 +35,7 @@ From the README ("Why I built this", the comparison tables), the audit ([AUDIT.m
 | No emotion class, no K reference vectors in Stage 2 | Not implemented | README: "Not implemented" | [EX-13](../experiments/tickets/EX-13-stage-2-conditioning-from-v3/README.md) |
 | No distilled inference encoder | Not implemented | README: "Pending" | |
 | No paste-back into the full frame | Not implemented | v3 describes none either | [EX-07](../experiments/tickets/EX-07-compositing-where-the-seam-sits/README.md) |
+| Inference runs the masked Stage 1 editor, not LipsChange mask-free | A result (recorded 2026-12-13, Oliver) | In v3 the masked editor only trains LipsChange, which is the model that runs (PAPER.md addendum, point 6). Ours moved the mouth less than its base twice, at 10 epochs ([EX-02](../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-21](../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md)). Both are one U-Net of the same size, so the choice does not change the speed | [EX-32](../experiments/tickets/EX-32-lipschange-trained-longer/README.md), [RS-07](tickets/RS-07-what-lipschange-is-for/README.md), [RS-08](tickets/RS-08-why-our-lipschange-moves-the-mouth-less/README.md) |
 
 ### Bugs against the code's own intent
 
