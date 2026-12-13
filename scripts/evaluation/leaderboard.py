@@ -151,9 +151,10 @@ def checkpoint_name(tag: str, epochs: Optional[Dict[str, int]]) -> Tuple[str, Op
 
 
 def check_checkpoint(report: dict, folder: str, tag: str, where: str) -> None:
-    """The report is of the run's checkpoint of that tag (the path the scoring recorded)."""
+    """The report is of the run's checkpoint of that tag (the path the scoring recorded): a Stage 1
+    run's visual_editor_<tag>.pt, or a file named <tag>.pt, as a LipsChange run's lipschange_*.pt."""
     editor = report["checkpoint"]["editor"].replace("\\", "/")
-    if f"/{folder}/" not in editor or not editor.endswith(f"/visual_editor_{tag}.pt"):
+    if f"/{folder}/" not in editor or not editor.endswith((f"/visual_editor_{tag}.pt", f"/{tag}.pt")):
         raise ValueError(f"{where}: the report scores {editor}, not {folder}'s {tag}")
 
 

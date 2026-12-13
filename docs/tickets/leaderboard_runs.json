@@ -120,6 +120,12 @@
       "train_log": "output/ec2/trainer-2/ex19-v2-p015-s42/train.log",
       "same": [["ema_epoch079", "ema_best"], ["ema_epoch099", "ema_latest_epoch099"]],
       "left_out": {"ema_epoch004": "degenerate: an off-colour mouth with no teeth (lip ΔE 14.7; DA-03)"}
+    },
+    {
+      "label": "lc-uh1-ema29", "name": "LipsChange on Union hole #1, EMA 29", "folder": "lipschange-uh1-ema29", "recipe": "LipsChange on Union hole #1, EMA 29", "seed": 42,
+      "scores": "output/evaluation/da03/scores_lipschange-uh1-ema29-no-base.json",
+      "same": [["lipschange_best", "lipschange_latest_epoch009"], ["lipschange_ema_best", "lipschange_ema_epoch009"]],
+      "left_out": {"base_ema_epoch029": "Union hole #1, EMA epoch 29, scored again beside its fine-tune in the same job; the leaderboard holds its own scoring (fixed-s42)"}
     }
   ],
   "test_clip": [
