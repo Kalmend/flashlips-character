@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | In progress (2026-12-13): the pair mode is committed (`9ce082d`); seed 42 trains on Trainer-3 since 15:37 UTC, its scoring chained |
+| **Status** | Parked by its rule (2026-12-13), Oliver to confirm: seed 42's best checkpoint places 28th of 59 by DA-03's rule, its base 1st. It loses on motion and leak by small margins and wins the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which the rule does not rank (Seed 42's result) |
 
 ## Motivation
 
@@ -49,6 +49,48 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 - A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
 - **The donors on stable-point crops:** pose distance median 0.16 px, p90 0.26 px (validation split). The crop pins the stable points, so the distance reads only what the fit leaves: the head's turn and tilt.
 
+## Seed 42's result (2026-12-13)
+
+**Scoring:** job `da03-score-t3-ex33-s42` on Trainer-3, from `9ce082d`, 16:56-17:46 UTC: the base and the run's eight kept editors on `obama_bench_select_stable`, references from `obama_bench_train_stable`. Reports: `output/evaluation/da03/scores_ex33-real-sj15-s42.json`; the pick: `pick_ex33-s42.{md,json}` beside it (gitignored).
+
+**The pick,** pooled with Stable rectangle #1 and Stable rectangle, Shape-judged 15% #1 (59 checkpoints; the stable clip ranked with `obama_bench_select`'s thresholds, as for EX-19's picks):
+
+| Place | Checkpoint | Final | Shape | Motion | Appearance | Leakage |
+|---|---|---|---|---|---|---|
+| 1 | the base, scored in this job | 6.93 | 6.20 | 5.00 | 9.00 | 7.53 |
+| 2 | the base's weights in their own scoring (`sj1:ema_epoch049`) | 7.20 | 6.05 | 5.27 | 8.80 | 8.67 |
+| 28 | LipsChange, live weights, last epoch | 15.26 | 11.70 | 17.09 | 7.20 | 25.07 |
+| 29 | LipsChange, EMA epoch 9 | 15.60 | 13.50 | 17.18 | 6.40 | 25.33 |
+| 30 | LipsChange, live weights, lowest validation loss | 15.68 | 12.05 | 17.27 | 7.00 | 26.40 |
+| 32 | LipsChange, EMA, lowest validation loss | 16.26 | 14.80 | 16.91 | 6.00 | 27.33 |
+
+The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1.5 is parked: no LipsChange checkpoint places above its base.** **V**
+
+**What the numbers say,** cross-driven unless marked (the base against LipsChange, live weights, lowest validation loss):
+
+| Reading | Base | LipsChange | Better |
+|---|---|---|---|
+| Sync-C | 7.27 | 7.23 | base, by little |
+| Opening ratio / spread ratio (FAN) | 0.976 / 0.903 | 0.983 / 0.888 | base on spread |
+| Spread ratio (MediaPipe) | 0.930 | 0.874 | base |
+| Opening r with the driver | 0.889 | 0.884 | tie |
+| Leak: opening r with the edited frame (FAN / MediaPipe) | 0.020 / 0.026 | 0.036 / 0.057 | base |
+| Leak: blendshapes' r with the edited frame | 0.007 | 0.034 | base |
+| Seam colour, ΔE inside / outside the hole's edge | 3.04 / 1.51 | 1.30 / 1.01 | **LipsChange, by half** |
+| Mouth sharpness against the truth (blur-matched) | 0.26 | 0.38 | LipsChange |
+| Teeth ratio | 0.64 | 0.77 | LipsChange |
+
+- **Motion and leak:** LipsChange moves the mouth nearly as much as its base, and every leak reading is higher, though all stay small (opening r with the edited frame 0.036). DA-03 ranks each metric with tie thresholds, so many small losses add up to 17 places in motion and 18 in leakage.
+- **The gap is much smaller than the synthetic pairs' ([BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md)), so the real pairs fixed most of RS-08's mechanism:** there, against Union hole #1, Sync-C fell 0.30 (6.34 to 6.04), the spread ratio 0.042 and leak r rose 0.037, and it placed 181st against its base's 43rd. Here Sync-C falls 0.04, the spread ratio 0.015 and leak r rises 0.016. **V**
+- **The colour:** cross-driven, the seam's colour error falls by more than half, as in BUG-21 (lip ΔE 3.59 to 1.44). That is one of the two symptoms that stopped the project. DA-03 reports the seam beside the pick and does not rank it. **V**
+- **Not comparable:** the self-driven image readings (PSNR 31.8 against 30.3, mouth LPIPS 0.076 against 0.133). Self-driven, LipsChange's input already shows the true mouth.
+- **The comparison video:** job `compare-t3-ex33-s42` on Trainer-3's CPU, from `651eef2`: `output/ec2/trainer-3/compare-t3-ex33-s42/output/ex33-s42_vs_base_cross_lips-3s.mp4`, its frame browser `..._frames/index.html` and the disagreement plot beside it. Panels: the driver; A, the base; B, LipsChange (live weights, lowest validation loss); C, LipsChange (EMA, lowest validation loss); each against the driver and against A. The two models differ on the lips by a median 5.9 levels (of 255) all through the clip, with no window that stands out: a steady difference in colour, not in motion. In five frames looked at across the clip, LipsChange's lips are browner and nearer the real ones, the base's lavender, and its teeth sharper. One frame early in the clip (frame 31) shows an orange patch on LipsChange's lower lip. **V** (looked at)
+
+**For Oliver: the rule parks it; does his own criterion?** He said (2026-12-13) that LipsChange may give up some of its base's motion for quality, but should come as close to it as it can. Here it comes within Sync-C 0.04 and spread ratio 0.015 of its base, leaks a little more, and halves the seam's colour error. The rule asked for a place above the base by DA-03, which ranks motion and leak and not the image. So it could pass only by beating its base in motion, which RS-08 says it cannot do. The choices:
+- **Park it, as the rule says.** Inference keeps the masked editor.
+- **Run seed 43 on today's crop** (about 2 hours with scoring), as if it had passed.
+- **Repeat it on EX-29's chosen framing** (recommended). The framing changes the base, so any LipsChange to run at inference is trained again on it anyway. It costs about 1.5 GPU hours a seed once the framing's pick exists, and the decision is made there, with the video.
+
 ## The code (`9ce082d`)
 
 - `data/real_pairs.py`: the donor table (training split, at least 25 frames away, five opening groups by the inner-lip gap, the nearest pose by the stable landmarks within the drawn group), the paste (the hole all B, blended into A over 4 px outside its edge), `RealPairDataset` (training draws the group on every load; validation once, from the dataset's seed).
@@ -57,6 +99,6 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 
 ## Done when
 
-- [ ] The pair mode is coded and tested, and committed.
-- [ ] Seed 42 is trained, scored and compared with its base; the rule above applied.
+- [x] The pair mode is coded and tested, and committed (`9ce082d`).
+- [x] Seed 42 is trained, scored and compared with its base; the rule above applied: parked (2026-12-13).
 - [ ] If it passes: seed 43, both clips, and Oliver's decision.
