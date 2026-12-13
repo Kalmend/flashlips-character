@@ -2,18 +2,28 @@
 DA-04: does FAN repeat itself between processes, and at what speed, with cuDNN's benchmark
 mode on and off.
 
-`face_alignment` turns `torch.backends.cudnn.benchmark` on when it loads, so cuDNN times its
-convolution algorithms in each process and may pick different ones, which round
-differently: FAN's landmarks then differ between processes, while within one process they
-repeat exactly. With the mode off, cuDNN picks by its heuristics alone.
+`face_alignment` turns `torch.backends.cudnn.benchmark` on when it loads, and again before
+every face detection (its S3FD's `batch_detect`), so cuDNN times its convolution algorithms
+in each process and may pick different ones, which round differently: FAN's landmarks then
+differ between processes, while within one process they repeat exactly. With the mode off,
+cuDNN picks by its heuristics alone; with `torch.backends.cudnn.deterministic` as well, only
+algorithms that repeat themselves.
 
-Each run is a fresh process that loads FAN, sets the mode, reads every frame of a clip
-(the face boxes, then the landmarks in them) and saves the landmarks and its timings. The
-runs alternate between the modes, `--repeats` of each. The report compares:
+The modes, set just before every call of FAN's networks (HeldFlags), since setting them once
+does not hold:
+
+    on              benchmark on, as face_alignment leaves it
+    off             benchmark off
+    deterministic   benchmark off and deterministic algorithms
+
+Each run is a fresh process that loads FAN, holds a mode, reads every frame of a clip (the
+face boxes, then the landmarks in them) and saves the landmarks, its timings and the flags
+each network's calls ran with. The runs alternate between the modes, `--repeats` of each. The
+report refuses a run whose calls ran with other flags than its mode's, and compares:
 
     within a mode    each later run against the mode's first: does a new process repeat it
-    between modes   the first run with the mode off against the first with it on: how far
-                    turning it off moves the readings already made
+    between modes   each other mode's first run against the first with the mode on: how far
+                    changing the mode moves the readings already made
     speed           seconds for the boxes and for the landmarks, per run
 
 Each comparison gives the face boxes' and the landmarks' largest and mean difference in
@@ -38,18 +48,38 @@ import torch
 
 logger = logging.getLogger(__name__)
 
-MODES = ("on", "off")
+# mode: (torch.backends.cudnn.benchmark, torch.backends.cudnn.deterministic)
+MODES = {"on": (True, False), "off": (False, False), "deterministic": (False, True)}
 
 
-def read_once(clip_dir: Path, audio: Path, benchmark: bool, out: Path) -> None:
-    """One run: FAN on every frame of the clip with cuDNN's benchmark mode set after FAN
-    loads; saves faces, landmarks and the timings to `out` (.npz)."""
+class HeldFlags:
+    """A network called with cuDNN's benchmark and deterministic flags set just before each
+    call; `seen` holds the flags the calls ran with, as (benchmark, deterministic)."""
+
+    def __init__(self, net, benchmark: bool, deterministic: bool):
+        self.net, self.benchmark, self.deterministic = net, benchmark, deterministic
+        self.seen = set()
+
+    def __call__(self, *args, **kwargs):
+        torch.backends.cudnn.benchmark = self.benchmark
+        torch.backends.cudnn.deterministic = self.deterministic
+        self.seen.add((bool(torch.backends.cudnn.benchmark), bool(torch.backends.cudnn.deterministic)))
+        return self.net(*args, **kwargs)
+
+
+def read_once(clip_dir: Path, audio: Path, mode: str, out: Path) -> None:
+    """One run: FAN on every frame of the clip with its networks held at the mode's cuDNN
+    flags; saves faces, landmarks, the timings and the flags each network ran with to `out`
+    (.npz)."""
     from .clip import load_clip
     from .landmarks import FanLandmarks
 
     clip = load_clip(clip_dir, audio)
     fan = FanLandmarks()
-    torch.backends.cudnn.benchmark = benchmark
+    detector = HeldFlags(fan.model.face_detector.face_detector, *MODES[mode])
+    fitter = HeldFlags(fan.model.face_alignment_net, *MODES[mode])
+    fan.model.face_detector.face_detector = detector
+    fan.model.face_alignment_net = fitter
     torch.cuda.synchronize()
     start = time.perf_counter()
     faces = fan.faces(clip.frames)
@@ -60,7 +90,17 @@ def read_once(clip_dir: Path, audio: Path, benchmark: bool, out: Path) -> None:
     torch.cuda.synchronize()
     landmarks_s = time.perf_counter() - start
     np.savez(out, faces=faces, landmarks=landmarks, faces_s=faces_s, landmarks_s=landmarks_s,
-             benchmark=torch.backends.cudnn.benchmark)
+             detector_flags=np.array(sorted(detector.seen)), fitter_flags=np.array(sorted(fitter.seen)))
+
+
+def check_flags(run: Dict[str, np.ndarray], mode: str, name: str) -> None:
+    """Raises ValueError if a network of the run ran with other cuDNN flags than the mode's,
+    or never ran."""
+    for net in ("detector", "fitter"):
+        seen = {tuple(bool(v) for v in row) for row in run[f"{net}_flags"]}
+        if seen != {MODES[mode]}:
+            raise ValueError(f"{name}: FAN's {net} ran with cuDNN flags (benchmark, deterministic) "
+                             f"{sorted(seen)}, not the mode {mode!r}'s {MODES[mode]}")
 
 
 def difference(a: Dict[str, np.ndarray], b: Dict[str, np.ndarray], opening_range: float) -> Dict[str, float]:
@@ -87,13 +127,13 @@ def main(argv: List[str] = None) -> None:
     ap.add_argument("--audio", type=Path, required=True, help="the video or audio the clip was prepared from")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--repeats", type=int, default=2, help="runs of each mode (default 2)")
-    ap.add_argument("--once", choices=MODES, help=argparse.SUPPRESS)
+    ap.add_argument("--once", choices=list(MODES), help=argparse.SUPPRESS)
     ap.add_argument("--save", type=Path, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     if args.once:
-        read_once(args.clip, args.audio, args.once == "on", args.save)
+        read_once(args.clip, args.audio, args.once, args.save)
         return
     if args.repeats < 2:
         raise ValueError(f"--repeats {args.repeats}: a mode needs two runs to compare")
@@ -110,7 +150,9 @@ def main(argv: List[str] = None) -> None:
                             str(args.audio), "--out-dir", str(args.out_dir), "--once", mode, "--save",
                             str(save)], check=True)
             with np.load(save) as z:
-                runs[mode].append({k: z[k] for k in z.files})
+                run = {k: z[k] for k in z.files}
+            check_flags(run, mode, save.name)
+            runs[mode].append(run)
 
     from .metrics import mouth_opening
 
@@ -124,7 +166,8 @@ def main(argv: List[str] = None) -> None:
         "speed_s": {m: [{"faces": float(r["faces_s"]), "landmarks": float(r["landmarks_s"])} for r in runs[m]]
                     for m in MODES},
         "within_mode": {m: [difference(runs[m][0], r, opening_range) for r in runs[m][1:]] for m in MODES},
-        "between_modes": difference(runs["on"][0], runs["off"][0], opening_range),
+        "flags": {m: {"benchmark": MODES[m][0], "deterministic": MODES[m][1]} for m in MODES},
+        "between_modes": {m: difference(runs["on"][0], runs[m][0], opening_range) for m in MODES if m != "on"},
     }
     (args.out_dir / "fan_repeat.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     logger.info("Wrote %s", args.out_dir / "fan_repeat.json")
