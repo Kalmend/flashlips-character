@@ -6,8 +6,8 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 **The recipe today.** Stage 1 trains on crops fitted on stable points, with the Rectangle hole, on self-reconstruction alone, for 100 epochs. Its checkpoint is picked by DA-03's rule on the selection clip.
 - No model trained with exactly this recipe is scored yet. The first is Stable rectangle #1 (`combined-rect-stable-s42`), scored later today.
-- Until then, the best scored checkpoint on the pooled leaderboard is Rectangle hole, EMA epoch 39: first of 409 by DA-03's rule.
-- Stage 1.5 and Stage 2 are not in the recipe yet. Each is training for the first time on an editor with a fixed hole.
+- Until then, the best scored checkpoint on the pooled leaderboard is Rectangle hole, EMA epoch 39: first of 467 by DA-03's rule.
+- Stage 1.5 and Stage 2 are not in the recipe yet. Each has trained once, on Union hole #1, EMA epoch 29: LipsChange does not beat its base, and Stage 2 from audio syncs but rarely closes the mouth (their rows below).
 
 **How to read a row.** "Lost" means a run measured it and it did worse; the ticket has the numbers. "Not tried" means it is an idea with a ticket, and nothing has run.
 
@@ -15,7 +15,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 | Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
 |---|---|---|---|---|---|
-| **The hole** the editor fills | Rectangle hole, rows 130-255 (Oliver, 2026-12-12), until the crop holds the chin | Each frame's landmark mask: it follows the edited frame's jaw and leaks its mouth (cross Sync-C 4.3-4.5 against 6.5-6.6 for the union hole). Union hole: Rectangle hole ranks above it | Rectangle hole #2 and Raised hole #2, the second seeds | A half-moon with the nose cut out, fitted to this character: parked until the crop holds the chin | [EX-22][ex22], [EX-25][ex25], [EX-28][ex28] |
+| **The hole** the editor fills | Rectangle hole, rows 130-255 (Oliver, 2026-12-12), until the crop holds the chin | Each frame's landmark mask: it follows the edited frame's jaw and leaks its mouth (cross Sync-C 4.3-4.5 against 6.5-6.6 for the union hole). Union hole: Rectangle hole ranks above it | The test clip on both second seeds (queued). The second seeds repeat the first: by DA-03's rule Rectangle hole's place 1st and 7th of 467, Raised hole's 10th and 11th (2026-12-13) | A half-moon with the nose cut out, fitted to this character: parked until the crop holds the chin | [EX-22][ex22], [EX-25][ex25], [EX-28][ex28] |
 | **Crop alignment** | Fitted on seven points that do not move with the mouth (Oliver, 2026-12-12) | Five points with the mouth corners: the face shrinks about 3% as the mouth opens, and the editor can read the opening from it (leak 0.189 against 0.099 on the test clip) | Aligned on stable points #2, the second seed | Smoothing the alignment across frames | [EX-24][ex24], [EX-16][ex16] |
 | **Crop framing** | 256 px, the chin below the crop in every frame | | Agreed: a 256 crop with a smaller face against a 320 crop with today's face, once today's choices are locked in. The leaderboard resets then | | [EX-29][ex29] |
 | **Training mix** | Self-reconstruction alone | Cross samples judged against both frames, 25-100% (every arm 155th or lower). B's mouth blanked in the reference, 50% and 100% (leans to the edited frame). Shape-judged cross samples at 20% and above (a lower share placed higher) | Shape-judged 15% against self-reconstruction alone on the combined model, two seeds each. 15% is adopted only if both its seeds rank above both self-only seeds, and the test clip does not reverse it | Near pairs; the region split with colour fixed at compositing; a colour-matched target; a discriminator; a gradient-domain mouth loss | [EX-18][ex18], [EX-19][ex19] |
@@ -56,7 +56,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 ## Combinations nobody has tried
 
-- **The gain test** has not run on Rectangle hole, Raised hole, Aligned on stable points or Stable rectangle. It is the check every training fix gets: a fix that works moves the best gain toward 1 ([EX-09][ex09]).
+- **The gain test** has not run on Stable rectangle. It is the check every training fix gets: a fix that works moves the best gain toward 1 ([EX-09][ex09]). On Raised hole, Rectangle hole and Aligned on stable points it ran with their test-clip reports ([EX-24][ex24], [EX-25][ex25]).
 - **LipsChange and Stage 2** are trained only on Union hole #1. A combined model gets them once its recipe is locked in.
 - **No choice above has trained on more than the 4.7 minutes** ([EX-27][ex27]).
 - **No colour fix** has run on any model ([EX-04][ex04], [EX-05][ex05], [EX-07][ex07]).

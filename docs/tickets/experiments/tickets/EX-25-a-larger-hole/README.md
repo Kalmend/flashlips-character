@@ -9,7 +9,7 @@
 | **Related** | An alignment that ignores the mouth ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md): the other suspect; its Step 2 pairs with Step 2 here), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Union hole #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | Half a day for step 1, 1 day for step 2 (no training); then 1 day of code and a Stage 1 run (about 10 h) per arm, up to four at once on Trainer-3 |
-| **Status** | **Rectangle hole (arm D) is the default on today's crop, decided by Oliver (2026-12-12)**, until the crop with the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)); then [EX-28](../EX-28-the-hole-s-shape/README.md) tries the half-moon fitted to the character. In progress: Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Oliver's visual check passed. Arm D (Rectangle hole) trained and measured: DA-03's rule puts it first on both clips (narrowly on the test clip); its seam is better and its leak like Raised hole's, at the cost of regenerating the cheeks (LPIPS +0.002). Both arms' second seeds train on Trainer-3 since 18:28 UTC; the choice of arm is Oliver's (Progress) |
+| **Status** | **Rectangle hole (arm D) is the default on today's crop, decided by Oliver (2026-12-12)**, until the crop with the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)); then [EX-28](../EX-28-the-hole-s-shape/README.md) tries the half-moon fitted to the character. In progress: Steps 1 and 2 read on both clips (Progress). The band just above the hole carries most of the leak (about half on the test clip, almost all on the selection clip); the cheeks beside it carry none. Step 3: arm B (Raised hole, raised by 16 px) trained and measured. DA-03's rule picks it over every run; on both clips the leak falls beyond seed noise (test clip r 0.189 → 0.136) and sync rises (test Sync-C 6.59 → 7.05). Lip colour, seam and self-driven image cost a little, more on the selection clip. In the band it adds, the regenerated face costs 2.8 dB against the face passed through; the seam does not grow where the driver and the edited frame disagree most (test clip). Oliver's visual check passed. Arm D (Rectangle hole) trained and measured: DA-03's rule puts it first on both clips (narrowly on the test clip); its seam is better and its leak like Raised hole's, at the cost of regenerating the cheeks (LPIPS +0.002). Both arms' second seeds repeat their first (2026-12-13): by DA-03's rule on the selection clip Rectangle hole's seeds place 1st and 7th of 467 checkpoints, Raised hole's 10th and 11th. Their test-clip reports are queued (Progress) |
 
 ## Motivation
 
@@ -588,3 +588,42 @@ The data job ran four times on Trainer-3. Each stop was a check, before anything
 `combined-stable-data4` (from `47f71d4`) exited 0 at 21:09 UTC. Each stable-point character passed validation and has the same frames, Stage 1 splits and reference pool as its five-point twin.
 
 **Refitted on the stable-point frames, the rectangle covers rows 127-255, columns 32-223: 37.79% of the crop.** On the five-point crops it covers rows 130-255, columns 28-227: 38.45%. Its latents for the training character are written. The two arms that train on it are in [EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md).
+
+### 2026-12-13: both arms' second seeds
+
+**The runs,** on Trainer-3, 100 epochs each, exit code 0, with the command in "The runs" and `run.seed=43`:
+- `ex25-d-rect130-s43` (Rectangle hole #2), from `598f133`, 2026-12-12 18:28 to 2026-12-13 04:35 UTC;
+- `ex25-b-raised16-s43` (Raised hole #2), from `805f564`, 2026-12-12 18:59 to 2026-12-13 05:13 UTC. Its first launch, from `598f133`, stopped at epoch 3: the trainer's per-epoch sync check raised an error on a frame where an early EMA model's mouth had closed to a line. `805f564` makes that reading give no value in such a frame, and changes nothing else in training.
+
+Logs: `output/ec2/trainer-3/ex25-{d-rect130,b-raised16}-s43/` (gitignored); the checkpoints stay on Trainer-3.
+
+**Scoring.** Jobs `da03-score-t3-ex25-d-s43` (04:36 to 06:50 UTC) and `da03-score-t3-ex25-b-s43` (05:15 to 07:29 UTC) on Trainer-3, from `805f564`: each run's 26 kept checkpoints on `obama_bench_select`. The epoch-4 EMA models are left out, as in every run (lip ΔE 14.1 and 14.6). In both runs EMA epoch 99 and the latest EMA hold the same weights, and Raised hole #2's EMA best-sync model is its EMA epoch 34; each pair was compared tensor by tensor on the host. Reports: `output/evaluation/da03/scores_ex25-{d-rect130,b-raised16}-s43{,-no4}.json` (gitignored). Both runs are on the leaderboard.
+
+**DA-03's rule:**
+- **Alone,** each run's pick is EMA epoch 29. Rectangle hole #2's leads its EMA 39 by 0.16 (3.66 against 3.83); Raised hole #2's leads its EMA 19 by 0.84 (3.11 against 3.94). Picks: `output/evaluation/da03/pick_ex25-{d,b}-s43.md` (gitignored).
+- **Pooled on the leaderboard** (467 checkpoints of 20 runs), each run's best checkpoint places:
+  - Rectangle hole 1st (EMA 39), Rectangle hole #2 7th (EMA 29);
+  - Raised hole 10th (`ema_best`, the EMA of epoch 23), Raised hole #2 11th (EMA 29).
+  - Union hole #1's best is 88th.
+- So both Rectangle hole seeds place above both Raised hole seeds.
+
+**The readings,** cross-driven on the selection clip unless marked self. The two Union hole seeds' picks differ by 0.01 in Sync-C, 0.023 in spread ratio and 0.002 in the FAN leak on this clip:
+
+| Reading | Raised hole, EMA 39 | Raised hole #2, EMA 29 | Rectangle hole, EMA 39 | Rectangle hole, EMA 24 | Rectangle hole #2, EMA 29 | Rectangle hole #2, EMA 39 |
+|---|---|---|---|---|---|---|
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.077 / 0.055 | **0.069 / 0.036** | 0.101 / 0.065 | 0.088 / 0.056 | 0.089 / 0.049 | 0.083 / 0.040 |
+| Blendshapes' mean r with the edited frame | 0.038 | 0.036 | 0.038 | 0.038 | 0.036 | 0.043 |
+| Opening r with the driver | 0.880 | 0.890 | 0.855 | 0.871 | 0.873 | 0.874 |
+| Sync-C / Sync-D | 6.58 / 8.64 | 6.75 / 8.47 | 6.68 / 8.56 | 6.84 / 8.42 | 6.70 / 8.51 | 6.61 / 8.57 |
+| Spread ratio | 0.830 | 0.824 | 0.822 | 0.853 | 0.834 | 0.819 |
+| Area ratio | 0.950 | 0.950 | 0.979 | 0.979 | 0.972 | 0.976 |
+| Lip ΔE | 4.04 | 4.03 | 3.74 | 3.63 | 3.82 | 3.94 |
+| Seam ΔE inside / outside, at each run's own edge | 3.30 / 1.74 | 3.24 / 1.71 | 3.01 / **1.46** | 3.00 / **1.46** | 3.08 / 1.59 | 3.10 / 1.57 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 30.16 / 27.09 / 0.0536 | 30.16 / 27.10 / 0.0540 | 29.91 / 27.06 / 0.0582 | 29.88 / 27.00 / 0.0601 | 29.87 / 26.98 / 0.0590 | 29.90 / 27.08 / 0.0582 |
+
+- **Rectangle hole #2 reads like Rectangle hole:** Sync-C 6.70 against 6.68-6.84, the FAN leak 0.089 against 0.088-0.101.
+- **Raised hole #2 reads a little better than Raised hole:** Sync-C 6.75 against 6.58, the leak 0.069 / 0.036 against 0.077 / 0.055. Its MediaPipe leak is the lowest of the four.
+- **The difference between the arms holds on the second seeds.** Rectangle hole's mouth colour, area and seam are better (lip ΔE 3.82 against 4.03, area ratio 0.972 against 0.950, seam 3.08 / 1.59 against 3.24 / 1.71), at the same cost in the whole crop as on the first seeds (LPIPS 0.059 against 0.054). Outside the edge its lead is smaller on the second seeds: 0.12, against 0.28 on the first.
+- **So the decision stands:** Rectangle hole is the default on today's crop (Oliver, 2026-12-12).
+
+**Next.** The test clip on both second seeds, as on the first: `follow_multi.sh` scores the pick and the runner-up on `obama_bench_test` with videos, runs the sync check on every kept EMA checkpoint, and EX-09's gain sweep on the pick. Jobs `ex25-d-follow-s43` (EMA 29 and 39) and `ex25-b-follow-s43` (EMA 29 and 19) on Trainer-3, from `805f564`, queued for the next free GPU.
