@@ -9,7 +9,7 @@
 | **Related** | A larger hole ([EX-25](../EX-25-a-larger-hole/README.md): the other suspect; its swap diagnostic pairs with Step 2 here), smoothed face alignment ([EX-16](../EX-16-smoothed-face-alignment/README.md): the same code, another question; below), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): the paste-back needs the same transforms), the gain test ([EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md): every training fix gets it), the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md): the visible face holds the edited frame's opening), the richer mouth metrics ([EX-23](../EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md): the readings against the edited frame) |
 | **Baseline** | Union hole #1, EMA epoch 29 (`runs/ex22-stage1-fixed`, `visual_editor_ema_epoch029.pt` and `lips_encoder_ema_epoch029.pt`, on Trainer-2); code `dev` @ `5f267ea` |
 | **Estimate** | 1 day for steps 1 and 2 (no training); then 2 days and a Stage 1 run (about 10 h) for step 3 |
-| **Status** | **Adopted by Oliver (2026-12-12)**, and EX-29's two crops are fitted on these points. In progress: Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed (Aligned on stable points #2) repeats the first on the selection clip, within 0.01 Sync-C and 0.002 spread ratio (2026-12-13); its test-clip report is chained on Trainer-1 |
+| **Status** | **Adopted by Oliver (2026-12-12)**, and EX-29's two crops are fitted on these points. In progress: Steps 1 and 2 read (Progress). Aligned without the mouth, this model's leak about halves and its cross Sync-C rises. Step 3 (Oliver approved it on the current footage, 2026-12-11): the run on the stable-point crops trained and is picked on the selection clip. On the test clip its cross Sync-C is 7.41 against Union hole #1's 6.59 (seed noise 0.27), its spread ratio 0.942 against 0.830, its leak (FAN) 0.099 against 0.189, at no cost in colour or seam; the best gain moves toward 1 (Progress). The second seed (Aligned on stable points #2) repeats the first on the selection clip, within 0.01 Sync-C and 0.002 spread ratio, and on the test clip within seed noise: Sync-C 7.29, spread ratio 0.912, FAN leak 0.081 (2026-12-13) |
 
 ## Motivation
 
@@ -513,3 +513,36 @@ The turn stays, and the outline's centre follows it (r −0.99). Its constant pa
 - **No cost:** lip colour and the seam are a little better than the first seed's (lip ΔE 3.64 against 3.79; the seam 0.10 lower inside).
 
 **Next.** Its test-clip report, as the first seed's: `follow_stable.sh` with EMA epochs 29 and 24 on `obama_bench_test_stable` with videos, the sync check on every kept EMA checkpoint and EX-09's gain sweep on EMA epoch 29. Job `ex24-stable-follow-s43` on Trainer-1, from `805f564`, chained after DA-04's scoring there (`da04-score-t1`, since 05:15 UTC).
+
+### 2026-12-13: the second seed on the test clip
+
+**The job.** `ex24-stable-follow-s43` on Trainer-1, from `805f564`, 10:24 to 10:57 UTC. A first launch failed at once: the chain gave the script no placeholder for `$0`, so its arguments were one place off. Outputs: `output/ec2/trainer-1/ex24-stable-follow-s43/output/ex24-stable-align-s43/` (gitignored): `test_ema_epoch029.json` and `test_ema_epoch024.json` with their renders, `gain_ema_epoch029.json` and `sync_check.json`.
+
+**All 698 frames, cross-driven unless marked self,** each model on its own crops of `Obama_test.mp4`'s frames, as for the first seed. EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Union hole #1, EMA 29 | Aligned on stable points, EMA best | Aligned on stable points, EMA 24 | Aligned on stable points #2, EMA 29 (pick) | Aligned on stable points #2, EMA 24 |
+|---|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 8.39 | 8.28 | 8.28 | 8.28 | 8.28 |
+| Sync-C / Sync-D | 6.59 / 8.48 | **7.41 / 7.69** | **7.37 / 7.76** | **7.29 / 7.84** | **7.32 / 7.85** |
+| Spread ratio, FAN / MediaPipe | 0.830 / 0.874 | **0.942 / 0.902** | **0.932 / 0.889** | **0.912 / 0.882** | **0.915 / 0.890** |
+| Opening r with the driver | 0.886 | 0.910 | 0.909 | 0.915 | 0.908 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.189 / 0.222 | 0.099 / 0.183 | 0.104 / 0.179 | **0.081** / 0.178 | **0.074** / 0.171 |
+| Blendshapes' mean r with the edited frame | 0.190 | 0.104 | 0.104 | 0.104 | 0.100 |
+| Area ratio | 0.965 | 0.966 | 0.980 | 0.957 | 0.959 |
+| Lip ΔE | 1.56 | 1.57 | 1.59 | 1.63 | 1.63 |
+| Teeth ratio | 0.721 | 0.820 | 0.798 | 0.806 | 0.746 |
+| Seam ΔE inside / outside, at each run's own edge | 1.24 / 0.85 | 1.14 / 0.82 | 1.15 / 0.83 | **1.06 / 0.74** | 1.08 / 0.74 |
+| Self PSNR / PSNR in the mouth box / LPIPS (other images) | 32.53 / 31.02 / 0.0288 | 32.78 / 30.90 / 0.0294 | 32.70 / 30.84 / 0.0296 | 32.68 / 30.98 / 0.0294 | 32.61 / 30.81 / 0.0298 |
+
+- **The second seed repeats the first within seed noise.** Its pick reads Sync-C 7.29 against 7.41 (0.12 apart, noise 0.27), and the spread ratio 0.912 against 0.942 (0.030 apart, noise 0.031). Its FAN leak is lower (0.081 against 0.099), and its seam lower on both sides.
+- **The gain over Union hole #1 holds on both seeds:** Sync-C +0.70 to +0.82, spread ratio +0.08 to +0.11, the FAN leak 0.189 down to 0.081-0.099, at the same lip colour (1.57-1.63 against 1.56).
+- MediaPipe's leak and the blendshapes' are as the first seed's (0.178 and 0.104).
+
+**The gain sweep** (EX-09's, z_lips, the sync check on all 698 frames with the pool's reference). Sync-C / spread ratio / r with the edited frame:
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Aligned on stable points, EMA best | 7.31 / 0.928 / 0.097 | 7.41 / 1.000 / 0.083 | 7.48 / 1.051 / 0.073 | 7.52 / 1.122 / 0.065 |
+| Aligned on stable points #2, EMA 29 | 7.31 / 0.910 / 0.079 | 7.43 / 0.988 / 0.070 | 7.53 / 1.041 / 0.063 | 7.54 / 1.122 / 0.060 |
+
+- Both seeds give the same curve: ×2 adds 0.21-0.23 Sync-C (0.57 for Union hole #1), and the spread reaches the driver's between ×1.25 and ×1.5.
