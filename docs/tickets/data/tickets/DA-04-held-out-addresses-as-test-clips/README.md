@@ -682,3 +682,7 @@ Self-driven PSNR (dB, against the clip's own frames):
 - What it does not gain: FAN still does not repeat itself exactly between processes, so a readings cache across processes still would not match bit for bit.
 - What it costs: no speed. Every FAN reading moves within the noise, so the scored checkpoints would need rescoring to stay comparable, and the tie thresholds' between-process part would need measuring again.
 - **Recommendation:** turn it off with the crop rework (EX-29), when the leaderboard is rescored anyway. Not now: on today's leaderboard it would force a rescoring of every run for a gain inside the ties.
+
+**Decided (Oliver, 2026-12-13):** turn it off with EX-29's rescoring. He asked only what it costs; it costs no speed.
+
+**Done** (`8a44498`): `evaluation/landmarks.FanLandmarks` holds the flags in `MouthConfig` (benchmark off, deterministic off) on every call of both of FAN's networks, as `fan_repeat.py` did for its modes, and records the flags each call ran with. A check on the laptop's GPU (four frames of `obama_bench_test`) ran both networks with the mode off, and the flag stayed off after them. Every scoring from that commit on reads FAN with the mode off; EX-29's two runs are the first, so their scores do not pool with earlier ones. The tie thresholds' between-process term (EX-23) is still the one measured with the mode on: measure it again on the new framing.

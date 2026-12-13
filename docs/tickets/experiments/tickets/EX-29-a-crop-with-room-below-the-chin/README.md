@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13); its latents are next, then a run per framing |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Framing A #1 and Framing B #1 train since 16:31 and 16:25 UTC, seed 42, the combined recipe; their scoring, with FAN's cuDNN benchmark mode off, is chained (Runs) |
 
 ## Motivation
 
@@ -225,6 +225,29 @@ Code at `d5b51af` (laptop, CPU; the 5,688 training frames of `obama_bench_train_
 - **What covering every frame costs:** the outline is 159 px wide at the top row in a median frame (A), 190 px over every frame and 196 px mirrored; at mouth level 140, 169 and 176 px. The head's turns add 30-37 px, the mirror 6-9 px. A hole that moves with the turn would save most of it ([EX-28](../EX-28-the-hole-s-shape/README.md)).
 - **Oliver's pick (2026-12-13): the lower head, `fixed_lower_head10_raised16`,** on both framings. Its training latents are made again with it, and A and B train with the combined recipe (stable-point crops, Shape-judged 15% mix) in place of the Rectangle hole.
 - **Later, a trade-off of leak against quality (Oliver):** on turned heads, not all of the turned jaw may need covering; the hole could be brought in a bit. This is [EX-28](../EX-28-the-hole-s-shape/README.md)'s, after the framings train.
+
+### 2026-12-13: the runs
+
+**The lower head's latents:** job `ex29-lower-head-latents` on Trainer-2, from `9ca1ba0`, 16:19-16:24 UTC: `precompute_latents --editor-mask fixed_lower_head10_raised16` for `obama_bench_train_stable_a` and `_b`. The full latents are reused; only the masked ones are new. The hole made on the host is 35.61% of crop A and 35.46% of crop B, as on the laptop. **V**
+
+**Framing A's data moved to Trainer-1** so that both framings train at once: the three `_stable_a` characters packed on Trainer-2 (job `ex29-pack-a`), fetched, pushed and unpacked, with the same MD5 at both ends. The pack is still in that job's output on Trainer-2 (1.3 GB).
+
+**The two runs**, seed 42, both from `9ca1ba0`, the `l40s` config (batch 16), 100 epochs, the EMA of every 5th epoch kept. The recipe is the combined model's (EX-19: stable points, Shape-judged 15%); only the crop and the hole differ from it. Their names follow OVERVIEW's scheme.
+
+| Name | Run | Host | Crop | Started | Time per epoch |
+|---|---|---|---|---|---|
+| Framing A #1 | `ex29-a-lowerhead-sj15-s42` | Trainer-1 | 256, the face at 0.8 | 16:31 UTC | about 6 min, about 10 h in all |
+| Framing B #1 | `ex29-b-lowerhead-sj15-s42` | Trainer-2 | 320, the face at 1.0 | 16:25 UTC | about 10.5 min, about 17-18 h in all |
+
+```
+python -m scripts.deployment.ec2 train trainer-1 --run ex29-a-lowerhead-sj15-s42 -- --config l40s run.character=obama_bench_train_stable_a training.editor_mask=fixed_lower_head10_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable_a" training.keep_ema_every_n_epochs=5 training.strategy=mixed training.cross_fraction=0.15 training.cross_reference=blanked training.cross_targets=shape
+python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42 -- <the same with _stable_b> performance.gradient_checkpointing=true
+```
+
+- **B runs with gradient checkpointing** on the U-Net. A 256 crop at batch 16 peaks at 30.8 GiB of the L40S's 44.4 usable (`l40s.yaml`), and a 320 crop has 1.56 times the pixels, so batch 16 would not fit. Checkpointing recomputes activations instead of storing them: the same arithmetic at the same batch, slower. Halving the batch and accumulating two steps would change the mouth-crop network's BatchNorm statistics. B uses 44.6 GB with it. **V**
+- **The logs read** `fixed_lower_head10_raised16 (35.6% of the 256x256 crop)` for A and `(35.5% of the 320x320 crop)` for B, `batch=16, accum=1`. Both passed their first epoch's validation.
+- **Scoring:** each run's DA-03 scoring on its own framing's crops of the selection clip (`obama_bench_select_stable_a` / `_b`, references from its training character) is chained after it, from `8a44498`. That commit holds FAN's cuDNN benchmark mode off on every call (Oliver, 2026-12-13; [DA-04](../../../data/tickets/DA-04-held-out-addresses-as-test-clips/README.md)), so these scores do not pool with earlier ones: the leaderboard restarts here anyway.
+- **Not run:** seed 43 of each, and the test clip, until the selection clip has been read.
 
 ## Done when
 

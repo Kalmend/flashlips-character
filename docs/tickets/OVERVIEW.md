@@ -32,6 +32,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 | Aligned on stable points / #2 | `ex24-stable-align-s42` / `ex24-stable-align-s43` | union, made again from its own crops' landmarks | self only | **fitted on seven points that do not move with the mouth** | [EX-24][ex24] |
 | Stable rectangle #1 / #2 | `combined-rect-stable-s42` / `combined-rect-stable-s43` | the rectangle, refitted on the stable-point crops: rows 127-255, columns 32-223 | self only | stable points | the combined model ([EX-19][ex19], [EX-24][ex24], [EX-25][ex25]); differs from Union hole #1 in hole and crop, both adopted |
 | Stable rectangle, Shape-judged 15% #1 / #2 | `combined-rect-stable-sj15-s42` / `combined-rect-stable-sj15-s43` | as Stable rectangle | 15% cross batches, the mouth judged by its shape alone | stable points | the training mix on the combined model ([EX-19][ex19]) |
+| Framing A #1 / Framing B #1 | `ex29-a-lowerhead-sj15-s42` / `ex29-b-lowerhead-sj15-s42` | the lower head: every training frame's face outline, united, 10 px margin, below the Rectangle hole's top (`fixed_lower_head10_raised16`) | Shape-judged 15% | **stable points, with room below the chin:** A a 256 crop with the face at 0.8 of its size; B a 320 crop with the face at today's size | the crop that holds the chin ([EX-29][ex29]); the leaderboard restarts on the framing Oliver picks |
 | LipsChange on real pairs #1 | `ex33-real-sj15-s42` | none: Stage 1.5 edits the whole frame | real pairs: a donor frame's hole region pasted in, the real frame as target | stable points | Stage 1.5 on real pairs ([EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) |
 
 - **Numbering:** #1 is always seed 42, #2 seed 43. A name without a number ran at seed 42 only.
@@ -97,10 +98,10 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 15:45 UTC)
+### Running (2026-12-13, 16:45 UTC)
 
-- **Trainer-1:** idle since 10:57 UTC. Aligned on stable points #2's test-clip report repeats the first seed within seed noise (cross Sync-C 7.29 against 7.41, FAN leak 0.081 against 0.099) ([EX-24][ex24]).
-- **Trainer-2:** idle. Stage 2, EX-29's data and DA-04's FAN job are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
+- **Trainer-1:** Framing A #1 (`ex29-a-lowerhead-sj15-s42`, [EX-29][ex29]) trains since 16:31 UTC, from `9ca1ba0`, done about 02:30 UTC; its scoring on its own crops of the selection clip is chained after it, from `8a44498` (FAN's cuDNN benchmark mode held off). Framing A's data was copied here from Trainer-2 (MD5 checked).
+- **Trainer-2:** Framing B #1 (`ex29-b-lowerhead-sj15-s42`, [EX-29][ex29]) trains since 16:25 UTC, from `9ca1ba0`, done about 10:00 UTC on 2026-12-14 (the 320 crop runs with gradient checkpointing: 10.5 min an epoch); its scoring is chained after it, from `8a44498`. Before it: the lower-head latents of both framings (`ex29-lower-head-latents`, 16:19-16:24 UTC).
 - **Trainer-3**, three GPUs busy:
   - LipsChange on real pairs #1 (`ex33-real-sj15-s42`, [EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) trains since 15:37 UTC, from `9ce082d`, done about 17:00; its scoring on the selection clip, with its base, is chained after it.
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
@@ -213,6 +214,8 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Stable rectangle #2 (`combined-rect-stable-s43`) | Stable rectangle, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 07:36 UTC) | |
 | Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) | The same mix, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 06:54 UTC) | |
 | LipsChange on real pairs #1 (`ex33-real-sj15-s42`) | Stage 1.5 on real pairs: a donor frame's hole region pasted into the input, the real frame as the target, fine-tuned from Stable rectangle, Shape-judged 15% #1, EMA epoch 49 ([EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) | none (whole frame) | | | 42 | 10 | `9ce082d` | Trainer-3 | Training (since 2026-12-13 15:37 UTC); scoring chained | |
+| Framing A #1 (`ex29-a-lowerhead-sj15-s42`) | EX-29's framing A: a 256 crop with the face at 0.8 of its size, the chin inside it, with the combined recipe ([EX-29][ex29]) | `fixed_lower_head10_raised16` | 0.15 | 2 | 42 | 100 | `9ca1ba0` | Trainer-1 | Training (since 2026-12-13 16:31 UTC), about 10 h; scoring chained, from `8a44498` | |
+| Framing B #1 (`ex29-b-lowerhead-sj15-s42`) | EX-29's framing B: a 320 crop with the face at today's size ([EX-29][ex29]); gradient checkpointing, so batch 16 fits | `fixed_lower_head10_raised16` | 0.15 | 2 | 42 | 100 | `9ca1ba0` | Trainer-2 | Training (since 2026-12-13 16:25 UTC), about 17-18 h; scoring chained, from `8a44498` | |
 
 Left out: the hosts' smoke and throughput runs ([DP-01][dp01]'s `smoke-*`, [DP-02][dp02]'s `dp02-*`, [DP-03][dp03]'s `dp03-*`), short trainings that tested or timed the hosts.
 
