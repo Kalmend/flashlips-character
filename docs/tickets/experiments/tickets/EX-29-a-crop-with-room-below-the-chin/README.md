@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a half-oval hole that contains the face and the chin, not the Rectangle hole (Oliver, 2026-12-13); its fit comes next |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`); which one is Oliver's pick |
 
 ## Motivation
 
@@ -201,6 +201,29 @@ Oliver (2026-12-13): "Since we zoomed out the framing, we now capture more of th
 - **The comparison stays one axis between the framings:** A and B train with the same rule. Against today's crop both the crop and the hole differ; readings compare across crops only where they do not depend on the crop (above).
 - **Next:** fit the half-oval on both framings' training landmarks and look at it before any training. The training latents were pre-computed with the Rectangle hole, so the half-oval's are made again (`precompute_latents --editor-mask <the half-oval>`).
 - **After it:** the nose cut out of the hole ([EX-28](../EX-28-the-hole-s-shape/README.md)).
+
+### 2026-12-13: the holes made from the face outline
+
+Code at `d5b51af` (laptop, CPU; the 5,688 training frames of `obama_bench_train_stable_a` and `_b`). Picture: `output/evaluation/ex29/oval_hole.png`, numbers in `oval_hole.json` beside it (gitignored). **V** (computed)
+
+- **A first fit was wrong, and is removed:** the smallest half-oval holding the fixed region (the mouth-and-jaw hulls grown by 20 px). That region is widest at the jaw and runs off the bottom edge, so the half-oval came out wider than the face at its top, out to the ears: 40.1% of the crop. Oliver: "clearly too large, it should fit to the face outline".
+- **Two shapes from the face outline** (InsightFace points 0-32), below the Rectangle hole's flat top, each grown by a 10 px margin (8 px in A, scaled with the face) and mirrored:
+  - `fixed_oval_outline10_raised16`: the smallest half-ellipse that holds every frame's outline;
+  - `fixed_lower_head10_raised16`: every frame's outline polygon, united (EX-28's lower head).
+
+| A / B | Rectangle hole | Half-oval around the outline | Lower head |
+|---|---|---|---|
+| Share of the crop | 35.2 / 34.8% | 36.5 / 36.2% | 35.6 / 35.5% |
+| Share outside every frame's face (neck, collar, background) | 7.2 / 7.1% | 5.5 / 5.4% | 4.6 / 4.7% |
+| Width at the top row | 158 / 196 px | 212 / 264 px | 212 / 264 px |
+| Bottom | the crop's edge | row 253 / 316 | row 253 / 316 |
+| The chin's smallest margin | runs to the edge | 8.1 / 11.0 px | 8.5 / 10.8 px |
+| Frames with outline points outside the hole | 82 / 87% | 0 | 0 |
+
+- **On these framings the rectangle leaves the jaw line visible** beside it in most frames: the face is smaller in the crop, and the rectangle's width comes from the mouth-and-jaw hulls, not the outline. The jaw line moves with the opening, so it may leak it. **I**
+- **The two outline shapes nearly coincide** (0.9% of the crop apart): the outline over every frame, with the margin, is already close to an ellipse. Neither is smaller than the rectangle; they trade the jaw's sides for the bottom corners.
+- **What covering every frame costs:** the outline is 159 px wide at the top row in a median frame (A), 190 px over every frame and 196 px mirrored; at mouth level 140, 169 and 176 px. The head's turns add 30-37 px, the mirror 6-9 px. A hole that moves with the turn would save most of it ([EX-28](../EX-28-the-hole-s-shape/README.md)).
+- **Which one trains is Oliver's pick.**
 
 ## Done when
 
