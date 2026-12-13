@@ -18,7 +18,7 @@ Run data preparation first:
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Sequence
+from typing import Any, Dict, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -94,7 +94,8 @@ class VisualEditorDataset(Dataset):
     On the training split, each sample draws its reference from the pool and a
     horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
     tensors. A flipped sample's blendshapes swap their left/right pairs, and its
-    pre-computed latents are the stored latents of the flipped images.
+    pre-computed latents are the stored latents of the flipped images. A subclass adds
+    its own entries through _paired_entries (data/real_pairs.py: LipsChange's real pairs).
 
     The other splits are not augmented: no flip, and each frame's reference is
     drawn once from rng_seed, so every pass returns the same samples whatever the
@@ -275,8 +276,8 @@ class VisualEditorDataset(Dataset):
         if not self.landmarks_file.exists():
             raise FileNotFoundError(
                 f"Landmarks not found: {self.landmarks_file}. "
-                "Run: python -m flash_lips.scripts.data.extract_landmarks "
-                f"--name {self.landmarks_file.parents[1].name}"
+                "Prepare the character: python -m flash_lips.scripts.preprocessing.prepare_character "
+                f"--video <video> --name {self.landmarks_file.parents[1].name}"
             )
         self._landmarks = np.load(self.landmarks_file)
         self._blendshapes = np.load(self.blendshapes_file)
@@ -315,6 +316,20 @@ class VisualEditorDataset(Dataset):
         arr = np.array(img, dtype=np.float32) / 255.0
         return torch.from_numpy(arr).permute(2, 0, 1)
 
+    def _paired_entries(
+        self, idx: int, frame_idx: int, target: torch.Tensor,
+    ) -> Tuple[Dict[str, torch.Tensor], Dict[str, Any]]:
+        """Entries a subclass adds to a sample, made from the unflipped target after the
+        reference is drawn: images of the target's shape, which the flip mirrors with the
+        target, and other values, which it leaves as they are. None here.
+
+        Args:
+            idx:       the sample's index in the split.
+            frame_idx: its frame's index in the character data.
+            target:    (3, S, S) the frame, unflipped.
+        """
+        return {}, {}
+
     # ------------------------------------------------------------------
     # Dataset protocol
     # ------------------------------------------------------------------
@@ -338,6 +353,7 @@ class VisualEditorDataset(Dataset):
         reference_editor_mask = self.editor_mask.for_frames(reference_mask)
 
         lips_mask = self.mask_generator.create_lips_mask(frame_idx)
+        paired_images, paired_values = self._paired_entries(idx, frame_idx, target)
 
         # Horizontal flip — FlashLips Appendix A.1: p=0.5.
         # All spatial tensors must flip together; the blendshapes swap left and right.
@@ -353,8 +369,11 @@ class VisualEditorDataset(Dataset):
             reference_editor_mask = torch.flip(reference_editor_mask, dims=[-1])
             lips_mask = torch.flip(lips_mask, dims=[-1])
             blendshapes = blendshapes[self._blendshape_flip_order]
+            paired_images = {name: torch.flip(image, dims=[-1]) for name, image in paired_images.items()}
 
         item = {
+            **paired_images,
+            **paired_values,
             "target": target,
             "target_masked": target_masked,
             "reference": reference,

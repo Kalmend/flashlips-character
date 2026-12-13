@@ -2,7 +2,7 @@
 Stage 1b training entry point: LipsChange (mask-free self-refinement).
 
 Loads a converged Stage 1 reconstruction checkpoint (R_φ), clones it into
-L_θ, and fine-tunes L_θ on synthetic pseudo-pairs without mouth masks.
+L_θ, and fine-tunes L_θ on pairs without mouth masks (training/lipschange_trainer.py).
 
 Usage:
     python -m flash_lips.scripts.training.train_lipschange \\
@@ -10,7 +10,15 @@ Usage:
         --character obama_bench_train_stable \\
         --data-root data/characters \\
         --reconstruction-checkpoint <stage 1 run>/visual_editor_ema_epoch039.pt \\
-        --output-dir <new directory>
+        --output-dir <new directory> \\
+        [--pairs real]
+
+--pairs chooses how the pairs are made:
+    synthetic  (default) the paper's pseudo-pairs, synthesised by the frozen R_φ
+    real       real pairs from the character's own footage (data/real_pairs.py): a frame A
+               with R_φ's hole region taken from a donor frame, A's own z_lips, and A as
+               the target. R_φ only initialises L_θ. R_φ's editor mask must be a fixed one;
+               a landmark-mask R_φ is refused. Not with --asymmetric-loss.
 
 The lips encoder is the one saved beside R_φ (lips_encoder_ema_epoch039.pt above). The
 data is the character's, with R_φ's editor mask; a character whose mask region differs
@@ -22,7 +30,9 @@ Output checkpoints, in output_dir (which must hold no LipsChange checkpoint yet)
     lipschange_ema_epochXXX.pt      — the EMA of every --keep-ema-every epochs and the last
     lipschange_latest_epochXXX.pt   — rolling latest (no optimizer state: a run is not resumed)
     lips_encoder_<tag>.pt           — a copy of R_φ's lips encoder, the one L_θ is used with
-Every checkpoint's extra_state records R_φ, the lips encoder, the character and the seed.
+Every checkpoint's extra_state records R_φ, the lips encoder, the character, the seed and
+the pair mode ("pair_mode"); with real pairs, also how the donors and the paste were made
+("real_pairs").
 """
 
 import argparse
@@ -33,6 +43,8 @@ from typing import Optional
 
 import torch
 from torch.utils.data import DataLoader, Subset
+
+from flash_lips.scripts.training.lipschange_trainer import PAIR_MODES, PAIRS_REAL, PAIRS_SYNTHETIC
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -54,6 +66,7 @@ def train_lipschange(
     device: Optional[torch.device] = None,
     asymmetric_pixel_loss: bool = False,
     allow_unrecorded_crop: bool = False,
+    pair_mode: str = PAIRS_SYNTHETIC,
 ) -> None:
     """
     Fine-tune LipsChange model from a converged reconstruction checkpoint.
@@ -76,13 +89,17 @@ def train_lipschange(
         asymmetric_pixel_loss:     LipsChangeTrainer's asymmetric_pixel_loss.
         allow_unrecorded_crop:     Fine-tune an R_φ that records no crop as though it was
                                    trained on the character's crop (provenance.check_crop).
+        pair_mode:                 PAIRS_SYNTHETIC (R_φ's pseudo-pairs) or
+                                   PAIRS_REAL (data/real_pairs.RealPairDataset's real pairs).
 
     Raises:
         FileExistsError: output_dir already holds LipsChange checkpoints.
         FileNotFoundError: R_φ's lips encoder is not beside it.
         ValueError: the character's editor mask or crop is not the one R_φ was trained
-            with, or R_φ records no crop without allow_unrecorded_crop.
+            with, or R_φ records no crop without allow_unrecorded_crop; an unknown pair
+            mode; real pairs with a landmark-mask R_φ or with asymmetric_pixel_loss.
     """
+    from flash_lips.scripts.data.real_pairs import RealPairDataset, check_fixed_hole
     from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
     from flash_lips.scripts.models.provenance import (
         ALLOW_UNRECORDED_CROP_FLAG,
@@ -103,6 +120,10 @@ def train_lipschange(
         level=logging.INFO,
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
+    if pair_mode not in PAIR_MODES:
+        raise ValueError(f"The pair mode must be one of {PAIR_MODES}, got {pair_mode!r}")
+    if pair_mode == PAIRS_REAL and asymmetric_pixel_loss:
+        raise ValueError("The asymmetric loss scores synthetic targets; real pairs have none")
     cfg = load_config(config_name)
     seed = cfg.run.seed if seed is None else seed
     seed_everything(seed)
@@ -119,10 +140,14 @@ def train_lipschange(
         raise FileExistsError(f"{output_dir} already holds LipsChange checkpoints ({existing[:3]}); use a new directory")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # The Stage 1 dataset, with the editor mask R_φ was trained with
+    # The Stage 1 dataset, with the editor mask R_φ was trained with; real pairs take its
+    # region from a donor frame, so it must be a fixed one
     editor_mask = read_editor_mask(reconstruction_checkpoint)
-    train_dataset = VisualEditorDataset(character_name, data_root, split="train", editor_mask=editor_mask.name)
-    val_dataset = VisualEditorDataset(character_name, data_root, split="val", editor_mask=editor_mask.name)
+    if pair_mode == PAIRS_REAL:
+        check_fixed_hole(editor_mask)
+    dataset_class = RealPairDataset if pair_mode == PAIRS_REAL else VisualEditorDataset
+    train_dataset = dataset_class(character_name, data_root, split="train", editor_mask=editor_mask.name)
+    val_dataset = dataset_class(character_name, data_root, split="val", editor_mask=editor_mask.name)
     if train_dataset.editor_mask != editor_mask:
         raise ValueError(
             f"{reconstruction_checkpoint.name} was trained with the {editor_mask.describe()} editor mask; "
@@ -155,7 +180,7 @@ def train_lipschange(
         pin_memory=workers.pin_memory,
         persistent_workers=workers.persistent_workers and workers.val_num_workers > 0,
     )
-    logger.info(f"Dataset: {len(train_dataset)} train / {len(val_dataset)} val frames")
+    logger.info(f"Dataset: {len(train_dataset)} train / {len(val_dataset)} val frames, {pair_mode} pairs")
 
     # L_θ is used with R_φ's lips encoder: a copy goes beside its checkpoints
     shutil.copyfile(lips_encoder_checkpoint, output_dir / lips_encoder_checkpoint.name)
@@ -168,6 +193,7 @@ def train_lipschange(
         "lips_encoder_checkpoint": str(lips_encoder_checkpoint),
         **lips_encoder_record(lips_encoder_checkpoint),
         "seed": seed,
+        **(train_dataset.record() if pair_mode == PAIRS_REAL else {}),
     }
     logger.info(f"Provenance: {provenance}")
 
@@ -187,6 +213,7 @@ def train_lipschange(
         val_seed=seed,
         keep_ema_every_n_epochs=keep_ema_every_n_epochs,
         provenance=provenance,
+        pair_mode=pair_mode,
     )
 
     trainer.train(train_loader, val_loader, epochs=epochs)
@@ -227,6 +254,14 @@ def main() -> None:
              "R_phi's muted outputs). Off by default (paper-faithful).",
     )
     parser.add_argument(
+        "--pairs",
+        choices=PAIR_MODES,
+        default=PAIRS_SYNTHETIC,
+        help="How the pairs are made: synthetic, R_phi's pseudo-pairs (the paper's); real, a frame with "
+             "R_phi's fixed hole region taken from a donor frame of the character's own footage, its own "
+             "z_lips and itself as the target (needs a fixed-mask R_phi)",
+    )
+    parser.add_argument(
         ALLOW_UNRECORDED_CROP_FLAG,
         action="store_true",
         help="Fine-tune a reconstruction checkpoint that records no crop as though it was trained on "
@@ -249,6 +284,7 @@ def main() -> None:
         log_dir=args.log_dir,
         asymmetric_pixel_loss=args.asymmetric_loss,
         allow_unrecorded_crop=args.allow_unrecorded_crop,
+        pair_mode=args.pairs,
     )
 
 

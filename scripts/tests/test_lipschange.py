@@ -3,9 +3,12 @@ Tests for Stage 1.5, LipsChange (training/lipschange_trainer.py, training/train_
 and for the pairing of editors with their lips encoders (models/provenance.py).
 
 Covers the pseudo-pairs (each sample takes another sample's z_lips; validation takes real
-targets only, the same pairs every epoch), the EMA and the checkpoints the loop keeps, the
-run's checks (R_φ's own lips encoder, the character's editor mask against R_φ's, a fresh
-output directory), and the loaders' refusal of an editor with another encoder.
+targets only, the same pairs every epoch), the real pairs (the batch's input, A's own z_lips
+and A as the target, without R_φ; a landmark-mask R_φ refused), the EMA and the checkpoints
+the loop keeps (each recording its pair mode), the run's checks (R_φ's own lips encoder, the
+character's editor mask against R_φ's, a fresh output directory, the pair mode's dataset),
+and the loaders' refusal of an editor with another encoder. The real pairs' dataset is
+test_real_pairs.py's.
 """
 
 from pathlib import Path
@@ -18,7 +21,7 @@ import torch.nn as nn
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
 from flash_lips.scripts.data.crop import CROP_KEY, Crop
-from flash_lips.scripts.models.editor_mask import EditorMask
+from flash_lips.scripts.models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from flash_lips.scripts.models.provenance import (
     LIPS_ENCODER_FILE_KEY,
     LIPS_ENCODER_SHA256_KEY,
@@ -33,6 +36,9 @@ from flash_lips.scripts.tests.test_paper_alignment_track_b import _make_batch, _
 from flash_lips.scripts.training import lipschange_trainer
 from flash_lips.scripts.training.lipschange_trainer import (
     _REAL_TO_SYNTH_PROB,
+    PAIR_MODE_KEY,
+    PAIRS_REAL,
+    PAIRS_SYNTHETIC,
     LipsChangeTrainer,
     _copy_sharing_vae,
     batch_derangement,
@@ -83,8 +89,8 @@ def _l1_criterion():
     return criterion
 
 
-def _trainer(tmp_path, **kwargs):
-    R_phi, L_theta = _TinyEditor(), _TinyEditor()
+def _trainer(tmp_path, r_phi_mask=None, **kwargs):
+    R_phi, L_theta = _TinyEditor(r_phi_mask), _TinyEditor(r_phi_mask)
     nn.init.constant_(L_theta.unet.weight, 0.9)
     options = dict(use_amp=False, use_ema=True, ema_decay=0.5, total_epochs=2, val_seed=7)
     options.update(kwargs)
@@ -98,6 +104,14 @@ def _trainer(tmp_path, **kwargs):
 def _batches(n, batch_size=4, seed=0):
     torch.manual_seed(seed)
     return [_make_batch(B=batch_size) for _ in range(n)]
+
+
+def _real_batches(n, batch_size=4, seed=0):
+    """RealPairDataset-like batches: each with a source, A's frame with another frame's pixels."""
+    batches = _batches(n, batch_size, seed)
+    for batch in batches:
+        batch["source"] = torch.rand_like(batch["target"])
+    return batches
 
 
 # --------------------------------------------------------------------------- the pairs
@@ -231,7 +245,86 @@ def test_the_loop_keeps_the_best_and_the_ema_of_every_nth_epoch(tmp_path, monkey
     for name, _, model, extra in saved:
         assert (model is trainer.ema_editor) == ("_ema_" in name)
         assert extra["character"] == "synth" and extra[LIPS_ENCODER_SHA256_KEY] == "abc"
+        assert extra[PAIR_MODE_KEY] == PAIRS_SYNTHETIC
         assert "total" in extra["val_losses"]
+
+
+# --------------------------------------------------------------------------- real pairs
+
+def test_real_pairs_take_the_batchs_input_a_s_own_z_lips_and_a_as_the_target(tmp_path):
+    trainer = _trainer(tmp_path, pair_mode=PAIRS_REAL)
+    batch = _real_batches(1)[0]
+    pairs = trainer._real_pairs(batch)
+
+    z_a = trainer.encoder(batch["blendshapes"], batch["target"], batch["mouth_mask"])
+    z_source = trainer.encoder(batch["blendshapes"], batch["source"], batch["mouth_mask"])
+    assert torch.equal(pairs["source"], batch["source"])
+    assert torch.equal(pairs["target"], batch["target"])
+    assert torch.allclose(pairs["z_lips"], z_a) and not torch.allclose(pairs["z_lips"], z_source)
+    assert torch.equal(pairs["reference"], batch["reference"])
+    assert torch.equal(pairs["lips_mask"], batch["lips_mask"])
+    assert torch.equal(pairs["edit_mask"][:, 0].bool(), torch.from_numpy(_region()).expand(4, -1, -1))
+    assert not pairs["synthetic_target"].any()
+
+
+def test_a_real_pair_training_step_trains_l_theta_on_a_without_r_phi(tmp_path):
+    trainer = _trainer(tmp_path, pair_mode=PAIRS_REAL)
+    assert trainer.R_phi is None, "R_φ only initialises L_θ"
+    seen = {}
+
+    def loss(pred, target, z_pred, z_target, mouth_mask, lips_mask=None):
+        seen["target"], seen["mouth_mask"] = target, mouth_mask
+        return {"total": (pred - target).abs().mean() + (z_pred - z_target).abs().mean()}
+
+    trainer.criterion = MagicMock(side_effect=loss)
+    batch = _real_batches(1)[0]
+    before = trainer.L_theta.unet.weight.detach().clone()
+    losses = trainer.train_epoch([batch])
+
+    assert torch.isfinite(torch.tensor(losses["total"]))
+    assert not torch.equal(trainer.L_theta.unet.weight, before)
+    assert torch.equal(seen["target"], batch["target"])
+    assert torch.equal(seen["mouth_mask"][:, 0].bool(), torch.from_numpy(_region()).expand(4, -1, -1))
+
+
+def test_real_pair_validation_gives_the_same_losses_every_time(tmp_path):
+    trainer = _trainer(tmp_path, pair_mode=PAIRS_REAL)
+    batches = _real_batches(3)
+    assert trainer.val_epoch(batches) == trainer.val_epoch(batches)
+
+
+def test_real_pairs_refuse_a_landmark_mask_r_phi(tmp_path):
+    with pytest.raises(ValueError, match="landmark mask"):
+        _trainer(tmp_path, r_phi_mask=LANDMARK_EDITOR_MASK, pair_mode=PAIRS_REAL)
+
+
+def test_real_pairs_refuse_the_asymmetric_loss(tmp_path):
+    with pytest.raises(ValueError, match="real pairs have none"):
+        _trainer(tmp_path, pair_mode=PAIRS_REAL, asymmetric_pixel_loss=True)
+
+
+def test_an_unknown_pair_mode_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="pair mode"):
+        _trainer(tmp_path, pair_mode="donor")
+
+
+def test_a_batch_without_a_source_is_refused_by_real_pairs(tmp_path):
+    trainer = _trainer(tmp_path, pair_mode=PAIRS_REAL)
+    with pytest.raises(ValueError, match="RealPairDataset"):
+        trainer._real_pairs(_batches(1)[0])
+
+
+def test_every_real_pair_checkpoint_records_its_pair_mode(tmp_path, monkeypatch):
+    saved = []
+
+    def save(model, optimizer, epoch, checkpoint_dir, filename, extra_state=None):
+        saved.append(extra_state)
+        return Path(checkpoint_dir) / filename
+
+    monkeypatch.setattr(lipschange_trainer, "save_visual_editor", save)
+    trainer = _trainer(tmp_path, pair_mode=PAIRS_REAL, keep_ema_every_n_epochs=1, total_epochs=2)
+    trainer.train(_real_batches(2), _real_batches(1, seed=1), epochs=2)
+    assert saved and all(extra[PAIR_MODE_KEY] == PAIRS_REAL for extra in saved)
 
 
 # --------------------------------------------------------------------------- pairing (provenance)
@@ -302,18 +395,24 @@ def test_a_run_into_a_directory_with_lipschange_checkpoints_is_refused(tmp_path)
 _CROP = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, PIPELINE_CONFIG.DEFAULT_FACE_SIZE)
 
 
-def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop=_CROP):
+_REAL_PAIRS_RECORD = {"real_pairs": {"donor_min_gap_frames": 25}}
+
+
+def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop=_CROP, **run_options):
     """train_lipschange with R_φ recording editor_mask and editor_crop, and a character
     whose mask is character_mask and whose crop is the default; returns what reached
-    LipsChangeTrainer.from_reconstruction_checkpoint."""
+    LipsChangeTrainer.from_reconstruction_checkpoint, and the dataset class of the run's
+    pair mode (run_options: train_lipschange's options)."""
     from flash_lips.scripts.training import train_lipschange as module
 
     dataset = MagicMock()
     dataset.editor_mask = character_mask
     dataset.crop = _CROP
     dataset.__len__.return_value = 8
-    datasets = MagicMock(return_value=dataset)
+    dataset.record.return_value = _REAL_PAIRS_RECORD
+    datasets, real_pair_datasets = MagicMock(return_value=dataset), MagicMock(return_value=dataset)
     monkeypatch.setattr("flash_lips.scripts.data.visual_editor_dataset.VisualEditorDataset", datasets)
+    monkeypatch.setattr("flash_lips.scripts.data.real_pairs.RealPairDataset", real_pair_datasets)
     monkeypatch.setattr("flash_lips.scripts.models.visual_editor.read_editor_mask", lambda path: editor_mask)
     monkeypatch.setattr("flash_lips.scripts.models.provenance.read_extra_state", lambda path: crop_record(editor_crop))
     built = {}
@@ -324,8 +423,13 @@ def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop
 
     monkeypatch.setattr(lipschange_trainer.LipsChangeTrainer, "from_reconstruction_checkpoint", factory)
     module.train_lipschange("synth", _stage1_run(tmp_path), tmp_path, tmp_path / "out", epochs=1, batch_size=2,
-                            lr=1e-4, keep_ema_every_n_epochs=1, seed=5)
-    return built, datasets
+                            lr=1e-4, keep_ema_every_n_epochs=1, seed=5, **run_options)
+    real = run_options.get("pair_mode") == PAIRS_REAL
+    if real:
+        assert not datasets.called
+    else:
+        assert not real_pair_datasets.called
+    return built, real_pair_datasets if real else datasets
 
 
 def test_the_run_uses_r_phis_mask_and_encoder_and_records_them(tmp_path, monkeypatch):
@@ -342,6 +446,31 @@ def test_the_run_uses_r_phis_mask_and_encoder_and_records_them(tmp_path, monkeyp
     assert provenance["character"] == "synth" and provenance["seed"] == 5
     assert provenance[CROP_KEY] == _CROP.as_record()
     assert built["val_seed"] == 5 and built["ema_decay"] is not None
+    assert built["pair_mode"] == PAIRS_SYNTHETIC and "real_pairs" not in provenance
+
+
+def test_a_real_pair_run_builds_real_pair_datasets_and_records_them(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle")
+    built, datasets = _patched_run(tmp_path, monkeypatch, character_mask=mask, editor_mask=mask,
+                                   pair_mode=PAIRS_REAL)
+
+    assert {c.kwargs["split"] for c in datasets.call_args_list} == {"train", "val"}
+    assert {c.kwargs["editor_mask"] for c in datasets.call_args_list} == {"fixed_rectangle"}
+    assert built["pair_mode"] == PAIRS_REAL
+    assert built["provenance"]["real_pairs"] == _REAL_PAIRS_RECORD["real_pairs"]
+
+
+def test_a_real_pair_run_refuses_a_landmark_mask_r_phi(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="landmark mask"):
+        _patched_run(tmp_path, monkeypatch, character_mask=LANDMARK_EDITOR_MASK, editor_mask=LANDMARK_EDITOR_MASK,
+                     pair_mode=PAIRS_REAL)
+
+
+def test_a_real_pair_run_refuses_the_asymmetric_loss(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle")
+    with pytest.raises(ValueError, match="real pairs have none"):
+        _patched_run(tmp_path, monkeypatch, character_mask=mask, editor_mask=mask,
+                     pair_mode=PAIRS_REAL, asymmetric_pixel_loss=True)
 
 
 def test_an_r_phi_of_another_crop_is_refused(tmp_path, monkeypatch):

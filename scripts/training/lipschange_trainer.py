@@ -1,14 +1,23 @@
 """
 LipsChange trainer — Stage 1b: mask-free self-refinement (FlashLips §3.1.2 + Appendix A.2).
 
-After the reconstruction editor R_φ converges (Stage 1), this trainer:
-  1. Uses frozen R_φ to synthesise lip-altered variants S̃ = R_φ(S_masked; z_lips_sampled).
-  2. Forms symmetric pseudo-pairs (S → S̃) and (S̃ → S).
-  3. Fine-tunes L_θ (initialised from R_φ weights) on these pairs WITHOUT any mouth mask
-     in the UNet input — the network learns to localise edits on its own.
-  4. Saves L_θ as a VisualEditor checkpoint (same format) for maskless inference.
+After the reconstruction editor R_φ converges (Stage 1), this trainer fine-tunes L_θ
+(initialised from R_φ's weights) on pairs WITHOUT any mouth mask in the UNet input — the
+network learns to localise edits on its own — and saves L_θ as a VisualEditor checkpoint
+(same format) for maskless inference. The pairs come in two modes (pair_mode):
 
-Pair-direction sampling (paper Appendix A.2):
+  synthetic (PAIRS_SYNTHETIC, the paper's)
+    1. Frozen R_φ synthesises lip-altered variants S̃ = R_φ(S_masked; z_lips_sampled).
+    2. The pairs are the symmetric pseudo-pairs (S → S̃) and (S̃ → S).
+
+  real (PAIRS_REAL, docs/tickets/experiments/tickets/EX-33-lipschange-on-real-pairs)
+    The pair of a frame A is made by the dataset (data/real_pairs.RealPairDataset): the input
+    is A with R_φ's hole region taken from a donor frame B of the character's own footage,
+    the mouth code is A's own z_lips and the target is A. Every target is a real frame and
+    the mouth in the input is never the target's. R_φ only initialises L_θ: it is not run,
+    and not kept. Its editor mask must be a fixed one (a landmark hole follows A's jaw).
+
+Pair-direction sampling of the synthetic pairs (paper Appendix A.2):
   p = 2/3 : (S → S̃)   real frame as input, synthetic as target
   p = 1/3 : (S̃ → S)   synthetic as input, real as target
 
@@ -19,13 +28,18 @@ The loss is identical to §3.1.3 — VisualEditorLoss with mouth_mask / lips_mas
 used only for weighted pixel losses; the UNet input is never zeroed.
 
 R_φ masks S with the editor mask it was trained with (VisualEditor.editor_mask), so S̃
-differs from S inside that mask; the masked losses cover the same region. L_θ records
+differs from S inside that mask; a real pair's input differs from A inside the same mask
+(and a few pixels of feathering around it). The masked losses cover that mask. L_θ records
 R_φ's editor mask: it is the region L_θ learns to edit.
 
-Validation takes the (S̃ → S) direction only, so every target is a real frame: it measures
-how well an editor turns a lip-altered frame back into the real one, not how closely it
-imitates R_φ. Its pairs are drawn from a seeded generator, the same every epoch, and both
-L_θ and its EMA are validated.
+Validation of the synthetic pairs takes the (S̃ → S) direction only, so every target is a
+real frame: it measures how well an editor turns a lip-altered frame back into the real
+one, not how closely it imitates R_φ. Its pairs are drawn from a seeded generator, the same
+every epoch. Validation of the real pairs takes the validation split's real pairs, whose
+donors the dataset draws once from its seed. Both L_θ and its EMA are validated.
+
+The losses, the reference frame, the schedule, the EMA and the checkpoints are the same in
+both modes; every checkpoint records its pair mode (PAIR_MODE_KEY in extra_state).
 """
 
 import copy
@@ -40,6 +54,7 @@ from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
+from ..data.real_pairs import check_fixed_hole
 from ..models.editor_mask import editor_mask_of
 from ..models.flashlips_encoder import FlashLipsEncoder
 from ..models.visual_editor import VisualEditor, load_visual_editor, save_visual_editor
@@ -50,6 +65,12 @@ logger = logging.getLogger(__name__)
 
 # Probability of (S → S̃) direction per paper Appendix A.2
 _REAL_TO_SYNTH_PROB: float = 2.0 / 3.0
+
+# The pair modes (the module's docstring), and the extra_state key that records a run's mode
+PAIRS_SYNTHETIC = "synthetic"
+PAIRS_REAL = "real"
+PAIR_MODES = (PAIRS_SYNTHETIC, PAIRS_REAL)
+PAIR_MODE_KEY = "pair_mode"
 
 
 def batch_derangement(batch_size: int, generator: Optional[torch.Generator] = None) -> torch.Tensor:
@@ -73,7 +94,8 @@ class LipsChangeTrainer:
     Trains the LipsChange editor (L_θ) for maskless inference.
 
     Args:
-        reconstruction_editor: Converged R_φ — kept frozen, used only to synthesise S̃.
+        reconstruction_editor: Converged R_φ — kept frozen, used only to synthesise S̃; with
+                               real pairs only its editor mask is read, and it is not kept.
         lipschange_editor:     L_θ — trainable; initialised from R_φ weights by the caller.
         lips_encoder:          Frozen lips encoder for computing z_lips_actual per frame:
                                the one trained with R_φ.
@@ -90,13 +112,19 @@ class LipsChangeTrainer:
                                unmasked terms only: the masked latent and pixel terms and the
                                lips term get a zero mask. Prevents brightness drift when R_φ
                                produces muted mouths (small-data regime). If False, the full
-                               paper loss in both directions.
-        val_seed:              Seed of the validation pairs' draws, the same every epoch.
+                               paper loss in both directions. Synthetic pairs only.
+        val_seed:              Seed of the synthetic validation pairs' draws, the same every epoch.
         keep_ema_every_n_epochs: Keep the EMA weights of every Nth epoch and of the last
                                (lipschange_ema_epochNNN.pt), for scoring; 0 keeps none.
         provenance:            Recorded in every checkpoint's extra_state: what L_θ was
                                trained from (train_lipschange records R_φ, the lips encoder
                                and the character).
+        pair_mode:             PAIRS_SYNTHETIC (R_φ's pseudo-pairs) or PAIRS_REAL (the
+                               batches of a data/real_pairs.RealPairDataset).
+
+    Raises:
+        ValueError: an unknown pair mode; real pairs with a landmark-mask R_φ or with
+            asymmetric_pixel_loss (they have no synthetic target); use_ema without ema_decay.
     """
 
     def __init__(
@@ -117,17 +145,29 @@ class LipsChangeTrainer:
         val_seed: int = 0,
         keep_ema_every_n_epochs: int = 0,
         provenance: Optional[Dict[str, Any]] = None,
+        pair_mode: str = PAIRS_SYNTHETIC,
     ):
+        if pair_mode not in PAIR_MODES:
+            raise ValueError(f"The pair mode must be one of {PAIR_MODES}, got {pair_mode!r}")
+        self.pair_mode = pair_mode
         self.asymmetric_pixel_loss = asymmetric_pixel_loss
         self.val_seed = val_seed
         self.keep_ema_every_n_epochs = keep_ema_every_n_epochs
         self.provenance = dict(provenance or {})
 
-        # R_phi is frozen — only used for pseudo-pair synthesis, with the mask it was trained with
-        self.R_phi = reconstruction_editor.to(device)
-        self.R_phi.eval()
-        self.R_phi.requires_grad_(False)
+        # The region L_θ learns to edit, and that the masked losses cover: R_φ's editor mask
         self.R_phi_mask = editor_mask_of(reconstruction_editor)
+        if pair_mode == PAIRS_REAL:
+            check_fixed_hole(self.R_phi_mask)
+            if asymmetric_pixel_loss:
+                raise ValueError("The asymmetric loss scores synthetic targets; real pairs have none")
+            # R_φ only initialises L_θ: real pairs need no synthesis
+            self.R_phi = None
+        else:
+            # R_phi is frozen — only used for pseudo-pair synthesis, with the mask it was trained with
+            self.R_phi = reconstruction_editor.to(device)
+            self.R_phi.eval()
+            self.R_phi.requires_grad_(False)
 
         self.L_theta = lipschange_editor.to(device)
         self.encoder = lips_encoder.to(device)
@@ -181,7 +221,7 @@ class LipsChangeTrainer:
         self.best_ema_val_loss = float("inf")
 
         logger.info(
-            f"LipsChangeTrainer ready: "
+            f"LipsChangeTrainer ready: {pair_mode} pairs, "
             f"amp={use_amp}, ema={use_ema}, cosine_lr over {total_epochs} epochs, "
             f"asymmetric_pixel_loss={asymmetric_pixel_loss}, "
             f"R_phi editor mask={self.R_phi_mask.describe()}, "
@@ -285,6 +325,53 @@ class LipsChangeTrainer:
             "synthetic_target": direction,
         }
 
+    @torch.no_grad()
+    def _real_pairs(self, batch: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """One real pair per sample of a RealPairDataset batch (data/real_pairs.py).
+
+        Args:
+            batch: target (the frame A), source (A with R_φ's hole region taken from its
+                   donor), reference, mouth_mask, lips_mask and blendshapes, all of A.
+
+        Returns:
+            _pseudo_pairs' entries: source, target (A), z_lips (A's own, from the lips
+            encoder as _pseudo_pairs computes a frame's), reference, edit_mask (R_φ's
+            editor mask: the region the source takes from the donor), lips_mask (A's lips)
+            and synthetic_target (none).
+
+        Raises:
+            ValueError: the batch has no source (it is not a RealPairDataset's).
+        """
+        if "source" not in batch:
+            raise ValueError(
+                "Real pairs need batches of a RealPairDataset (data/real_pairs.py): this batch has no 'source'"
+            )
+        A = batch["target"].to(self.device)
+        mouth_mask = batch["mouth_mask"].to(self.device)
+        blendshapes = batch["blendshapes"].to(self.device)
+        z_lips = self.encoder(blendshapes, A, mouth_mask)  # (B, M)
+        return {
+            "source": batch["source"].to(self.device),
+            "target": A,
+            "z_lips": z_lips,
+            "reference": batch["reference"].to(self.device),
+            "edit_mask": self.R_phi_mask.for_frames(mouth_mask),
+            "lips_mask": batch["lips_mask"].to(self.device),
+            "synthetic_target": torch.zeros(A.shape[0], dtype=torch.bool, device=self.device),
+        }
+
+    def _pairs(
+        self,
+        batch: Dict[str, torch.Tensor],
+        generator: Optional[torch.Generator] = None,
+        validation: bool = False,
+    ) -> Dict[str, torch.Tensor]:
+        """The pairs of a batch in the trainer's pair mode; validation draws the synthetic
+        pairs' real-target direction only, from the generator."""
+        if self.pair_mode == PAIRS_REAL:
+            return self._real_pairs(batch)
+        return self._pseudo_pairs(batch, generator=generator, real_targets_only=validation)
+
     def _losses(self, editor: VisualEditor, pairs: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
         """The loss of one editor (L_θ or its EMA) on a batch of pseudo-pairs."""
         source, target = pairs["source"], pairs["target"]
@@ -317,8 +404,8 @@ class LipsChangeTrainer:
         )
 
     def _train_step(self, batch: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-        """L_θ's loss on one batch of freshly drawn pseudo-pairs."""
-        return self._losses(self.L_theta, self._pseudo_pairs(batch))
+        """L_θ's loss on the pairs of one batch, synthetic ones freshly drawn."""
+        return self._losses(self.L_theta, self._pairs(batch))
 
     # ------------------------------------------------------------------
     # Epoch loops
@@ -372,8 +459,9 @@ class LipsChangeTrainer:
 
     @torch.no_grad()
     def val_epoch(self, dataloader: DataLoader) -> Dict[str, Dict[str, float]]:
-        """Mean losses of L_θ ("live") and of its EMA ("ema") on the (S̃ → S) pairs of the
-        validation set, drawn from val_seed: the same pairs every epoch."""
+        """Mean losses of L_θ ("live") and of its EMA ("ema") on the validation set's pairs,
+        the same every epoch: the (S̃ → S) pairs drawn from val_seed, or the real pairs,
+        whose donors the dataset draws once."""
         self.L_theta.eval()
         editors = {"live": self.L_theta}
         if self.use_ema:
@@ -384,7 +472,7 @@ class LipsChangeTrainer:
 
         for batch in dataloader:
             with torch.amp.autocast("cuda", dtype=torch.float16, enabled=self.use_amp):
-                pairs = self._pseudo_pairs(batch, generator=generator, real_targets_only=True)
+                pairs = self._pairs(batch, generator=generator, validation=True)
                 for name, editor in editors.items():
                     for k, v in self._losses(editor, pairs).items():
                         totals[name][k] = totals[name].get(k, 0.0) + v.item()
@@ -457,6 +545,7 @@ class LipsChangeTrainer:
     def _extra_state(self, val_losses: Dict[str, float]) -> Dict[str, Any]:
         return {
             **self.provenance,
+            PAIR_MODE_KEY: self.pair_mode,
             "val_losses": dict(val_losses),
             "best_val_loss": self.best_val_loss,
             "best_ema_val_loss": self.best_ema_val_loss,
