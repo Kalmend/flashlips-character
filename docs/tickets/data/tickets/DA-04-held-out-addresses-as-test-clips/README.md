@@ -591,6 +591,8 @@ Self-driven PSNR (dB, against the clip's own frames):
 | Raised hole, EMA epoch 39 | 30.16 | 32.42 | 21.69 | 16.60 | 22.68 |
 | Rectangle hole, EMA epoch 39 | 29.91 | 32.45 | 20.37 | 15.85 | 21.56 |
 
+**Next: what Rectangle hole's mouth does on the 2016 clip.** Job `da04-rect-2016` on Trainer-3, from `805f564` (the scoring jobs' code), queued for the next free GPU: Rectangle hole, EMA 39 scored again on the 2016 clip with its renders, then a comparison video and frame browser against Union hole #1, EMA 29's render (EX-26's tools, cross-driven, the windows where their lips differ most).
+
 ### 2026-12-13: FAN with cuDNN's benchmark mode on and off
 
 **The job:** `da04-fan-repeat` on Trainer-2 (one L40S; torch 2.9.1+cu128, cuDNN 9.10.2), from `0d9b119`, 21:30:55-21:33:45 UTC on 2026-12-12 (3 min).
