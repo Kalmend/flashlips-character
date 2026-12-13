@@ -1,0 +1,2 @@
+# Shell scripts run under bash, some on Linux hosts (as job bodies): LF on every checkout
+scripts/deployment/utils/*.sh text eol=lf

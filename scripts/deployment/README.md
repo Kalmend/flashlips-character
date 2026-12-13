@@ -163,6 +163,62 @@ python -m scripts.deployment.ec2 push-data trainer-1 temp\synthetic\synth_smoke 
 python -m scripts.deployment.ec2 train trainer-1 --run smoke-1 -- --config t4 run.character=synth_smoke training.epochs=4
 ```
 
+### Queuing and scoring jobs
+
+`scripts/deployment/utils/` holds bash scripts that queue a job or a training run behind another,
+job bodies that score checkpoints on a host, and watchers that alert on a run. Run them from Git
+Bash (in PowerShell, `bash` may start WSL's bash instead), in the background: they block for
+hours, then print a line or two and exit. They work from any checkout of the repository and find
+the main checkout and its venv (`.venv/Scripts/python.exe` or `.venv/bin/python`) themselves.
+Run without arguments, each prints its usage; a job body's arguments are in its opening comment.
+
+- **Chaining.** `chain_job.sh` waits for a run or job on a host to end with exit code 0, then
+  launches a job body there (`ec2 job --gpu auto`); `chain_train.sh` waits for any end, then
+  launches a training run (`ec2 train`); `wait_job.sh` only waits. A launch checks the given
+  revision out in a worktree kept for this, `<main checkout>/../flashlips-character-wt` (or
+  `FLASH_LIPS_CHAIN_WORKTREE`), and launches from it, one chain at a time (a lock directory,
+  `output/chain/wt_launch.lock` in the main checkout, or `FLASH_LIPS_CHAIN_LOCK`). Create the
+  worktree once (`git worktree add --detach ../flashlips-character-wt`) and never edit in it: a
+  chain refuses to launch from a worktree with changes. Name a commit, not a branch, as the
+  revision, so that the run is traceable. While no GPU is free or the host is unreachable, a
+  chain retries every 10 minutes for up to 10 hours; while waiting, it waits out an unreachable
+  host for up to 24 hours.
+- **Job bodies.** `score_stage1_run.sh` (every checkpoint that Stage 1 runs kept, on one clip),
+  `score_stage1_checkpoints.sh` (named checkpoints on several clips), `score_lipschange_run.sh`,
+  `train_stage2.sh` (Stage 2's splits, then its training), `score_stage2.sh` (audio-driven) and
+    `compare_videos.sh` (a comparison video and frame browser from renders on the host; CPU only, so
+    chain it with `CHAIN_GPU=none`).
+  `chain_job.sh` sends a body's text as `bash -c "<body>" <name> <args>`: the first argument
+  after the script file is the body's `$0` (any name), then come its own arguments. The ec2 tool
+  replaces the placeholders in every argument, the body's text included, so a body never uses
+  `${out}`, `${data}`, `${python}`, `${root}`, `${code}` or `${run}` as shell variables. A body
+  can also run on its own from a launch's code snapshot, without the `$0` name:
+  `ec2 job <host> --name <job> --gpu auto -- bash {code}/scripts/deployment/utils/<body>.sh <args>`.
+  Its reports land in the job's `{out}`: `ec2 fetch` the job.
+- **Watchers.** `stop_rule_watch.py` (the early-stop alert), `plateau_watch.py` (a run's EMA
+  sync check levels off) and `disk_watch.sh` (a host's free disk) poll a host every 5 or 10
+  minutes and print one line when their condition holds, or when the run ends. They only alert;
+  whoever watches the run decides whether to stop it.
+
+```bash
+# Score every checkpoint ex30-a kept, on the selection clip, once ex30-a ends with exit code 0.
+# The job is named ex30-a-score; "score" is the body's $0.
+bash scripts/deployment/utils/chain_job.sh trainer-1 ex30-a ex30-a-score <commit> scripts/deployment/utils/score_stage1_run.sh \
+    score {out} {python} {data} {root} {data}/evaluation/obama_bench_select \
+    {data}/obama/benchmark/25fps/Obama_select.mp4 {data}/characters/obama_bench_train ex30-a
+
+# Train ex30-b from <commit> once ex30-a has ended (any exit code), 10 minutes later, so that
+# the scoring job above takes the free GPU first.
+bash scripts/deployment/utils/chain_train.sh trainer-1 ex30-a 600 ex30-b <commit> -- --config t4 run.character=alice training.epochs=50
+
+# The early-stop alert: from epoch 10 (the optional third argument), three epochs in a row with
+# live self-driven Sync-C below 4.0 and live cross-driven r with the driver below 0.3.
+.venv/Scripts/python.exe scripts/deployment/utils/stop_rule_watch.py trainer-1 ex30-b
+
+# Report when trainer-2's free disk falls below 40 GB.
+bash scripts/deployment/utils/disk_watch.sh trainer-2 40
+```
+
 ### Changing a host's instance type
 
 `set-type <host> <instance-type>` changes a stopped host's instance type
@@ -481,6 +537,7 @@ flash_lips/
   output/ec2/
     hosts.json                  # EC2 host private IPs (main checkout; shared by worktrees)
     <host>/<run>/               # Fetched EC2 run results
+  output/chain/wt_launch.lock   # Held by a chain script while it checks out and launches (main checkout)
   scripts/deployment/
     config.py                   # RunPod defaults and path constants
     pod_manager.py              # RunPod API calls (launch, terminate, status)
@@ -493,4 +550,5 @@ flash_lips/
     ec2_host.py                 # SSH host operations: watchdog, setup, launch, kill, report
     ec2_transfer.py             # push_code (git snapshot), push_data / fetch_results (rclone SFTP)
     host_files/                 # Files run on the hosts: idle watchdog, run launcher, host report
+    utils/                      # Chaining, scoring job bodies and watchers (Queuing and scoring jobs)
 ```

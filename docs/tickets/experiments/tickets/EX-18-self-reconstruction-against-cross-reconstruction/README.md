@@ -151,7 +151,7 @@ The launcher refuses `--gpu auto` while an arm holds the host's only GPU.
 
 ### 2026-12-09: an early-stop alert
 
-The 1 arm's sync check had settled at its final level by epoch 10, and the arm trained on to epoch 100: about 10 h of a GPU that showed nothing new. A watcher run from the laptop (a script outside the repository) now reads each arm's `Sync:` lines every 5 minutes. It raises an alert when three epochs in a row read live self-driven Sync-C below 4.0 and live cross-driven r with the driver below 0.3, from epoch 10 on. Epochs before epoch 10 count towards the three.
+The 1 arm's sync check had settled at its final level by epoch 10, and the arm trained on to epoch 100: about 10 h of a GPU that showed nothing new. A watcher run from the laptop (`scripts/deployment/utils/stop_rule_watch.py` since 2026-12-13) now reads each arm's `Sync:` lines every 5 minutes. It raises an alert when three epochs in a row read live self-driven Sync-C below 4.0 and live cross-driven r with the driver below 0.3, from epoch 10 on. Epochs before epoch 10 count towards the three.
 
 **It only alerts.** Whoever watches the runs decides whether to stop one, case by case (Oliver, 2026-12-09), so no threshold kills a slow starter. For a variant that may start slowly, such as EX-19's, the alert starts at epoch 20.
 
