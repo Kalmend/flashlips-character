@@ -9,13 +9,21 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) Step 2 (the first LipsChange run), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md) (what LipsChange is for) |
 | **Baseline** | LipsChange as the rehearsal ran it: 10 epochs, batch 4, learning rate 5e-5 cosine (`lipschange-uh1-ema29`, `1eba2e2`) |
 | **Estimate** | No code; about 9 GPU hours a run |
-| **Status** | Agreed (2026-12-13, Oliver: "should test"). Launches once RS-08 reports, unless it finds a bug in LipsChange |
+| **Status** | On hold (2026-12-13), for Oliver: agreed ("should test"), but RS-07 and RS-08 both expect it cannot beat its base. Not launched until he decides |
 
 ## Motivation
 
 In v3, LipsChange is the model that runs at inference; the masked reconstruction editor is used only to train it. Ours runs the masked editor, because LipsChange has twice moved the mouth less than the editor it starts from ([EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md)). Both runs were short: about 14k steps at batch 4, some 56k samples, against v3's 200k iterations (6.4M samples if LipsChange keeps Stage 1's batch of 32, which v3 does not say; [RS-09](../../../research/tickets/RS-09-paper-md-s-addendum-checked/README.md)). The rehearsal's validation loss was still falling at its last epoch (EMA model: 63.51 after the first epoch, 58.15 at the last).
 
 Oliver (2026-12-13), on whether LipsChange is for us: he expected it to improve the mouth's motion, and wants a model fit for real time, which in v3's design means running LipsChange rather than the masked editor. Whether the short budget is why ours loses motion "should test".
+
+## Why it is on hold (2026-12-13)
+
+Both research tickets reported after the agreement, and both expect the adoption rule below to fail:
+- **[RS-08](../../../research/tickets/RS-08-why-our-lipschange-moves-the-mouth-less/README.md):** two thirds of LipsChange's pairs take its base's own cross-driven output as the target, on exactly the input cross-driven scoring gives it. Longer training can bring it closer to its base's motion, not past it. Over the rehearsal the motion fell at once (EMA epoch 1: closures 0.45, Sync-C 5.24) and recovered only partly (EMA epoch 9: 0.63, 6.04; the base 0.83, 6.34). RS-08 ranks a longer schedule fourth, as a diagnostic.
+- **[RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md):** at v3's full budget, LipsChange's cross-audio LipScore is equal to the masked editor's or 0.01-0.03 lower (Table C.5). The paper does not claim it improves sync or motion.
+
+RS-08's proposed test instead is a single-character LipsChange: real pairs from the character's own footage (a frame with a pose-matched donor's lower face pasted in as input, the real frame as target), one seed from the rehearsal's base, about a day of code and 1.5 GPU hours.
 
 ## What changes
 
