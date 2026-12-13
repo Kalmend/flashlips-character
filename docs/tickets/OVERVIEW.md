@@ -100,7 +100,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 
 ### Running (2026-12-13, 16:45 UTC)
 
-- **Trainer-1:** Framing A #1 (`ex29-a-lowerhead-sj15-s42`, [EX-29][ex29]) trains since 16:31 UTC, from `9ca1ba0`, done about 02:30 UTC; its scoring on its own crops of the selection clip is chained after it, from `8a44498` (FAN's cuDNN benchmark mode held off). Framing A's data was copied here from Trainer-2 (MD5 checked).
+- **Trainer-1:** Framing A #1 (`ex29-a-lowerhead-sj15-s42`, [EX-29][ex29]) trains since 16:31 UTC, from `9ca1ba0`, done about 02:30 UTC; its scoring on its own crops of the selection clip is chained after it, from `8a44498` (FAN's cuDNN benchmark mode held off). Then the held-out addresses are prepared on both framings (`ex29-heldout-data`, from `520743a`, chained). Framing A's data was copied here from Trainer-2 (MD5 checked).
 - **Trainer-2:** Framing B #1 (`ex29-b-lowerhead-sj15-s42`, [EX-29][ex29]) trains since 16:25 UTC, from `9ca1ba0`, done about 10:00 UTC on 2026-12-14 (the 320 crop runs with gradient checkpointing: 10.5 min an epoch); its scoring is chained after it, from `8a44498`. Before it: the lower-head latents of both framings (`ex29-lower-head-latents`, 16:19-16:24 UTC).
 - **Trainer-3**, three GPUs busy:
   - LipsChange on real pairs #1 (`ex33-real-sj15-s42`, [EX-33](experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)) trains since 15:37 UTC, from `9ce082d`, done about 17:00; its scoring on the selection clip, with its base, is chained after it.
