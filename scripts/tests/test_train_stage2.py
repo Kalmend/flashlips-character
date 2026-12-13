@@ -19,7 +19,8 @@ from flash_lips.scripts.models.audio_encoder import AudioEncoder
 from flash_lips.scripts.models.audio_predictor import CHUNK_FRAMES_KEY, AudioPipeline
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
 from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder, save_flashlips_encoder
-from flash_lips.scripts.models.provenance import LIPS_ENCODER_SHA256_KEY, file_sha256
+from flash_lips.scripts.data.crop import CROP_KEY, character_crop
+from flash_lips.scripts.models.provenance import LIPS_ENCODER_SHA256_KEY, crop_record, file_sha256
 from flash_lips.scripts.tools.make_synthetic_character import make_character
 from flash_lips.scripts.training import train_stage2
 
@@ -45,6 +46,7 @@ def character(tmp_path):
     torch.manual_seed(0)
     encoder_path = save_flashlips_encoder(
         FlashLipsEncoder(), None, 0, tmp_path / "stage1", filename="lips_encoder_best.pt",
+        extra_state=crop_record(character_crop(char_dir)),
     )
     return data_root, encoder_path
 
@@ -71,6 +73,7 @@ def test_a_one_epoch_run_writes_its_checkpoints_with_their_encoder(character, tm
         assert extra[LIPS_ENCODER_SHA256_KEY] == file_sha256(encoder_path)
         assert extra["character"] == "synth"
         assert extra["seed"] == 7
+        assert extra[CROP_KEY] == character_crop(data_root / "synth").as_record()
         assert extra[CHUNK_FRAMES_KEY] == int(CONFIG.DEFAULT_CHUNK_DURATION_SEC * CONFIG.DEFAULT_TARGET_FPS)
 
     with pytest.raises(FileExistsError, match="already holds Stage 2 checkpoints"):

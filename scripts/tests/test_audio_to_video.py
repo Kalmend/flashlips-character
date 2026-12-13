@@ -29,7 +29,8 @@ from flash_lips.scripts.models.audio_encoder import AudioEncoder
 from flash_lips.scripts.models.audio_predictor import CHUNK_FRAMES_KEY, TRAINING_CHUNK_FRAMES, AudioPipeline
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG
 from flash_lips.scripts.models.flashlips_encoder import FlashLipsEncoder, save_flashlips_encoder
-from flash_lips.scripts.models.provenance import check_stage2_editor_pair, lips_encoder_record
+from flash_lips.scripts.data.crop import character_crop
+from flash_lips.scripts.models.provenance import check_stage2_editor_pair, crop_record, lips_encoder_record
 from flash_lips.scripts.tools.make_synthetic_character import make_character
 
 SECONDS = 2
@@ -73,15 +74,17 @@ def _write_wav(path: Path, seconds: float) -> Path:
 def setup(tmp_path, monkeypatch):
     """A synthetic character, Stage 1 and Stage 2 checkpoints of random models, and a wav."""
     data_root, checkpoint_dir = tmp_path / "data", tmp_path / "checkpoints"
-    make_character(data_root, "synth", frames=CHARACTER_FRAMES)
+    crop = crop_record(character_crop(make_character(data_root, "synth", frames=CHARACTER_FRAMES)))
 
     # Loading a visual editor builds the VAE with from_pretrained: the tiny one instead
     monkeypatch.setattr(visual_editor_module.AutoencoderKL, "from_pretrained", lambda *a, **k: _tiny_vae())
     torch.manual_seed(0)
     editor = visual_editor_module.VisualEditor(vae=_tiny_vae())
-    visual_editor_module.save_visual_editor(editor, None, 0, checkpoint_dir, filename="visual_editor_best.pt")
-    encoder = save_flashlips_encoder(FlashLipsEncoder(), None, 0, checkpoint_dir, filename="lips_encoder_best.pt")
-    _save_stage2(checkpoint_dir / a2v.AUDIO_PIPELINE_BEST, lips_encoder_record(encoder))
+    visual_editor_module.save_visual_editor(editor, None, 0, checkpoint_dir, filename="visual_editor_best.pt",
+                                            extra_state=crop)
+    encoder = save_flashlips_encoder(FlashLipsEncoder(), None, 0, checkpoint_dir, filename="lips_encoder_best.pt",
+                                     extra_state=crop)
+    _save_stage2(checkpoint_dir / a2v.AUDIO_PIPELINE_BEST, {**lips_encoder_record(encoder), **crop})
 
     return data_root, checkpoint_dir, _write_wav(tmp_path / "speech.wav", SECONDS)
 

@@ -13,7 +13,6 @@ class FlashLipsEncoderConfig:
     """Configuration for FlashLips-aligned LipsEncoder (12D z_lips)."""
     
     # Input configuration
-    INPUT_SIZE: Tuple[int, int] = (256, 256)
     INPUT_CHANNELS: int = 3
     
     # Architecture (FlashLips paper Figure 4, §3.1.1)
@@ -45,15 +44,15 @@ class FlashLipsEncoderConfig:
 class VisualEditorConfig:
     """Configuration for the Visual Editor (Stage 1) model."""
     
-    # Input configuration
-    INPUT_SIZE: Tuple[int, int] = (256, 256)
+    # Input configuration: the crop's size is the character's (data/crop.py), recorded in
+    # the editor's checkpoints (visual_editor.py, input_size)
     INPUT_CHANNELS: int = 3
     
     # VAE configuration
     VAE_MODEL_ID: str = "stabilityai/sdxl-vae"
     FREEZE_VAE: bool = True
     LATENT_CHANNELS: int = 4  # SDXL VAE latent channels
-    LATENT_SIZE: Tuple[int, int] = (32, 32)  # Latent spatial dimensions
+    VAE_DOWNSAMPLING: int = 8  # the latent's side is the image's // 8 (SDXL VAE)
     
     # Reference projection configuration (FlashLips-aligned)
     # Small trainable projection from VAE latent (4→16 channels)

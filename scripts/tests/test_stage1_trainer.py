@@ -53,6 +53,7 @@ from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader, Dataset, default_collate
 from torch.utils.data.distributed import DistributedSampler
 
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
 from flash_lips.scripts.models.config import FLASHLIPS_ENCODER_CONFIG, VISUAL_EDITOR_CONFIG
 from flash_lips.scripts.training import stage1_trainer
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
@@ -71,6 +72,8 @@ from flash_lips.scripts.training.training_strategy import (
 M = FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM
 BS = FLASHLIPS_ENCODER_CONFIG.BLENDSHAPE_DIM
 IMAGE = 16  # side of the tiny frames
+# The latents' side of the synthetic character's crops (the default crop)
+LATENT_SIDE = PIPELINE_CONFIG.DEFAULT_FACE_SIZE // VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING
 
 
 # ---------------------------------------------------------------------------
@@ -587,7 +590,7 @@ class TestShapeJudge:
 
 def _latent_rows(frames, variant):
     """Stored rows that name their frame (channel 0) and file (channel 1)."""
-    channels, (h, w) = VISUAL_EDITOR_CONFIG.LATENT_CHANNELS, VISUAL_EDITOR_CONFIG.LATENT_SIZE
+    channels, h, w = VISUAL_EDITOR_CONFIG.LATENT_CHANNELS, LATENT_SIDE, LATENT_SIDE
     rows = np.zeros((frames, channels, h, w), dtype=np.float16)
     rows[:, 0] = np.arange(frames, dtype=np.float16)[:, None, None]
     rows[:, 1] = variant
@@ -631,7 +634,7 @@ class TestDatasetLatentsAndFlip:
         _write_latents(plain, self.FRAMES)
         dataset = VisualEditorDataset("synth", tmp_path, split="train")
         assert dataset.has_precomputed_latents
-        channels, (h, w) = VISUAL_EDITOR_CONFIG.LATENT_CHANNELS, VISUAL_EDITOR_CONFIG.LATENT_SIZE
+        channels, h, w = VISUAL_EDITOR_CONFIG.LATENT_CHANNELS, LATENT_SIDE, LATENT_SIDE
         seen = set()
         for i in range(len(dataset)):
             item = dataset[i]

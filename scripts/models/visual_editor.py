@@ -35,6 +35,7 @@ import torch
 import torch.nn as nn
 from diffusers import AutoencoderKL
 
+from ..data.config import CONFIG as PIPELINE_CONFIG
 from .checkpoint_types import VisualEditorCheckpoint
 from .config import VISUAL_EDITOR_CONFIG, get_z_lips_dim
 from .editor_mask import CHECKPOINT_KIND_KEY, LANDMARK_EDITOR_MASK, EditorMask
@@ -47,9 +48,9 @@ logger = logging.getLogger(__name__)
 class VisualEditorOutput(NamedTuple):
     """Output from VisualEditor.forward() during training.
     
-    Attributes:
-        image: Decoded reconstructed image (B, 3, 256, 256) in [0, 1]
-        z_out: Predicted output latent (B, 4, 32, 32) - before decoding
+    Attributes (S: the editor's input_size):
+        image: Decoded reconstructed image (B, 3, S, S) in [0, 1]
+        z_out: Predicted output latent (B, 4, S/8, S/8) - before decoding
                This is ẑsrc = zmasked + ẑtarget per FlashLips eq. 3
     """
     image: torch.Tensor
@@ -89,6 +90,9 @@ class VisualEditor(nn.Module):
         unet_channel_mults: Channel multipliers for UNet (default: (1, 2, 4))
         editor_mask: The input mask the editor is trained with and takes (editor_mask.py);
             the frame's landmark mask by default. Saved in its checkpoints.
+        input_size: the side S in pixels of the crops it takes (the character's crop,
+            data/crop.py): a multiple of VAE_DOWNSAMPLING; the latents are input_size //
+            VAE_DOWNSAMPLING on a side. Saved in its checkpoints.
 
     Example:
         >>> editor = VisualEditor()  # Uses FlashLips defaults (M=32 z_lips)
@@ -111,8 +115,13 @@ class VisualEditor(nn.Module):
         unet_channel_mults: Tuple[int, ...] = (1, 2, 4),
         use_gradient_checkpointing: bool = False,
         editor_mask: EditorMask = LANDMARK_EDITOR_MASK,
+        input_size: int = PIPELINE_CONFIG.DEFAULT_FACE_SIZE,
     ):
         super().__init__()
+        if input_size <= 0 or input_size % VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING:
+            raise ValueError(f"The editor's input size must be a positive multiple of "
+                             f"{VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING}, got {input_size}")
+        self.input_size = int(input_size)
 
         # Use config-based z_lips_dim if not specified
         if z_lips_dim is None:
@@ -143,8 +152,6 @@ class VisualEditor(nn.Module):
         
         # Get VAE latent configuration
         vae_latent_channels = self.vae.config.latent_channels
-        # Latent spatial size (derived from VAE)
-        latent_h, latent_w = VISUAL_EDITOR_CONFIG.LATENT_SIZE
         
         # FlashLips-style reference projection (small trainable network)
         # Projects VAE-encoded reference from 4 channels to ref_proj_channels
@@ -201,11 +208,11 @@ class VisualEditor(nn.Module):
         Encode images to VAE latent space.
         
         Args:
-            images: (B, 3, 256, 256) RGB images in [0, 1] range
+            images: (B, 3, S, S) RGB images in [0, 1] range
             deterministic: If True, use mean instead of sampling (default: False)
         
         Returns:
-            latents: (B, 4, 32, 32) VAE latent representation
+            latents: (B, 4, S/8, S/8) VAE latent representation
         
         Note:
             When freeze_vae=True, the VAE parameters don't get gradients,
@@ -242,10 +249,10 @@ class VisualEditor(nn.Module):
         Decode VAE latents to images.
         
         Args:
-            latents: (B, 4, 32, 32) VAE latent representation
+            latents: (B, 4, S/8, S/8) VAE latent representation
         
         Returns:
-            images: (B, 3, 256, 256) RGB images in [0, 1] range
+            images: (B, 3, S, S) RGB images in [0, 1] range
         
         Note:
             When freeze_vae=True, VAE parameters don't receive gradients,
@@ -285,13 +292,13 @@ class VisualEditor(nn.Module):
         Reconstruct face with lip-sync.
         
         Args:
-            target_masked: (B, 3, 256, 256) target face with mouth masked.
+            target_masked: (B, 3, S, S) target face with mouth masked.
                 RGB images in [0, 1] range. Masked region should be zeroed or blurred.
-            reference: (B, 3, 256, 256) reference face (same identity).
+            reference: (B, 3, S, S) reference face (same identity).
                 RGB images in [0, 1] range.
             z_lips: (B, z_lips_dim) lip pose representation.
                 Output from Lips Encoder during training, or Audio Predictor at inference.
-            ref_mouth_mask: (B, 1, 256, 256) mouth mask for reference. If provided, reference will be masked
+            ref_mouth_mask: (B, 1, S, S) mouth mask for reference. If provided, reference will be masked
                 before extracting identity features to enforce disentanglement.
                 1 = mouth region to mask out. If None, reference is used as-is.
             z_masked: Optional pre-computed latent for target_masked. If None, will encode target_masked.
@@ -301,16 +308,17 @@ class VisualEditor(nn.Module):
         Returns:
             If return_latent=True: VisualEditorOutput(image, z_out) where z_out is the predicted latent
                 before decoding (ẑsrc = zmasked + ẑtarget per FlashLips eq. 3)
-            If return_latent=False: (B, 3, 256, 256) reconstructed face with lip-sync.
+            If return_latent=False: (B, 3, S, S) reconstructed face with lip-sync.
         """
-        # Input validation
-        if target_masked.ndim != 4 or target_masked.shape[1:] != (3, 256, 256):
+        # Input validation: the crops of the size the editor was built for
+        size = self.input_size
+        if target_masked.ndim != 4 or target_masked.shape[1:] != (3, size, size):
             raise ValueError(
-                f"target_masked must be (B, 3, 256, 256), got {target_masked.shape}"
+                f"target_masked must be (B, 3, {size}, {size}), got {target_masked.shape}"
             )
-        if reference.ndim != 4 or reference.shape[1:] != (3, 256, 256):
+        if reference.ndim != 4 or reference.shape[1:] != (3, size, size):
             raise ValueError(
-                f"reference must be (B, 3, 256, 256), got {reference.shape}"
+                f"reference must be (B, 3, {size}, {size}), got {reference.shape}"
             )
         if z_lips.ndim != 2 or z_lips.shape[1] != self.z_lips_dim:
             raise ValueError(
@@ -324,7 +332,7 @@ class VisualEditor(nn.Module):
         
         # Encode masked target to latent (or use pre-computed)
         if z_masked is None:
-            z_masked = self.encode(target_masked, deterministic=True)  # (B, 4, 32, 32)
+            z_masked = self.encode(target_masked, deterministic=True)  # (B, 4, S/8, S/8)
         
         # Encode reference through the SAME VAE encoder.
         # Paper §3.1.1 uses the reference unmasked — identity leaks in freely;
@@ -332,12 +340,12 @@ class VisualEditor(nn.Module):
         if z_ref is None:
             if ref_mouth_mask is not None:
                 reference_masked = reference * (1.0 - ref_mouth_mask)
-                z_ref = self.encode(reference_masked, deterministic=True)  # (B, 4, 32, 32)
+                z_ref = self.encode(reference_masked, deterministic=True)  # (B, 4, S/8, S/8)
             else:
-                z_ref = self.encode(reference, deterministic=True)  # (B, 4, 32, 32)
+                z_ref = self.encode(reference, deterministic=True)  # (B, 4, S/8, S/8)
         
         # Apply small trainable projection to reference latent
-        z_ref_adapted = self.ref_proj(z_ref)  # (B, ref_proj_channels, 32, 32)
+        z_ref_adapted = self.ref_proj(z_ref)  # (B, ref_proj_channels, S/8, S/8)
         
         # Tile z_lips spatially — paper §3.1.1: "expanded spatially by replication"
         # Every spatial position carries the same M-dim vector (FiLM-style global condition).
@@ -349,13 +357,13 @@ class VisualEditor(nn.Module):
         conditioning = torch.cat([z_masked, z_ref_adapted, z_lips_spatial], dim=1)
         
         # Predict residual
-        delta_z = self.unet(conditioning)  # (B, 4, 32, 32)
+        delta_z = self.unet(conditioning)  # (B, 4, S/8, S/8)
         
         # Add residual to masked latent (FlashLips eq. 3: ẑsrc = zmasked + ẑtarget)
         z_out = z_masked + delta_z
         
         # Decode to image
-        reconstructed = self.decode(z_out)  # (B, 3, 256, 256)
+        reconstructed = self.decode(z_out)  # (B, 3, S, S)
         
         if return_latent:
             return VisualEditorOutput(image=reconstructed, z_out=z_out)
@@ -390,6 +398,12 @@ class VisualEditor(nn.Module):
                 # z_lips is tiled spatially (no learned params) per §3.1.1
             }
         }
+
+
+# model_config's key of the editor's input size. A checkpoint without it is of an editor
+# that takes 256 px crops, the only size such an editor's forward accepted
+INPUT_SIZE_KEY = "input_size"
+UNRECORDED_INPUT_SIZE = 256
 
 
 def save_checkpoint(
@@ -430,6 +444,7 @@ def save_checkpoint(
             "unet_base_channels": model.unet_base_channels,
             "unet_channel_mults": model.unet_channel_mults,
             CHECKPOINT_KIND_KEY: model.editor_mask.kind,
+            INPUT_SIZE_KEY: model.input_size,
         },
         **model.editor_mask.checkpoint_entries(),
         "ref_proj_state": model.ref_proj.state_dict(),
@@ -491,6 +506,7 @@ def load_checkpoint(
         unet_base_channels=model_config.get("unet_base_channels", 128),
         unet_channel_mults=tuple(model_config.get("unet_channel_mults", (1, 2, 4))),
         editor_mask=EditorMask.from_checkpoint(checkpoint),
+        input_size=model_config.get(INPUT_SIZE_KEY, UNRECORDED_INPUT_SIZE),
     )
     
     # Load trainable component states

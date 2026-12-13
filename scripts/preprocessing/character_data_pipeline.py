@@ -29,6 +29,7 @@ from tqdm import tqdm
 
 from ..data.character_metadata import SourceVideo, character_frame_rate, source_videos
 from ..data.config import CONFIG, FACE_ALIGNMENT_FIVE_POINTS, FILES
+from ..data.crop import Crop, Placement, character_crop
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from .av_offset import AvOffset, audio_windows, frames_without_audio_error, measure_av_offset
 from .face_extraction import FaceExtractor
@@ -150,6 +151,7 @@ class CharacterMetadata:
     target_fps: float
     processing_stats: Dict
     face_alignment: str  # what the crops' transforms are fitted on (data/config.py, FACE_ALIGNMENTS)
+    crop: Dict  # the crop the frames were cut with (data/crop.py, Crop.as_record)
     train_frames: int = 0
     val_frames: int = 0
     test_frames: int = 0
@@ -173,6 +175,14 @@ class _VideoFaces:
     @property
     def failed(self) -> int:
         return len(self.failed_indices)
+
+
+def recorded_crop(character_dir: Path) -> Optional[Crop]:
+    """The crop a prepared character's frames were cut with (data/crop.py, character_crop),
+    None when it has no metadata.json."""
+    if not (Path(character_dir) / FILES.METADATA_FILE).exists():
+        return None
+    return character_crop(character_dir)
 
 
 def recorded_face_alignment(character_dir: Path) -> Optional[str]:
@@ -344,6 +354,7 @@ class CharacterDataPipeline:
         target_fps: float = CONFIG.DEFAULT_TARGET_FPS,
         mel_sample_rate: int = CONFIG.DEFAULT_SAMPLE_RATE,
         face_alignment: str = CONFIG.DEFAULT_FACE_ALIGNMENT,
+        placement: Placement = Placement(),
     ):
         """
         Initialize character data pipeline.
@@ -358,6 +369,9 @@ class CharacterDataPipeline:
             face_alignment: what each crop's transform is fitted on (FaceExtractor's
                 alignment, one of data/config.py's FACE_ALIGNMENTS); recorded in
                 metadata.json. Every video of a character is cut with the same one.
+            placement: the scale and offset applied to the alignment's template
+                (data/crop.py). The crop (alignment, placed template, placement, size) is
+                recorded in metadata.json; every video of a character is cut with the same one.
 
         Raises:
             ValueError: an unknown face alignment.
@@ -370,7 +384,8 @@ class CharacterDataPipeline:
         self.face_alignment = face_alignment
 
         # Initialize extractors
-        self.face_extractor = FaceExtractor(target_size=face_size, alignment=face_alignment)
+        self.face_extractor = FaceExtractor(target_size=face_size, alignment=face_alignment, placement=placement)
+        self.crop = self.face_extractor.crop
         self.mel_extractor = MelExtractor(
             n_mels=mel_n_mels, 
             sample_rate=mel_sample_rate
@@ -628,8 +643,8 @@ class CharacterDataPipeline:
         up with every row of transforms.npy and keypoints.npy.
 
         Raises:
-            ValueError: the character's frames were cut with another face alignment, or
-                before transforms were saved.
+            ValueError: the character's frames were cut with another face alignment or
+                another crop, or before transforms were saved.
         """
         recorded = recorded_face_alignment(self.output_dir)
         if recorded is not None and recorded != self.face_alignment:
@@ -639,11 +654,24 @@ class CharacterDataPipeline:
                 "again from an empty character (prepare_character --clean) or pass "
                 f"--alignment {recorded}."
             )
+        self._check_recorded_crop()
         if self._frame_count > 0 and not (self.landmarks_dir / FILES.TRANSFORMS_FILE).exists():
             raise ValueError(
                 f"'{self.character_name}' has {self._frame_count} frames without saved transforms: "
                 "the new video's transforms would not line up with its frames. Prepare it again "
                 "from an empty character (prepare_character --clean)."
+            )
+
+    def _check_recorded_crop(self) -> None:
+        """Raises ValueError when the character's metadata.json records another crop than
+        this pipeline cuts: frames cut two ways would not line up, and its metadata would
+        misstate how they were cut."""
+        recorded = recorded_crop(self.output_dir)
+        if recorded is not None and not recorded.matches(self.crop):
+            raise ValueError(
+                f"'{self.character_name}' was cut with the crop {recorded.describe()}; this pipeline "
+                f"cuts {self.crop.describe()}: one character takes one crop. Prepare it again from an "
+                "empty character (prepare_character --clean), or prepare the new crop under another --name."
             )
 
     def _frames_at_target_rate(self, video_path: Path) -> Iterator[np.ndarray]:
@@ -1310,7 +1338,8 @@ class CharacterDataPipeline:
             CharacterMetadata object that was saved
 
         Raises:
-            ValueError: the metadata records another face alignment than this pipeline's.
+            ValueError: the metadata records another face alignment or another crop than
+                this pipeline's.
         """
         recorded_alignment = recorded_face_alignment(self.output_dir)
         if recorded_alignment is not None and recorded_alignment != self.face_alignment:
@@ -1318,6 +1347,7 @@ class CharacterDataPipeline:
                 f"'{self.character_name}' records the {recorded_alignment} face alignment; this "
                 f"pipeline's is {self.face_alignment}: its metadata would misstate how the crops were cut"
             )
+        self._check_recorded_crop()
         # Count reference frames
         n_refs = len(list(self.reference_dir.glob("ref_*.png")))
         
@@ -1375,6 +1405,7 @@ class CharacterDataPipeline:
             target_fps=self.target_fps,
             processing_stats=merged_stats,
             face_alignment=self.face_alignment,
+            crop=self.crop.as_record(),
             train_frames=split_counts["train"],
             val_frames=split_counts["val"],
             test_frames=split_counts["test"],

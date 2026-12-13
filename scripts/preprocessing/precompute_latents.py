@@ -5,9 +5,10 @@ The frozen SDXL VAE encodes three tensors every training batch
 (target, masked-target, reference) — 32% of batch time on a typical GPU.
 Running them once and storing the results eliminates that cost entirely.
 
-Four files are written per character for the landmark editor mask (the default):
+Four files are written per character for the landmark editor mask (the default), S being
+the side of the character's crop (data/crop.py: 256 by default) and S/8 its latent's:
     data/characters/{name}/latents/latents.npy
-        fp16, shape (max_stem+1, 4, 32, 32)
+        fp16, shape (max_stem+1, 4, S/8, S/8)
         Row i = VAE latent of frame 000000{i:06d}.png
 
     data/characters/{name}/latents/latents_masked.npy
@@ -25,7 +26,7 @@ fixed_raised16, ...), the mask's region is made from the training split's landma
 (mask_generator.editor_region), and the frames masked with it are encoded beside the
 landmark set and the other fixed masks' files, which stay as they are
 (data/editor_mask_files.py):
-    editor_mask_<name>.npy                   the region, (256, 256) uint8
+    editor_mask_<name>.npy                   the region, (S, S) uint8
     latents_masked_<name>.npy                the frames with the region zeroed
     latents_masked_<name>_flipped.npy        the same of the flipped frames
     editor_mask_<name>.json                  the record, written last
@@ -61,11 +62,6 @@ _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 logger = logging.getLogger(__name__)
 
-# VAE output shape for 256×256 input: (4, 32, 32)
-LATENT_CHANNELS = 4
-LATENT_H = 32
-LATENT_W = 32
-
 
 def precompute_latents(
     character_name: str,
@@ -82,15 +78,16 @@ def precompute_latents(
     its shape, the region and the current training split), unless overwrite.
 
     Raises:
-        FileNotFoundError: the frames, the landmarks or (fixed mask) the training split
-            are missing.
-        ValueError: an unknown editor mask, or a frame that cannot be read or masked (it is
-            named): its row would otherwise stay zero.
+        FileNotFoundError: the frames, the landmarks, metadata.json (the crop) or (fixed
+            mask) the training split are missing.
+        ValueError: an unknown editor mask, or a frame that cannot be read or masked or is
+            not of the crop's size (it is named): its row would otherwise stay zero.
     """
     from flash_lips.scripts.models import VisualEditor
     from flash_lips.scripts.models.config import VISUAL_EDITOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
     from flash_lips.scripts.models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask, kind_of
     from flash_lips.scripts.data.config import FileNames as FILES
+    from flash_lips.scripts.data.crop import character_crop
     from flash_lips.scripts.data.editor_mask_files import (
         fixed_mask_record,
         load_editor_mask,
@@ -158,8 +155,11 @@ def precompute_latents(
     )
 
     # ---- Load landmarks and build the editor mask --------------------------
+    crop = character_crop(char_dir)
+    latent_side = crop.face_size // VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING
+    logger.info(f"Crop: {crop.describe()}; latents {latent_side}x{latent_side}")
     landmarks = np.load(landmarks_file)
-    mask_gen = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+    mask_gen = MaskGenerator.for_crop(crop, landmarks)
     if fixed:
         split_file = train_split_file(char_dir)
         if not split_file.exists():
@@ -169,7 +169,8 @@ def precompute_latents(
                 f"--name {character_name}"
             )
         train_frames = [int(line) for line in split_file.read_text().split()]
-        mask = EditorMask.fixed(editor_region(editor_mask, landmarks, train_frames, mask_gen.image_size), editor_mask)
+        mask = EditorMask.fixed(
+            editor_region(editor_mask, landmarks, train_frames, crop.image_size, crop.face_scale), editor_mask)
         top, bottom, left, right = rectangle_bounds(mask.region)
         logger.info(
             f"Fixed editor mask from {len(train_frames)} training frames: {mask.describe()}, "
@@ -180,8 +181,12 @@ def precompute_latents(
         np.save(region_file, mask.region.astype(np.uint8))
     else:
         mask = LANDMARK_EDITOR_MASK
-    # The full latents do not depend on the mask: the fixed set reuses the landmark set's
-    encode_full = not fixed or overwrite or not (out_full.exists() and out_full_flipped.exists())
+    # The full latents do not depend on the mask: the fixed set reuses the landmark set's,
+    # when they are of the crop's latent size
+    encode_full = not fixed or overwrite or not all(
+        path.exists() and np.load(path, mmap_mode="r").shape[2:] == (latent_side, latent_side)
+        for path in (out_full, out_full_flipped)
+    )
 
     # ---- Load VAE -----------------------------------------------------------
     if device is None:
@@ -192,11 +197,12 @@ def precompute_latents(
         z_lips_dim=FLASHLIPS_ENCODER_CONFIG.Z_LIPS_DIM,
         vae_model_id=VISUAL_EDITOR_CONFIG.VAE_MODEL_ID,
         freeze_vae=True,
+        input_size=crop.face_size,
     ).to(device)
     visual_editor.eval()
 
     # ---- Allocate output arrays (fp16 to halve disk/memory footprint) ------
-    shape = (n_total, LATENT_CHANNELS, LATENT_H, LATENT_W)
+    shape = (n_total, VISUAL_EDITOR_CONFIG.LATENT_CHANNELS, latent_side, latent_side)
     arr_full   = np.zeros(shape, dtype=np.float16)
     arr_masked = np.zeros(shape, dtype=np.float16)
     arr_full_flipped   = np.zeros(shape, dtype=np.float16)
@@ -204,13 +210,15 @@ def precompute_latents(
 
     # ---- Encode in batches --------------------------------------------------
     def _load_frame(path: Path) -> torch.Tensor:
-        """Load PNG and return (3, 256, 256) float32 tensor in [0, 1]."""
+        """Load PNG and return (3, S, S) float32 tensor in [0, 1]."""
         img = Image.open(path).convert("RGB")
+        if img.size != crop.image_size:
+            raise ValueError(f"{img.size[0]}x{img.size[1]} px, the character's crop is {crop.describe()}")
         arr = np.array(img, dtype=np.float32) / 255.0
         return torch.from_numpy(arr).permute(2, 0, 1)
 
     def _encode(images: torch.Tensor) -> np.ndarray:
-        """(B, 4, 32, 32) fp16 latents of (B, 3, 256, 256) images."""
+        """(B, 4, S/8, S/8) fp16 latents of (B, 3, S, S) images."""
         z = visual_editor.encode(images, deterministic=True)
         return z.cpu().float().numpy().astype(np.float16)
 
@@ -240,8 +248,8 @@ def precompute_latents(
                 imgs_masked.append(img_masked)
                 valid_stems.append(stem)
 
-            batch_full   = torch.stack(imgs_full).to(device)    # (B, 3, 256, 256)
-            batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, 256, 256)
+            batch_full   = torch.stack(imgs_full).to(device)    # (B, 3, S, S)
+            batch_masked = torch.stack(imgs_masked).to(device)  # (B, 3, S, S)
 
             # The flipped masked image is flip(frame * (1 - mask)), which is what the
             # dataset's flipped target_masked and reference * (1 - reference_editor_mask) are.

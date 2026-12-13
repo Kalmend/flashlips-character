@@ -14,6 +14,9 @@ run:
   output_dir: checkpoints      # relative to flash_lips/
   log_dir: null                # null = output_dir/<character>/logs
   resume: null                 # path to checkpoint, null = auto-detect latest
+  # Resume a checkpoint that records no crop (models/provenance.py) as though it was
+  # trained on this character's crop; false refuses it
+  allow_unrecorded_crop: false
   seed: 42
 
 # ---- Training hyperparameters ----
@@ -34,7 +37,8 @@ training:
   # The corruption params set the reference-mouth blur of self_recon and of the
   # self-reconstruction batches of the others.
   strategy: self_recon
-  ref_corrupt_sigma_max: 15.0  # max blur sigma for reference mouth; 0 = pure self-recon
+  ref_corrupt_sigma_max: 15.0  # max blur sigma for reference mouth, in the default crop's pixels
+                               # (scaled with the crop's face_scale, data/crop.py); 0 = pure self-recon
   ref_corrupt_probability: 0.8 # fraction of batches that apply corruption; 0 = disabled
   # The share of cross-reconstruction batches of mixed, in [0, 1]: required there, and
   # null for the other strategies (set, it is refused). 0 trains as self_recon does.

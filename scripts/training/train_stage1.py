@@ -46,7 +46,9 @@ from flash_lips.scripts.models.config import (
     FLASHLIPS_ENCODER_CONFIG,
     get_z_lips_dim,
 )
+from flash_lips.scripts.data.crop import Crop, character_crop
 from flash_lips.scripts.models.editor_mask import EditorMask, check_editor_mask_name
+from flash_lips.scripts.models.provenance import check_crop, crop_record, read_extra_state
 from flash_lips.scripts.training.losses import VisualEditorLoss
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 from flash_lips.scripts.training.train_config import (
@@ -165,9 +167,17 @@ def make_sync_validation(cfg: DictConfig, device: torch.device):
         return None
     from flash_lips.scripts.evaluation.validation import Stage1SyncValidation
 
+    clip_dir = _resolve_path(cfg.training.sync_val_clip)
+    character_dir = _resolve_path(cfg.run.data_root) / cfg.run.character
+    clip_crop, trained_crop = character_crop(clip_dir), character_crop(character_dir)
+    if not clip_crop.matches(trained_crop):
+        raise ValueError(
+            f"The sync validation clip {clip_dir} is cut with the crop {clip_crop.describe()}; "
+            f"{cfg.run.character} with {trained_crop.describe()}: prepare the clip with the character's crop"
+        )
     return Stage1SyncValidation(
-        clip_dir=_resolve_path(cfg.training.sync_val_clip),
-        reference_dir=_resolve_path(cfg.run.data_root) / cfg.run.character,
+        clip_dir=clip_dir,
+        reference_dir=character_dir,
         editor_type="stage1",
         max_frames=cfg.training.sync_val_frames,
         device=device,
@@ -183,16 +193,23 @@ def build_trainer(
     sync_validation=None,
     *,
     editor_mask: EditorMask,
+    crop: Crop,
 ) -> tuple[Stage1Trainer, int]:
     """Build the Stage 1 trainer and return (trainer, start_epoch).
 
     Resumes from cfg.run.resume when set, else from the latest checkpoint in
     output_dir when there is one, else builds fresh models. sync_validation: see
     Stage1Trainer (rank 0 only). editor_mask: the datasets' editor mask
-    (VisualEditorDataset.editor_mask), which a fresh editor takes and records.
+    (VisualEditorDataset.editor_mask), which a fresh editor takes and records. crop: the
+    crop of the datasets' frames (VisualEditorDataset.crop): a fresh editor takes its
+    size, every checkpoint records it, the reference blur's sigma
+    (training.ref_corrupt_sigma_max, in the default crop's pixels) is scaled with its
+    face, and a checkpoint resumed must record it (or, with run.allow_unrecorded_crop,
+    record none).
 
     Raises:
-        ValueError: the editor to resume was trained with another editor mask.
+        ValueError: the editor to resume was trained with another editor mask, another
+            crop or input size, or records no crop without run.allow_unrecorded_crop.
     """
     resume_from: Optional[Path] = None
     if cfg.run.resume is not None:
@@ -204,8 +221,11 @@ def build_trainer(
     weight_decay = cfg.training.weight_decay
     grad_accum = cfg.training.gradient_accumulation_steps
     strategy = cfg.training.strategy
-    sigma_max = cfg.training.ref_corrupt_sigma_max
+    # The blur's sigma is measured on the face: scaled to the crop's pixels
+    sigma_max = cfg.training.ref_corrupt_sigma_max * crop.face_scale
     corrupt_probability = cfg.training.ref_corrupt_probability
+    provenance = crop_record(crop)
+    logger.info("Crop: %s; reference blur sigma_max %.3g px", crop.describe(), sigma_max)
     cross_fraction = cfg.training.cross_fraction
     cross_reference = cfg.training.cross_reference
     cross_targets = cfg.training.cross_targets
@@ -225,6 +245,7 @@ def build_trainer(
             "visual_editor", "lips_encoder"
         )
         logger.info("Resuming from explicit checkpoint: %s", resume_from)
+        resumed_from = resume_from
         trainer = Stage1Trainer.from_checkpoints(
             visual_editor_checkpoint=resume_from,
             lips_encoder_checkpoint=lips_encoder_path,
@@ -252,9 +273,11 @@ def build_trainer(
             val_every_n_epochs=cfg.training.val_every_n_epochs,
             sync_validation=sync_validation,
             keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
+            provenance=provenance,
         )
         start_epoch = trainer.current_epoch + 1
     else:
+        resumed_from = None
         checkpoint_dir = output_dir
         logger.info("Looking for checkpoints in: %s", checkpoint_dir.absolute())
 
@@ -268,6 +291,7 @@ def build_trainer(
             latest_lips_encoder = sorted(latest_lips)[-1]
 
             logger.info("Resuming from: %s", latest_visual_editor.name)
+            resumed_from = latest_visual_editor
             trainer = Stage1Trainer.from_checkpoints(
                 visual_editor_checkpoint=latest_visual_editor,
                 lips_encoder_checkpoint=latest_lips_encoder,
@@ -295,6 +319,7 @@ def build_trainer(
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,
                 keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
+                provenance=provenance,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -312,6 +337,7 @@ def build_trainer(
                 z_lips_dim=z_lips_dim,
                 use_gradient_checkpointing=use_gradient_checkpointing,
                 editor_mask=editor_mask,
+                input_size=crop.face_size,
             ).to(device)
 
             logger.info("LipsEncoder: %s trainable params", f"{lips_encoder.get_trainable_params():,}")
@@ -351,6 +377,7 @@ def build_trainer(
                 val_every_n_epochs=cfg.training.val_every_n_epochs,
                 sync_validation=sync_validation,
                 keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
+                provenance=provenance,
             )
             start_epoch = 0
 
@@ -362,6 +389,16 @@ def build_trainer(
             "Resume with the setting it was trained with, or start a new run in another output_dir."
         )
     logger.info("Editor mask: %s", editor_mask.describe())
+    if resumed_from is not None:
+        check_crop(
+            read_extra_state(resumed_from), f"The editor to resume ({resumed_from.name})", crop,
+            f"{cfg.run.character}'s frames", cfg.run.allow_unrecorded_crop, override="run.allow_unrecorded_crop=true",
+        )
+    if trainer.visual_editor.input_size != crop.face_size:
+        raise ValueError(
+            f"The editor to resume takes {trainer.visual_editor.input_size} px crops; "
+            f"{cfg.run.character}'s are {crop.face_size} px. Start a new run in another output_dir."
+        )
     return trainer, start_epoch
 
 
@@ -411,6 +448,7 @@ def train_stage1(cfg: DictConfig):
         sync_validation = make_sync_validation(cfg, device) if rank == 0 else None
         trainer, start_epoch = build_trainer(
             cfg, device, output_dir, log_dir, sync_validation, editor_mask=train_dataset.editor_mask,
+            crop=train_dataset.crop,
         )
         trainer.train(train_loader, val_loader, epochs=cfg.training.epochs, start_epoch=start_epoch)
     finally:

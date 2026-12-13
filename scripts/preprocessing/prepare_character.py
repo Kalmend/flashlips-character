@@ -47,6 +47,14 @@ Usage:
     python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c_stable \\
         --alignment stable_points --same-frames-as data/characters/c
 
+    # Place the template: scale it about the crop's centre and move it, in fractions of
+    # the crop's side (data/crop.py; evaluation/alignment.py placement fits them), here
+    # with a 320 px crop. A crop is prepared into a new character: one character takes one
+    # crop, recorded in its metadata.json
+    python -m flash_lips.scripts.preprocessing.prepare_character --video clip.mp4 --name c_stable_320 \\
+        --alignment stable_points --face-size 320 --placement-scale 0.8 --placement-offset 0.01 -0.05 \\
+        --same-frames-as data/characters/c
+
 Every video's audio-video offset is measured with SyncNet before any face is extracted
 (preprocessing/av_offset.py), unless --av-offset or --av-offset-video states it,
 --av-offsets-dir holds its measurement or --same-frames-as records it; a measurement that
@@ -69,6 +77,7 @@ from rich.table import Table
 
 from ..data.character_metadata import source_videos
 from ..data.config import CONFIG, FACE_ALIGNMENTS, FILES, VIDEO_EXTENSIONS
+from ..data.crop import DEFAULT_PLACEMENT_OFFSET, DEFAULT_PLACEMENT_SCALE, Crop, Placement, character_crop
 from .av_offset import AvOffset, read_measured_offsets
 from .character_data_pipeline import (
     CharacterDataPipeline,
@@ -191,15 +200,16 @@ def known_offsets(
 
 
 def same_frames_plan(
-    videos: List[Path], reference: Path, face_size: int, target_fps: float, with_audio: bool,
+    videos: List[Path], reference: Path, target_fps: float, with_audio: bool,
 ) -> Dict[str, Tuple[np.ndarray, Optional[AvOffset]]]:
     """For --same-frames-as: each video's (kept frames, recorded offset), by video path, from
     the prepared character `reference`, whose videos they must be, by file name and in the
-    same order (the frame numbers follow the videos' order).
+    same order (the frame numbers follow the videos' order). The crop (its size included)
+    may differ from the reference's: the frames are the same, cut another way.
 
     Raises:
-        SystemExit: the videos, the crop size or the frame rate are not the reference's, or
-            (with audio) the reference records no offset for a video.
+        SystemExit: the videos or the frame rate are not the reference's, or (with audio)
+            the reference records no offset for a video.
     """
     recorded = recorded_videos(reference)
     given_names = [v.name for v in videos]
@@ -210,9 +220,6 @@ def same_frames_plan(
             f"the videos given are {', '.join(given_names)}"
         )
     metadata = json.loads((Path(reference) / FILES.METADATA_FILE).read_text(encoding="utf-8"))
-    if metadata.get("face_size") != face_size:
-        raise SystemExit(f"--same-frames-as {reference} has {metadata.get('face_size')} px crops: give --face-size "
-                         f"{metadata.get('face_size')}")
     if abs(float(metadata.get("target_fps", 0.0)) - target_fps) > CONFIG.FPS_TOLERANCE * target_fps:
         raise SystemExit(f"--same-frames-as {reference} was prepared at {metadata.get('target_fps')} fps: give "
                          f"--target-fps {metadata.get('target_fps')}")
@@ -221,6 +228,44 @@ def same_frames_plan(
         raise SystemExit(f"--same-frames-as {reference} records no audio-video offset for "
                          f"{', '.join(without_offset)}: redo its audio first (--audio-only)")
     return {str(v): (r.kept_frames, r.av_offset) for v, r in zip(videos, recorded)}
+
+
+def pipeline_crop(args) -> Crop:
+    """The crop the pipeline cuts. A mode that works on the prepared character
+    (--audio-only, --validate-only, --stage2-splits-only) takes the character's recorded
+    crop, which the crop flags given must agree with; otherwise the flags', each one not
+    given at its default.
+
+    Raises:
+        SystemExit: a crop flag given disagrees with the prepared character's crop.
+    """
+    character_dir = Path(args.output_dir) / args.name
+    on_prepared = args.audio_only or args.validate_only or args.stage2_splits_only
+    offset = None if args.placement_offset is None else tuple(args.placement_offset)
+    if on_prepared and (character_dir / FILES.METADATA_FILE).exists():
+        recorded = character_crop(character_dir)
+        clashes = [
+            f"{flag} {given} (the character's is {theirs})"
+            for flag, given, theirs in (
+                ("--face-size", args.face_size, recorded.face_size),
+                ("--alignment", args.alignment, recorded.face_alignment),
+                ("--placement-scale", args.placement_scale, recorded.placement.scale),
+                ("--placement-offset", offset, recorded.placement.offset),
+            )
+            if given is not None and given != theirs
+        ]
+        if clashes:
+            raise SystemExit(f"'{args.name}' was cut with the crop {recorded.describe()}: {'; '.join(clashes)}")
+        return recorded
+    placement = Placement(
+        scale=DEFAULT_PLACEMENT_SCALE if args.placement_scale is None else args.placement_scale,
+        offset=DEFAULT_PLACEMENT_OFFSET if offset is None else offset,
+    )
+    return Crop.placed(
+        CONFIG.DEFAULT_FACE_ALIGNMENT if args.alignment is None else args.alignment,
+        CONFIG.DEFAULT_FACE_SIZE if args.face_size is None else args.face_size,
+        placement,
+    )
 
 
 def run_audio_only(pipeline: CharacterDataPipeline, args, given_videos: List[Path]) -> None:
@@ -356,8 +401,9 @@ Examples:
     proc_group.add_argument(
         "--face-size",
         type=int,
-        default=CONFIG.DEFAULT_FACE_SIZE,
-        help=f"Output face crop size (default: {CONFIG.DEFAULT_FACE_SIZE})"
+        default=None,
+        help=f"Output face crop size (default: {CONFIG.DEFAULT_FACE_SIZE}; the prepared character's with "
+             "--audio-only, --validate-only and --stage2-splits-only)"
     )
     proc_group.add_argument(
         "--target-fps",
@@ -405,10 +451,28 @@ Examples:
     proc_group.add_argument(
         "--alignment",
         choices=FACE_ALIGNMENTS,
-        default=CONFIG.DEFAULT_FACE_ALIGNMENT,
+        default=None,
         help="What each crop is fitted on: InsightFace's five detector points, mouth corners "
              "included (five_points), or the 106-point landmarks that do not move with the mouth, "
-             f"the eye corners and the top of the nose bridge (stable_points). Default: {CONFIG.DEFAULT_FACE_ALIGNMENT}"
+             f"the eye corners and the top of the nose bridge (stable_points). Default: {CONFIG.DEFAULT_FACE_ALIGNMENT} "
+             "(the prepared character's with --audio-only, --validate-only and --stage2-splits-only)"
+    )
+    proc_group.add_argument(
+        "--placement-scale",
+        type=float,
+        default=None,
+        help="The alignment's template scaled about the crop's centre by this (data/crop.py): below 1 the "
+             f"face is smaller in the crop. Default: {DEFAULT_PLACEMENT_SCALE:g}. Printed for a crop by "
+             "python -m flash_lips.scripts.evaluation.alignment placement"
+    )
+    proc_group.add_argument(
+        "--placement-offset",
+        type=float,
+        nargs=2,
+        metavar=("X", "Y"),
+        default=None,
+        help="The scaled template moved by this, in fractions of the crop's side (a negative Y moves the "
+             f"face up). Default: {DEFAULT_PLACEMENT_OFFSET[0]:g} {DEFAULT_PLACEMENT_OFFSET[1]:g}"
     )
     proc_group.add_argument(
         "--same-frames-as",
@@ -540,13 +604,15 @@ Examples:
             raise SystemExit(f"--same-frames-as {same_frames} is the character being prepared: give another --name")
 
     # Create pipeline
+    crop = pipeline_crop(args)
     pipeline = CharacterDataPipeline(
         character_name=args.name,
         output_dir=args.output_dir,
-        face_size=args.face_size,
+        face_size=crop.face_size,
         mel_n_mels=args.mel_n_mels,
         target_fps=args.target_fps,
-        face_alignment=args.alignment,
+        face_alignment=crop.face_alignment,
+        placement=crop.placement,
     )
     
     if args.stage2_splits_only:
@@ -572,7 +638,7 @@ Examples:
     offsets: Dict[str, AvOffset] = {}
     kept_frames: Dict[str, np.ndarray] = {}
     if same_frames is not None:
-        plan = same_frames_plan(videos, same_frames, args.face_size, args.target_fps, not args.skip_audio)
+        plan = same_frames_plan(videos, same_frames, args.target_fps, not args.skip_audio)
         kept_frames = {video: kept for video, (kept, _) in plan.items()}
         if not args.skip_audio:
             offsets = {video: offset for video, (_, offset) in plan.items()}
@@ -597,9 +663,9 @@ Examples:
     console.print(f"  Character: [cyan]{args.name}[/cyan]")
     console.print(f"  Output: [cyan]{pipeline.output_dir}[/cyan]")
     console.print(f"  Videos: [cyan]{len(videos)}[/cyan]")
-    console.print(f"  Face size: [cyan]{args.face_size}x{args.face_size}[/cyan]")
+    console.print(f"  Face size: [cyan]{crop.face_size}x{crop.face_size}[/cyan]")
     console.print(f"  Target FPS: [cyan]{args.target_fps}[/cyan]")
-    console.print(f"  Face alignment: [cyan]{args.alignment}[/cyan]")
+    console.print(f"  Face alignment: [cyan]{crop.face_alignment}[/cyan], placement {crop.placement.describe()}")
     console.print()
     
     # Process videos

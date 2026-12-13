@@ -314,6 +314,11 @@ class TestD8HorizontalFlip:
                 lm[0, j] = [175 + k * 3, 215 + k * 3]
             np.save(str(landmarks_dir / "landmarks.npy"), lm)
             (ref_dir / "reference_indices.txt").write_text("0\n")
+            # The crop the frames were cut with (no fallback)
+            from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+            from flash_lips.scripts.data.crop import CROP_KEY, Crop
+            crop = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, frame.shape[0])
+            (char_dir / "metadata.json").write_text(json.dumps({"face_size": crop.face_size, CROP_KEY: crop.as_record()}))
 
             ds = VisualEditorDataset("test_char", data_root=tmp, split="train")
 

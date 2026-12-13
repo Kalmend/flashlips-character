@@ -24,6 +24,7 @@ import torch
 from PIL import Image
 
 from flash_lips.scripts.data.config import CONFIG, FILES
+from flash_lips.scripts.data.crop import Crop
 from flash_lips.scripts.evaluation import metrics as M
 from flash_lips.scripts.evaluation.clip import SAMPLES_PER_FRAME, HeldOutClip, load_clip
 from flash_lips.scripts.evaluation.config import (BLUR_MATCH_CONFIG, FAN_MOUTH_POINTS, MEDIAPIPE_MOUTH_CONFIG,
@@ -339,6 +340,7 @@ def _fake_clip(directory: Path, source_indices, n_source: int, av_offset: Option
     sf.write(directory / "source.wav", audio, SYNC_CONFIG.SAMPLE_RATE, subtype="PCM_16")
     source = str(directory / "source.wav")
     (directory / FILES.METADATA_FILE).write_text(json.dumps({
+        "face_size": CONFIG.DEFAULT_FACE_SIZE,
         "video_sources": [source],
         "processing_stats": {source: {
             "effective_fps": 25.0, "original_fps": 25.0, "processed_frames": len(source_indices),
@@ -1271,6 +1273,7 @@ def _textured_clip(n: int, seed: int = 0) -> HeldOutClip:
         directory=Path("textured"), stems=np.arange(n), frames=frames,
         landmarks=np.tile(_face_landmarks(), (n, 1, 1)), source_indices=np.arange(n),
         audio=np.zeros(n * SAMPLES_PER_FRAME, dtype=np.int16), blendshapes=None, source_video=Path("textured.mp4"),
+        crop=Crop.placed(CONFIG.DEFAULT_FACE_ALIGNMENT, CONFIG.DEFAULT_FACE_SIZE),
     )
 
 

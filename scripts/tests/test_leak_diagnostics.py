@@ -18,6 +18,7 @@ import pytest
 from PIL import Image
 
 from flash_lips.scripts.data.config import CONFIG, FILES
+from flash_lips.scripts.data.crop import Crop
 from flash_lips.scripts.evaluation import alignment as A
 from flash_lips.scripts.evaluation import face_parts as F
 from flash_lips.scripts.evaluation import leak_arms as L
@@ -56,7 +57,7 @@ def _clip(frames: np.ndarray, landmarks: np.ndarray) -> HeldOutClip:
     return HeldOutClip(directory=Path("synthetic"), stems=np.arange(n), frames=frames,
                        landmarks=landmarks.astype(np.float32), source_indices=np.arange(n),
                        audio=np.zeros(n * SAMPLES_PER_FRAME, dtype=np.int16), blendshapes=None,
-                       source_video=Path("synthetic.mp4"))
+                       source_video=Path("synthetic.mp4"), crop=Crop.placed(CONFIG.DEFAULT_FACE_ALIGNMENT, CONFIG.DEFAULT_FACE_SIZE))
 
 
 # --------------------------------------------------------------------------- landmark indices

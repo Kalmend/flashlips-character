@@ -1,6 +1,7 @@
 """
 Does the jaw leave the aligned crop? For a character directory: the share of frames whose
-jaw points lie below a row of the crop (the audit's 250 of 256) or past its bottom edge,
+jaw points lie below a row of the crop (the audit's 250 of 256: JAW_ROWS_ABOVE_EDGE above
+the bottom edge, in a crop of any size) or past its bottom edge,
 the rows of the lowest jaw and lip points, and the widest-open frames
 (docs/tickets/experiments/tickets/EX-09-can-the-editor-open-the-mouth-wider).
 
@@ -65,7 +66,12 @@ def _shares(jaw: np.ndarray, lips: np.ndarray, row: float, crop_size: int) -> Di
     }
 
 
-def crop_margin(landmarks: np.ndarray, crop_size: int, row: float = CFG.JAW_ROW, widest: int = CFG.WIDEST_FRAMES,
+def jaw_row(crop_size: int) -> float:
+    """The default row of crop_margin: JAW_ROWS_ABOVE_EDGE above the crop's bottom edge."""
+    return crop_size - CFG.JAW_ROWS_ABOVE_EDGE
+
+
+def crop_margin(landmarks: np.ndarray, crop_size: int, row: Optional[float] = None, widest: int = CFG.WIDEST_FRAMES,
                 wide_fraction: float = CFG.WIDE_FRACTION, frames: Optional[Sequence[int]] = None) -> Dict[str, object]:
     """The jaw and lips against the bottom of the crop, over all frames and over the
     wide-open ones.
@@ -73,7 +79,7 @@ def crop_margin(landmarks: np.ndarray, crop_size: int, row: float = CFG.JAW_ROW,
     Args:
         landmarks: (T, 106, 2) InsightFace landmarks in crop pixels.
         crop_size: the crop's height in pixels.
-        row: a point is below the row when its row is larger.
+        row: a point is below the row when its row is larger; None: jaw_row(crop_size).
         widest: the number of widest-open frames listed one by one.
         wide_fraction: the wide-open frames read as a group: this top fraction by gap.
         frames: (T,) the frames' numbers, as listed; default 0 to T - 1.
@@ -100,6 +106,7 @@ def crop_margin(landmarks: np.ndarray, crop_size: int, row: float = CFG.JAW_ROW,
         raise ValueError(f"{len(numbers)} frame numbers for {len(landmarks)} frames of landmarks")
     if widest < 0 or not 0 < wide_fraction <= 1:
         raise ValueError(f"widest must be at least 0 and wide_fraction in (0, 1], got {widest} and {wide_fraction}")
+    row = jaw_row(crop_size) if row is None else row
     jaw, lips, gap = lowest_row(landmarks, JAW_POINTS), lowest_row(landmarks, LIP_POINTS), inner_lip_gap(landmarks)
     order = np.argsort(-gap, kind="stable")
     wide = order[:max(1, int(round(wide_fraction * len(gap))))]
@@ -114,7 +121,7 @@ def crop_margin(landmarks: np.ndarray, crop_size: int, row: float = CFG.JAW_ROW,
     return out
 
 
-def character_margin(directory: Path, row: float = CFG.JAW_ROW, widest: int = CFG.WIDEST_FRAMES,
+def character_margin(directory: Path, row: Optional[float] = None, widest: int = CFG.WIDEST_FRAMES,
                      wide_fraction: float = CFG.WIDE_FRACTION) -> Dict[str, object]:
     """crop_margin of a character directory's frames (those in frames/, as the clip loader
     keeps them), the crop's height read off its first frame, with the directory.
@@ -168,8 +175,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="The jaw and lips against the bottom of the aligned crop, per character directory.",
     )
     parser.add_argument("characters", type=Path, nargs="+", help="Character directories (prepared)")
-    parser.add_argument("--row", type=float, default=CFG.JAW_ROW,
-                        help="A point below this row counts (default: the audit's %(default)s)")
+    parser.add_argument("--row", type=float, default=None,
+                        help=f"A point below this row counts (default: {CFG.JAW_ROWS_ABOVE_EDGE:g} rows above the "
+                             "crop's bottom edge, the audit's 250 of 256)")
     parser.add_argument("--widest", type=int, default=CFG.WIDEST_FRAMES,
                         help="Widest-open frames listed (default: %(default)s)")
     parser.add_argument("--wide-fraction", type=float, default=CFG.WIDE_FRACTION,

@@ -21,6 +21,7 @@ from PIL import Image
 
 from ..data.character_metadata import require_av_offsets, source_videos
 from ..data.config import FILES
+from ..data.crop import Crop, character_crop
 from ..preprocessing.av_offset import audio_windows, frames_without_audio_error
 from .config import SYNC_CONFIG
 from .media import read_audio
@@ -36,12 +37,13 @@ class HeldOutClip:
     Attributes:
         directory: the character directory.
         stems: (T,) frame numbers (file stems in frames/), the rows of the landmark arrays.
-        frames: (T, 256, 256, 3) RGB uint8 aligned face crops.
+        frames: (T, S, S, 3) RGB uint8 aligned face crops, S the crop's size.
         landmarks: (T, 106, 2) InsightFace landmarks in crop pixels.
         source_indices: (T,) frame numbers in the source video (its kept frames).
         audio: (T * 640,) mono int16 at 16 kHz; frame t's audio is [640 t, 640 (t + 1)).
         blendshapes: (T, 52) MediaPipe blendshapes, or None when not loaded.
         source_video: the video the clip was prepared from.
+        crop: the crop the frames were cut with (data/crop.py).
     """
     directory: Path
     stems: np.ndarray
@@ -51,6 +53,7 @@ class HeldOutClip:
     audio: np.ndarray
     blendshapes: Optional[np.ndarray]
     source_video: Path
+    crop: Crop
 
     @property
     def name(self) -> str:
@@ -76,6 +79,7 @@ class HeldOutClip:
             audio=self.audio[:n * SAMPLES_PER_FRAME],
             blendshapes=None if self.blendshapes is None else self.blendshapes[:n],
             source_video=self.source_video,
+            crop=self.crop,
         )
 
 
@@ -109,7 +113,8 @@ def load_clip(
     Raises:
         FileNotFoundError: a required file is missing.
         ValueError: the clip is not one video at 25 fps, its audio-video offset is not
-            recorded, its arrays disagree, or its audio ends too early.
+            recorded, its arrays disagree, its frames are not of its crop's size, or its
+            audio ends too early.
     """
     directory = Path(directory)
     metadata_path = directory / FILES.METADATA_FILE
@@ -178,6 +183,9 @@ def load_clip(
         for s in stems
     ])
 
+    crop = character_crop(directory)
+    if frames.shape[1:3] != crop.image_size:
+        raise ValueError(f"{directory}: {frames.shape[2]}x{frames.shape[1]} px frames, but its crop is {crop.describe()}")
     clip_source = source_indices[stems] - video.source_index_offset
     audio = np.concatenate([full_audio[start:start + SAMPLES_PER_FRAME] for start in starts])
 
@@ -190,4 +198,5 @@ def load_clip(
         audio=audio,
         blendshapes=blendshapes,
         source_video=source_video,
+        crop=crop,
     )

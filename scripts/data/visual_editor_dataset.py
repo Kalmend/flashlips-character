@@ -2,7 +2,7 @@
 PyTorch Dataset for Stage 1 (Visual Editor + Lips Encoder) training.
 
 Reads pre-processed character data from disk:
-    data/characters/{name}/frames/         face crops (256×256 PNG)
+    data/characters/{name}/frames/         face crops (S×S PNG, the character's crop: data/crop.py)
     data/characters/{name}/landmarks/      landmarks.npy, blendshapes.npy
     data/characters/{name}/stage1/splits/  train.txt / val.txt / test.txt
     data/characters/{name}/stage1/references/
@@ -26,8 +26,10 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset, get_worker_info
 
+from ..models.config import VISUAL_EDITOR_CONFIG
 from ..models.editor_mask import EDITOR_MASK_LANDMARKS
 from .config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
+from .crop import character_crop
 from .editor_mask_files import load_editor_mask, masked_latent_files, precompute_command
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
@@ -69,20 +71,21 @@ class VisualEditorDataset(Dataset):
     Per-frame dataset for Stage 1 training.
 
     Loads one frame at a time (no temporal context needed — Stage 1 is
-    trained per-frame). Each item contains:
-        target          full face crop (3, 256, 256) in [0, 1]
+    trained per-frame). Each item contains (S: the side of the character's crop, self.crop):
+        target          full face crop (3, S, S) in [0, 1]
         target_masked   same crop with its editor mask zeroed: the editor's input
         reference       a reference frame from the character's reference pool
-        mouth_mask      the target's landmark mouth mask (1, 256, 256): the lips encoder
+        mouth_mask      the target's landmark mouth mask (1, S, S): the lips encoder
                         crops the mouth from it
         reference_mask  the reference's landmark mouth mask
-        editor_mask     the target's editor mask (1, 256, 256): the region zeroed in
+        editor_mask     the target's editor mask (1, S, S): the region zeroed in
                         target_masked, which the editor generates
         reference_editor_mask  the reference's editor mask
         lips_mask       tight lips mask for L_lips loss; zeros if unavailable
         blendshapes     52-D MediaPipe ARKit coefficients for this frame
         frame_idx       integer index of this frame in the character data
 
+    The masks are drawn in the crop's pixels at its face's scale (MaskGenerator.for_crop).
     The editor mask (models/editor_mask.py) is each frame's landmark mouth mask, or with
     the name of a fixed mask (editor_mask="fixed", "fixed_raised16", ...) the character's
     region of that mask for every frame, read from beside the pre-computed latents
@@ -111,10 +114,13 @@ class VisualEditorDataset(Dataset):
                          loaded mask is self.editor_mask.
 
     Raises:
-        FileNotFoundError: a required file is missing; for a fixed mask, its region or
-            record (precompute_latents --editor-mask <name> writes them).
-        ValueError: an unknown editor mask, or a fixed mask's record does not match its
-            shape, its region or the training split (data/editor_mask_files.load_editor_mask).
+        FileNotFoundError: a required file is missing (metadata.json, which records the
+            crop, among them); for a fixed mask, its region or record (precompute_latents
+            --editor-mask <name> writes them).
+        ValueError: an unknown editor mask; a fixed mask's record does not match its
+            shape, the crop, its region or the training split
+            (data/editor_mask_files.load_editor_mask); or the pre-computed latents are not
+            of the crop's latent size.
     """
 
     def __init__(
@@ -182,6 +188,10 @@ class VisualEditorDataset(Dataset):
         self._blendshapes = None
         self.mask_generator = None
 
+        # --- The crop the frames were cut with: their size, and the face's scale in them ---
+        self.crop = character_crop(self.data_dir)
+        logger.info(f"Crop: {self.crop.describe()}")
+
         # --- The editor's input mask (fail fast: a fixed mask's region must match its record) ---
         self.editor_mask = load_editor_mask(self.data_dir, editor_mask)
         logger.info(f"Editor mask: {self.editor_mask.describe()}")
@@ -208,6 +218,14 @@ class VisualEditorDataset(Dataset):
             )
         self.has_precomputed_latents = not missing_latents
         if self.has_precomputed_latents:
+            latent_side = self.crop.face_size // VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING
+            for path in latent_files:
+                if np.load(path, mmap_mode="r").shape[2:] != (latent_side, latent_side):
+                    raise ValueError(
+                        f"{path} holds latents of another size than the {latent_side}x{latent_side} of the "
+                        f"crop {self.crop.describe()}: they were made from other frames. "
+                        f"Run: {precompute_command(character_name, self.editor_mask.name, overwrite=True)}"
+                    )
             logger.info(
                 f"Pre-computed latents found for '{character_name}' — "
                 "VAE encode will be skipped during training."
@@ -269,7 +287,7 @@ class VisualEditorDataset(Dataset):
                 "Re-run extract_blendshapes."
             )
         from ..training.mask_generator import MaskGenerator
-        self.mask_generator = MaskGenerator(image_size=(256, 256), landmarks=self._landmarks)
+        self.mask_generator = MaskGenerator.for_crop(self.crop, self._landmarks)
 
         if self.has_precomputed_latents:
             # mmap avoids loading the full array on every worker — OS page cache

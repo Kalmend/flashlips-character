@@ -1,14 +1,17 @@
 """
 Audio to video: a character's face crops with the mouth driven by an audio file.
 
-    audio --Stage 2 (AudioPipeline)--> z_lips per frame --visual editor--> edited 256-px crops
+    audio --Stage 2 (AudioPipeline)--> z_lips per frame --visual editor--> edited crops
 
-The output is the character's own 256-px face crops (frames/) with the edited mouth, at
-the Stage 2 frame rate (AUDIO_PREDICTOR_CONFIG.VIDEO_FPS), written with the audio. It is
-the crop only: pasting it back into the full frame is not done here.
+The output is the character's own face crops (frames/, cut with its crop: data/crop.py)
+with the edited mouth, at the Stage 2 frame rate (AUDIO_PREDICTOR_CONFIG.VIDEO_FPS),
+written with the audio. It is the crop only: pasting it back into the full frame is not
+done here.
 
 The Stage 2 model and the editor must share a lips encoder: load_models refuses a pair
-that does not (models/provenance.py).
+that does not (models/provenance.py). Both must have been trained on frames cut with the
+character's crop: render refuses a character of another crop, and checkpoints that record
+no crop unless allow_unrecorded_crop (--allow-unrecorded-crop) is given.
 
 Python:
     from flash_lips.scripts.inference.audio_to_video import audio_to_video
@@ -43,12 +46,13 @@ import torch
 
 from ..data.character_metadata import character_frame_rate
 from ..data.config import CONFIG, FILES
+from ..data.crop import Crop, character_crop
 from ..models.audio_encoder import AudioEncoder
 from ..models.audio_predictor import CHUNK_FRAMES_KEY, AudioPipeline
 from ..models.character_loader import EDITOR_TYPES, pick_visual_editor
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 from ..models.editor_mask import editor_mask_of
-from ..models.provenance import check_stage2_editor_pair
+from ..models.provenance import ALLOW_UNRECORDED_CROP_FLAG, check_crop, check_stage2_editor_pair
 from ..models.visual_editor import VisualEditor, load_checkpoint as load_visual_editor_checkpoint
 from ..preprocessing.audio_features import load_audio
 
@@ -71,10 +75,13 @@ class InferenceModels:
         visual_editor:  Stage 1 reconstruction editor or LipsChange editor.
         editor_type:    "stage1": the editor sees the frame with its mouth masked, as in
                         Stage 1 training; "lipschange": it sees the whole frame.
+        checkpoints:    (name, extra_state) of the checkpoints the models were loaded from,
+                        for check_models_crop; empty for models built in memory.
     """
     audio_pipeline: AudioPipeline
     visual_editor: VisualEditor
     editor_type: str
+    checkpoints: Tuple[Tuple[str, Dict[str, Any]], ...] = ()
 
     def __post_init__(self):
         if self.editor_type not in EDITOR_TYPES:
@@ -154,10 +161,28 @@ def load_models(
     logger.info(f"Stage 2: {audio_path}")
     audio_pipeline, stage2_extra_state = load_audio_pipeline(audio_path, device)
     editor_checkpoint = load_visual_editor_checkpoint(editor_path, device=device, load_optimizer=False)
-    check_stage2_editor_pair(
-        audio_path, stage2_extra_state, editor_path, editor_checkpoint.metadata.get("extra_state") or {},
+    editor_extra_state = dict(editor_checkpoint.metadata.get("extra_state") or {})
+    check_stage2_editor_pair(audio_path, stage2_extra_state, editor_path, editor_extra_state)
+    return InferenceModels(
+        audio_pipeline, editor_checkpoint.model.eval(), editor_type,
+        checkpoints=((f"Stage 2 checkpoint {audio_path.name}", stage2_extra_state),
+                     (f"Visual editor {editor_path.name}", editor_extra_state)),
     )
-    return InferenceModels(audio_pipeline, editor_checkpoint.model.eval(), editor_type)
+
+
+def check_models_crop(models: InferenceModels, crop: Crop, data_what: str, allow_unrecorded: bool = False) -> None:
+    """Refuse to run the models on frames of another crop than their checkpoints record
+    (provenance.check_crop), and an editor built for another size.
+
+    Raises:
+        ValueError: a checkpoint records another crop, or none and allow_unrecorded is
+            False; or the editor takes crops of another size.
+    """
+    for what, extra_state in models.checkpoints:
+        check_crop(extra_state, what, crop, data_what, allow_unrecorded)
+    if models.visual_editor.input_size != crop.face_size:
+        raise ValueError(f"The visual editor takes {models.visual_editor.input_size} px crops; "
+                         f"{data_what} is cut with {crop.describe()}")
 
 
 @torch.no_grad()
@@ -250,6 +275,7 @@ def render(
     batch_size: int = 16,
     seed: int = 0,
     n_steps: int = AUDIO_PREDICTOR_CONFIG.N_INFERENCE_STEPS,
+    allow_unrecorded_crop: bool = False,
 ) -> np.ndarray:
     """Edit a character's face crops to the mouths Stage 2 predicts for a waveform.
 
@@ -267,14 +293,17 @@ def render(
                          of the character's reference pool.
         batch_size:      Frames per editor call.
         seed, n_steps:   Stage 2 sampling (predict_z_lips).
+        allow_unrecorded_crop: run checkpoints that record no crop (check_models_crop).
 
     Returns:
-        (T, H, W, 3) uint8 RGB edited crops, T frames at FPS for the audio.
+        (T, S, S, 3) uint8 RGB edited crops, T frames at FPS for the audio, S the
+        character's crop size.
 
     Raises:
         FileNotFoundError: a frame, the landmarks, metadata.json or the reference pool is missing.
-        ValueError: the character is not at FPS, or frame_indices does not have T entries
-            within the character's frames.
+        ValueError: the character is not at FPS; frame_indices does not have T entries
+            within the character's frames; or the models were trained on another crop
+            than the character's (check_models_crop).
     """
     from ..training.mask_generator import MaskGenerator
 
@@ -285,8 +314,10 @@ def render(
     landmarks_path = character_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE
     if not landmarks_path.exists():
         raise FileNotFoundError(f"Landmarks not found: {landmarks_path}")
+    crop = character_crop(character_dir)
+    check_models_crop(models, crop, f"{character_dir.name}'s frames", allow_unrecorded_crop)
     landmarks = np.load(landmarks_path)
-    masks = MaskGenerator(image_size=(CONFIG.DEFAULT_FACE_SIZE, CONFIG.DEFAULT_FACE_SIZE), landmarks=landmarks)
+    masks = MaskGenerator.for_crop(crop, landmarks)
 
     z_lips = predict_z_lips(models.audio_pipeline, waveform, seed=seed, n_steps=n_steps)
     n_frames = len(z_lips)
@@ -305,7 +336,7 @@ def render(
     device = models.device
     editor_mask = editor_mask_of(models.visual_editor)
     reference = _read_frame(character_dir, reference_index).to(device)
-    out = np.empty((n_frames, CONFIG.DEFAULT_FACE_SIZE, CONFIG.DEFAULT_FACE_SIZE, 3), dtype=np.uint8)
+    out = np.empty((n_frames, crop.face_size, crop.face_size, 3), dtype=np.uint8)
     for start in range(0, n_frames, batch_size):
         batch = frame_indices[start:start + batch_size]
         frames = torch.stack([_read_frame(character_dir, i) for i in batch]).to(device)
@@ -389,6 +420,7 @@ def audio_to_video(
     batch_size: int = 16,
     seed: int = 0,
     n_steps: int = AUDIO_PREDICTOR_CONFIG.N_INFERENCE_STEPS,
+    allow_unrecorded_crop: bool = False,
 ) -> np.ndarray:
     """Make a video of a character's face crops speaking an audio file.
 
@@ -411,6 +443,7 @@ def audio_to_video(
     frames = render(
         models, Path(data_root) / character, waveform, frame_indices=frame_indices,
         reference_index=reference_index, batch_size=batch_size, seed=seed, n_steps=n_steps,
+        allow_unrecorded_crop=allow_unrecorded_crop,
     )
     write_video(output_path, frames, waveform)
     logger.info(f"Wrote {len(frames)} frames ({len(frames) / FPS:.2f} s) to {output_path}")
@@ -431,6 +464,9 @@ def main() -> None:
     parser.add_argument("--device", help="cuda or cpu (default: cuda when available)")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(ALLOW_UNRECORDED_CROP_FLAG, action="store_true",
+                        help="Run checkpoints that record no crop as though trained on the character's crop "
+                             "(refused without it)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -439,7 +475,7 @@ def main() -> None:
         data_root=args.data_root, visual_editor_file=args.visual_editor,
         audio_pipeline_file=args.audio_pipeline, reference_index=args.reference_index,
         device=torch.device(args.device) if args.device else None,
-        batch_size=args.batch_size, seed=args.seed,
+        batch_size=args.batch_size, seed=args.seed, allow_unrecorded_crop=args.allow_unrecorded_crop,
     )
 
 

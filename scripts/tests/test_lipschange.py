@@ -16,11 +16,14 @@ import pytest
 import torch
 import torch.nn as nn
 
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.data.crop import CROP_KEY, Crop
 from flash_lips.scripts.models.editor_mask import EditorMask
 from flash_lips.scripts.models.provenance import (
     LIPS_ENCODER_FILE_KEY,
     LIPS_ENCODER_SHA256_KEY,
     check_lips_encoder_pair,
+    crop_record,
     editor_lips_encoder,
     file_sha256,
     lips_encoder_record,
@@ -296,17 +299,23 @@ def test_a_run_into_a_directory_with_lipschange_checkpoints_is_refused(tmp_path)
                          keep_ema_every_n_epochs=1)
 
 
-def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask):
-    """train_lipschange with R_φ recording editor_mask and a character whose mask is
-    character_mask; returns what reached LipsChangeTrainer.from_reconstruction_checkpoint."""
+_CROP = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, PIPELINE_CONFIG.DEFAULT_FACE_SIZE)
+
+
+def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop=_CROP):
+    """train_lipschange with R_φ recording editor_mask and editor_crop, and a character
+    whose mask is character_mask and whose crop is the default; returns what reached
+    LipsChangeTrainer.from_reconstruction_checkpoint."""
     from flash_lips.scripts.training import train_lipschange as module
 
     dataset = MagicMock()
     dataset.editor_mask = character_mask
+    dataset.crop = _CROP
     dataset.__len__.return_value = 8
     datasets = MagicMock(return_value=dataset)
     monkeypatch.setattr("flash_lips.scripts.data.visual_editor_dataset.VisualEditorDataset", datasets)
     monkeypatch.setattr("flash_lips.scripts.models.visual_editor.read_editor_mask", lambda path: editor_mask)
+    monkeypatch.setattr("flash_lips.scripts.models.provenance.read_extra_state", lambda path: crop_record(editor_crop))
     built = {}
 
     def factory(**kwargs):
@@ -331,7 +340,15 @@ def test_the_run_uses_r_phis_mask_and_encoder_and_records_them(tmp_path, monkeyp
     assert provenance[LIPS_ENCODER_FILE_KEY] == encoder.name
     assert provenance[LIPS_ENCODER_SHA256_KEY] == file_sha256(encoder)
     assert provenance["character"] == "synth" and provenance["seed"] == 5
+    assert provenance[CROP_KEY] == _CROP.as_record()
     assert built["val_seed"] == 5 and built["ema_decay"] is not None
+
+
+def test_an_r_phi_of_another_crop_is_refused(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle_raised16")
+    with pytest.raises(ValueError, match="was trained on frames cut with the crop"):
+        _patched_run(tmp_path, monkeypatch, character_mask=mask, editor_mask=mask,
+                     editor_crop=Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, 320))
 
 
 def test_a_character_with_another_region_is_refused(tmp_path, monkeypatch):

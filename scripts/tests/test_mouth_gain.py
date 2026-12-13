@@ -256,7 +256,7 @@ class TestRunEditorGain:
 
     def test_a_driver_of_another_length_is_refused(self, tmp_path):
         clip = _clip_with_names(tmp_path)
-        short = Driver(clip.frames[:-1], clip.landmarks[:-1], clip.blendshapes[:-1], clip.audio, "short")
+        short = Driver(clip.frames[:-1], clip.landmarks[:-1], clip.blendshapes[:-1], clip.audio, "short", clip.crop)
         with pytest.raises(ValueError, match="one driver frame per clip frame"):
             run_editor(_RecordingEncoder(), _MaskedPassThrough(), clip, short,
                        np.zeros((1, 256, 256, 3), dtype=np.uint8), "stage1")
@@ -482,7 +482,8 @@ class TestCropMargin:
 
     def test_the_default_row_is_the_audits(self):
         out = CM.crop_margin(_margin_landmarks(), 256)
-        assert out["row"] == CROP_MARGIN_CONFIG.JAW_ROW and len(out["widest"]) == 4
+        assert out["row"] == 256 - CROP_MARGIN_CONFIG.JAW_ROWS_ABOVE_EDGE == 250.0 and len(out["widest"]) == 4
+        assert CM.crop_margin(_margin_landmarks(), 320)["row"] == 320 - CROP_MARGIN_CONFIG.JAW_ROWS_ABOVE_EDGE
 
     def test_a_constant_jaw_has_no_correlation(self):
         lm = _margin_landmarks()

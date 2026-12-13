@@ -24,12 +24,23 @@ the mouth's opening. Here:
   gives what preprocessing does not keep (the five points, the transform, the fit's
   residuals), and crops cut with the transform smoothed over time by a causal exponential
   moving average of its parameters (LEAK_CONFIG.SMOOTHING_ALPHA).
+- placement (EX-29): the placement of a crop (data/crop.py) of the character's alignment,
+  at a size and a face scale, fitted on its training frames' landmarks: the face's outline
+  centred on average, and the chin at its lowest a margin above the crop's last row. The
+  crop's fit is a similarity onto the placed template, so a frame's landmarks in the new
+  crop are its saved landmarks moved by the similarity between the two placements: the
+  fit needs no frame cut again (exact for the stable_points least squares; for the
+  five_points least-median fit, up to its solver).
 
     # Step 1.1-1.2 (CPU, seconds)
     python -m flash_lips.scripts.evaluation.alignment coupling --train data/characters/obama_bench_train \\
         --clips data/characters/obama_bench_test data/characters/obama_bench_select --out <dir>/coupling.json
     # The stable_points alignment's fixed positions (data/config.py, STABLE_LANDMARKS_NORMALIZED)
     python -m flash_lips.scripts.evaluation.alignment target --train data/characters/obama_bench_train
+    # The placement of a 256 px crop with the face at 0.8 of its size in the default crop,
+    # the chin at its lowest 10 rows above the crop's last row (prepare_character's flags)
+    python -m flash_lips.scripts.evaluation.alignment placement --train data/characters/obama_bench_train_stable \\
+        --crop-size 256 --face-scale 0.8 --chin-margin 10
     # Step 1.3 (InsightFace on every frame; a GPU when one is visible)
     python -m flash_lips.scripts.evaluation.alignment transforms --train data/characters/obama_bench_train \\
         --clip data/characters/obama_bench_test --video <Obama_test.mp4> --out-dir <dir>
@@ -50,6 +61,7 @@ from PIL import Image
 from ..data.character_metadata import source_videos
 from ..data.config import CONFIG as PIPELINE_CONFIG
 from ..data.config import FILES
+from ..data.crop import Crop, Placement, character_crop
 from ..utils.geometry import similarity_matrix
 from .clip import HeldOutClip
 from .config import LEAK_CONFIG
@@ -663,6 +675,140 @@ def cmd_target(args) -> None:
     print(f"# the recorded positions lie up to {size * np.abs(recorded - target).max():.4f} px from these")
 
 
+# --------------------------------------------------------------------------- a crop's placement
+
+OUTLINE_POINTS = tuple(range(PIPELINE_CONFIG.FACE_OUTLINE_START, PIPELINE_CONFIG.FACE_OUTLINE_END))
+MOUTH_POINTS = tuple(range(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END))
+# Decimals of the fitted scale and offset: prepare_character takes them as printed
+PLACEMENT_DECIMALS = 6
+
+
+def moved_to_crop(landmarks: np.ndarray, source: Crop, target: Crop) -> np.ndarray:
+    """(..., 2) float64 points in one crop's pixels moved to another crop's of the same
+    alignment: the similarity between their placements and sizes.
+
+    Raises:
+        ValueError: the crops are fitted on different alignments.
+    """
+    if source.face_alignment != target.face_alignment:
+        raise ValueError(f"Points move between crops of one alignment, not {source.face_alignment} "
+                         f"and {target.face_alignment}")
+    base = source.placement.invert(np.asarray(landmarks, dtype=np.float64) / source.face_size)
+    return target.placement.apply(base) * target.face_size
+
+
+def outline_centre(landmarks: np.ndarray) -> np.ndarray:
+    """(T,) the column halfway between the outline's leftmost and rightmost points."""
+    outline = np.asarray(landmarks, dtype=np.float64)[:, list(OUTLINE_POINTS), 0]
+    return (outline.min(1) + outline.max(1)) / 2
+
+
+def lowest_outline_row(landmarks: np.ndarray) -> np.ndarray:
+    """(T,) the outline's largest row (its lowest point: the chin, nearly always)."""
+    return np.asarray(landmarks, dtype=np.float64)[:, list(OUTLINE_POINTS), 1].max(1)
+
+
+def fit_placement(landmarks: np.ndarray, source: Crop, crop_size: int, face_scale: float,
+                  chin_margin: float, chin_quantile: float = 1.0) -> Crop:
+    """The crop of the source's alignment at crop_size whose face is drawn at face_scale
+    (Crop.face_scale: its size relative to the default crop's), placed so that over the
+    frames the outline's centre (outline_centre) lies on the crop's centre column on
+    average, and the chin_quantile of the outline's lowest row (1: the lowest frame) lies
+    chin_margin rows above the crop's last row (pixel centres at integers: the last row is
+    crop_size - 1). The scale and offset are rounded to PLACEMENT_DECIMALS.
+
+    Args:
+        landmarks: (T, 106, 2) the frames' landmarks in the source crop's pixels.
+        source: the crop they were cut with.
+    """
+    scale = round(face_scale * PIPELINE_CONFIG.DEFAULT_FACE_SIZE / crop_size, PLACEMENT_DECIMALS)
+    unmoved = Crop.placed(source.face_alignment, crop_size, Placement(scale=scale))
+    moved = moved_to_crop(landmarks, source, unmoved)
+    centre_x = outline_centre(moved).mean()
+    lowest = float(np.quantile(lowest_outline_row(moved), chin_quantile))
+    offset = (((crop_size - 1) / 2 - centre_x) / crop_size, (crop_size - 1 - chin_margin - lowest) / crop_size)
+    placement = Placement(scale=scale, offset=tuple(round(v, PLACEMENT_DECIMALS) for v in offset))
+    return Crop.placed(source.face_alignment, crop_size, placement)
+
+
+def placement_report(landmarks: np.ndarray, source: Crop, crop: Crop) -> Dict[str, object]:
+    """Where the frames' face lies in a crop: the outline's centre and its sides, the
+    chin's lowest rows and the highest landmark, the mouth's width, in the crop's pixels,
+    and where the source crop's edges land in it."""
+    moved = moved_to_crop(landmarks, source, crop)
+    size = crop.face_size
+    last = size - 1
+    centre, lowest = outline_centre(moved), lowest_outline_row(moved)
+    outline_x = moved[:, list(OUTLINE_POINTS), 0]
+    mouth_x = moved[:, list(MOUTH_POINTS), 0]
+    source_edges = moved_to_crop(np.array([[0.0, 0.0], [source.face_size - 1.0] * 2]), source, crop)
+
+    def percentiles(values):
+        return {f"p{p:g}": float(np.percentile(values, p)) for p in (0.1, 1, 50, 99, 99.9)} | {
+            "min": float(values.min()), "max": float(values.max())}
+
+    return {
+        "frames": int(len(moved)),
+        "crop": crop.as_record(),
+        "face_scale": crop.face_scale,
+        "relative_to_source": crop.face_scale / source.face_scale,
+        "outline_centre": {"mean": float(centre.mean()), "median": float(np.median(centre)),
+                           "sd": float(centre.std()), "crop_centre": last / 2},
+        "outline_lowest_row": percentiles(lowest),
+        "chin_margin_rows": {"at_lowest": float(last - lowest.max()), "at_p99.9": float(last - np.percentile(lowest, 99.9)),
+                             "frames_below_last_row": int((lowest > last).sum())},
+        "outline_sides": {"leftmost": float(outline_x.min()), "rightmost": float(outline_x.max()),
+                          "frames_past_an_edge": int(((outline_x.min(1) < 0) | (outline_x.max(1) > last)).sum())},
+        "highest_landmark_row": float(moved[..., 1].min()),
+        "mouth_width_px_median": float(np.median(mouth_x.max(1) - mouth_x.min(1))),
+        "source_crop_edges": {"top_row": float(source_edges[0, 1]), "bottom_row": float(source_edges[1, 1]),
+                              "left_column": float(source_edges[0, 0]), "right_column": float(source_edges[1, 0])},
+    }
+
+
+def cmd_placement(args) -> None:
+    """Fit and print the placement of a crop on a character's training frames
+    (fit_placement), with prepare_character's flags and the placed template."""
+    source = character_crop(args.train)
+    if not source.matches(Crop.placed(source.face_alignment, source.face_size, source.placement)):
+        raise SystemExit(f"{args.train}'s recorded template is not its placement of the {source.face_alignment} "
+                         "template in data/crop.py: the fit would place another template than the one recorded")
+    frames = saved_frames(args.train, split_stems(args.train, "train"))
+    if frames.crop_size != source.face_size:
+        raise SystemExit(f"{args.train}'s frames are {frames.crop_size} px; its metadata.json records {source.face_size}")
+    crop = fit_placement(frames.landmarks, source, args.crop_size, args.face_scale, args.chin_margin, args.chin_quantile)
+    report = placement_report(frames.landmarks, source, crop)
+    report["source"] = {"directory": str(args.train), "crop": source.as_record()}
+    report["fit"] = {"crop_size": args.crop_size, "face_scale": args.face_scale, "chin_margin": args.chin_margin,
+                     "chin_quantile": args.chin_quantile}
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    offset_x, offset_y = crop.placement.offset
+    print(f"# {report['frames']} training frames of {args.train} ({source.describe()})")
+    print(f"# a {crop.face_size} px crop, the face at {crop.face_scale:.4f} of the default crop's size "
+          f"({report['relative_to_source']:.4f} of {args.train.name}'s)")
+    print(f"--alignment {crop.face_alignment} --face-size {crop.face_size} "
+          f"--placement-scale {crop.placement.scale:.{PLACEMENT_DECIMALS}f} "
+          f"--placement-offset {offset_x:.{PLACEMENT_DECIMALS}f} {offset_y:.{PLACEMENT_DECIMALS}f}")
+    print("# the placed template, (x, y) fractions of the crop:")
+    for x, y in crop.template:
+        print(f"        ({x:.6f}, {y:.6f}),")
+    centre, lowest = report["outline_centre"], report["outline_lowest_row"]
+    print(f"# outline centre: mean {centre['mean']:.2f}, median {centre['median']:.2f}, sd {centre['sd']:.2f} "
+          f"(crop centre {centre['crop_centre']:.1f})")
+    print(f"# outline's lowest row: max {lowest['max']:.1f}, p99.9 {lowest['p99.9']:.1f}, p99 {lowest['p99']:.1f}, "
+          f"median {lowest['p50']:.1f} (last row {crop.face_size - 1}); "
+          f"{report['chin_margin_rows']['frames_below_last_row']} frames below the last row")
+    sides = report["outline_sides"]
+    print(f"# outline columns {sides['leftmost']:.1f} to {sides['rightmost']:.1f}; "
+          f"{sides['frames_past_an_edge']} frames past a side; highest landmark row {report['highest_landmark_row']:.1f}")
+    edges = report["source_crop_edges"]
+    print(f"# mouth width (median) {report['mouth_width_px_median']:.1f} px; {args.train.name}'s crop spans rows "
+          f"{edges['top_row']:.1f} to {edges['bottom_row']:.1f}, columns {edges['left_column']:.1f} to "
+          f"{edges['right_column']:.1f} of this one")
+
+
 def cmd_transforms(args) -> None:
     from ..preprocessing.face_extraction import FaceExtractor
 
@@ -686,6 +832,20 @@ def build_parser() -> argparse.ArgumentParser:
                                       "mean over the training split")
     p.add_argument("--train", type=Path, required=True, help="The trained character (its training split)")
     p.set_defaults(run=cmd_target)
+    p = sub.add_parser("placement", help="The placement of a crop of the character's alignment, fitted on its "
+                                         "training frames: the outline centred, the chin a margin above the bottom")
+    p.add_argument("--train", type=Path, required=True, help="The trained character (its training split)")
+    p.add_argument("--crop-size", type=int, required=True, help="The crop's side in pixels")
+    p.add_argument("--face-scale", type=float, required=True,
+                   help="The face's size in the crop relative to the default crop's (data/crop.py, face_scale): "
+                        "0.8 draws it at 0.8 of its size in the default 256 px crop")
+    p.add_argument("--chin-margin", type=float, required=True,
+                   help="Rows between the chin at its lowest (--chin-quantile) and the crop's last row")
+    p.add_argument("--chin-quantile", type=float, default=1.0,
+                   help="The quantile over the frames of the outline's lowest row that the margin is kept from "
+                        "(default 1: the lowest frame)")
+    p.add_argument("--out", type=Path, help="Write the JSON report here")
+    p.set_defaults(run=cmd_placement)
     p = sub.add_parser("transforms", help="Step 1.3: every stored frame cut again from its source video")
     p.add_argument("--train", type=Path, required=True, help="The trained character (the stable points' target)")
     p.add_argument("--clip", type=Path, required=True, help="A prepared one-video clip")

@@ -28,6 +28,7 @@ import torch
 from PIL import Image
 
 from ..data.config import FILES
+from ..data.crop import Crop
 from ..data.visual_editor_dataset import DEFAULT_RNG_SEED
 from ..models.character_loader import EDITOR_TYPES
 from ..models.editor_mask import editor_mask_of
@@ -49,19 +50,20 @@ REFERENCE_MODES = (REFERENCE_POOL, REFERENCE_BLANKED)
 @dataclass
 class Driver:
     """What drives the mouth: frames with their InsightFace landmarks and blendshapes, one
-    per clip frame, and the audio that goes with them."""
+    per clip frame, the audio that goes with them, and the crop the frames were cut with."""
     frames: np.ndarray
     landmarks: np.ndarray
     blendshapes: np.ndarray
     audio: np.ndarray
     description: str
+    crop: Crop
 
 
 def self_driver(clip: HeldOutClip) -> Driver:
     """The clip drives itself."""
     if clip.blendshapes is None:
         raise ValueError(f"{clip.directory}: load the clip with its blendshapes to drive the editor")
-    return Driver(clip.frames, clip.landmarks, clip.blendshapes, clip.audio, f"self ({clip.name})")
+    return Driver(clip.frames, clip.landmarks, clip.blendshapes, clip.audio, f"self ({clip.name})", clip.crop)
 
 
 def shifted_driver(clip: HeldOutClip, shift: int) -> Driver:
@@ -78,23 +80,28 @@ def shifted_driver(clip: HeldOutClip, shift: int) -> Driver:
         blendshapes=np.roll(clip.blendshapes, -shift, axis=0),
         audio=np.roll(clip.audio, -shift * spf),
         description=f"cross ({clip.name} shifted by {shift} frames)",
+        crop=clip.crop,
     )
 
 
 def other_clip_driver(clip: HeldOutClip, other: HeldOutClip) -> Driver:
-    """The clip driven by another prepared clip, frame for frame (the shorter length)."""
+    """The clip driven by another prepared clip, frame for frame (the shorter length), cut
+    with the same crop."""
     if other.blendshapes is None:
         raise ValueError(f"{other.directory}: load the driving clip with its blendshapes")
+    if not other.crop.matches(clip.crop):
+        raise ValueError(f"The driving clip {other.name} is cut with the crop {other.crop.describe()}, "
+                         f"{clip.name} with {clip.crop.describe()}: the lips encoder reads both alike")
     if len(other) < len(clip):
         raise ValueError(f"The driving clip has {len(other)} frames, fewer than the clip's {len(clip)}")
     n = len(clip)
     spf = len(other.audio) // len(other)
     return Driver(other.frames[:n], other.landmarks[:n], other.blendshapes[:n], other.audio[:n * spf],
-                  f"cross ({other.name})")
+                  f"cross ({other.name})", other.crop)
 
 
 def reference_pool(character_dir: Path) -> np.ndarray:
-    """(R, 256, 256, 3) RGB uint8 frames of a character's Stage 1 reference pool."""
+    """(R, S, S, 3) RGB uint8 frames of a character's Stage 1 reference pool, S its crop's size."""
     character_dir = Path(character_dir)
     pool_file = character_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
     if not pool_file.is_file():
@@ -135,8 +142,8 @@ def check_reference_mode(reference_mode: str, editor_type: str) -> None:
         )
 
 
-def _masks(landmarks: np.ndarray, indices) -> torch.Tensor:
-    generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks)
+def _masks(landmarks: np.ndarray, indices, crop: Crop) -> torch.Tensor:
+    generator = MaskGenerator.for_crop(crop, landmarks)
     return torch.stack([generator.create_mouth_mask(int(i)) for i in indices])
 
 
@@ -147,7 +154,7 @@ def _driver_batches(driver: Driver, batch_size: int, device: torch.device, gain:
     for start in range(0, len(driver.frames), batch_size):
         idx = np.arange(start, min(start + batch_size, len(driver.frames)))
         yield (idx, torch.from_numpy(blendshapes[idx]).to(device), _to_tensor(driver.frames[idx], device),
-               _masks(driver.landmarks, idx).to(device))
+               _masks(driver.landmarks, idx, driver.crop).to(device))
 
 
 @torch.no_grad()
@@ -216,7 +223,7 @@ def run_editor(
     reference_mode: str = REFERENCE_POOL,
     gain: Optional[MouthGain] = None,
 ) -> np.ndarray:
-    """(T, 256, 256, 3) RGB uint8: every clip frame edited to the driver's mouth.
+    """(T, S, S, 3) RGB uint8: every clip frame edited to the driver's mouth, S the clip's crop size.
 
     Args:
         lips_encoder, visual_editor: the lips encoder and the visual editor, put in eval
@@ -260,7 +267,7 @@ def edit_clip(
     *,
     reference_mode: str = REFERENCE_POOL,
 ) -> np.ndarray:
-    """(T, 256, 256, 3) RGB uint8: every clip frame edited to the mouth of its z_lips.
+    """(T, S, S, 3) RGB uint8: every clip frame edited to the mouth of its z_lips.
 
     The editing step of run_editor, for z_lips from anywhere: the lips encoder of a driver
     (run_editor) or Stage 2 from audio (audio_driven), so both are edited alike.
@@ -287,7 +294,7 @@ def edit_clip(
     for start in range(0, len(clip), batch_size):
         idx = np.arange(start, min(start + batch_size, len(clip)))
         target = _to_tensor(clip.frames[idx], device)
-        mask = _masks(clip.landmarks, idx).to(device)
+        mask = _masks(clip.landmarks, idx, clip.crop).to(device)
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp and device.type == "cuda"):
             source = target * (1.0 - editor_mask.for_frames(mask)) if editor_type == "stage1" else target
             reference = source if choice is None else _to_tensor(references[choice[idx]], device)
@@ -322,7 +329,7 @@ def measure_speed(
 ) -> Dict[str, object]:
     """Per-frame time of each step of the real-time path, at batch 1 on this GPU.
 
-    crop_ms: face detection, landmarks and the aligned 256-px crop of a source frame
+    crop_ms: face detection, landmarks and the aligned crop (the clip's) of a source frame
         (InsightFace, as preprocessing does), on the clip's source video.
     mask_ms: the editor's mask of the frame (EditorMask.mask: the mouth mask from the
         landmarks, or a fixed region); 0 for a LipsChange editor (editor_type
@@ -343,13 +350,14 @@ def measure_speed(
     lips_encoder.eval()
     visual_editor.eval()
     frames, _ = read_video(clip.source_video, max_frames=repeats)
-    extractor = FaceExtractor()
+    extractor = FaceExtractor(target_size=clip.crop.face_size, alignment=clip.crop.face_alignment,
+                              placement=clip.crop.placement)
     extractor.extract(frames[0][..., ::-1].copy())  # loads InsightFace
     bgr = [f[..., ::-1].copy() for f in frames]
     position = iter(range(10 ** 9))
     crop_ms = _timed(lambda: extractor.extract(bgr[next(position) % len(bgr)]), repeats, device)
 
-    generator = MaskGenerator(image_size=(256, 256), landmarks=clip.landmarks)
+    generator = MaskGenerator.for_crop(clip.crop, clip.landmarks)
     target = _to_tensor(clip.frames[:1], device)
     # The lips encoder takes the mouth mask whichever editor follows it.
     mask = generator.create_mouth_mask(0)[None].to(device)

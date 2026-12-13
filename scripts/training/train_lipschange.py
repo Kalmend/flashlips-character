@@ -53,6 +53,7 @@ def train_lipschange(
     log_dir: Optional[Path] = None,
     device: Optional[torch.device] = None,
     asymmetric_pixel_loss: bool = False,
+    allow_unrecorded_crop: bool = False,
 ) -> None:
     """
     Fine-tune LipsChange model from a converged reconstruction checkpoint.
@@ -73,14 +74,25 @@ def train_lipschange(
         log_dir:                   TensorBoard log directory (defaults to output_dir/logs).
         device:                    Torch device (auto-detected if None).
         asymmetric_pixel_loss:     LipsChangeTrainer's asymmetric_pixel_loss.
+        allow_unrecorded_crop:     Fine-tune an R_φ that records no crop as though it was
+                                   trained on the character's crop (provenance.check_crop).
 
     Raises:
         FileExistsError: output_dir already holds LipsChange checkpoints.
         FileNotFoundError: R_φ's lips encoder is not beside it.
-        ValueError: the character's editor mask is not the one R_φ was trained with.
+        ValueError: the character's editor mask or crop is not the one R_φ was trained
+            with, or R_φ records no crop without allow_unrecorded_crop.
     """
     from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
-    from flash_lips.scripts.models.provenance import file_sha256, lips_encoder_record, paired_lips_encoder
+    from flash_lips.scripts.models.provenance import (
+        ALLOW_UNRECORDED_CROP_FLAG,
+        check_crop,
+        crop_record,
+        file_sha256,
+        lips_encoder_record,
+        paired_lips_encoder,
+        read_extra_state,
+    )
     from flash_lips.scripts.models.visual_editor import read_editor_mask
     from flash_lips.scripts.preprocessing.character_data_pipeline import recorded_face_alignment
     from flash_lips.scripts.training.lipschange_trainer import LipsChangeTrainer
@@ -117,6 +129,8 @@ def train_lipschange(
             f"{character_name}'s is {train_dataset.editor_mask.describe()} with another region: "
             "the character's crops are not those R_φ was trained on (another character, crop or alignment)"
         )
+    check_crop(read_extra_state(reconstruction_checkpoint), reconstruction_checkpoint.name, train_dataset.crop,
+               f"{character_name}'s frames", allow_unrecorded_crop, override=ALLOW_UNRECORDED_CROP_FLAG)
 
     workers = cfg.dataloader
     train_loader = DataLoader(
@@ -148,6 +162,7 @@ def train_lipschange(
     provenance = {
         "character": character_name,
         "face_alignment": recorded_face_alignment(Path(data_root) / character_name),
+        **crop_record(train_dataset.crop),
         "reconstruction_checkpoint": str(reconstruction_checkpoint),
         "reconstruction_sha256": file_sha256(reconstruction_checkpoint),
         "lips_encoder_checkpoint": str(lips_encoder_checkpoint),
@@ -178,6 +193,8 @@ def train_lipschange(
 
 
 def main() -> None:
+    from flash_lips.scripts.models.provenance import ALLOW_UNRECORDED_CROP_FLAG
+
     parser = argparse.ArgumentParser(
         description="Stage 1b: LipsChange mask-free self-refinement"
     )
@@ -209,6 +226,12 @@ def main() -> None:
         help="Pixel losses only for real targets (avoids brightness drift from "
              "R_phi's muted outputs). Off by default (paper-faithful).",
     )
+    parser.add_argument(
+        ALLOW_UNRECORDED_CROP_FLAG,
+        action="store_true",
+        help="Fine-tune a reconstruction checkpoint that records no crop as though it was trained on "
+             "the character's crop (refused without it)",
+    )
 
     args = parser.parse_args()
 
@@ -225,6 +248,7 @@ def main() -> None:
         seed=args.seed,
         log_dir=args.log_dir,
         asymmetric_pixel_loss=args.asymmetric_loss,
+        allow_unrecorded_crop=args.allow_unrecorded_crop,
     )
 
 

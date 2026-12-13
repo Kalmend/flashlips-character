@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-21](../BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (LipsChange), [BUG-02](../BUG-02-inference-crops-the-mouth-with-a-different-box/README.md) (the mouth crop) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-12): editors, lips encoders and Stage 2 are tied; the alignment check is left |
+| **Status** | Done (2026-12-13): editors, lips encoders and Stage 2 are tied; the alignment is checked as part of the crop, which every checkpoint records (EX-29's code) |
 
 ## Motivation
 
@@ -65,4 +65,4 @@ z_lips means nothing outside the lips encoder that made it. An editor reads the 
 
 - [x] Editors and encoders are tied, and the tests above pass.
 - [x] Stage 2 and audio-to-video are tied the same way.
-- [ ] The alignment check (with EX-29).
+- [x] The alignment check (with EX-29, 2026-12-13): every trainer records the crop, the alignment included, and every entry point refuses a checkpoint of another crop. Checkpoints that record none run only with `--allow-unrecorded-crop` (`run.allow_unrecorded_crop=true` to resume Stage 1).

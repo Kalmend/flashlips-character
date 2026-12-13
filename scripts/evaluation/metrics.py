@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 import torch
 
+from ..data.crop import DEFAULT_FACE_SCALE
 from ..models.config import FLASHLIPS_ENCODER_CONFIG
 from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from ..models.flashlips_encoder import mouth_crop_box
@@ -381,14 +382,16 @@ def seam_colour(output: np.ndarray, source: np.ndarray, mouth_masks: np.ndarray,
 
 
 def masks_of(landmarks_106: np.ndarray, shape: Tuple[int, int],
-             editor_mask: EditorMask = LANDMARK_EDITOR_MASK) -> Tuple[np.ndarray, np.ndarray]:
+             editor_mask: EditorMask = LANDMARK_EDITOR_MASK,
+             face_scale: float = DEFAULT_FACE_SCALE) -> Tuple[np.ndarray, np.ndarray]:
     """(mouth_masks, lips_masks), (T, H, W) float32: the editor's masks, from the training
     MaskGenerator, for frames with these InsightFace landmarks. mouth_masks is the region
     the editor generates, editor_mask's mask of each frame (editor_mask_of(editor)); the
-    landmark mask by default."""
+    landmark mask by default. face_scale: the frames' crop's (data/crop.py; HeldOutClip.crop),
+    which the masks' pixel sizes follow."""
     from ..training.mask_generator import MaskGenerator
 
-    generator = MaskGenerator(image_size=shape, landmarks=landmarks_106)
+    generator = MaskGenerator(image_size=shape, landmarks=landmarks_106, face_scale=face_scale)
     mouth = np.stack([editor_mask.mask(generator, t)[0].numpy() for t in range(len(landmarks_106))])
     lips = np.stack([generator.create_lips_mask(t)[0].numpy() for t in range(len(landmarks_106))])
     return mouth, lips

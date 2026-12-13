@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 
 from ..data.config import CONFIG, FACE_ALIGNMENT_STABLE_POINTS, FACE_ALIGNMENTS
+from ..data.crop import CANONICAL_LANDMARKS_5_NORMALIZED, Crop, Placement
 from ..utils.geometry import similarity_matrix
 
 logger = logging.getLogger(__name__)
@@ -43,16 +44,6 @@ class FaceExtractionResult:
     success: bool  # Whether extraction succeeded
     keypoints: Optional[np.ndarray] = None  # The detector's 5 points the transform is fitted on, in frame pixels (5, 2)
 
-
-# Canonical landmark positions for aligned face (normalized 0-1)
-# Based on standard face alignment (eyes horizontal, nose centered)
-CANONICAL_LANDMARKS_5_NORMALIZED = np.array([
-    [0.31, 0.35],  # Left eye center
-    [0.69, 0.35],  # Right eye center
-    [0.50, 0.55],  # Nose tip
-    [0.35, 0.75],  # Left mouth corner
-    [0.65, 0.75],  # Right mouth corner
-], dtype=np.float32)
 
 CUDA_PROVIDER = "CUDAExecutionProvider"
 CPU_PROVIDER = "CPUExecutionProvider"
@@ -107,6 +98,7 @@ class FaceExtractor:
         providers: Optional[List[str]] = None,
         allowed_modules: Optional[Sequence[str]] = None,
         alignment: str = CONFIG.DEFAULT_FACE_ALIGNMENT,
+        placement: Placement = Placement(),
     ):
         """
         Initialize face extractor.
@@ -123,6 +115,9 @@ class FaceExtractor:
                 and "landmark_2d_106"; "landmark_3d_68" gives each face its head pose.
             alignment: what each crop's transform is fitted on, one of FACE_ALIGNMENTS
                 (fit_transform).
+            placement: the scale and offset applied to the alignment's template
+                (data/crop.py); the default leaves it as it is. The crop it makes is
+                self.crop.
 
         Raises:
             ValueError: an unknown alignment, or the stable_points alignment without the
@@ -141,16 +136,20 @@ class FaceExtractor:
         self.model_name = model_name
         self.alignment = alignment
 
-        # Scale canonical landmarks to target size
-        self.canonical_landmarks = CANONICAL_LANDMARKS_5_NORMALIZED * target_size
-        self.stable_landmarks = np.asarray(CONFIG.STABLE_LANDMARKS_NORMALIZED, dtype=np.float64) * target_size
+        self.crop = Crop.placed(alignment, target_size, placement)
+
+        # The placed templates in the crop's pixels
+        self.canonical_landmarks = placement.apply(CANONICAL_LANDMARKS_5_NORMALIZED) * target_size
+        self.stable_landmarks = placement.apply(
+            np.asarray(CONFIG.STABLE_LANDMARKS_NORMALIZED, dtype=np.float64)) * target_size
 
         # Initialize face analyzer (lazy load to avoid import overhead)
         self._face_analyzer = None
         self._providers = providers
         self._allowed_modules = None if allowed_modules is None else list(allowed_modules)
         
-        logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}, alignment={alignment}")
+        logger.info(f"FaceExtractor initialized: target_size={target_size}, model={model_name}, "
+                    f"alignment={alignment}, placement {placement.describe()}")
     
     def _init_face_analyzer(self):
         """Lazy initialization of InsightFace analyzer."""
@@ -298,7 +297,8 @@ class FaceExtractor:
         least-median (cv2.LMEDS: each candidate is scored by the third-smallest of the five
         residuals). stable_points: the 106-point landmarks STABLE_LANDMARK_IDX onto
         STABLE_LANDMARKS_NORMALIZED, least squares (utils/geometry.similarity_matrix), so
-        every one of them counts in every frame.
+        every one of them counts in every frame. Either template is placed by the
+        extractor's placement (self.crop).
 
         Args:
             keypoints: (5, 2) the detector's five points in the source frame.

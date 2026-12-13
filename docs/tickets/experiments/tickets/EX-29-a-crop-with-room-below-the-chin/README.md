@@ -79,6 +79,86 @@ Where the crop's placement and size live, read from `dev` at `0d9b119` (a read-o
 3. **B only:** the literal sizes read from the frames or the recorded `face_size`; latents of `size // 8`; the editor's check against the recorded size; `--same-frames-as` relaxed for the size; the tests that assert 256.
 4. **Optional:** the crop's record in the checkpoint, checked against a clip's by the harness.
 
+### 2026-12-13: the code
+
+All four changes are in the working tree. With no placement given, every crop is today's, bit for bit, and is recorded as such.
+
+**The crop** (`scripts/data/crop.py`):
+- A crop is the alignment, a placement (scale, offset), the placed template and the size. The placement moves a template point u to 0.5 + scale · (u − 0.5) + offset, in fractions of the crop's side.
+- `prepare_character --placement-scale S --placement-offset X Y` passes it to `FaceExtractor`. `metadata.json` records the crop under `"crop"`.
+- A `metadata.json` without `"crop"` reads as the default placement of its alignment at its `face_size`.
+- A character takes one crop: appending or saving metadata with another crop is an error.
+- `--audio-only`, `--validate-only` and `--stage2-splits-only` take the recorded crop and refuse a crop flag that disagrees with it.
+- `face_scale` is the face's size relative to today's crop: 0.8 for A, 1.0 for B.
+
+**The fit** (`evaluation/alignment.py placement`):
+- The scale is face_scale · 256 / size.
+- The offset puts the face outline's centre (halfway between its leftmost and rightmost points) on the crop's centre column, (S − 1)/2, on average over the training frames.
+- It also puts the outline's lowest row at its maximum (or `--chin-quantile`) `--chin-margin` rows above the last row, S − 1.
+- It prints the `prepare_character` flags, the placed template and where the face lands. `--out` writes the report as JSON.
+- The landmarks move between crops exactly: the least-squares fit commutes with the placement's similarity.
+
+**Pixel sizes measured on the face are scaled by `face_scale`, rounded half up** (unchanged at 1):
+- The mouth mask's dilation, 20 px (one 41 × 41 square equals the 5 × 5 kernel dilated 10 times; checked bit for bit on 300 frames). Also its vertical offset.
+- The lips mask's dilation, 6 px, and `LIPS_MASK_THRESHOLD`, scaled by face_scale², since it is an area.
+- The fixed hole's grow and raise (`FixedRegionShape.scaled`). Under A, `fixed_rectangle_raised16` raises by 13 px. The region's record stores the scaled shape and the crop, and `load_editor_mask` refuses a region made in another crop.
+- The reference blur's `sigma_max`, 15 px.
+
+Properties of the image keep their pixels:
+- The seam band (the VAE's 8 px bleed).
+- `JAW_ROW`, now `JAW_ROWS_ABOVE_EDGE` = 6 rows above the crop's last row at any size.
+
+Not decided:
+- `LIPS_MARGIN_PX`, part face and part VAE.
+- EX-21's `CONTACT_ROWS` and `CONTACT_COLUMNS`. They should map through the placement (`Crop.from_default_pixels`), and that window would then go into the reports.
+
+**The size:**
+- The latents are size // 8 (`VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING`). `INPUT_SIZE` and `LATENT_SIZE` are removed from `models/config.py`.
+- Every 256 is read from the character's crop. This covers:
+  - precompute_latents, which also refuses frames of another size;
+  - the Stage 1 dataset, which refuses latents of another size;
+  - the audio dataset;
+  - the harness;
+  - `audio_to_video`.
+- The editor takes `input_size` (recorded in its checkpoint; a checkpoint without it is 256) and checks its input against it.
+- `--same-frames-as` no longer compares the size.
+
+**The crop in every checkpoint:**
+- Stage 1's editor and encoder (EMA included), LipsChange and Stage 2 record the crop in `extra_state`.
+- Each of these refuses a checkpoint of another crop:
+  - resuming Stage 1;
+  - LipsChange's base;
+  - Stage 2's lips encoder;
+  - the sync validation clip;
+  - `evaluation stage1` and `evaluation audio` (the editor, the references, the clip);
+  - `audio_to_video`.
+- **Every checkpoint trained before this records no crop, and is refused** unless the run says it was trained on the clip's crop:
+  - `--allow-unrecorded-crop` for `evaluation stage1`, `evaluation audio`, `audio_to_video`, `train_lipschange` and `train_stage2`;
+  - `run.allow_unrecorded_crop=true` to resume a Stage 1 run.
+
+  The scoring scripts in `scripts/deployment/utils/` need the flag to score today's runs.
+
+Tests: `scripts/tests/test_crop.py`.
+
+**Commands** (the fit and the preparation run where `obama_bench_*_stable` are; `{data}` is the host's data root):
+
+1. The fits, on the training split of the stable-points character. The fit prints the line of flags for step 2. B's margin, 12.5, is A's 10 px at B's face scale, so B's crop is A's at 1.25 times the resolution.
+   ```
+   python -m flash_lips.scripts.evaluation.alignment placement --train {data}/characters/obama_bench_train_stable --crop-size 256 --face-scale 0.8 --chin-margin 10 --out {out}/placement_a.json
+   python -m flash_lips.scripts.evaluation.alignment placement --train {data}/characters/obama_bench_train_stable --crop-size 320 --face-scale 1.0 --chin-margin 12.5 --out {out}/placement_b.json
+   ```
+2. Each framing (`_stable_a` with A's flags, `_stable_b` with B's), for clip in test, select, train, as EX-24's `step3_data_job.sh`, into new directories:
+   ```
+   python -m flash_lips.scripts.preprocessing.prepare_character --video {data}/obama/benchmark/25fps/Obama_<clip>.mp4 --name obama_bench_<clip>_stable_a --output-dir {data}/characters --alignment stable_points --face-size 256 --placement-scale <scale> --placement-offset <x> <y> --same-frames-as {data}/characters/obama_bench_<clip>
+   python -m flash_lips.scripts.preprocessing.extract_blendshapes --name obama_bench_<clip>_stable_a --data-root {data}/characters
+   python -m flash_lips.scripts.preprocessing.precompute_latents --name obama_bench_train_stable_a --data-root {data}/characters --editor-mask fixed_rectangle_raised16   # train only
+   python -m flash_lips.scripts.preprocessing.prepare_character --name obama_bench_<clip>_stable_a --output-dir {data}/characters --validate-only
+   ```
+   For B: `--face-size 320` and B's placement, names `_stable_b`. DA-04's clips go the same way.
+3. Each run's `training.sync_val_clip` must be a clip of its own framing.
+
+**Checkpoints that record no crop** (reviewed 2026-12-13): every checkpoint trained before the crop was recorded. Stage 1 checkpoints do not record their alignment either, so their crop cannot be inferred: five-point and stable-point editors both exist at 256 px. They are refused unless the caller says they were trained on the frames' crop: `--allow-unrecorded-crop` for the evaluation's `stage1` and `audio`, `train_lipschange`, `train_stage2` and `audio_to_video`, and `run.allow_unrecorded_crop=true` to resume a Stage 1 run. The scoring job bodies in `scripts/deployment/utils/` pass the flag; a checkpoint that records a crop is still checked against the clip's.
+
 ## Done when
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.

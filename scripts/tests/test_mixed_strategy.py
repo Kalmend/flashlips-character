@@ -35,6 +35,8 @@ import pytest
 import torch
 from torch.utils.data import default_collate
 
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.data.crop import Crop
 from flash_lips.scripts.models.editor_mask import (
     EDITOR_MASK_FIXED,
     EDITOR_MASK_KINDS,
@@ -138,10 +140,10 @@ def small_models(monkeypatch):
 
     monkeypatch.setattr(visual_editor_module.AutoencoderKL, "from_pretrained", lambda *a, **k: _tiny_vae())
 
-    def small_editor(z_lips_dim, use_gradient_checkpointing, editor_mask):
+    def small_editor(z_lips_dim, use_gradient_checkpointing, editor_mask, input_size):
         return visual_editor_module.VisualEditor(
             z_lips_dim=z_lips_dim, vae=_tiny_vae(), unet_base_channels=32, unet_channel_mults=(1, 2),
-            use_gradient_checkpointing=use_gradient_checkpointing, editor_mask=editor_mask,
+            use_gradient_checkpointing=use_gradient_checkpointing, editor_mask=editor_mask, input_size=input_size,
         )
 
     def small_loss(**kwargs):
@@ -159,6 +161,7 @@ def _cfg(*overrides):
 def _build(cfg, output_dir):
     trainer, start_epoch = train_stage1.build_trainer(
         cfg, CPU, output_dir, output_dir / "logs", editor_mask=LANDMARK_EDITOR_MASK,
+        crop=Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
     )
     trainer.writer.close()
     return trainer, start_epoch

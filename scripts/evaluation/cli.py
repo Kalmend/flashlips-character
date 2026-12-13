@@ -185,6 +185,17 @@ def _detail_table(outputs) -> list:
     return table
 
 
+def check_references_crop(references: Path, clip: HeldOutClip) -> None:
+    """Raises ValueError when the reference pool's character is cut with another crop than
+    the clip: the editor would take references of another framing."""
+    from ..data.crop import character_crop
+
+    crop = character_crop(references)
+    if not crop.matches(clip.crop):
+        raise ValueError(f"The references of {Path(references).name} are cut with the crop {crop.describe()}; "
+                         f"the clip {clip.name} with {clip.crop.describe()}")
+
+
 def cmd_stage1(args) -> Dict[str, object]:
     from ..models.character_loader import editor_type_of, load_character_models
     from ..models.editor_mask import editor_mask_of
@@ -214,6 +225,11 @@ def cmd_stage1(args) -> Dict[str, object]:
     checkpoint["editor_mask"] = editor_mask.describe()
 
     clip = load_clip(args.clip, args.audio, args.max_frames, with_blendshapes=True)
+    from ..models.provenance import check_crop, read_extra_state
+
+    check_crop(read_extra_state(args.editor), f"The editor {Path(args.editor).name}", clip.crop,
+               f"the clip {clip.name}", args.allow_unrecorded_crop)
+    check_references_crop(args.references, clip)
     references = reference_pool(args.references)
     reference = clip_reference(clip, scorers, editor_mask)
     report: Dict[str, object] = {
@@ -237,7 +253,8 @@ def cmd_stage1(args) -> Dict[str, object]:
             driver = shifted_driver(clip, len(clip) // 2)
         frames = run_editor(encoder, editor, clip, driver, references, editor_type, args.batch_size, args.amp)
         cross = score_output(frames, driver.audio, clip, reference, scorers, self_driven=False,
-                             driver=mouth_target(driver.frames, driver.landmarks, scorers, reference.sealed))
+                             driver=mouth_target(driver.frames, driver.landmarks, scorers, reference.sealed,
+                                                 face_scale=driver.crop.face_scale))
         cross["driver"] = driver.description
         report["cross"] = cross
         if save_dir is not None:
@@ -249,7 +266,7 @@ def cmd_stage1(args) -> Dict[str, object]:
 
 
 def cmd_audio(args) -> Dict[str, object]:
-    from ..inference.audio_to_video import AUDIO_PIPELINE_BEST, load_models
+    from ..inference.audio_to_video import AUDIO_PIPELINE_BEST, check_models_crop, load_models
     from ..models.character_loader import pick_visual_editor
     from ..models.editor_mask import editor_mask_of
     from .audio_driven import evaluate_audio_driven
@@ -266,6 +283,8 @@ def cmd_audio(args) -> Dict[str, object]:
     editor_path = checkpoint_dir / args.visual_editor if args.visual_editor else pick_visual_editor(checkpoint_dir)[0]
     audio_pipeline_file = args.audio_pipeline or AUDIO_PIPELINE_BEST
     models = load_models(checkpoint_dir, device, visual_editor_file=editor_path.name, audio_pipeline_file=audio_pipeline_file)
+    check_models_crop(models, clip.crop, f"the clip {clip.name}", args.allow_unrecorded_crop)
+    check_references_crop(args.references, clip)
     # The seam is the edge of the editor's mask
     editor_mask = editor_mask_of(models.visual_editor)
     reference = clip_reference(clip, scorers, editor_mask)
@@ -305,12 +324,14 @@ def video_driver(args, clip: HeldOutClip, scorers: Scorers,
         raise SystemExit("Give --driver or --shifted-driver, not both")
     if args.driver is not None:
         other = load_clip(args.driver, args.driver_audio, len(clip))
-        return mouth_target(other.frames, other.landmarks, scorers, sealed), f"cross ({other.name})"
+        return (mouth_target(other.frames, other.landmarks, scorers, sealed, face_scale=other.crop.face_scale),
+                f"cross ({other.name})")
     # stage1.shifted_driver's frames and landmarks (the stage1 command's default driver),
     # without the blendshapes that only the editor needs
     shift = len(clip) // 2
     frames, landmarks = np.roll(clip.frames, -shift, axis=0), np.roll(clip.landmarks, -shift, axis=0)
-    return mouth_target(frames, landmarks, scorers, sealed), f"cross ({clip.name} shifted by {shift} frames)"
+    return (mouth_target(frames, landmarks, scorers, sealed, face_scale=clip.crop.face_scale),
+            f"cross ({clip.name} shifted by {shift} frames)")
 
 
 def cmd_video(args) -> Dict[str, object]:
@@ -452,6 +473,13 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Score SyncNet on the crops as they are, without the reference's XVID and JPEG steps")
         p.add_argument("--out", type=Path, help="Write the JSON report here")
 
+    from ..models.provenance import ALLOW_UNRECORDED_CROP_FLAG
+
+    def allow_unrecorded_crop(p):
+        p.add_argument(ALLOW_UNRECORDED_CROP_FLAG, action="store_true",
+                       help="Run checkpoints that record no crop (data/crop.py) as though trained on the clip's "
+                            "crop; refused without it. Every checkpoint is refused on a clip of another crop")
+
     p = sub.add_parser("stage1", help="The editor driven by the held-out frames (no audio model)")
     common(p)
     p.add_argument("--checkpoint-dir", type=Path, help="A character's checkpoints; the best are picked, LipsChange before Stage 1 (character_loader)")
@@ -468,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--amp", action="store_true", help="fp16 autocast as in training (the VAE stays fp32)")
     p.add_argument("--save-dir", type=Path, help="Write the outputs as lossless .mkv here")
+    allow_unrecorded_crop(p)
     p.set_defaults(run=cmd_stage1)
 
     p = sub.add_parser("audio", help="The whole pipeline from audio (inference/audio_to_video)")
@@ -483,6 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--amp", action="store_true", help="fp16 autocast as in training (the VAE stays fp32)")
     p.add_argument("--save-dir", type=Path, help="Write the output as lossless .mkv here")
+    allow_unrecorded_crop(p)
     p.set_defaults(run=cmd_audio)
 
     p = sub.add_parser("video", help="Score a finished video of aligned 256-px crops against a clip")

@@ -916,14 +916,21 @@ class TestLargerFixedMaskCheckpoints:
         from flash_lips.scripts.training import train_stage1
         from flash_lips.scripts.training.train_config import load_config
 
+        from flash_lips.scripts.data.crop import Crop
+        from flash_lips.scripts.models.provenance import crop_record
+
         region = _sloped_region()
+        crop = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, SIZE)
         trainer = MagicMock()
         trainer.visual_editor.editor_mask = EditorMask.fixed(region, RAISED)
+        trainer.visual_editor.input_size = SIZE
         trainer.current_epoch = 3
         monkeypatch.setattr(train_stage1.Stage1Trainer, "from_checkpoints", MagicMock(return_value=trainer))
-        cfg = load_config(overrides=[f"run.resume={(tmp_path / 'visual_editor_latest_epoch003.pt').as_posix()}"])
+        monkeypatch.setattr(train_stage1, "read_extra_state", lambda path: crop_record(crop))
+        cfg = load_config(overrides=[f"run.resume={(tmp_path / 'visual_editor_latest_epoch003.pt').as_posix()}",
+                                     "run.character=synth"])
         with pytest.raises(ValueError, match=rf"{RAISED} \(.*training\.editor_mask"):
-            train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path, editor_mask=EditorMask.fixed(region))
+            train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path, editor_mask=EditorMask.fixed(region), crop=crop)
         _, start_epoch = train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path,
-                                                    editor_mask=EditorMask.fixed(region, RAISED))
+                                                    editor_mask=EditorMask.fixed(region, RAISED), crop=crop)
         assert start_epoch == 4

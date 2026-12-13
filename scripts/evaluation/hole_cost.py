@@ -147,7 +147,7 @@ def hole_cost(clip: HeldOutClip, labels: Sequence[str], renders: Sequence[Path],
     }
     for label, directory, hole in zip(labels, renders, holes):
         logger.info("RENDER %s: %s", label, directory)
-        editor_masks, lips_masks = masks_of(clip.landmarks, shape, EditorMask.fixed(hole))
+        editor_masks, lips_masks = masks_of(clip.landmarks, shape, EditorMask.fixed(hole), clip.crop.face_scale)
         own = _render(directory, SELF_RENDER, len(clip))
         image = region_image_quality(own, clip.frames, lips_masks, regions, lpips_fn)
         cross = _render(directory, CROSS_RENDER, len(clip))

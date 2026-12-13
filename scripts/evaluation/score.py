@@ -50,6 +50,7 @@ from typing import Dict, Optional
 import numpy as np
 import torch
 
+from ..data.crop import DEFAULT_FACE_SCALE
 from ..models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from .clip import HeldOutClip
 from .config import MOUTH_DETAIL_CONFIG
@@ -135,16 +136,17 @@ class MouthTarget:
 
 
 def mouth_target(frames: np.ndarray, landmarks_106: np.ndarray, scorers: Scorers,
-                 sealed: Dict[str, float]) -> MouthTarget:
+                 sealed: Dict[str, float], face_scale: float = DEFAULT_FACE_SCALE) -> MouthTarget:
     """The MouthTarget of driving frames, with their (T, 106, 2) InsightFace landmarks.
     sealed: the edited clip's closure thresholds (ClipReference.sealed), which gate the
-    driver's teeth and cavity as they gate the output's.
+    driver's teeth and cavity as they gate the output's. face_scale: the frames' crop's
+    (data/crop.py), which the mouth masks follow.
 
     Raises:
         ValueError: FAN, MediaPipe or SyncNet's face tracking finds no face in some frames,
             or sealed holds no MediaPipe threshold.
     """
-    mouth, _ = masks_of(landmarks_106, frames.shape[1:3])
+    mouth, _ = masks_of(landmarks_106, frames.shape[1:3], face_scale=face_scale)
     fan, mediapipe = scorers.fan(frames), scorers.mediapipe.read(frames)
     series = frame_series(frames, fan, mediapipe.points, mediapipe.select(MOUTH_DETAIL_CONFIG.BLENDSHAPES), mouth,
                           sealed)
@@ -210,8 +212,8 @@ def clip_reference(clip: HeldOutClip, scorers: Scorers,
         ValueError: FAN or MediaPipe finds no face in some clip frames, or the clip's
             mouth sharpness cannot be calibrated (metrics.blur_calibration).
     """
-    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3])
-    editor_masks, _ = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask)
+    mouth, lips = masks_of(clip.landmarks, clip.frames.shape[1:3], face_scale=clip.crop.face_scale)
+    editor_masks, _ = masks_of(clip.landmarks, clip.frames.shape[1:3], editor_mask, face_scale=clip.crop.face_scale)
     sharpness_masks = (lips > 0.5) & full_blur_region(mouth)
     fan, mediapipe = scorers.fan(clip.frames), scorers.mediapipe.read(clip.frames)
     sealed = sealed_below(openings(fan, mediapipe.points))

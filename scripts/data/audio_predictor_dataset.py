@@ -40,6 +40,7 @@ from torch.utils.data import Dataset
 
 from .character_metadata import audio_step_command, character_frame_rate, require_av_offsets, source_videos
 from .config import FileNames as FILES, PIPELINE_CONFIG
+from .crop import character_crop
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from ..utils.chunking import create_continuous_chunks
 
@@ -100,6 +101,8 @@ class AudioPredictorDataset(Dataset):
 
         # --- Frame rate: the character's, which the Stage 2 model must share ---
         self.video_fps = character_frame_rate(self.character_path)
+        # The crop the frames were cut with: the masks' size and face scale
+        self.crop = character_crop(self.character_path)
         if abs(self.video_fps - AUDIO_PREDICTOR_CONFIG.VIDEO_FPS) > PIPELINE_CONFIG.FPS_TOLERANCE * self.video_fps:
             raise ValueError(
                 f"{character_name} is at {self.video_fps:g} fps; the Stage 2 model predicts "
@@ -277,10 +280,7 @@ class AudioPredictorDataset(Dataset):
         """(1, H, W) mouth mask of a frame, built as VisualEditorDataset builds it."""
         if self.mask_generator is None:
             from ..training.mask_generator import MaskGenerator
-            self.mask_generator = MaskGenerator(
-                image_size=(PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
-                landmarks=np.load(self.landmarks_file),
-            )
+            self.mask_generator = MaskGenerator.for_crop(self.crop, np.load(self.landmarks_file))
         return self.mask_generator.create_mouth_mask(frame_idx)
 
     def __getitem__(self, idx: int) -> dict:

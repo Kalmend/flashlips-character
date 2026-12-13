@@ -389,11 +389,11 @@ class TestSameFramesAs:
     def test_other_videos_or_settings_are_refused(self, tmp_path, monkeypatch, reference):
         other = _write_video(tmp_path / "Other.mp4", 5)
         with pytest.raises(SystemExit, match="was prepared from Clip.mp4"):
-            pc.same_frames_plan([other], reference, SIZE, CONFIG.DEFAULT_TARGET_FPS, with_audio=False)
-        with pytest.raises(SystemExit, match="--face-size 256"):
-            pc.same_frames_plan([tmp_path / "Clip.mp4"], reference, 128, CONFIG.DEFAULT_TARGET_FPS, with_audio=False)
+            pc.same_frames_plan([other], reference, CONFIG.DEFAULT_TARGET_FPS, with_audio=False)
+        with pytest.raises(SystemExit, match="fps"):
+            pc.same_frames_plan([tmp_path / "Clip.mp4"], reference, 2 * CONFIG.DEFAULT_TARGET_FPS, with_audio=False)
         with pytest.raises(SystemExit, match="no audio-video offset"):
-            pc.same_frames_plan([tmp_path / "Clip.mp4"], reference, SIZE, CONFIG.DEFAULT_TARGET_FPS, with_audio=True)
+            pc.same_frames_plan([tmp_path / "Clip.mp4"], reference, CONFIG.DEFAULT_TARGET_FPS, with_audio=True)
         assert "not with --max-frames" in str(
             _prepare(monkeypatch, tmp_path, "x", "--same-frames-as", str(reference), "--max-frames", "3"))
         assert "is the character being prepared" in str(

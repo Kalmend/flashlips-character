@@ -137,7 +137,7 @@ def load_run(out_dir: Path) -> RunInputs:
     if len(clip) != recorded["frames"] or clip.gaps() != list(recorded["gaps"]):
         raise ValueError(f"{clip.directory} has {len(clip)} frames and gaps {clip.gaps()}; the run scored "
                          f"{recorded['frames']} frames with gaps {recorded['gaps']}")
-    masks = masks_of(clip.landmarks, clip.frames.shape[1:3])[0]
+    masks = masks_of(clip.landmarks, clip.frames.shape[1:3], face_scale=clip.crop.face_scale)[0]
 
     other = report["other_speech"]
     speech = read_audio(recorded_path(other["path"]))

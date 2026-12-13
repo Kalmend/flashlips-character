@@ -18,6 +18,9 @@ A fixed mask has a name (FIXED_REGIONS) that says how its region is made from th
     fixed_raised16             each of the union's columns with its top edge raised by 16 rows
     fixed_rectangle            the union's bounding rectangle
     fixed_rectangle_raised16   that rectangle with its top raised by 16 rows
+The sizes are the default crop's pixels; a crop that draws the face at another scale
+(data/crop.py, face_scale) takes them scaled with it (FixedRegionShape.scaled), as the union's
+own landmark masks are (MaskGenerator).
 The larger ones hide more of the face around the mouth, which carries the edited frame's
 opening into the output (docs/tickets/experiments/tickets/EX-25-a-larger-hole).
 training.editor_mask and precompute_latents --editor-mask take a name of EDITOR_MASKS: the
@@ -61,6 +64,15 @@ class FixedRegionShape:
 
     def as_record(self) -> Dict[str, Any]:
         return asdict(self)
+
+    def scaled(self, face_scale: float) -> "FixedRegionShape":
+        """The shape in the pixels of a crop that draws the face at face_scale
+        (data/crop.py): the grow and raise scaled and rounded half up."""
+        # Imported here: the data package imports this module
+        from ..data.crop import scaled_px
+
+        return FixedRegionShape(scaled_px(self.grow_px, face_scale), scaled_px(self.raise_px, face_scale),
+                                self.rectangle)
 
 
 # The fixed masks by name (the module's docstring describes them)

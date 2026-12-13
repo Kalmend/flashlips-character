@@ -296,8 +296,9 @@ class MouthGainConfig:
 class CropMarginConfig:
     """EX-09: the jaw against the bottom of the aligned crop (scripts/evaluation/crop_margin.py)."""
 
-    # The audit's row: a jaw point below it is near the crop's bottom edge (256 px crop)
-    JAW_ROW: float = 250.0
+    # A jaw point below the row this far above the crop's bottom edge is near the edge: the
+    # audit's row 250 of a 256 px crop, the same rows above the edge in a crop of any size
+    JAW_ROWS_ABOVE_EDGE: float = 6.0
     # The widest-open frames listed one by one
     WIDEST_FRAMES: int = 10
     # The wide-open frames read as a group: this top fraction of the frames by inner-lip gap

@@ -11,8 +11,9 @@ Usage:
 
 The lips encoder is the one of the editor the Stage 2 model will drive: z_lips mean
 nothing to another editor. Every checkpoint records it (models/provenance.py), with the
-character, its face alignment and the seed, and audio-to-video refuses an editor
-trained with another encoder.
+character, its face alignment, the crop of its frames and the seed, and audio-to-video
+refuses an editor trained with another encoder, and frames of another crop. The encoder
+must record the character's crop (or none, with --allow-unrecorded-crop).
 """
 
 import argparse
@@ -38,7 +39,7 @@ from ..models import FlashLipsEncoder, load_flashlips_encoder
 from ..models.audio_encoder import AudioEncoder
 from ..models.audio_predictor import CHUNK_FRAMES_KEY, AudioPipeline
 from ..models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
-from ..models.provenance import lips_encoder_record
+from ..models.provenance import ALLOW_UNRECORDED_CROP_FLAG, check_crop, crop_record, lips_encoder_record, read_extra_state
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,7 @@ def train_stage2(
     log_dir: Optional[Path] = None,
     val_interval: int = 5,
     seed: Optional[int] = None,
+    allow_unrecorded_crop: bool = False,
 ):
     """
     Train Audio-to-Lips Predictor (Stage 2).
@@ -133,10 +135,14 @@ def train_stage2(
         log_dir: TensorBoard log directory (defaults to output_dir/logs)
         val_interval: Validation interval (epochs)
         seed: Seeds the run; None takes the training config's run.seed
+        allow_unrecorded_crop: Train on a lips encoder that records no crop as though it
+            was trained on the character's crop (provenance.check_crop)
 
     Raises:
         FileExistsError: output_dir already holds Stage 2 checkpoints.
         FileNotFoundError: the lips encoder is missing.
+        ValueError: the lips encoder was trained on another crop than the character's, or
+            records none without allow_unrecorded_crop.
     """
     from ..preprocessing.character_data_pipeline import recorded_face_alignment
     from .train_config import load_config
@@ -212,6 +218,10 @@ def train_stage2(
     )
     # Inference predicts in windows of the training chunk length (AudioToLipsPredictor.sample)
     provenance[CHUNK_FRAMES_KEY] = train_dataset.chunk_frames
+    # The encoder reads z_lips from the crops: they must be cut as it was trained on
+    check_crop(read_extra_state(lips_encoder_checkpoint), lips_encoder_checkpoint.name, train_dataset.crop,
+               f"{character_name}'s frames", allow_unrecorded_crop, override=ALLOW_UNRECORDED_CROP_FLAG)
+    provenance.update(crop_record(train_dataset.crop))
 
     logger.info("Initializing Audio Pipeline")
     audio_pipeline = AudioPipeline(
@@ -372,6 +382,9 @@ def main():
     parser.add_argument("--log-dir", type=Path, help="TensorBoard log directory")
     parser.add_argument("--val-interval", type=int, default=1, help="Validation interval (epochs)")
     parser.add_argument("--seed", type=int, default=None, help="Defaults to the training config's run.seed")
+    parser.add_argument(ALLOW_UNRECORDED_CROP_FLAG, action="store_true",
+                        help="Train on a lips encoder that records no crop as though it was trained on the "
+                             "character's crop (refused without it)")
     
     args = parser.parse_args()
     
@@ -387,6 +400,7 @@ def main():
         log_dir=args.log_dir,
         val_interval=args.val_interval,
         seed=args.seed,
+        allow_unrecorded_crop=args.allow_unrecorded_crop,
     )
 
 

@@ -13,13 +13,23 @@ every model that takes or makes z_lips is tied to one lips encoder:
 
 check_lips_encoder_pair refuses an editor and an encoder that do not belong together,
 check_stage2_editor_pair a Stage 2 model and an editor.
+
+Every model is also tied to the crop of the frames it was trained on (data/crop.py): the
+face's place, scale and the crop's size are what its weights learned. Each trainer records
+the crop in every checkpoint's extra_state (crop_record), and check_crop refuses to run a
+checkpoint on frames of another crop, or one that records no crop unless told to.
 """
 
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 import torch
+
+from ..data.crop import CROP_KEY, Crop
+
+logger = logging.getLogger(__name__)
 
 STAGE1_EDITOR_PREFIX = "visual_editor_"
 LIPSCHANGE_EDITOR_PREFIX = "lipschange_"
@@ -28,6 +38,10 @@ LIPS_ENCODER_PREFIX = "lips_encoder_"
 # extra_state keys of a checkpoint trained on a given lips encoder's z_lips
 LIPS_ENCODER_FILE_KEY = "lips_encoder_file"
 LIPS_ENCODER_SHA256_KEY = "lips_encoder_sha256"
+
+# The command-line flag that runs a checkpoint recording no crop as though it had been
+# trained on the frames' crop (check_crop)
+ALLOW_UNRECORDED_CROP_FLAG = "--allow-unrecorded-crop"
 
 
 def file_sha256(path: Path) -> str:
@@ -79,6 +93,58 @@ def recorded_lips_encoder_sha256(extra_state: Optional[Mapping[str, Any]], what:
             f"({LIPS_ENCODER_SHA256_KEY} in its extra_state); retrain it with the current trainer"
         )
     return extra_state[LIPS_ENCODER_SHA256_KEY]
+
+
+def crop_record(crop: Crop) -> Dict[str, Any]:
+    """The extra_state entry that records the crop of the frames a checkpoint was trained on."""
+    return {CROP_KEY: crop.as_record()}
+
+
+def recorded_crop(extra_state: Optional[Mapping[str, Any]]) -> Optional[Crop]:
+    """The crop a checkpoint records (crop_record), None when it records none."""
+    if not extra_state or CROP_KEY not in extra_state:
+        return None
+    return Crop.from_record(extra_state[CROP_KEY])
+
+
+def check_crop(
+    extra_state: Optional[Mapping[str, Any]],
+    what: str,
+    crop: Crop,
+    data_what: str,
+    allow_unrecorded: bool,
+    override: str = ALLOW_UNRECORDED_CROP_FLAG,
+) -> None:
+    """Refuse to run a checkpoint on frames of another crop than it was trained on.
+
+    Args:
+        extra_state: the checkpoint's extra_state.
+        what: the checkpoint, as the error names it.
+        crop: the crop of the frames it is to run on.
+        data_what: those frames, as the error names them.
+        allow_unrecorded: run a checkpoint that records no crop (with a warning) instead of
+            refusing it.
+        override: how the caller passes allow_unrecorded, as the error names it.
+
+    Raises:
+        ValueError: the checkpoint records another crop, or none and allow_unrecorded is
+            False.
+    """
+    recorded = recorded_crop(extra_state)
+    if recorded is None:
+        if allow_unrecorded:
+            logger.warning(f"{what} records no crop: run on {data_what} ({crop.describe()}) as {override} says")
+            return
+        raise ValueError(
+            f"{what} records no crop (its trainer did not record one), so it cannot be checked against "
+            f"{data_what}, cut with the crop {crop.describe()}. If it was trained on frames cut that way "
+            f"(the default crop at 256 px, of the same alignment), pass {override}"
+        )
+    if not recorded.matches(crop):
+        raise ValueError(
+            f"{what} was trained on frames cut with the crop {recorded.describe()}; {data_what} is cut with "
+            f"{crop.describe()}. Run it on frames prepared with its crop"
+        )
 
 
 def read_extra_state(checkpoint_path: Path) -> Dict[str, Any]:

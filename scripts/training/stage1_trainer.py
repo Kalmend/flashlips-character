@@ -16,7 +16,7 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import torch
 import torch.distributed as dist
@@ -158,6 +158,10 @@ class Stage1Trainer:
             raises ValueError. A strategy whose needs_shape_judge is set (shape targets) gets
             the EMA lips encoder as its shape judge, in training and in both validations:
             it needs use_ema, and every rank keeps the EMA lips encoder for it
+        provenance: Entries merged into the extra_state of every checkpoint saved, the
+            editor's and the lips encoder's, live, EMA and final: what the models were
+            trained on (train_stage1 records the frames' crop, models/provenance.py
+            crop_record). None: nothing (default)
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -197,9 +201,11 @@ class Stage1Trainer:
         cross_fraction: Optional[float] = None,
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
         cross_targets: str = CROSS_TARGETS_APPEARANCE,
+        provenance: Optional[Mapping[str, Any]] = None,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
+        self.provenance = dict(provenance or {})
         self.criterion = criterion.to(device)  # Move criterion to device (VGG/VGGFace have parameters)
         self.optimizer = optimizer
         self.device = device
@@ -374,6 +380,7 @@ class Stage1Trainer:
                 unet_channel_mults=model.unet_channel_mults,
                 use_gradient_checkpointing=False,  # EMA is eval-only; no backward needed
                 editor_mask=model.editor_mask,
+                input_size=model.input_size,
             )
             ema_model.ref_proj.load_state_dict(_strip_compile_prefix(model.ref_proj.state_dict()))
             ema_model.unet.load_state_dict(_strip_compile_prefix(model.unet.state_dict()))
@@ -809,6 +816,7 @@ class Stage1Trainer:
                 Sync-C so far
         """
         extra_state = {
+            **self.provenance,
             'val_losses': val_losses,
             'sync_metrics': sync_metrics,
             'best_val_loss': self.best_val_loss,
@@ -947,7 +955,7 @@ class Stage1Trainer:
         """Keep the EMA models of an epoch as lips_encoder_ema_epochNNN.pt and
         visual_editor_ema_epochNNN.pt (see keep_ema_every_n_epochs), with the epoch's EMA
         validation losses and sync metrics when it was validated (else None)."""
-        extra_state = {'val_losses': ema_val_losses, 'sync_metrics': ema_sync_metrics}
+        extra_state = {**self.provenance, 'val_losses': ema_val_losses, 'sync_metrics': ema_sync_metrics}
         save_flashlips_encoder(
             self.ema_lips_encoder, None, epoch, self.output_dir,
             filename=f"lips_encoder_ema_epoch{epoch:03d}.pt", extra_state=extra_state,
@@ -1071,6 +1079,7 @@ class Stage1Trainer:
                 epochs,
                 self.output_dir,
                 filename="lips_encoder_final.pt",
+                extra_state=dict(self.provenance),
             )
             save_visual_editor(
                 self.visual_editor,
@@ -1078,6 +1087,7 @@ class Stage1Trainer:
                 epochs,
                 self.output_dir,
                 filename="visual_editor_final.pt",
+                extra_state=dict(self.provenance),
             )
             self.writer.close()
         self._barrier()
@@ -1111,10 +1121,13 @@ class Stage1Trainer:
         cross_fraction: Optional[float] = None,
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
         cross_targets: str = CROSS_TARGETS_APPEARANCE,
+        provenance: Optional[Mapping[str, Any]] = None,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training). The editor
-        keeps the input mask its checkpoint records. The EMA models start from the live
-        models' weights (the EMA checkpoints are not read), and so does the shape judge."""
+        keeps the input mask and input size its checkpoint records. The EMA models start
+        from the live models' weights (the EMA checkpoints are not read), and so does the
+        shape judge. provenance: as Stage1Trainer's; the caller checks it against what the
+        checkpoints record."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
         lips_encoder_ckpt = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
 
@@ -1159,6 +1172,7 @@ class Stage1Trainer:
             cross_fraction=cross_fraction,
             cross_reference=cross_reference,
             cross_targets=cross_targets,
+            provenance=provenance,
         )
 
         # Restore training state

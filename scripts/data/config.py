@@ -89,6 +89,11 @@ class PipelineConfig:
     RIGHT_FACE_END: int = 25  # Exclusive (covers 20-24 inclusive, right side)
     
     INCLUDE_CHIN_IN_MOUTH_MASK: bool = True  # Enable chin/face side inclusion
+
+    # The face's outline: BOTTOM_CHIN_INDEX and the points up both sides of the face to the
+    # temples (evaluation/alignment.py placement centres it and keeps the chin in the crop)
+    FACE_OUTLINE_START: int = 0
+    FACE_OUTLINE_END: int = 33  # Exclusive (covers 0-32)
     
     # Audio extraction
     DEFAULT_N_MELS: int = 80

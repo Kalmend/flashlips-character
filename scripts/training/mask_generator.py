@@ -4,6 +4,11 @@ Mask generation utilities for training data augmentation.
 Generates mouth region masks from InsightFace 106-pt facial landmarks, and the region of
 a fixed editor mask: the union of the training frames' masks (fixed_region), shaped by
 its FixedRegionShape (shaped_region, editor_region).
+
+The masks' sizes in pixels (the dilations, the vertical offset, the lips mask's minimum
+area) are the default crop's, measured on the face: a crop that draws the face at another
+scale (data/crop.py, face_scale) takes them scaled with it, so the masks cover the same
+part of the face in any crop.
 """
 
 import logging
@@ -14,6 +19,7 @@ import numpy as np
 import torch
 
 from ..data.config import CONFIG as PIPELINE_CONFIG
+from ..data.crop import DEFAULT_FACE_SCALE, Crop, scaled_px
 from ..models.config import VISUAL_EDITOR_CONFIG
 from ..models.editor_mask import EDITOR_MASK_FIXED, FIXED_REGIONS, FixedRegionShape, kind_of
 
@@ -27,9 +33,11 @@ class MaskGenerator:
     Args:
         image_size: Size of the output mask (height, width)
         landmarks: Array of facial landmarks (N, 106, 2) in InsightFace format
+        face_scale: the crop's face_scale (data/crop.py): the masks' pixel sizes are scaled
+            by it. MaskGenerator.for_crop takes both from a crop.
     
     Example:
-        >>> generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks_106)
+        >>> generator = MaskGenerator(image_size=(256, 256), landmarks=landmarks_106, face_scale=1.0)
         >>> mask = generator.create_mouth_mask(frame_idx=0)
         >>> mask.shape
         torch.Size([1, 256, 256])
@@ -37,17 +45,35 @@ class MaskGenerator:
     
     def __init__(
         self,
-        image_size: tuple[int, int] = (256, 256),
+        image_size: tuple[int, int] = (PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
         landmarks: np.ndarray = None,
+        face_scale: float = DEFAULT_FACE_SCALE,
     ):
         if landmarks is None:
             raise ValueError(
                 "MaskGenerator requires landmarks (N, 106, 2). "
                 "Run: python -m flash_lips.scripts.data.extract_landmarks --name <character>"
             )
-        self.image_size = image_size
+        self.image_size = tuple(image_size)
         self.landmarks = landmarks
         self.height, self.width = image_size
+        self.face_scale = float(face_scale)
+        # A square kernel dilated n times is one square kernel n times as wide: the radius
+        # in the default crop's pixels, scaled with the face
+        self.mouth_dilation_px = scaled_px(
+            PIPELINE_CONFIG.MASK_DILATION_ITERATIONS * (PIPELINE_CONFIG.MASK_DILATION_KERNEL_SIZE // 2), face_scale)
+        self.lips_dilation_px = scaled_px(
+            PIPELINE_CONFIG.LIPS_MASK_DILATION_ITERATIONS * (PIPELINE_CONFIG.LIPS_MASK_DILATION_KERNEL_SIZE // 2),
+            face_scale)
+        self.vertical_offset_px = (1 if PIPELINE_CONFIG.MASK_VERTICAL_OFFSET >= 0 else -1) * scaled_px(
+            abs(PIPELINE_CONFIG.MASK_VERTICAL_OFFSET), face_scale)
+        # An area: scaled by the square of the face's scale
+        self.lips_mask_threshold = VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD * face_scale ** 2
+
+    @classmethod
+    def for_crop(cls, crop: Crop, landmarks: np.ndarray) -> "MaskGenerator":
+        """The generator of a crop's masks: its size and its face's scale."""
+        return cls(image_size=crop.image_size, landmarks=landmarks, face_scale=crop.face_scale)
     
     def create_mouth_mask(self, frame_idx: int) -> torch.Tensor:
         """
@@ -108,12 +134,10 @@ class MaskGenerator:
         cv2.fillConvexPoly(mask, hull, 1.0)
         
         # Dilate to ensure coverage
-        kernel_size = PIPELINE_CONFIG.MASK_DILATION_KERNEL_SIZE
-        kernel = np.ones((kernel_size, kernel_size), np.uint8)
-        mask = cv2.dilate(mask, kernel, iterations=PIPELINE_CONFIG.MASK_DILATION_ITERATIONS)
+        mask = _dilate_square(mask, self.mouth_dilation_px)
         
         # Apply vertical offset if configured (shift down for conservative landmarks)
-        vertical_offset = PIPELINE_CONFIG.MASK_VERTICAL_OFFSET
+        vertical_offset = self.vertical_offset_px
         if vertical_offset > 0:
             # Shift mask down by translating
             M = np.float32([[1, 0, 0], [0, 1, vertical_offset]])
@@ -159,23 +183,29 @@ class MaskGenerator:
         cv2.fillConvexPoly(mask, hull, 1.0)
         
         # Minimal dilation (tighter than mouth mask)
-        kernel_size = PIPELINE_CONFIG.LIPS_MASK_DILATION_KERNEL_SIZE
-        kernel = np.ones((kernel_size, kernel_size), np.uint8)
-        mask = cv2.dilate(mask, kernel, iterations=PIPELINE_CONFIG.LIPS_MASK_DILATION_ITERATIONS)
+        mask = _dilate_square(mask, self.lips_dilation_px)
         
         # Check minimum area threshold (τ_lips from FlashLips)
         # Return zeros if below threshold - loss function handles this
         mask_area = mask.sum()
-        if mask_area < VISUAL_EDITOR_CONFIG.LIPS_MASK_THRESHOLD:
+        if mask_area < self.lips_mask_threshold:
             return torch.zeros((1, self.height, self.width), dtype=torch.float32)
         
         return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
+
+
+def _dilate_square(mask: np.ndarray, radius: int) -> np.ndarray:
+    """The mask dilated by a square of side 2 * radius + 1."""
+    if radius <= 0:
+        return mask
+    return cv2.dilate(mask, np.ones((2 * radius + 1, 2 * radius + 1), np.uint8))
 
 
 def fixed_region(
     landmarks: np.ndarray,
     frame_indices,
     image_size: tuple[int, int] = (PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
+    face_scale: float = DEFAULT_FACE_SCALE,
 ) -> np.ndarray:
     """The region of a fixed editor mask (models/editor_mask.py): the union of the mouth
     masks (create_mouth_mask) of the given frames and of their mirror images.
@@ -188,6 +218,7 @@ def fixed_region(
         landmarks: (N, 106, 2) InsightFace landmarks of the character's frames.
         frame_indices: the frames whose masks make the region: the training frames.
         image_size: (H, W) of the aligned crops.
+        face_scale: the crops' face_scale (data/crop.py).
 
     Returns:
         (H, W) bool.
@@ -198,7 +229,7 @@ def fixed_region(
     frame_indices = [int(i) for i in frame_indices]
     if not frame_indices:
         raise ValueError("The fixed region is the union of the training frames' masks: no frame given")
-    generator = MaskGenerator(image_size=image_size, landmarks=landmarks)
+    generator = MaskGenerator(image_size=image_size, landmarks=landmarks, face_scale=face_scale)
     union = np.zeros(image_size, dtype=bool)
     for frame_idx in frame_indices:
         union |= generator.create_mouth_mask(frame_idx)[0].numpy() > 0.5
@@ -265,13 +296,16 @@ def editor_region(
     landmarks: np.ndarray,
     frame_indices,
     image_size: tuple[int, int] = (PIPELINE_CONFIG.DEFAULT_FACE_SIZE, PIPELINE_CONFIG.DEFAULT_FACE_SIZE),
+    face_scale: float = DEFAULT_FACE_SCALE,
 ) -> np.ndarray:
     """(H, W) bool: the region of the fixed editor mask of a name (models/editor_mask.py
-    FIXED_REGIONS), made from the given frames: fixed_region, then shaped_region.
+    FIXED_REGIONS), made from the given frames: fixed_region, then shaped_region with the
+    name's shape scaled to the crop's face_scale (FixedRegionShape.scaled).
 
     Raises:
         ValueError: the name is not a fixed mask's, or no frame is given.
     """
     if kind_of(name) != EDITOR_MASK_FIXED:
         raise ValueError(f"The editor mask {name!r} has no fixed region: each frame has its own")
-    return shaped_region(fixed_region(landmarks, frame_indices, image_size), FIXED_REGIONS[name])
+    return shaped_region(fixed_region(landmarks, frame_indices, image_size, face_scale),
+                         FIXED_REGIONS[name].scaled(face_scale))

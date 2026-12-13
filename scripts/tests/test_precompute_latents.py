@@ -44,7 +44,7 @@ class _MirrorBlindEncoder:
         return self
 
     def encode(self, images, deterministic=False):
-        stride = images.shape[-1] // VISUAL_EDITOR_CONFIG.LATENT_SIZE[1]
+        stride = VISUAL_EDITOR_CONFIG.VAE_DOWNSAMPLING
         small = images[:, :, ::stride, ::stride]  # columns 0, stride, ...: not symmetric
         ramp = small.mean(1, keepdim=True).cumsum(-1) / small.shape[-1]
         return torch.cat([small, ramp], dim=1)[:, :VISUAL_EDITOR_CONFIG.LATENT_CHANNELS]

@@ -10,7 +10,8 @@ data and training path.
 Layout written (as VisualEditorDataset and AudioPredictorDataset read it), one or more
 videos of consecutive frames at the default target rate, laid out as preprocessing lays
 them out (data/character_metadata.py):
-    <out>/<name>/metadata.json                  target_fps, each video's rates, frames and
+    <out>/<name>/metadata.json                  target_fps, the crop (data/crop.py: the default
+                                                one), each video's rates, frames and
                                                 audio-video offset (0, stated)
     <out>/<name>/frames/000000.png ...         256x256 RGB
     <out>/<name>/audio/waveform_16khz.npy       (N, samples per frame) float32
@@ -36,6 +37,7 @@ import cv2
 import numpy as np
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
+from flash_lips.scripts.data.crop import CROP_KEY, Crop
 from flash_lips.scripts.models.config import AUDIO_PREDICTOR_CONFIG, FLASHLIPS_ENCODER_CONFIG
 
 _SIZE = PIPELINE_CONFIG.DEFAULT_FACE_SIZE
@@ -141,10 +143,14 @@ def make_character(out_root: Path, name: str, frames: int, seed: int = 0, videos
     tone = 0.5 * np.sin(2 * np.pi * _TONE_HZ * t).reshape(frames, samples_per_frame)
     np.save(audio_dir / FILES.WAVEFORM_FILE, (tone * openings[:, None]).astype(np.float32))
     np.save(audio_dir / FILES.HAS_AUDIO_FILE, np.ones(frames, dtype=bool))
+    crop = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, _SIZE)
     metadata = {
         "character_name": name,
         "n_frames": frames,
         "target_fps": _FPS,
+        "face_size": crop.face_size,
+        "face_alignment": crop.face_alignment,
+        CROP_KEY: crop.as_record(),
         "video_sources": [f"synthetic_{k}" for k in range(videos)],
         "processing_stats": {
             f"synthetic_{k}": {

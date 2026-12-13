@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.data.crop import Crop
 from flash_lips.scripts.evaluation import metrics as M
 from flash_lips.scripts.evaluation import validity as V
 from flash_lips.scripts.evaluation.tools.validity_preview import build as VP
@@ -32,7 +33,8 @@ def _clip(n: int = 4, open_px: float = 6.0) -> HeldOutClip:
     frames[:, 150:230, 90:170] = np.random.default_rng(0).integers(0, 256, (n, 80, 80, 3), dtype=np.uint8)
     t = np.arange(n * SPF) / SYNC_CONFIG.SAMPLE_RATE
     audio = (8000 * np.sin(2 * np.pi * 440 * t)).astype(np.int16)
-    return HeldOutClip(Path("clip"), np.arange(n), frames, lm.astype(np.float32), np.arange(n), audio, None, Path("clip.mp4"))
+    return HeldOutClip(Path("clip"), np.arange(n), frames, lm.astype(np.float32), np.arange(n), audio, None, Path("clip.mp4"),
+                       Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, PIPELINE_CONFIG.DEFAULT_FACE_SIZE))
 
 
 def _inputs(clip: HeldOutClip, change: V.Change, level: float, other: np.ndarray) -> VP.RunInputs:
