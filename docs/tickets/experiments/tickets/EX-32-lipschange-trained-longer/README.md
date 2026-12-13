@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) Step 2 (the first LipsChange run), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md) (what LipsChange is for) |
 | **Baseline** | LipsChange as the rehearsal ran it: 10 epochs, batch 4, learning rate 5e-5 cosine (`lipschange-uh1-ema29`, `1eba2e2`) |
 | **Estimate** | No code; about 9 GPU hours a run |
-| **Status** | On hold (2026-12-13), for Oliver: agreed ("should test"), but RS-07 and RS-08 both expect it cannot beat its base. Not launched until he decides |
+| **Status** | Set aside (2026-12-13): Oliver chose RS-08's single-character form instead ([EX-33](../EX-33-lipschange-on-real-pairs/README.md)). RS-07 and RS-08 both expect a longer run of today's LipsChange cannot beat its base |
 
 ## Motivation
 
