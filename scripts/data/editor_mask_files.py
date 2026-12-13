@@ -119,8 +119,9 @@ def load_editor_mask(character_dir: Path, name: str) -> EditorMask:
     precompute_latents wrote beside the latents, checked against its record.
 
     A record without the shape is of the plain union (the only fixed mask whose records
-    were written without one); a record without a crop was made from frames of the default
-    crop (the default placement at DEFAULT_FACE_SIZE).
+    were written without one), and a shape without one of FixedRegionShape's fields has the
+    field's default (FixedRegionShape.matches_record); a record without a crop was made from
+    frames of the default crop (the default placement at DEFAULT_FACE_SIZE).
 
     Raises:
         FileNotFoundError: the fixed region, its record or the character's metadata.json is
@@ -161,11 +162,11 @@ def load_editor_mask(character_dir: Path, name: str) -> EditorMask:
             f"{record_file} records a region made from frames cut with the crop {made_in.describe()}; "
             f"{character}'s frames are cut with {crop.describe()}. {redo}"
         )
-    shape = region_shape(name, crop).as_record()
-    if record.get(RECORD_SHAPE_KEY, FIXED_REGIONS[EDITOR_MASK_FIXED].as_record()) != shape:
+    shape = region_shape(name, crop)
+    if not shape.matches_record(record.get(RECORD_SHAPE_KEY, FIXED_REGIONS[EDITOR_MASK_FIXED].as_record())):
         raise ValueError(
             f"{record_file} records the region made with the shape {record.get(RECORD_SHAPE_KEY)}; "
-            f"the {name} editor mask's is {shape}. {redo}"
+            f"the {name} editor mask's is {shape.as_record()}. {redo}"
         )
     if record.get("region_sha256") != region_digest(region):
         raise ValueError(

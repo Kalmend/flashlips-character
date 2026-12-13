@@ -3,7 +3,8 @@ Mask generation utilities for training data augmentation.
 
 Generates mouth region masks from InsightFace 106-pt facial landmarks, and the region of
 a fixed editor mask: the union of the training frames' masks (fixed_region), shaped by
-its FixedRegionShape (shaped_region, editor_region).
+its FixedRegionShape (shaped_region, editor_region), and the shapes made from the training
+frames' face outline instead (outline_half_oval, fitted by fit_half_oval; lower_head).
 
 The masks' sizes in pixels (the dilations, the vertical offset, the lips mask's minimum
 area) are the default crop's, measured on the face: a crop that draws the face at another
@@ -12,7 +13,8 @@ part of the face in any crop.
 """
 
 import logging
-from typing import Tuple
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -104,28 +106,8 @@ class MaskGenerator:
         Returns:
             mask: Binary mask (1, H, W)
         """
-        landmarks = self.landmarks[frame_idx]  # (106, 2)
-        
-        # Extract mouth landmarks
-        mouth_landmarks = landmarks[
-            PIPELINE_CONFIG.MOUTH_ALL_START:PIPELINE_CONFIG.MOUTH_ALL_END
-        ]
-        
-        # Optionally include chin and right face landmarks for larger mouth region coverage
-        if PIPELINE_CONFIG.INCLUDE_CHIN_IN_MOUTH_MASK:
-            # Bottom center chin point (index 0)
-            bottom_chin = landmarks[PIPELINE_CONFIG.BOTTOM_CHIN_INDEX:PIPELINE_CONFIG.BOTTOM_CHIN_INDEX+1]
-            # Left side chin (indices 4-8)
-            chin_landmarks = landmarks[
-                PIPELINE_CONFIG.CHIN_LANDMARKS_START:PIPELINE_CONFIG.CHIN_LANDMARKS_END
-            ]
-            # Right side face (indices 20-24)
-            right_face_landmarks = landmarks[
-                PIPELINE_CONFIG.RIGHT_FACE_START:PIPELINE_CONFIG.RIGHT_FACE_END
-            ]
-            # Combine mouth, bottom chin, left chin, and right face landmarks
-            mouth_landmarks = np.vstack([mouth_landmarks, bottom_chin, chin_landmarks, right_face_landmarks])
-        
+        mouth_landmarks = mouth_hull_points(self.landmarks[frame_idx])
+
         # Create mask
         mask = np.zeros(self.image_size, dtype=np.float32)
         
@@ -192,6 +174,21 @@ class MaskGenerator:
             return torch.zeros((1, self.height, self.width), dtype=torch.float32)
         
         return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
+
+
+def mouth_hull_points(landmarks: np.ndarray) -> np.ndarray:
+    """(K, 2) the points of one frame's (106, 2) landmarks whose convex hull, dilated, is its
+    mouth mask (MaskGenerator.create_mouth_mask): the mouth's (52-71) and, with
+    INCLUDE_CHIN_IN_MOUTH_MASK, the chin's bottom (0) and the jaw on both sides (4-8, 20-24)."""
+    points = landmarks[PIPELINE_CONFIG.MOUTH_ALL_START:PIPELINE_CONFIG.MOUTH_ALL_END]
+    if PIPELINE_CONFIG.INCLUDE_CHIN_IN_MOUTH_MASK:
+        points = np.vstack([
+            points,
+            landmarks[PIPELINE_CONFIG.BOTTOM_CHIN_INDEX:PIPELINE_CONFIG.BOTTOM_CHIN_INDEX + 1],
+            landmarks[PIPELINE_CONFIG.CHIN_LANDMARKS_START:PIPELINE_CONFIG.CHIN_LANDMARKS_END],
+            landmarks[PIPELINE_CONFIG.RIGHT_FACE_START:PIPELINE_CONFIG.RIGHT_FACE_END],
+        ])
+    return points
 
 
 def _dilate_square(mask: np.ndarray, radius: int) -> np.ndarray:
@@ -262,10 +259,13 @@ def bounding_rectangle(region: np.ndarray, raise_px: int = 0) -> np.ndarray:
     return out
 
 
+def _disc(radius: int) -> np.ndarray:
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+
+
 def grown(region: np.ndarray, radius: int) -> np.ndarray:
     """(H, W) bool: the region dilated by a disc of the radius."""
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
-    return cv2.dilate(as_region(region).astype(np.uint8), disc).astype(bool)
+    return cv2.dilate(as_region(region).astype(np.uint8), _disc(radius)).astype(bool)
 
 
 def raised(region: np.ndarray, height: int) -> np.ndarray:
@@ -278,9 +278,217 @@ def raised(region: np.ndarray, height: int) -> np.ndarray:
     return out
 
 
-def shaped_region(region: np.ndarray, shape: FixedRegionShape) -> np.ndarray:
+# The fitted half-ellipse passes through the pixels that bound it: they count as inside
+# whatever the rounding of the fit
+_HALF_OVAL_TOLERANCE = 1e-9
+# The search for the half-oval's half-width stops at a bracket this narrow, in columns
+_HALF_OVAL_SEARCH_COLUMNS = 1e-9
+
+
+@dataclass(frozen=True)
+class HalfOval:
+    """A flat top row and the half-ellipse below it: the lower half of an ellipse centred on
+    (centre, top), in pixel centres (pixel (row, col) is the point (col, row)).
+
+    Attributes:
+        top:        the flat top's row.
+        centre:     the centre column; (W - 1) / 2 is the crop's middle.
+        half_width: a, in columns: the half-oval is 2a wide at its top row.
+        height:     b, in rows: its lowest point is at row top + b.
+    """
+    top: int
+    centre: float
+    half_width: float
+    height: float
+
+    def mask(self, image_size: Tuple[int, int]) -> np.ndarray:
+        """(H, W) bool: the pixels whose centres lie on or inside the half-oval; the crop
+        clips it."""
+        rows, cols = np.ogrid[:image_size[0], :image_size[1]]
+        below = rows - self.top
+        level = ((cols - self.centre) / self.half_width) ** 2 + (below / self.height) ** 2
+        return (below >= 0) & (level <= 1.0 + _HALF_OVAL_TOLERANCE)
+
+
+def _golden_section_minimum(f, lo: float, hi: float, tolerance: float) -> float:
+    """The minimum's abscissa of a function with one minimum in [lo, hi] (falling before it,
+    rising after it), to within tolerance; f is evaluated inside (lo, hi) only."""
+    inverse_phi = (np.sqrt(5.0) - 1.0) / 2.0
+    x1, x2 = hi - inverse_phi * (hi - lo), lo + inverse_phi * (hi - lo)
+    f1, f2 = f(x1), f(x2)
+    while hi - lo > tolerance:
+        if f1 <= f2:
+            hi, x2, f2 = x2, x1, f1
+            x1 = hi - inverse_phi * (hi - lo)
+            f1 = f(x1)
+        else:
+            lo, x1, f1 = x1, x2, f2
+            x2 = lo + inverse_phi * (hi - lo)
+            f2 = f(x2)
+    return (lo + hi) / 2.0
+
+
+def fit_half_oval(region: np.ndarray, top: int) -> HalfOval:
+    """The smallest half-oval that holds a region: its flat top on the given row, its centre
+    on the crop's middle column ((W - 1) / 2, the axis the fixed regions are mirrored about),
+    and the half-ellipse below the top of least area (pi * a * b / 2) that holds the centre of
+    every pixel of the region. The crop does not clip the fit: the area is the whole
+    half-ellipse's.
+
+    The method: a pixel dx columns from the centre and dy rows below the top lies inside a
+    half-ellipse of half-width a > dx if its height is at least dy / sqrt(1 - dx^2 / a^2).
+    So the least height for a half-width, b(a), is the largest of these over the region's
+    pixels (in each column its lowest pixel's), and the area to minimise is a * b(a): the
+    largest over the pixels of dy * a^2 / sqrt(a^2 - dx^2). Each of these falls until
+    a = sqrt(2) * dx and rises after it, so their maximum has a single minimum, between the
+    region's widest pixel below the top, max dx, and sqrt(2) * max dx. A golden-section
+    search over a finds it; b is b(a). The top row's pixels need only a >= dx. a is at
+    least half a column, a pixel's own half-width.
+
+    Raises:
+        ValueError: the region is not a non-empty 2-D mask, it reaches above the top row, or
+            it lies on the top row only.
+    """
+    region = as_region(region)
+    rows, cols = np.nonzero(region)
+    if rows.min() < top:
+        raise ValueError(f"The region reaches row {rows.min()}, above the half-oval's top row {top}")
+    centre = (region.shape[1] - 1) / 2.0
+    lowest = np.full(region.shape[1], -1)
+    np.maximum.at(lowest, cols, rows)
+    occupied = np.nonzero(lowest >= 0)[0]
+    dx = np.abs(occupied - centre)
+    dy = (lowest[occupied] - top).astype(np.float64)
+    deep = dy > 0
+    if not deep.any():
+        raise ValueError("A half-oval holds a region below its top row: the region lies on the top row only")
+    dx_deep, dy_deep = dx[deep], dy[deep]
+    widest = float(dx_deep.max())
+
+    def height(a: float) -> float:
+        return float(np.max(dy_deep / np.sqrt(1.0 - (dx_deep / a) ** 2)))
+
+    lo = max(widest, float(dx[~deep].max(initial=0.0)), 0.5)
+    hi = max(np.sqrt(2.0) * widest, lo)
+    if hi - lo <= _HALF_OVAL_SEARCH_COLUMNS:
+        a = hi
+    else:
+        a = _golden_section_minimum(lambda a: a * height(a), lo, hi, _HALF_OVAL_SEARCH_COLUMNS)
+    return HalfOval(top=top, centre=centre, half_width=a, height=height(a))
+
+
+def half_oval(region: np.ndarray, top: int) -> np.ndarray:
+    """(H, W) bool: the region's smallest half-oval (fit_half_oval, its top on the given row),
+    clipped to the crop.
+
+    Raises:
+        ValueError: as fit_half_oval.
+        RuntimeError: a pixel of the region lies outside the half-oval.
+    """
+    region = as_region(region)
+    out = fit_half_oval(region, top).mask(region.shape)
+    outside = int((region & ~out).sum())
+    if outside:
+        raise RuntimeError(f"The half-oval leaves {outside} pixel(s) of the region outside it")
+    return out
+
+
+def _grown_drawing(draw, image_size: Tuple[int, int], margin_px: int, top: int) -> np.ndarray:
+    """(H, W) bool: what draw(canvas, pad) draws on a canvas padded by margin_px + 1 on every
+    side (shapes off the crop reach into it as far as the margin carries them), dilated by a
+    disc of radius margin_px, cropped, united with its mirror image, at or below the row top."""
+    height, width = image_size
+    pad = margin_px + 1
+    canvas = np.zeros((height + 2 * pad, width + 2 * pad), dtype=np.uint8)
+    draw(canvas, pad)
+    if margin_px:
+        canvas = cv2.dilate(canvas, _disc(margin_px))
+    area = canvas[pad:pad + height, pad:pad + width].astype(bool)
+    area |= area[:, ::-1]
+    area[:max(top, 0)] = False
+    return area
+
+
+def outline_half_oval(landmarks: np.ndarray, image_size: Tuple[int, int], margin_px: int, top: int) -> np.ndarray:
+    """(H, W) bool: the smallest half-oval with its flat top on the row top (half_oval) that
+    holds the frames' face-outline points (FACE_OUTLINE_START to FACE_OUTLINE_END) below the
+    row, each at its nearest pixel grown by a disc of radius margin_px, and their mirror images.
+
+    Args:
+        landmarks: (N, 106, 2) the frames' landmarks, in crop pixels.
+
+    Raises:
+        ValueError: no outline point lies below the row.
+        RuntimeError: as half_oval.
+    """
+    points = np.asarray(landmarks)[:, PIPELINE_CONFIG.FACE_OUTLINE_START:PIPELINE_CONFIG.FACE_OUTLINE_END].reshape(-1, 2)
+
+    def draw(canvas, pad):
+        cols, rows = np.rint(points[:, 0]).astype(int) + pad, np.rint(points[:, 1]).astype(int) + pad
+        on_canvas = (rows >= 0) & (rows < canvas.shape[0]) & (cols >= 0) & (cols < canvas.shape[1])
+        canvas[rows[on_canvas], cols[on_canvas]] = 1
+
+    held = _grown_drawing(draw, image_size, margin_px, top)
+    if not held.any():
+        raise ValueError(f"No face-outline point lies below the half-oval's top row {top}")
+    return half_oval(held, top)
+
+
+def lower_head(landmarks: np.ndarray, image_size: Tuple[int, int], margin_px: int, top: int) -> np.ndarray:
+    """(H, W) bool: below the row top, the union of the frames' face-outline polygons
+    (FACE_OUTLINE_POLYGON, closed across their top at about eye level), grown by a disc of
+    radius margin_px, and its mirror image, clipped to the crop.
+
+    Args:
+        landmarks: (N, 106, 2) the frames' landmarks, in crop pixels.
+
+    Raises:
+        ValueError: no outline lies below the row.
+    """
+    polygons = np.rint(np.asarray(landmarks)[:, list(PIPELINE_CONFIG.FACE_OUTLINE_POLYGON)]).astype(np.int32)
+
+    def draw(canvas, pad):
+        # One polygon at a time: fillPoly fills several polygons by the even-odd rule
+        for polygon in polygons:
+            cv2.fillPoly(canvas, [polygon + pad], 1)
+
+    area = _grown_drawing(draw, image_size, margin_px, top)
+    if not area.any():
+        raise ValueError(f"No face outline lies below the lower head's top row {top}")
+    return area
+
+
+def mouth_hulls(landmarks: np.ndarray, image_size: Tuple[int, int]) -> np.ndarray:
+    """(H, W) bool: the union of the frames' mouth-and-jaw hulls (mouth_hull_points), filled
+    and not dilated.
+
+    Args:
+        landmarks: (N, 106, 2) the frames' landmarks, in crop pixels.
+    """
+    union = np.zeros(image_size, dtype=np.uint8)
+    for frame in np.asarray(landmarks):
+        cv2.fillConvexPoly(union, cv2.convexHull(mouth_hull_points(frame).astype(np.int32)), 1)
+    return union.astype(bool)
+
+
+def shaped_region(region: np.ndarray, shape: FixedRegionShape, landmarks: Optional[np.ndarray] = None) -> np.ndarray:
     """(H, W) bool: a region (fixed_region's union) shaped by a FixedRegionShape's steps, in
-    its order: grown, raised, then its bounding rectangle."""
+    its order: grown, raised, then its bounding rectangle, or a shape made from the face
+    outline (outline_half_oval, lower_head) whose top row is the raised region's.
+
+    A shape made from the face outline must hide every training frame's mouth and jaw: the
+    frames' mouth-and-jaw hulls (mouth_hulls) lie inside it.
+
+    Args:
+        landmarks: (N, 106, 2) the training frames' landmarks; read by the shapes made from
+            the face outline only.
+
+    Raises:
+        ValueError: a shape made from the face outline without the landmarks, or with no
+            outline below its top row.
+        RuntimeError: a shape made from the face outline leaves out a pixel of the outline it
+            must hold, or of the frames' mouth-and-jaw hulls.
+    """
     region = as_region(region)
     if shape.grow_px:
         region = grown(region, shape.grow_px)
@@ -288,6 +496,18 @@ def shaped_region(region: np.ndarray, shape: FixedRegionShape) -> np.ndarray:
         region = raised(region, shape.raise_px)
     if shape.rectangle:
         region = bounding_rectangle(region)
+    if shape.from_outline:
+        if landmarks is None:
+            raise ValueError("A hole made from the face outline needs the training frames' landmarks")
+        top = rectangle_bounds(region)[0]
+        make = outline_half_oval if shape.half_oval else lower_head
+        region = make(landmarks, region.shape, shape.outline_margin_px, top)
+        outside = int((mouth_hulls(landmarks, region.shape) & ~region).sum())
+        if outside:
+            raise RuntimeError(
+                f"The hole made from the face outline leaves {outside} pixel(s) of the training frames' "
+                "mouth-and-jaw hulls outside it"
+            )
     return region
 
 
@@ -300,7 +520,8 @@ def editor_region(
 ) -> np.ndarray:
     """(H, W) bool: the region of the fixed editor mask of a name (models/editor_mask.py
     FIXED_REGIONS), made from the given frames: fixed_region, then shaped_region with the
-    name's shape scaled to the crop's face_scale (FixedRegionShape.scaled).
+    name's shape scaled to the crop's face_scale (FixedRegionShape.scaled) and the frames'
+    landmarks.
 
     Raises:
         ValueError: the name is not a fixed mask's, or no frame is given.
@@ -308,4 +529,4 @@ def editor_region(
     if kind_of(name) != EDITOR_MASK_FIXED:
         raise ValueError(f"The editor mask {name!r} has no fixed region: each frame has its own")
     return shaped_region(fixed_region(landmarks, frame_indices, image_size, face_scale),
-                         FIXED_REGIONS[name].scaled(face_scale))
+                         FIXED_REGIONS[name].scaled(face_scale), np.asarray(landmarks)[[int(i) for i in frame_indices]])

@@ -217,6 +217,8 @@ class TestFaceScaledSizes:
         assert FIXED_REGIONS["fixed_raised16"].scaled(0.8).raise_px == 13
         assert FIXED_REGIONS["fixed_grown8"].scaled(0.8).grow_px == 6
         assert FIXED_REGIONS["fixed_rectangle_raised16"].scaled(0.8).rectangle
+        assert FIXED_REGIONS["fixed_oval_outline10_raised16"].scaled(0.8).outline_margin_px == 8
+        assert FIXED_REGIONS["fixed_lower_head10_raised16"].scaled(0.8).lower_head
 
     def test_the_editor_region_takes_the_scaled_shape(self):
         landmarks = _face_landmarks()

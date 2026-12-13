@@ -95,6 +95,11 @@ training:
   #              larger fixed regions made from that union, which hide more of the face
   #              around the mouth (models/editor_mask.FIXED_REGIONS;
   #              docs/tickets/experiments/tickets/EX-25-a-larger-hole)
+  #   fixed_oval_outline10_raised16, fixed_lower_head10_raised16
+  #              below fixed_rectangle_raised16's flat top, the smallest half-ellipse that
+  #              holds every training frame's face outline grown by 10 px, or that outline
+  #              itself (the lower head): for a crop with room below the chin
+  #              (docs/tickets/experiments/tickets/EX-29-a-crop-with-room-below-the-chin)
   # A fixed mask needs its latents:
   #   python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask <name>
   # The lips encoder crops the mouth from the landmark mask whichever is set. The fixed mask

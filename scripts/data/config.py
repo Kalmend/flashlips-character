@@ -94,7 +94,12 @@ class PipelineConfig:
     # temples (evaluation/alignment.py placement centres it and keeps the chin in the crop)
     FACE_OUTLINE_START: int = 0
     FACE_OUTLINE_END: int = 33  # Exclusive (covers 0-32)
-    
+    # The same points in order around the face: down the image's left side from the temple
+    # (1, 9-16, 2-8), the chin (0), and up the right side (24-18, 32-25, 17). As a polygon
+    # they close across the top at about eye level (mask_generator.lower_head)
+    FACE_OUTLINE_POLYGON: Tuple[int, ...] = (
+        1, *range(9, 17), *range(2, 9), 0, *range(24, 17, -1), *range(32, 24, -1), 17)
+
     # Audio extraction
     DEFAULT_N_MELS: int = 80
     DEFAULT_SAMPLE_RATE: int = 16000

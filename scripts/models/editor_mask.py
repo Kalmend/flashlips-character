@@ -13,11 +13,21 @@ Kinds:
                shows nothing of the frame's mouth.
 
 A fixed mask has a name (FIXED_REGIONS) that says how its region is made from the union:
-    fixed                      the union itself
-    fixed_grown8               the union dilated by a disc of radius 8
-    fixed_raised16             each of the union's columns with its top edge raised by 16 rows
-    fixed_rectangle            the union's bounding rectangle
-    fixed_rectangle_raised16   that rectangle with its top raised by 16 rows
+    fixed                           the union itself
+    fixed_grown8                    the union dilated by a disc of radius 8
+    fixed_raised16                  each of the union's columns with its top edge raised by 16 rows
+    fixed_rectangle                 the union's bounding rectangle
+    fixed_rectangle_raised16        that rectangle with its top raised by 16 rows
+    fixed_oval_outline10_raised16   a flat top at that rectangle's top and, below it, the
+                                    smallest half-ellipse centred on the crop's middle column
+                                    that holds every training frame's face-outline points
+                                    below the top (InsightFace 0-32), each grown by a disc of
+                                    radius 10, and their mirror images
+    fixed_lower_head10_raised16     below the same flat top, every training frame's face
+                                    outline as a polygon, united, grown by a disc of radius 10
+                                    and mirrored: the lower head
+The last two take only their top row from the union; they are for a crop with room below the
+chin, where they can leave the crop's bottom corners (neck, collar, shoulders) to the frame.
 The sizes are the default crop's pixels; a crop that draws the face at another scale
 (data/crop.py, face_scale) takes them scaled with it (FixedRegionShape.scaled), as the union's
 own landmark masks are (MaskGenerator).
@@ -35,7 +45,7 @@ without the name is the plain union's ("fixed").
 """
 
 import hashlib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional
 
@@ -57,22 +67,56 @@ class FixedRegionShape:
         grow_px:   the region dilated by a disc of this radius (0: not dilated).
         raise_px:  each of its columns' top edge raised by this many rows (0: not raised).
         rectangle: the region's bounding rectangle; after raise_px, so its top is raised too.
+        half_oval: below the region's top row (after raise_px, so it is raised too), the
+                   smallest half-ellipse with that row as its flat top that holds the training
+                   frames' face-outline points below it, each grown by outline_margin_px, and
+                   their mirror images (mask_generator.outline_half_oval).
+        lower_head: below the same row, the training frames' face-outline polygons, united,
+                   grown by outline_margin_px and mirrored (mask_generator.lower_head).
+        outline_margin_px: the radius of the disc half_oval and lower_head grow the face
+                   outline by.
+
+    Raises:
+        ValueError: more than one of rectangle, half_oval and lower_head; outline_margin_px
+            negative, or non-zero without half_oval or lower_head.
     """
     grow_px: int = 0
     raise_px: int = 0
     rectangle: bool = False
+    half_oval: bool = False
+    lower_head: bool = False
+    outline_margin_px: int = 0
+
+    def __post_init__(self):
+        if self.rectangle + self.half_oval + self.lower_head > 1:
+            raise ValueError("A fixed region's shape is one of a rectangle, a half-oval and a lower head")
+        if self.outline_margin_px < 0:
+            raise ValueError(f"outline_margin_px is a radius, got {self.outline_margin_px}")
+        if self.outline_margin_px and not self.from_outline:
+            raise ValueError("outline_margin_px grows the face outline: the shape is not made from it")
+
+    @property
+    def from_outline(self) -> bool:
+        """Whether the shape is made from the training frames' face outline (half_oval,
+        lower_head), the region giving it only its top row."""
+        return self.half_oval or self.lower_head
 
     def as_record(self) -> Dict[str, Any]:
         return asdict(self)
 
+    def matches_record(self, record: Mapping[str, Any]) -> bool:
+        """Whether a record (as_record) is of this shape. A field the record lacks counts as
+        the field's default, so a record names the shape whatever fields it was written with."""
+        return {**asdict(FixedRegionShape()), **record} == self.as_record()
+
     def scaled(self, face_scale: float) -> "FixedRegionShape":
         """The shape in the pixels of a crop that draws the face at face_scale
-        (data/crop.py): the grow and raise scaled and rounded half up."""
+        (data/crop.py): the grow, the raise and the outline's margin scaled and rounded half up."""
         # Imported here: the data package imports this module
         from ..data.crop import scaled_px
 
-        return FixedRegionShape(scaled_px(self.grow_px, face_scale), scaled_px(self.raise_px, face_scale),
-                                self.rectangle)
+        return replace(self, grow_px=scaled_px(self.grow_px, face_scale), raise_px=scaled_px(self.raise_px, face_scale),
+                       outline_margin_px=scaled_px(self.outline_margin_px, face_scale))
 
 
 # The fixed masks by name (the module's docstring describes them)
@@ -82,6 +126,8 @@ FIXED_REGIONS: Mapping[str, FixedRegionShape] = MappingProxyType({
     "fixed_raised16": FixedRegionShape(raise_px=16),
     "fixed_rectangle": FixedRegionShape(rectangle=True),
     "fixed_rectangle_raised16": FixedRegionShape(raise_px=16, rectangle=True),
+    "fixed_oval_outline10_raised16": FixedRegionShape(raise_px=16, half_oval=True, outline_margin_px=10),
+    "fixed_lower_head10_raised16": FixedRegionShape(raise_px=16, lower_head=True, outline_margin_px=10),
 })
 # The names training.editor_mask takes: the landmark mask, and the fixed masks
 EDITOR_MASKS = (EDITOR_MASK_LANDMARKS, *FIXED_REGIONS)

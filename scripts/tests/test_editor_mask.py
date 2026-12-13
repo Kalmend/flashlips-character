@@ -3,7 +3,8 @@ Tests for the Stage 1 editor's input mask (models/editor_mask.py): the landmark 
 each frame, or one fixed region per character made from its training frames.
 
 Covers the region (mask_generator.fixed_region, precompute_latents --editor-mask fixed),
-the larger fixed regions made from it (FIXED_REGIONS, mask_generator.shaped_region; EX-25),
+the larger fixed regions made from it (FIXED_REGIONS, mask_generator.shaped_region; EX-25)
+and the holes made from the face outline (mask_generator.outline_half_oval, lower_head; EX-29),
 the files beside the latents and the dataset's checks of them (data/editor_mask_files.py),
 the record in visual editor checkpoints, and the uses of the mask: the training
 strategies, LipsChange's R_φ, the evaluation harness, and the periodic EMA checkpoints of
@@ -15,6 +16,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import cv2
 import numpy as np
 import pytest
 import torch
@@ -613,8 +615,12 @@ class TestRunSettings:
 
 # --------------------------------------------------------------------------- the larger fixed masks
 
-ARM_NAMES = tuple(name for name in FIXED_REGIONS if name != EDITOR_MASK_FIXED)
+# The fixed masks made from the union alone (the shapes made from the face outline need the
+# frames' landmarks too)
+ARM_NAMES = tuple(name for name in FIXED_REGIONS if name != EDITOR_MASK_FIXED and not FIXED_REGIONS[name].from_outline)
 RAISED, RECTANGLE_RAISED = "fixed_raised16", "fixed_rectangle_raised16"
+OVAL_OUTLINE, LOWER_HEAD = "fixed_oval_outline10_raised16", "fixed_lower_head10_raised16"
+OUTLINE_SHAPES = (OVAL_OUTLINE, LOWER_HEAD)
 OBAMA_TRAIN = Path(__file__).parents[2] / "data" / "characters" / "obama_bench_train"
 # The data EX-25's table was computed from (docs/tickets/experiments/tickets/EX-25-a-larger-hole,
 # "The parts and the arms"): the SHA-256 of its landmarks.npy and of its training split's indices
@@ -668,14 +674,14 @@ class TestLargerFixedRegions:
 
         region = _sloped_region()
         holes = face_parts.larger_holes(region)
-        assert set(face_parts.ARM_EDITOR_MASKS.values()) == set(ARM_NAMES)
+        assert set(face_parts.ARM_EDITOR_MASKS.values()) <= set(ARM_NAMES)
         for letter, name in face_parts.ARM_EDITOR_MASKS.items():
             np.testing.assert_array_equal(holes[face_parts.ARMS[letter]], shaped_region(region, FIXED_REGIONS[name]))
 
     @pytest.mark.skipif(not (OBAMA_TRAIN / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE).exists(),
                         reason="obama_bench_train is not prepared in data/characters")
     def test_the_arms_of_obama_bench_train_are_the_tickets(self):
-        """EX-25's table: each arm's share of the crop, rows and columns."""
+        """EX-25's table (each arm's share of the crop, rows and columns), and the half-oval's."""
         import hashlib
 
         from flash_lips.scripts.data.editor_mask_files import split_digest, train_split_file
@@ -693,6 +699,10 @@ class TestLargerFixedRegions:
             RAISED: (33.1, (130, 255), (28, 227)),
             "fixed_rectangle": (33.6, (146, 255), (28, 227)),
             RECTANGLE_RAISED: (38.5, (130, 255), (28, 227)),
+            # Not EX-25's arms: on this crop the outline runs past the bottom edge while still
+            # wide, so the holes made from it span the crop's width
+            OVAL_OUTLINE: (46.8, (130, 255), (0, 255)),
+            LOWER_HEAD: (46.1, (130, 255), (0, 255)),
         }
         assert set(expected) == set(FIXED_REGIONS)
         for name, (percent, rows, columns) in expected.items():
@@ -707,6 +717,183 @@ class TestLargerFixedRegions:
             editor_region(EDITOR_MASK_LANDMARKS, np.zeros((1, 106, 2)), [0])
         with pytest.raises(ValueError, match="editor mask must be one of"):
             editor_region("fixed_raised99", np.zeros((1, 106, 2)), [0])
+
+
+def _face_landmarks(frames=24, chin_drop=20.0, turn=8.0):
+    """(N, 106, 2) landmarks of a drawn face: an outline that runs from the temples down to
+    the chin along an ellipse, shifted sideways by the head's turn and lengthened by the
+    mouth's opening, and a mouth inside it; the other points sit between the eyes."""
+    landmarks = np.zeros((frames, PIPELINE_CONFIG.N_LANDMARKS, 2))
+    polygon = list(PIPELINE_CONFIG.FACE_OUTLINE_POLYGON)
+    mouth = range(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END)
+    for k in range(frames):
+        opening = k / max(frames - 1, 1)
+        cx, cy = (SIZE - 1) / 2 + turn * np.sin(2 * np.pi * k / frames), 110.0
+        a, b = 85.0, 100.0 + chin_drop * opening
+        landmarks[k, :] = (cx, cy - 30)
+        angles = (np.pi + 0.4) - np.arange(len(polygon)) * (np.pi + 0.8) / (len(polygon) - 1)
+        landmarks[k, polygon] = np.stack([cx + a * np.cos(angles), cy + b * np.sin(angles)], 1)
+        mouth_angles = 2 * np.pi * np.arange(len(mouth)) / len(mouth)
+        landmarks[k, list(mouth)] = np.stack(
+            [cx + 25 * np.cos(mouth_angles), cy + 0.45 * b + (6 + 12 * opening) * np.sin(mouth_angles)], 1)
+    return landmarks
+
+
+def _least_height(region, top, half_width):
+    """The least height of a half-ellipse of the half-width, its flat top on the row and its
+    centre on the crop's middle column, that holds the centres of the region's pixels; inf
+    if none does."""
+    rows, cols = np.nonzero(region)
+    dx, dy = np.abs(cols - (region.shape[1] - 1) / 2), rows - top
+    if (dx > half_width).any() or (dx[dy > 0] >= half_width).any():
+        return np.inf
+    return float(np.max(dy[dy > 0] / np.sqrt(1 - (dx[dy > 0] / half_width) ** 2)))
+
+
+def _outline_shapes(landmarks):
+    """{name: region} of the shapes made from the face outline, and the Rectangle hole's."""
+    from flash_lips.scripts.training.mask_generator import editor_region
+
+    frames = range(len(landmarks))
+    return {name: editor_region(name, landmarks, frames) for name in (RECTANGLE_RAISED, *OUTLINE_SHAPES)}
+
+
+class TestFaceOutlineShapes:
+    """The holes made from the training frames' face outline below the Rectangle hole's flat
+    top: the smallest half-ellipse that holds the outline (fixed_oval_outline10_raised16) and
+    the outline itself, the lower head (fixed_lower_head10_raised16)."""
+
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_it_holds_every_frames_outline_below_the_top_with_its_margin(self, name):
+        from flash_lips.scripts.training.mask_generator import rectangle_bounds
+
+        landmarks = _face_landmarks()
+        shapes = _outline_shapes(landmarks)
+        hole, top = shapes[name], rectangle_bounds(shapes[RECTANGLE_RAISED])[0]
+        margin = FIXED_REGIONS[name].outline_margin_px
+        outline = landmarks[:, PIPELINE_CONFIG.FACE_OUTLINE_START:PIPELINE_CONFIG.FACE_OUTLINE_END].reshape(-1, 2)
+        offsets = [(dx, dy) for dx in range(-margin, margin + 1) for dy in range(-margin, margin + 1)
+                   if dx * dx + dy * dy <= margin * margin]
+        for x, y in np.rint(outline).astype(int):
+            for dx, dy in offsets:
+                if top <= y + dy < SIZE and 0 <= x + dx < SIZE:
+                    assert hole[y + dy, x + dx] and hole[y + dy, SIZE - 1 - (x + dx)]
+        if name == LOWER_HEAD:
+            polygon = np.rint(landmarks[0, list(PIPELINE_CONFIG.FACE_OUTLINE_POLYGON)]).astype(np.int32)
+            face = np.zeros((SIZE, SIZE), dtype=np.uint8)
+            cv2.fillPoly(face, [polygon], 1)
+            face[:top] = 0
+            assert (hole >= face.astype(bool)).all()
+
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_it_holds_every_frames_mouth_and_jaw_hull(self, name):
+        from flash_lips.scripts.training.mask_generator import mouth_hulls
+
+        landmarks = _face_landmarks()
+        assert (_outline_shapes(landmarks)[name] >= mouth_hulls(landmarks, (SIZE, SIZE))).all()
+
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_it_is_symmetric_and_flat_topped_on_the_rectangles_top_row(self, name):
+        from flash_lips.scripts.training.mask_generator import rectangle_bounds
+
+        shapes = _outline_shapes(_face_landmarks())
+        hole, top = shapes[name], rectangle_bounds(shapes[RECTANGLE_RAISED])[0]
+        assert FIXED_REGIONS[name].raise_px == FIXED_REGIONS[RECTANGLE_RAISED].raise_px
+        np.testing.assert_array_equal(hole, hole[:, ::-1])
+        assert rectangle_bounds(hole)[0] == top and not hole[:top].any()
+        assert hole[top].sum() == hole[top:].sum(1).max(), "widest at the flat top"
+
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_it_closes_inside_the_crop_when_the_chin_and_margin_do(self, name):
+        landmarks = _face_landmarks()
+        assert landmarks[..., 1].max() + FIXED_REGIONS[name].outline_margin_px < SIZE - 2
+        hole = _outline_shapes(landmarks)[name]
+        assert not hole[SIZE - 1].any()
+        bottom = int(np.nonzero(hole.any(1))[0].max())
+        assert hole[bottom].sum() < hole[bottom - 10].sum(), "it narrows under the chin"
+
+    def test_the_half_oval_is_the_smallest_that_holds_the_outline(self):
+        from flash_lips.scripts.training.mask_generator import HalfOval, fit_half_oval, outline_half_oval, rectangle_bounds
+
+        landmarks = _face_landmarks()
+        shapes = _outline_shapes(landmarks)
+        top, margin = rectangle_bounds(shapes[RECTANGLE_RAISED])[0], FIXED_REGIONS[OVAL_OUTLINE].outline_margin_px
+        np.testing.assert_array_equal(outline_half_oval(landmarks, (SIZE, SIZE), margin, top), shapes[OVAL_OUTLINE])
+        held = shapes[LOWER_HEAD] & False
+        outline = np.rint(landmarks[:, :PIPELINE_CONFIG.FACE_OUTLINE_END].reshape(-1, 2)).astype(int)
+        held[np.clip(outline[:, 1], 0, SIZE - 1), np.clip(outline[:, 0], 0, SIZE - 1)] = True
+        held[:top] = False
+        held |= held[:, ::-1]
+        fit = fit_half_oval(held, top)
+        assert (fit.top, fit.centre) == (top, (SIZE - 1) / 2)
+        assert fit.height == pytest.approx(_least_height(held, top, fit.half_width))
+        area = fit.half_width * fit.height
+        for half_width in np.linspace(0.5 * fit.half_width, 2.0 * fit.half_width, 601):
+            assert half_width * _least_height(held, top, half_width) >= area * (1 - 1e-9)
+        lower = HalfOval(fit.top, fit.centre, fit.half_width, 0.999 * fit.height).mask(held.shape)
+        narrower = HalfOval(fit.top, fit.centre, 0.999 * fit.half_width, fit.height).mask(held.shape)
+        assert (held & ~lower).any() and (held & ~narrower).any(), "a pixel bounds the fit"
+
+    def test_a_fit_that_leaves_a_pixel_outside_is_an_error(self, monkeypatch):
+        from dataclasses import replace
+
+        from flash_lips.scripts.training import mask_generator
+
+        held = np.zeros((SIZE, SIZE), dtype=bool)
+        held[100:200, 60:196] = True
+        fit = mask_generator.fit_half_oval(held, 100)
+        monkeypatch.setattr(mask_generator, "fit_half_oval", lambda region, top: replace(fit, height=fit.height / 2))
+        with pytest.raises(RuntimeError, match="outside"):
+            mask_generator.half_oval(held, 100)
+
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_a_mouth_outside_the_outline_is_an_error(self, name):
+        landmarks = _face_landmarks()
+        mouth = slice(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END)
+        centre = landmarks[:, mouth].mean(1, keepdims=True)
+        landmarks[:, mouth] = centre + 4.0 * (landmarks[:, mouth] - centre)
+        with pytest.raises(RuntimeError, match="mouth-and-jaw hulls"):
+            _outline_shapes(landmarks)
+
+    def test_a_shape_made_from_the_outline_needs_the_landmarks(self):
+        from flash_lips.scripts.training.mask_generator import fixed_region, shaped_region
+
+        landmarks = _face_landmarks()
+        region = fixed_region(landmarks, range(len(landmarks)))
+        for name in OUTLINE_SHAPES:
+            with pytest.raises(ValueError, match="needs the training frames' landmarks"):
+                shaped_region(region, FIXED_REGIONS[name])
+
+    def test_a_region_on_the_top_row_only_has_no_half_oval(self):
+        from flash_lips.scripts.training.mask_generator import fit_half_oval
+
+        region = np.zeros((SIZE, SIZE), dtype=bool)
+        region[100, 50:SIZE - 50] = True
+        with pytest.raises(ValueError, match="top row only"):
+            fit_half_oval(region, 100)
+        with pytest.raises(ValueError, match="above the half-oval's top row"):
+            fit_half_oval(region, 101)
+
+    def test_the_shapes_fields(self):
+        with pytest.raises(ValueError, match="one of a rectangle"):
+            FixedRegionShape(rectangle=True, lower_head=True)
+        with pytest.raises(ValueError, match="one of a rectangle"):
+            FixedRegionShape(half_oval=True, lower_head=True)
+        with pytest.raises(ValueError, match="not made from it"):
+            FixedRegionShape(rectangle=True, outline_margin_px=10)
+        with pytest.raises(ValueError, match="radius"):
+            FixedRegionShape(lower_head=True, outline_margin_px=-1)
+        assert FIXED_REGIONS[OVAL_OUTLINE].scaled(0.8) == FixedRegionShape(raise_px=13, half_oval=True, outline_margin_px=8)
+        assert FIXED_REGIONS[LOWER_HEAD].scaled(0.8) == FixedRegionShape(raise_px=13, lower_head=True, outline_margin_px=8)
+
+    def test_a_record_without_a_field_has_the_fields_default(self):
+        written_before_the_outline_shapes = {"grow_px": 0, "raise_px": 16, "rectangle": True}
+        assert FIXED_REGIONS[RECTANGLE_RAISED].matches_record(written_before_the_outline_shapes)
+        for name in OUTLINE_SHAPES:
+            assert not FIXED_REGIONS[name].matches_record(written_before_the_outline_shapes)
+            assert FIXED_REGIONS[name].matches_record(json.loads(json.dumps(FIXED_REGIONS[name].as_record())))
+            assert not FIXED_REGIONS[name].matches_record({**FIXED_REGIONS[name].as_record(), "unknown": 1})
+        assert not FIXED_REGIONS[OVAL_OUTLINE].matches_record(FIXED_REGIONS[LOWER_HEAD].as_record())
 
 
 class TestLargerFixedMaskFiles:
@@ -802,6 +989,28 @@ class TestLargerFixedMaskFiles:
         with pytest.raises(ValueError, match="shape"):
             load_editor_mask(char_dir, RAISED)
 
+    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    def test_an_outline_shapes_files_record_its_shape(self, tmp_path, mirror_blind_vae, name):
+        from flash_lips.scripts.training.mask_generator import editor_region
+
+        char_dir = _fixed_character(tmp_path, name)
+        region = np.load(_region_file(char_dir, name)).astype(bool)
+        np.testing.assert_array_equal(region, editor_region(name, _landmarks(char_dir), _split(char_dir, FILES.TRAIN_SPLIT)))
+        record = json.loads(_record_file(char_dir, name).read_text())
+        assert FixedRegionShape(**record["shape"]) == FIXED_REGIONS[name]
+        assert load_editor_mask(char_dir, name) == EditorMask.fixed(region, name)
+        record["shape"]["outline_margin_px"] += 1
+        _record_file(char_dir, name).write_text(json.dumps(record))
+        with pytest.raises(ValueError, match=f"shape.*--editor-mask {name} --overwrite"):
+            load_editor_mask(char_dir, name)
+
+    def test_a_record_written_before_the_outline_shapes_loads(self, tmp_path, mirror_blind_vae):
+        char_dir = _fixed_character(tmp_path, RECTANGLE_RAISED)
+        record = json.loads(_record_file(char_dir, RECTANGLE_RAISED).read_text())
+        record["shape"] = {key: record["shape"][key] for key in ("grow_px", "raise_px", "rectangle")}
+        _record_file(char_dir, RECTANGLE_RAISED).write_text(json.dumps(record))
+        assert load_editor_mask(char_dir, RECTANGLE_RAISED).name == RECTANGLE_RAISED
+
     def test_precompute_refuses_an_unknown_mask(self, tmp_path):
         make_character(tmp_path, NAME, frames=20)
         with pytest.raises(ValueError, match="editor mask must be one of"):
@@ -819,7 +1028,7 @@ class TestLargerFixedMaskSettings:
         with pytest.raises(ValueError, match="editor mask must be one of"):
             make_datasets(cfg)
 
-    @pytest.mark.parametrize("name", ARM_NAMES)
+    @pytest.mark.parametrize("name", (*ARM_NAMES, *OUTLINE_SHAPES))
     def test_training_takes_each_arm(self, tmp_path, name):
         from flash_lips.scripts.training.train_config import load_config
         from flash_lips.scripts.training.train_stage1 import make_datasets
