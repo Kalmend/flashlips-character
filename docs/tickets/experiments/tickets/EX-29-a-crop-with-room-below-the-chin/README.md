@@ -159,6 +159,22 @@ Tests: `scripts/tests/test_crop.py`.
 
 **Checkpoints that record no crop** (reviewed 2026-12-13): every checkpoint trained before the crop was recorded. Stage 1 checkpoints do not record their alignment either, so their crop cannot be inferred: five-point and stable-point editors both exist at 256 px. They are refused unless the caller says they were trained on the frames' crop: `--allow-unrecorded-crop` for the evaluation's `stage1` and `audio`, `train_lipschange`, `train_stage2` and `audio_to_video`, and `run.allow_unrecorded_crop=true` to resume a Stage 1 run. The scoring job bodies in `scripts/deployment/utils/` pass the flag; a checkpoint that records a crop is still checked against the clip's.
 
+### 2026-12-13: the placement fits
+
+Job `ex29-placement-fit` on Trainer-3, from `5902a1a`, on the 5688 training frames of `obama_bench_train_stable` (stable-point crops, 256 px). Reports in `output/ec2/trainer-3/ex29-placement-fit/output/` (`placement_a.json`, `placement_b.json`). **V**
+
+| | A: 256 crop, face at 0.8 | B: 320 crop, today's face | Today's crop (stable points, 256) |
+|---|---|---|---|
+| `prepare_character` flags | `--face-size 256 --placement-scale 0.800000 --placement-offset 0.021882 -0.063805` | `--face-size 320 --placement-scale 0.800000 --placement-offset 0.022272 -0.063024` | none |
+| The outline's centre, mean (sd) | column 127.5 (3.8) | column 159.5 (4.8) | |
+| The outline's lowest row: max, p99, median | 245.0, 239.8, 227.2 (last row 255) | 306.5, 300.0, 284.2 (last row 319) | below the last row in every frame |
+| Frames with the outline past an edge | 0 | 0 | |
+| The highest landmark | row 52.0 | row 65.3 | |
+| Mouth width, median | 60.2 px | 75.2 px | 75.2 px |
+| Today's crop inside this one | rows 9.3-213.3, columns 31.2-235.2 | rows 11.8-266.8, columns 39.1-294.1 | |
+
+B's placement scale is 0.8 as well: the scale is a fraction of the crop's side, and the face at 256 px in a 320 px crop is 0.8 of it. B is A's field of view at 1.25 times the resolution (A's offset and B's differ by under 0.0008 of the side). The data of each framing is prepared with the commands above.
+
 ## Done when
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.
