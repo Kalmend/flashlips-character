@@ -102,7 +102,7 @@ All in `test_audio_predictor.py`, `TestWindowedInference`:
 - **The mouth rarely closes fully:** a quarter of the closures the real mouth makes, against 83% cross-driven. The predicted codes stop short of a closed mouth. **V** Two likely causes: the training chunks hold almost no pauses, where the real mouth rests closed (EX-30), and 2.8 minutes of speech, on which the model overfits after 360 steps (EX-27). Neither is tested. **I**
 - Driven from audio, LipsChange scores as its base does, a little better on sync, worse on range.
 
-Video: `output/ec2/trainer-2/compare-t2-stage2-uh1/output/stage2-uh1-ema29_audio_vs_own-codes_self_lips-3s.mp4` (job `compare-t2-stage2-uh1`, from `ac98840`): the editor given its own codes, then given codes from audio, then LipsChange given codes from audio, beside the real footage.
+Video: `output/ec2/trainer-2/compare-t2-stage2-uh1/output/stage2-uh1-ema29_audio_vs_own-codes_self_lips-3s.mp4` (job `compare-t2-stage2-uh1`, from `ac98840`): the editor given its own codes, then given codes from audio, then LipsChange given codes from audio, beside the real footage. The lips' mean distance from the real mouth (levels of 0-255): 8.7 with its own codes, 11.2 with codes from audio, 8.9 for LipsChange with codes from audio. LipsChange's is not comparable: self-driven, with no hole, it sees the real mouth it is to draw (RS-08's second mechanism). The disagreement comes in bursts up to 20 levels, against a median of 7.9 (`..._disagreement.png`).
 
 ## Done when
 
