@@ -626,4 +626,46 @@ Logs: `output/ec2/trainer-3/ex25-{d-rect130,b-raised16}-s43/` (gitignored); the 
 - **The difference between the arms holds on the second seeds.** Rectangle hole's mouth colour, area and seam are better (lip ΔE 3.82 against 4.03, area ratio 0.972 against 0.950, seam 3.08 / 1.59 against 3.24 / 1.71), at the same cost in the whole crop as on the first seeds (LPIPS 0.059 against 0.054). Outside the edge its lead is smaller on the second seeds: 0.12, against 0.28 on the first.
 - **So the decision stands:** Rectangle hole is the default on today's crop (Oliver, 2026-12-12).
 
-**Next.** The test clip on both second seeds, as on the first: `follow_multi.sh` scores the pick and the runner-up on `obama_bench_test` with videos, runs the sync check on every kept EMA checkpoint, and EX-09's gain sweep on the pick. Jobs `ex25-d-follow-s43` (EMA 29 and 39) and `ex25-b-follow-s43` (EMA 29 and 19) on Trainer-3, from `805f564`, queued for the next free GPU.
+**Next.** The test clip on both second seeds, as on the first: `follow_multi.sh` scores the pick and the runner-up on `obama_bench_test` with videos, runs the sync check on every kept EMA checkpoint, and EX-09's gain sweep on the pick. Jobs `ex25-d-follow-s43` (EMA 29 and 39) and `ex25-b-follow-s43` (EMA 29 and 19) on Trainer-3, from `805f564`: done (below).
+
+### 2026-12-13: both second seeds on the test clip
+
+**The jobs,** on Trainer-3, from `805f564`: `ex25-d-follow-s43` (Rectangle hole #2, EMA 29 and 39), 10:35 to 11:08 UTC, and `ex25-b-follow-s43` (Raised hole #2, EMA 29 and 19), 10:46 to 11:19 UTC. First launches failed at once: the chain gave the script no placeholder for `$0`, so its arguments were one place off. Outputs: `output/ec2/trainer-3/ex25-{d,b}-follow-s43/output/` (gitignored), each with the two test-clip reports and their renders, `gain_ema_epoch029.json` and `sync_check.json`. The four reports are in the leaderboard's test tab.
+
+**All 698 frames of `obama_bench_test`, cross-driven unless marked self.** EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Raised hole, EMA 39 | Raised hole #2, EMA 29 (pick) | Raised hole #2, EMA 19 | Rectangle hole, EMA 39 | Rectangle hole #2, EMA 29 (pick) | Rectangle hole #2, EMA 39 |
+|---|---|---|---|---|---|---|
+| Sync-C / Sync-D | 7.05 / 8.02 | 7.12 / 8.01 | 7.02 / 8.04 | 7.08 / 8.06 | 7.15 / 8.04 | 7.06 / 8.10 |
+| Spread ratio, FAN / MediaPipe | 0.844 / 0.870 | 0.851 / 0.879 | 0.850 / 0.873 | 0.866 / 0.868 | 0.863 / 0.896 | 0.848 / 0.882 |
+| Opening r with the driver | 0.901 | 0.895 | 0.903 | 0.892 | 0.890 | 0.887 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.136 / 0.164 | 0.146 / 0.170 | **0.139 / 0.160** | 0.168 / 0.168 | 0.161 / 0.166 | 0.160 / **0.159** |
+| Blendshapes' mean r with the edited frame | 0.063 | 0.068 | **0.052** | 0.073 | 0.063 | 0.065 |
+| Area ratio | 0.943 | 0.931 | 0.944 | 0.962 | 0.954 | 0.961 |
+| Lip ΔE | 1.66 | **1.59** | 1.65 | 1.62 | 1.64 | 1.63 |
+| Teeth ratio | 0.794 | 0.713 | 0.716 | 0.748 | 0.657 | 0.714 |
+| Seam ΔE inside / outside, at each run's own edge | 1.10 / 0.99 | 1.07 / 0.94 | 1.13 / 0.97 | **0.88** / 0.94 | 0.98 / 1.03 | 0.94 / 0.99 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 32.42 / 30.74 / 0.0306 | 32.36 / 30.72 / 0.0310 | 32.19 / 30.43 / 0.0320 | 32.45 / 30.75 / 0.0327 | 32.35 / 30.67 / 0.0328 | 32.33 / 30.72 / 0.0325 |
+
+- **Each second seed repeats its first within seed noise:** Sync-C within 0.07, the spread ratio within 0.01, the FAN leak within 0.01.
+- **Between the arms, the second seeds are closer than the first.** Raised hole #2's FAN leak is a little lower (0.139-0.146 against 0.160-0.161), and Rectangle hole #2's seam inside the edge stays lower (0.94-0.98 against 1.07-1.13). Sync and range are level.
+- Both arms' second seeds stay better than Union hole #1 beyond seed noise: the leak (FAN 0.139-0.161 against 0.189, blendshapes 0.052-0.068 against 0.190) and Sync-C (7.02-7.15 against 6.59).
+
+**DA-03's rule, read on this clip** (30 reports, the leaderboard's test tab; a reading, not the pick):
+- Rectangle hole, EMA 24 and 39 first and second (2.98, 3.00).
+- Then Raised hole, EMA 39 (3.09), Raised hole #2, EMA 29 (3.12), Raised hole, EMA 24 (3.61), Raised hole #2, EMA 19 (3.83).
+- Rectangle hole #2, EMA 39 and 29 seventh and eighth (4.29, 4.46).
+- Union hole #1, EMA 29 ninth (7.05). Every larger-hole checkpoint is above it.
+
+So on this clip the second seeds do not repeat the selection clip's order between the arms. There, both Rectangle hole seeds placed above both Raised hole seeds (1st and 7th against 10th and 11th of 467). Here Rectangle hole #2 places below both Raised hole seeds. The decision (Rectangle hole the default on today's crop, Oliver, 2026-12-12) rests on the seam and lip colour and his visual check, and its seam lead holds on both seeds. The arms are closer than the selection clip alone suggests, and on DA-04's 2016 clip Rectangle hole places last of eight.
+
+**The gain sweep** (z_lips on each second seed's pick; Sync-C / spread ratio / r with the edited frame):
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Raised hole, EMA 39 | 7.07 / 0.840 / 0.144 | 7.28 / 0.913 / 0.123 | 7.40 / 0.974 / 0.111 | 7.50 / 1.052 / 0.104 |
+| Raised hole #2, EMA 29 | 7.14 / 0.843 / 0.148 | 7.31 / 0.944 / 0.132 | 7.36 / 1.009 / 0.120 | 7.38 / 1.095 / 0.098 |
+| Rectangle hole, EMA 39 | 7.05 / 0.847 / 0.152 | 7.32 / 0.908 / 0.136 | 7.44 / 0.959 / 0.129 | 7.55 / 1.031 / 0.105 |
+| Rectangle hole #2, EMA 29 | 7.14 / 0.853 / 0.160 | 7.36 / 0.931 / 0.132 | 7.46 / 0.989 / 0.121 | 7.54 / 1.077 / 0.095 |
+
+The second seeds respond to the gain as the first did.
