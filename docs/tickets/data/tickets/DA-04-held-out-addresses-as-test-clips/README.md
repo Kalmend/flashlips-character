@@ -6,7 +6,7 @@
 | **Depends on** | The addresses, their 25 fps copies and the split ([DA-01](../DA-01-the-obama-addresses-on-the-trainers/README.md)), each video's audio-video offset ([DA-02](../DA-02-each-videos-audio-video-offset/README.md)), the selection clip, its checks and the pick rule ([DA-03](../DA-03-a-selection-clip-apart-from-the-reported-one/README.md)), the harness ([EX-01](../../../experiments/tickets/EX-01-an-evaluation-harness/README.md)) and its matrix of floors ([EX-23](../../../experiments/tickets/EX-23-the-mouth-against-the-drivers-by-more-than-its-opening/README.md)) |
 | **Related** | Stage 1 on more footage, which reports on these clips ([EX-27](../../../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)); the fixed mask, whose checkpoints are scored ([EX-22](../../../experiments/tickets/EX-22-the-mask-must-not-tell-the-mouth/README.md)); the metrics' criteria ([EX-21](../../../experiments/tickets/EX-21-do-the-metrics-measure-what-they-claim/README.md)); preprocessing on the trainers ([SU-02](../../../setup/tickets/SU-02-preprocessing-runs-on-the-trainers/README.md)); comparison videos ([EX-26](../../../experiments/tickets/EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Estimate** | A day of work. On the trainers: about 2 h of CPU for the screen, about 7 GPU-hours per clip for the matrix, and about half an hour per checkpoint per clip for the scores |
-| **Status** | In progress (2026-12-13): the three clips are scored with eight checkpoints (Progress). They do not confirm the benchmark clips' top: Rectangle hole, first on the selection and test clips, is 5th of 8 on the 2010 clip and last on the 2016 clip, where its mouth follows the driver at r 0.50; Raised hole and Union hole #2, epoch 15 win there. On every clip the colour and sync fall (lip ΔE 4-24, cross Sync-C 48-77% of the clip's truth, against 73-84% on the selection clip). On the 2016 clip Rectangle hole repaints the lower face pale, with almost no mouth (comparison video); a probe with the clip's own references is queued. Step 8 (how the clips enter the pick) is Oliver's; the FAN benchmark-mode job must run again with the mode held off |
+| **Status** | In progress (2026-12-13): the three clips are scored with eight checkpoints (Progress). They do not confirm the benchmark clips' top: Rectangle hole, first on the selection and test clips, is 5th of 8 on the 2010 clip and last on the 2016 clip, where its mouth follows the driver at r 0.50; Raised hole and Union hole #2, epoch 15 win there. On every clip the colour and sync fall (lip ΔE 4-24, cross Sync-C 48-77% of the clip's truth, against 73-84% on the selection clip). On the 2016 clip Rectangle hole repaints the lower face pale, with almost no mouth (comparison video); a probe with the clip's own references is queued. Step 8 (how the clips enter the pick) is Oliver's. With cuDNN's benchmark mode held off, FAN's face boxes repeat exactly between processes and its landmarks flip a third as often, at no cost in speed; whether the harness turns it off is Oliver's (recommended with EX-29's rescoring) |
 
 ## Motivation
 
@@ -637,3 +637,28 @@ Self-driven PSNR (dB, against the clip's own frames):
 - What it would gain, if the mode is what moves FAN: FAN would repeat itself between processes, so the readings cache would work across processes and the between-process part of the tie thresholds would shrink.
 - What it would cost: every FAN reading would move slightly against the runs already scored, so it would come with a rescoring, or at the crop rework (EX-29) when the leaderboard resets anyway.
 - **Recommendation:** decide after a corrected run. This one shows neither that the mode off makes FAN repeat itself nor what it costs.
+
+### 2026-12-13: FAN with the mode held off
+
+**The fix** (`d4158d4`): `fan_repeat.py` wraps both of FAN's networks, the S3FD detector and the landmark fitter, so that cuDNN's flags are set just before every call, and records the flags each call ran with. The report refuses a run whose calls ran with other flags than its mode's. A third mode adds `torch.backends.cudnn.deterministic`. A check on the laptop's GPU (four frames, each mode in turn in one process) showed every call running with its mode's flags.
+
+**The job:** `da04-fan-repeat-held` on Trainer-2 (one L40S; torch 2.9.1+cu128, cuDNN 9.10.2), from `d4158d4`, 10:49-10:53 UTC. Every frame of `obama_bench_test` (698) in nine fresh processes: the modes "on", "off" and "deterministic", three runs of each, alternating. Every run's calls ran with its mode's flags. Output: `output/ec2/trainer-2/da04-fan-repeat-held/output/fan_repeat/` (gitignored).
+
+**Each mode's later runs against its first:**
+
+| Mode | Face boxes, largest difference (px) | Frames whose landmarks differ, of 698 | Mouth opening, largest difference (of the clip's range) |
+|---|---|---|---|
+| on (benchmark on, as face_alignment leaves it) | 0.008 | 117-124 | 0.011-0.021 (3.6-6.9%) |
+| off | 0 | 35-44 | 0.011 (3.5%) |
+| deterministic (off, and deterministic algorithms) | 0 | 37-46 | 0.005-0.011 (1.7-3.4%) |
+
+- **With the mode off, the face boxes repeat exactly** between processes.
+- **The landmarks still differ, about a third as often.** Across the six runs with the mode off, 89 frames ever differ; 83 of them take one of two versions, and no frame differs in every pair. The landmarks are whole pixels and move by 1-4 px, so these are points whose heatmap peak lies between two cells, and something else than cuDNN's choice of algorithm tips it differently in each process. Deterministic algorithms change nothing.
+- **Turning the mode off moves the readings already made** within the same noise: against the first run with the mode on, 173-176 frames differ, the opening by up to 0.021 (6.9%), the size of the difference between two runs with the mode on.
+- **Speed:** with the mode off the boxes take 2.58-2.67 s per run against 2.88-2.90 s with it on; the landmarks take 16.5-16.9 s in every mode. Turning it off costs nothing.
+
+**For Oliver:** whether the harness turns cuDNN's benchmark mode off for FAN.
+- What it gains: the face boxes repeat exactly, and the landmarks flip about a third as often between processes. The largest between-process difference in the opening halves (3.5% of the range against 6.9%), so the between-process part of the tie thresholds (EX-23) could shrink and fewer pairs would tie.
+- What it does not gain: FAN still does not repeat itself exactly between processes, so a readings cache across processes still would not match bit for bit.
+- What it costs: no speed. Every FAN reading moves within the noise, so the scored checkpoints would need rescoring to stay comparable, and the tie thresholds' between-process part would need measuring again.
+- **Recommendation:** turn it off with the crop rework (EX-29), when the leaderboard is rescored anyway. Not now: on today's leaderboard it would force a rescoring of every run for a gain inside the ties.
