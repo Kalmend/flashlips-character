@@ -340,4 +340,14 @@ def test_the_command_takes_its_defaults_from_the_settings():
     assert args.run is cmd_browse
     assert (args.frames, args.spacing, args.neighbours) == (B.BROWSE.FRAMES, B.BROWSE.SPACING, B.BROWSE.NEIGHBOURS)
     assert (args.margin, args.gain, args.driver_gain) == (S.MARGIN_PX, S.GAIN, S.DRIVER_GAIN)
+    assert args.top_rms_max == S.TOP_RMS_MAX
     assert args.spec == Path("spec.json") and args.out == Path("page")
+
+
+def test_the_command_passes_its_limit_above_the_hole():
+    from flash_lips.scripts.evaluation.cli import _compare_settings
+    args = build_parser().parse_args(["browse", "--spec", "spec.json", "--out", "page", "--top-rms-max", "7"])
+    assert _compare_settings(args).TOP_RMS_MAX == 7.0 and S.TOP_RMS_MAX != 7.0
+    args.top_rms_max = 0.0
+    with pytest.raises(ValueError, match="top-rms-max"):
+        _compare_settings(args)

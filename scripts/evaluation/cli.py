@@ -422,13 +422,24 @@ def cmd_validity_preview(args) -> Dict[str, object]:
     return build_preview(args.out_dir, args.preview_dir, args.changes)
 
 
+def _compare_settings(args):
+    """The compare tools' settings with the command's limit on a render's RMS above the hole."""
+    import dataclasses
+
+    from .tools.compare_videos.build import SETTINGS as COMPARE
+
+    if not args.top_rms_max > 0:
+        raise ValueError(f"--top-rms-max must be positive, got {args.top_rms_max}")
+    return dataclasses.replace(COMPARE, TOP_RMS_MAX=args.top_rms_max)
+
+
 def cmd_compare(args) -> Dict[str, object]:
     from .tools.compare_videos import Options, build_comparison
 
     options = Options(windows=args.windows, seconds=args.seconds, margin=args.margin, zoom=args.zoom,
                       gain=args.gain, driver_gain=args.driver_gain, slow=args.slow, threads=args.threads,
                       measure=args.measure)
-    return build_comparison(args.spec, args.out, options)
+    return build_comparison(args.spec, args.out, options, _compare_settings(args))
 
 
 def cmd_browse(args) -> Dict[str, object]:
@@ -436,12 +447,12 @@ def cmd_browse(args) -> Dict[str, object]:
 
     options = BrowseOptions(frames=args.frames, spacing=args.spacing, neighbours=args.neighbours, margin=args.margin,
                             gain=args.gain, driver_gain=args.driver_gain)
-    return build_browser(args.spec, args.out, options)
+    return build_browser(args.spec, args.out, options, _compare_settings(args))
 
 
 def _compare_options(p: argparse.ArgumentParser) -> None:
-    """The options the compare and browse commands share: the spec, the crop's margin and the
-    heat maps' gains."""
+    """The options the compare and browse commands share: the spec, the crop's margin, the
+    heat maps' gains and the limit of the check that each render edits the clip's frames."""
     from .tools.compare_videos.build import SETTINGS as COMPARE
 
     p.add_argument("--spec", type=Path, required=True,
@@ -453,6 +464,11 @@ def _compare_options(p: argparse.ArgumentParser) -> None:
                    help=f"The gain of the panels against A: a difference of 255/gain levels is the brightest (default: {COMPARE.GAIN:g})")
     p.add_argument("--driver-gain", type=float, default=COMPARE.DRIVER_GAIN,
                    help=f"The gain of the panels against the driver, on the lips (default: {COMPARE.DRIVER_GAIN:g})")
+    p.add_argument("--top-rms-max", type=float, default=COMPARE.TOP_RMS_MAX,
+                   help="The largest RMS difference (levels of 0-255) between a render and the clip above the hole "
+                        "that passes the check that the render edits this clip's frames. The default fits the "
+                        "benchmark clips; footage from another session passes the editor with more error "
+                        f"(default: {COMPARE.TOP_RMS_MAX:g})")
 
 
 def build_parser() -> argparse.ArgumentParser:

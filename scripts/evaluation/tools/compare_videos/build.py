@@ -114,7 +114,10 @@ class CompareSettings:
     # Above the hole a render matches the clip it edits. The largest RMS difference (levels of
     # 0-255) of the rows above the hole, over the whole clip, that passes: on obama_bench_test
     # the cross-driven renders of Union hole #1 and #2 are 3.4-3.5 from their own frames, 7.3
-    # from the next frames, 12.6 from the frames five later and 17.6 from the cross driver
+    # from the next frames, 12.6 from the frames five later and 17.6 from the cross driver.
+    # Footage from another session passes the editor with more error: on DA-04's 2016 address
+    # the renders of Union hole #1, EMA epoch 29 and Rectangle hole, EMA epoch 39 are 6.0 and
+    # 6.4 from their own frames, aligned in every frame (the commands' --top-rms-max)
     TOP_RMS_MAX: float = 5.0
     # Renders are compared this many frames at a time
     CHUNK_FRAMES: int = 64

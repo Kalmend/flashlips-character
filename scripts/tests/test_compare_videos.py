@@ -362,6 +362,15 @@ def test_a_render_of_other_frames_is_refused():
         C.check_renders([_render(clip, audio), _render(other, audio, "o.mkv")], clip, audio, hole, "self")
 
 
+def test_the_limit_above_the_hole_is_a_setting():
+    clip, hole = _clip_frames(), _render_hole()
+    audio = np.zeros(len(clip) * SPF, dtype=np.int16)
+    other = np.roll(clip, 1, axis=0)
+    rms = C.check_renders([_render(clip, audio), _render(other, audio, "o.mkv")], clip, audio, hole, "self",
+                          dataclasses.replace(S, TOP_RMS_MAX=1000.0))
+    assert rms[0] == 0.0 and rms[1] > S.TOP_RMS_MAX
+
+
 def test_a_render_at_another_frame_rate_is_refused():
     clip, hole = _clip_frames(), _render_hole()
     audio = np.zeros(len(clip) * SPF, dtype=np.int16)

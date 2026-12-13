@@ -56,6 +56,7 @@ Relative paths are taken from the repository's root. Label models by their plain
 | `--gain` | 8 | The gain of the panels against A: a mean difference of 255/gain levels is the brightest colour |
 | `--driver-gain` | 4 | The gain of the panels against the driver. Lower than `--gain`: a model is 8 levels from the driver on the lips on average, against 2-3 between two close models |
 | `--slow` | 1 | Slow motion: each frame is shown this many times. Above 1 the video has no sound |
+| `--top-rms-max` | 5 | The largest RMS difference above the hole that passes the check that a render edits the clip's frames (below). The default fits the benchmark clips. Footage from another session passes the editor with more error: on DA-04's 2016 address, renders of their own frames read 6.0-6.4. `browse` takes it too |
 | `--threads` | 8 | The video encoder's threads |
 
 With three renders at `--zoom 3` the video is 2610 × 1230 px, with four 3264 px wide; `--zoom 2` keeps four under 2200.
