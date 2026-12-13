@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 import torch
-from flash_lips.scripts.evaluation.fan_repeat import MODES, HeldFlags, check_flags, difference
+from flash_lips.scripts.evaluation.fan_repeat import MODES, check_flags, difference
+from flash_lips.scripts.evaluation.landmarks import HeldFlags
 
 
 @pytest.fixture
@@ -62,3 +63,47 @@ def test_a_run_with_other_flags_or_no_calls_is_refused():
         check_flags({"detector_flags": on, "fitter_flags": np.array([MODES["on"], MODES["off"]])}, "on", "on_1.npz")
     with pytest.raises(ValueError, match="detector"):
         check_flags({"detector_flags": np.zeros((0, 2), dtype=bool), "fitter_flags": on}, "on", "on_2.npz")
+
+
+class _FakeFaceAlignment:
+    """face_alignment's FaceAlignment as FanLandmarks uses it: the detector turns the
+    benchmark mode on before each call of its network, as S3FD's batch_detect does."""
+
+    class LandmarksType:
+        TWO_D = "2D"
+
+    class FaceAlignment:
+        def __init__(self, landmarks_type, device, flip_input):
+            def flags(x):
+                return x, (torch.backends.cudnn.benchmark, torch.backends.cudnn.deterministic)
+
+            class Detector:
+                face_detector = staticmethod(flags)
+
+                def detect(self, x):
+                    torch.backends.cudnn.benchmark = True
+                    return self.face_detector(x)
+
+            self.face_detector = Detector()
+            self.face_alignment_net = flags
+
+
+def test_fan_holds_the_configured_flags_on_both_networks(cudnn_flags, monkeypatch):
+    import sys
+    from flash_lips.scripts.evaluation.config import MOUTH_CONFIG
+    from flash_lips.scripts.evaluation.landmarks import FanLandmarks
+
+    monkeypatch.setitem(sys.modules, "face_alignment", _FakeFaceAlignment)
+    fan = FanLandmarks(torch.device("cpu"))
+    configured = (MOUTH_CONFIG.CUDNN_BENCHMARK, MOUTH_CONFIG.CUDNN_DETERMINISTIC)
+    torch.backends.cudnn.benchmark = True
+    assert fan.model.face_detector.detect(1) == (1, configured)
+    torch.backends.cudnn.benchmark = True
+    assert fan.model.face_alignment_net(2) == (2, configured)
+    assert fan.detector.seen == {configured} and fan.fitter.seen == {configured}
+
+
+def test_the_scorer_holds_the_benchmark_mode_off():
+    from flash_lips.scripts.evaluation.config import MOUTH_CONFIG
+
+    assert (MOUTH_CONFIG.CUDNN_BENCHMARK, MOUTH_CONFIG.CUDNN_DETERMINISTIC) == MODES["off"]

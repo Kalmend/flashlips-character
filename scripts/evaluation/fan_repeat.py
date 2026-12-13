@@ -9,8 +9,8 @@ differ between processes, while within one process they repeat exactly. With the
 cuDNN picks by its heuristics alone; with `torch.backends.cudnn.deterministic` as well, only
 algorithms that repeat themselves.
 
-The modes, set just before every call of FAN's networks (HeldFlags), since setting them once
-does not hold:
+The modes, set just before every call of FAN's networks (landmarks.HeldFlags), since setting
+them once does not hold:
 
     on              benchmark on, as face_alignment leaves it
     off             benchmark off
@@ -52,21 +52,6 @@ logger = logging.getLogger(__name__)
 MODES = {"on": (True, False), "off": (False, False), "deterministic": (False, True)}
 
 
-class HeldFlags:
-    """A network called with cuDNN's benchmark and deterministic flags set just before each
-    call; `seen` holds the flags the calls ran with, as (benchmark, deterministic)."""
-
-    def __init__(self, net, benchmark: bool, deterministic: bool):
-        self.net, self.benchmark, self.deterministic = net, benchmark, deterministic
-        self.seen = set()
-
-    def __call__(self, *args, **kwargs):
-        torch.backends.cudnn.benchmark = self.benchmark
-        torch.backends.cudnn.deterministic = self.deterministic
-        self.seen.add((bool(torch.backends.cudnn.benchmark), bool(torch.backends.cudnn.deterministic)))
-        return self.net(*args, **kwargs)
-
-
 def read_once(clip_dir: Path, audio: Path, mode: str, out: Path) -> None:
     """One run: FAN on every frame of the clip with its networks held at the mode's cuDNN
     flags; saves faces, landmarks, the timings and the flags each network ran with to `out`
@@ -75,11 +60,9 @@ def read_once(clip_dir: Path, audio: Path, mode: str, out: Path) -> None:
     from .landmarks import FanLandmarks
 
     clip = load_clip(clip_dir, audio)
-    fan = FanLandmarks()
-    detector = HeldFlags(fan.model.face_detector.face_detector, *MODES[mode])
-    fitter = HeldFlags(fan.model.face_alignment_net, *MODES[mode])
-    fan.model.face_detector.face_detector = detector
-    fan.model.face_alignment_net = fitter
+    benchmark, deterministic = MODES[mode]
+    fan = FanLandmarks(cudnn_benchmark=benchmark, cudnn_deterministic=deterministic)
+    detector, fitter = fan.detector, fan.fitter
     torch.cuda.synchronize()
     start = time.perf_counter()
     faces = fan.faces(clip.frames)

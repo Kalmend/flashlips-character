@@ -18,21 +18,54 @@ from typing import Optional, Tuple
 import numpy as np
 import torch
 
+from .config import MOUTH_CONFIG
+
+
+class HeldFlags:
+    """A network called with cuDNN's benchmark and deterministic flags set just before each
+    call; `seen` holds the flags the calls ran with, as (benchmark, deterministic).
+
+    Setting the flags once does not hold for FAN: face_alignment turns the benchmark mode on
+    when it loads and again before every face detection (its S3FD's batch_detect).
+    """
+
+    def __init__(self, net, benchmark: bool, deterministic: bool):
+        self.net, self.benchmark, self.deterministic = net, benchmark, deterministic
+        self.seen = set()
+
+    def __call__(self, *args, **kwargs):
+        torch.backends.cudnn.benchmark = self.benchmark
+        torch.backends.cudnn.deterministic = self.deterministic
+        self.seen.add((bool(torch.backends.cudnn.benchmark), bool(torch.backends.cudnn.deterministic)))
+        return self.net(*args, **kwargs)
+
 
 class FanLandmarks:
     """FAN 2D landmarks of every frame of a video.
 
+    Both of FAN's networks, the S3FD face detector and the landmark fitter, run with cuDNN's
+    flags held at the given values on every call (HeldFlags); `detector` and `fitter` record
+    the flags their calls ran with. The flags stay set after a call.
+
     Args:
         device: where FAN runs (CUDA when available).
+        cudnn_benchmark, cudnn_deterministic: the flags (MouthConfig.CUDNN_BENCHMARK and
+            CUDNN_DETERMINISTIC by default).
     """
 
-    def __init__(self, device: Optional[torch.device] = None):
+    def __init__(self, device: Optional[torch.device] = None,
+                 cudnn_benchmark: bool = MOUTH_CONFIG.CUDNN_BENCHMARK,
+                 cudnn_deterministic: bool = MOUTH_CONFIG.CUDNN_DETERMINISTIC):
         import face_alignment
 
         device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model = face_alignment.FaceAlignment(
             face_alignment.LandmarksType.TWO_D, device=str(device), flip_input=False
         )
+        self.detector = HeldFlags(self.model.face_detector.face_detector, cudnn_benchmark, cudnn_deterministic)
+        self.fitter = HeldFlags(self.model.face_alignment_net, cudnn_benchmark, cudnn_deterministic)
+        self.model.face_detector.face_detector = self.detector
+        self.model.face_alignment_net = self.fitter
 
     def faces(self, frames_rgb: np.ndarray) -> np.ndarray:
         """(T, 5) the most confident S3FD face box [x1, y1, x2, y2, score] of each frame.

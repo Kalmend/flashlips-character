@@ -60,6 +60,13 @@ class MouthConfig:
     INNER_LOWER: Tuple[int, ...] = (67, 66, 65)
     EYE_OUTER_LEFT: int = 36
     EYE_OUTER_RIGHT: int = 45
+    # cuDNN's flags held on every call of FAN's networks (landmarks.FanLandmarks).
+    # face_alignment turns the benchmark mode on, in which cuDNN times its algorithms in each
+    # process and may pick ones that round differently. With it off the face boxes repeat
+    # exactly between processes and the landmarks flip about a third as often, at no cost
+    # in speed; deterministic algorithms add nothing (DA-04, 2026-12-13)
+    CUDNN_BENCHMARK: bool = False
+    CUDNN_DETERMINISTIC: bool = False
 
 
 @dataclass(frozen=True)

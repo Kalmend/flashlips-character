@@ -796,9 +796,9 @@ class MatrixRun:
         fresh: score every version again instead of reusing cached readings.
 
     A cached reading holds up only against the reference it was read against, which the
-    cache does not keep. On a GPU, FAN's landmarks differ slightly between processes
-    (face_alignment turns on cuDNN's benchmark mode), so Reader.check refuses a reading
-    another process made there.
+    cache does not keep. On a GPU, FAN's landmarks differ slightly between processes, even
+    with cuDNN's benchmark mode held off (DA-04), so Reader.check refuses a reading another
+    process made there.
     """
     clip: HeldOutClip
     scorers: Scorers
