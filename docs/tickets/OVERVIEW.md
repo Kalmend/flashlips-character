@@ -93,14 +93,14 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 10:00 UTC)
+### Running (2026-12-13, 10:45 UTC)
 
-- **Trainer-1:** Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`, from `805f564`) since 08:45 UTC, about 35 min. Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]). DA-04's step 7 finished there at 08:45 UTC ([DA-04][da04]).
+- **Trainer-1:** Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`, from `805f564`) since 10:24 UTC, about 35 min. Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]). DA-04's step 7 finished there at 08:45 UTC ([DA-04][da04]).
 - **Trainer-2:** idle. Stage 2 and EX-29's data are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
 - **Trainer-3**, all four GPUs busy:
-  - Raised hole #2 and Rectangle hole #2 are scored on the selection clip and picked ([EX-25][ex25]). Their test-clip reports (`ex25-b-follow-s43`, `ex25-d-follow-s43`, from `805f564`) are queued for the next free GPU.
-  - DA-04's render of Rectangle hole, EMA 39 on the 2016 clip and its comparison video against Union hole #1, EMA 29 (`da04-rect-2016`, from `805f564`), since 09:44 UTC ([DA-04][da04]).
-  - Stable rectangle #1 (`combined-rect-stable-s42`) is scored and picked: the two gains add up (cross Sync-C 7.13-7.17, the FAN leak 0.022, against 7.01-7.02 and 0.034 for Aligned on stable points) ([EX-19][ex19]). Stable rectangle, Shape-judged 15% #1 finished at 08:25 UTC; its scoring runs since 08:28 UTC, done about 10:45 ([EX-19][ex19]).
+  - Raised hole #2 and Rectangle hole #2 are scored on the selection clip and picked ([EX-25][ex25]). Rectangle hole #2's test-clip report (`ex25-d-follow-s43`, from `805f564`) runs since 10:35 UTC; Raised hole #2's (`ex25-b-follow-s43`) is queued for the next free GPU.
+  - DA-04's comparison video of Rectangle hole, EMA 39 against Union hole #1, EMA 29 on the 2016 clip is made: Rectangle hole repaints the lower face pale, with almost no mouth. The probe with the clip's own references (`da04-ownref-2016`, from `bade1db`) is queued for the next free GPU ([DA-04][da04]).
+  - Stable rectangle #1 (`combined-rect-stable-s42`) is scored and picked: the two gains add up (cross Sync-C 7.13-7.17, the FAN leak 0.022, against 7.01-7.02 and 0.034 for Aligned on stable points) ([EX-19][ex19]). Stable rectangle, Shape-judged 15% #1 finished at 08:25 UTC; its scoring runs since 08:28 UTC and is on its last checkpoint ([EX-19][ex19]).
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
 
 **Decided by Oliver (2026-12-12):**
