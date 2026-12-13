@@ -5,7 +5,7 @@ As of 2026-12-13.
 One row per design choice in the pipeline. Each row gives what the recipe uses today, what lost to it, what is running or agreed, and what nobody has tried yet. The detail of each is in its ticket. The trained models and their numbers are in [OVERVIEW.md](OVERVIEW.md); every scored checkpoint is in [the leaderboard](leaderboard.html).
 
 **The recipe today.** Stage 1 trains on crops fitted on stable points, with the Rectangle hole, on self-reconstruction alone, for 100 epochs. Its checkpoint is picked by DA-03's rule on the selection clip.
-- No model trained with exactly this recipe is scored yet. The first is Stable rectangle #1 (`combined-rect-stable-s42`), scored later today.
+- Stable rectangle #1 (`combined-rect-stable-s42`) trains with exactly this recipe. On its own crops of the selection clip it beats both its parts: cross Sync-C 7.13-7.17 and a FAN leak of 0.022, against 7.01 and 0.035 for the stable-point crops with the union hole ([EX-19][ex19], 2026-12-13). Its second seed and the 15% mix land tonight.
 - Until then, the best scored checkpoint on the pooled leaderboard is Rectangle hole, EMA epoch 39: first of 467 by DA-03's rule.
 - Stage 1.5 and Stage 2 are not in the recipe yet. Each has trained once, on Union hole #1, EMA epoch 29: LipsChange does not beat its base, and Stage 2 from audio syncs but rarely closes the mouth (their rows below).
 

@@ -93,13 +93,14 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **The pick** among Union hole #1's and #2's checkpoints, and every finished run ranked together by the same rule: 409 checkpoints of 17 runs. The rule is committed code, with [the leaderboard](leaderboard.html) ([DA-03][da03]).
 - **The code of the next runs** (2026-12-11): larger fixed holes ([EX-25][ex25]) and crops aligned on points that do not move with the mouth ([EX-24][ex24]).
 
-### Running (2026-12-13, 08:50 UTC)
+### Running (2026-12-13, 10:00 UTC)
 
 - **Trainer-1:** Aligned on stable points #2's test-clip report (`ex24-stable-follow-s43`, from `805f564`) since 08:45 UTC, about 35 min. Its pick on the selection clip, EMA epoch 29, repeats the first seed within 0.01 Sync-C ([EX-24][ex24]). DA-04's step 7 finished there at 08:45 UTC ([DA-04][da04]).
 - **Trainer-2:** idle. Stage 2 and EX-29's data are done. Nothing runs there until Oliver decides on EX-32 and EX-29's training.
 - **Trainer-3**, all four GPUs busy:
   - Raised hole #2 and Rectangle hole #2 are scored on the selection clip and picked ([EX-25][ex25]). Their test-clip reports (`ex25-b-follow-s43`, `ex25-d-follow-s43`, from `805f564`) are queued for the next free GPU.
-  - Stable rectangle #1 (`combined-rect-stable-s42`) finished; its scoring on the selection clip runs since 07:24 UTC, from `188b03b`, done about 09:45. Stable rectangle, Shape-judged 15% #1 finished at 08:25 UTC; its scoring runs since 08:28 UTC, done about 10:45 ([EX-19][ex19]).
+  - DA-04's render of Rectangle hole, EMA 39 on the 2016 clip and its comparison video against Union hole #1, EMA 29 (`da04-rect-2016`, from `805f564`), since 09:44 UTC ([DA-04][da04]).
+  - Stable rectangle #1 (`combined-rect-stable-s42`) is scored and picked: the two gains add up (cross Sync-C 7.13-7.17, the FAN leak 0.022, against 7.01-7.02 and 0.034 for Aligned on stable points) ([EX-19][ex19]). Stable rectangle, Shape-judged 15% #1 finished at 08:25 UTC; its scoring runs since 08:28 UTC, done about 10:45 ([EX-19][ex19]).
   - Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) trains since 06:54 UTC, from `188b03b`, done about 17:00. Stable rectangle #2 (`combined-rect-stable-s43`) trains since 07:36 UTC, done about 17:40. Each one's scoring is chained after it.
 
 **Decided by Oliver (2026-12-12):**
@@ -110,7 +111,7 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 
 **The combined run, Stable rectangle:** the stable-point crops and the Rectangle hole together, on today's 256 crop (the chin still below it). It tests whether the two gains add up. If it outperforms, it is the model locked in on today's crop and EX-29's baseline.
 - **Its data** is prepared on Trainer-3 (`combined-stable-data4`, from `47f71d4`, done 21:09 UTC). The rectangle refitted on the stable-point crops covers rows 127-255, columns 32-223 ([EX-25][ex25]).
-- **Seed 42** of both mixes trains on Trainer-3's GPUs 1 and 3, from `188b03b`, since 21:11 UTC. Each one's scoring is chained after it.
+- **Seed 42** of both mixes trained on Trainer-3 from `188b03b`. Stable rectangle #1 is scored: on its own crops of the selection clip its checkpoints take the first 14 places pooled with Aligned on stable points #1 and #2, with cross Sync-C 7.13-7.17 against 7.01-7.02, and the leak lower on every reader (FAN 0.022 against 0.034). Its range is a little smaller (spread ratio 0.88 against 0.91), and the larger hole costs as much image fidelity as on the five-point crops. Shape-judged 15% #1 is being scored.
 - **Seed 43** of both trains on Trainer-3: the Shape-judged 15% mix since 06:54 UTC, self-reconstruction alone since 07:36 UTC.
 - **All four are scored** by about 21:00 UTC on 2026-12-13.
 
@@ -194,7 +195,7 @@ The order before it is also Oliver's (December 2026). No ticket records it.
 | Shape-judged 75% (`ex19-v2-p075-s42`) | Variant 2, three quarters cross ([EX-19][ex19]) | fixed | 0.75 | 2 | 42 | 100 | `0eb7d55` | Trainer-3 | Checkpoints deleted (2026-12-13) | None: excluded from selection, as a lower share placed higher (Oliver, 2026-12-13). Scores, logs and code kept |
 | LipsChange on Union hole #1, EMA 29 (`lipschange-uh1-ema29`) | Stage 1.5: the LipsChange fine-tune of Union hole #1, EMA epoch 29, with its lips encoder ([BUG-21][bug21]) | none (whole frame) | | | 42 | 10 | `1eba2e2` | Trainer-2 | Finished (2026-12-12); scored, 181st of 417 | Live best (the last epoch's weights), EMA best (EMA epoch 9), EMA epochs 1, 3, 5, 7 and 9, the last epoch's, and a copy of its lips encoder |
 | Stage 2 on Union hole #1, EMA 29 (`stage2-uh1-ema29-s42`) | Stage 2: the first audio-to-z_lips model on this dataset, with Union hole #1, EMA epoch 29's lips encoder ([BUG-23](bugs/tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md)) | | | | 42 | 1000 (3,000 steps) | `d9fcbb2` | Trainer-2 | Finished (2026-12-13); scored audio-driven on both clips | Lowest validation loss (epoch 120) and the last epoch's |
-| Stable rectangle #1 (`combined-rect-stable-s42`) | The combined model: stable-point crops and the Rectangle hole, self-reconstruction alone ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 42 | 100 | `188b03b` | Trainer-3 | Finished (2026-12-13 07:22 UTC); scoring on the selection clip | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
+| Stable rectangle #1 (`combined-rect-stable-s42`) | The combined model: stable-point crops and the Rectangle hole, self-reconstruction alone ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 42 | 100 | `188b03b` | Trainer-3 | Finished (2026-12-13 07:22 UTC); picked on its own crops of the selection clip (EMA epoch 29). Pooled with Aligned on stable points #1 and #2 it takes the first 14 of 75 places | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Stable rectangle, Shape-judged 15% #1 (`combined-rect-stable-sj15-s42`) | The combined model at Shape-judged 15% ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 42 | 100 | `188b03b` | Trainer-3 | Finished (2026-12-13 08:25 UTC); scoring on the selection clip | The six and the EMA of every 5th epoch; the non-EMA latest weights deleted |
 | Stable rectangle #2 (`combined-rect-stable-s43`) | Stable rectangle, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0 | | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 07:36 UTC) | |
 | Stable rectangle, Shape-judged 15% #2 (`combined-rect-stable-sj15-s43`) | The same mix, second seed ([EX-19][ex19]) | `fixed_rectangle_raised16` (refitted) | 0.15 | 2 | 43 | 100 | `188b03b` | Trainer-3 | Training (since 2026-12-13 06:54 UTC) | |

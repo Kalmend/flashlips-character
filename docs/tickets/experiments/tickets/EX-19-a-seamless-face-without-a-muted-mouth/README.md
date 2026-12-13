@@ -625,10 +625,10 @@ The data job is in EX-25.
 
 | Name | Run | Mix | Seed | Status |
 |---|---|---|---|---|
-| Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Training, GPU 1, since 21:11 UTC |
-| Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Training, GPU 3, since 21:11 UTC |
-| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Chained after Rectangle hole #2 (`ex25-d-rect130-s43`), about 07:00 UTC |
-| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Chained after Raised hole #2 (`ex25-b-raised16-s43`), about 07:30 UTC |
+| Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Finished 07:22 UTC; scored and picked (below) |
+| Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scoring since 08:28 UTC |
+| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Training since 07:36 UTC |
+| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Training since 06:54 UTC |
 
 ```
 python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-s42 -- --config l40s run.character=obama_bench_train_stable training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable" training.keep_ema_every_n_epochs=5
@@ -638,3 +638,37 @@ python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-sj15
 Seed 43 adds `run.seed=43`. It starts 15 minutes after its EX-25 run ends, so that the EX-25 scoring chained there takes its GPU first. Until a GPU is free, it retries every 10 minutes.
 
 Each run's scoring is chained after it, from `188b03b`: DA-03 on the stable-point selection clip (`obama_bench_select_stable`), references from `obama_bench_train_stable`. The test clip follows for the checkpoints picked. Seed 42's scorings start about 08:00-09:00 UTC on 2026-12-13, and the four runs are scored by about 21:00 UTC. The two logs read `Editor mask: fixed_rectangle_raised16 (37.8% of the 256x256 crop)`.
+
+### 2026-12-13: Stable rectangle #1 scored: the two gains add up
+
+**The run.** `combined-rect-stable-s42` on Trainer-3, from `188b03b`, 2026-12-12 21:11 to 2026-12-13 07:22 UTC, 100 epochs, exit code 0. Log: `output/ec2/trainer-3/combined-rect-stable-s42/` (gitignored); the checkpoints stay on Trainer-3, the non-EMA latest weights deleted.
+
+**Scoring.** Job `da03-score-t3-combined-s42` on Trainer-3, from `188b03b`, 07:24 to 09:39 UTC: the 26 kept checkpoints on `obama_bench_select_stable` with the pool of `obama_bench_train_stable`. The epoch-4 EMA model is left out (lip ΔE 13.6). Reports: `output/evaluation/da03/scores_combined-rect-stable-s42{,-no4}.json` (gitignored). Like EX-24's runs it is scored on the stable-point crops, so it stays off the pooled leaderboard; it is ranked with the two Aligned on stable points runs, which are scored on the same images.
+
+**DA-03's rule** (with `obama_bench_select`'s thresholds, `--thresholds-for obama_bench_select_stable`, as for EX-24):
+- **Alone,** its pick is EMA epoch 29 (3.28), then `ema_best` (3.38) and EMA epoch 34 (3.42). Pick: `output/evaluation/da03/pick_combined-s42.md`.
+- **Pooled with Aligned on stable points #1 and #2** (75 checkpoints): Stable rectangle #1 takes the first 14 places. First is its EMA epoch 39 (6.80), then EMA 49 and 54. The best Aligned on stable points checkpoint is 15th (#2's EMA 29, 14.17). Pick: `output/evaluation/da03/pick_stable_pool3.md`.
+
+**The readings,** cross-driven on each run's own selection clip unless marked self. Aligned on stable points differs from Stable rectangle in the hole alone, and Rectangle hole (EX-25, on the five-point crops) in the crop alone:
+
+| Reading | Rectangle hole, EMA 39 (five-point crops) | Aligned on stable points, EMA best | Aligned on stable points #2, EMA 29 | Stable rectangle #1, EMA 39 | Stable rectangle #1, EMA 29 |
+|---|---|---|---|---|---|
+| The clip's real frames, Sync-C (no model) | 7.95 | 8.04 | 8.04 | 8.04 | 8.04 |
+| Sync-C / Sync-D | 6.68 / 8.56 | 7.01 / 8.35 | 7.02 / 8.39 | **7.13 / 8.29** | **7.17 / 8.24** |
+| Opening r with the driver | 0.855 | 0.869 | 0.869 | 0.876 | **0.877** |
+| Spread ratio | 0.822 | **0.906** | **0.904** | 0.879 | 0.876 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.101 / 0.065 | 0.035 / 0.077 | 0.034 / 0.065 | **0.023 / 0.039** | **0.022 / 0.035** |
+| Blendshapes' mean r with the edited frame | 0.038 | 0.085 | 0.079 | **0.013** | **0.011** |
+| Closures made, of the driver's (MediaPipe) | 0.85 | 0.80 | 0.83 | **0.90** | **0.91** |
+| Area ratio | 0.979 | 0.997 | 0.997 | 0.989 | 0.988 |
+| Teeth ratio | 0.626 | 0.626 | 0.640 | 0.651 | 0.673 |
+| Lip ΔE | 3.74 | 3.79 | **3.64** | 3.95 | 3.85 |
+| Seam ΔE inside / outside, at each run's own edge | 3.01 / 1.46 | 3.08 / 1.69 | 2.98 / 1.61 | 3.09 / 1.61 | 3.12 / 1.67 |
+| Self PSNR / PSNR in the mouth box / LPIPS (the five-point crops are other images) | 29.91 / 27.06 / 0.0582 | 30.76 / 27.27 / 0.0493 | 30.82 / 27.44 / 0.0491 | 30.20 / 27.12 / 0.0580 | 30.16 / 27.04 / 0.0590 |
+
+- **The gains add up on sync and the leak.** Cross Sync-C is 7.13-7.17, above both parts (7.01-7.02 and 6.68). The leak falls below both on every reader: FAN 0.022 against 0.034 and 0.101, MediaPipe 0.035-0.039 against 0.065-0.077, the blendshapes 0.011-0.013 against 0.079-0.085 and 0.038. The mouth closes more often than with either (0.90-0.91 of the driver's closures).
+- **The range gives a little back:** spread ratio 0.876-0.879 against the stable-point crops' 0.904-0.906, still above Rectangle hole's 0.822.
+- **The cost is the larger hole's, as on the five-point crops:** LPIPS 0.058-0.059 against 0.049, self PSNR 0.6 dB lower; lip ΔE 0.1-0.3 higher than the stable-point runs'.
+- **Footage from other days is not covered.** On DA-04's held-out clips, cut on the five points, Rectangle hole is 5th and 8th of 8 on two of the three ([DA-04](../../../data/tickets/DA-04-held-out-addresses-as-test-clips/README.md), 2026-12-13). Those clips are not prepared on the stable points, so Stable rectangle cannot be scored on them yet.
+
+**Next.** Stable rectangle, Shape-judged 15% #1's scoring (done about 10:45 UTC), then the two seed-43 runs (trained by about 17:40, scored by about 21:00). The mix is then decided by the rule above. The test clip follows for each run's pick.
