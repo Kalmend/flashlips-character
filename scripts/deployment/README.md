@@ -183,6 +183,9 @@ Run without arguments, each prints its usage; a job body's arguments are in its 
   revision, so that the run is traceable. While no GPU is free or the host is unreachable, a
   chain retries every 10 minutes for up to 10 hours; while waiting, it waits out an unreachable
   host for up to 24 hours.
+  The job body is read from the main checkout when the job launches, not from the revision:
+  a body that passes an option the revision's code lacks fails at once, so launch a body only
+  from a revision that has the options it uses.
 - **Job bodies.** `score_stage1_run.sh` (every checkpoint that Stage 1 runs kept, on one clip),
   `score_stage1_checkpoints.sh` (named checkpoints on several clips), `score_lipschange_run.sh`,
   `train_stage2.sh` (Stage 2's splits, then its training), `score_stage2.sh` (audio-driven) and
