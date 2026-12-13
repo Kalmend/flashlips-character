@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-04](../BUG-04-the-causal-tcn-is-not-causal/README.md) (the TCN is causal now), [BUG-13](../BUG-13-there-is-no-working-audio-to-video-path/README.md) (audio-to-video) |
 | **Estimate** | Half a day |
-| **Status** | In progress (2026-12-12): fix (a) in the code; waits for the first Stage 2 model to be scored |
+| **Status** | Done (2026-12-13): the first Stage 2 model on this dataset is scored audio-driven, with windowed inference, on the selection and test clips |
 
 ## Motivation
 
@@ -76,7 +76,35 @@ All in `test_audio_predictor.py`, `TestWindowedInference`:
 - **Causality:** on the windowed path, the first output a perturbation of the audio changes is the look-ahead before it (BUG-04's test).
 - **The record** (`test_train_stage2.py`, `test_audio_to_video.py`): checkpoints record `chunk_frames`, and audio-to-video loads with it.
 
+## The first Stage 2 model, scored (2026-12-13)
+
+**Training:** `stage2-uh1-ema29-s42`, from `d9fcbb2`, on Trainer-2, 01:51 to 02:32 UTC. Seed 42, with Union hole #1, EMA epoch 29's lips encoder, on `obama_bench_train`'s speech: 48 stretches of speech, about 4,200 frames (2.8 minutes), split at pauses longer than 0.4 s ([EX-30](../../../experiments/tickets/EX-30-stage-2-s-training-data/README.md)). 1000 epochs of 3 batches, 3,000 steps. **V**
+
+**It overfits early.** Validation loss: 1.33 at epoch 10, lowest at epoch 120 (0.806, about 360 steps), then rising to 1.06 by epoch 1000, while the training loss falls to 0.28. The scored model, `audio_pipeline_best.pt`, is epoch 120's. **V**
+
+**Scoring:** `stage2-score-uh1-ema29-s42` (selection clip) and `stage2-score-test-uh1-ema29-s42` (test clip), from `5902a1a`, with the windowed inference above. Self-driven: each clip's own frames, the mouth codes predicted from its own audio. Against the same editor given its own codes (Stage 1 self-driven) and another moment's codes (cross-driven), from `da03-score-t2-lipschange-uh1`. **V**
+
+| Union hole #1, EMA epoch 29, selection clip | Its own codes | Codes from audio (Stage 2) | Another moment's codes (cross) |
+|---|---|---|---|
+| Sync-C (the real footage: 7.95) | 7.81 | 6.43 | 6.34 |
+| LSE-D (lower better; the real footage: 7.30) | 7.45 | 8.81 | 8.78 |
+| Spread ratio (1 = its target's range of opening) | 0.974 | 0.807 | 0.822 |
+| Opening: r with its target | 0.955 | 0.724 | 0.858 |
+| Closures made, of its target's (MediaPipe) | 0.96 | **0.25** | 0.83 |
+| Mouth PSNR (dB) | 27.4 | 25.0 | |
+
+| Test clip, codes from audio | Sync-C (real: 8.38) | Spread ratio | Closures | Opening r |
+|---|---|---|---|---|
+| Union hole #1, EMA epoch 29 | 6.23 (cross-driven: 6.59) | 0.829 (cross-driven: 0.830) | 0.25 | 0.72 |
+| LipsChange on it, EMA model | 6.30 | 0.784 | 0.23 | 0.73 |
+
+- **Stage 2 learns the speech's rhythm.** From audio, the editor syncs about as well as with another moment's real codes (6.43 against 6.34 on the selection clip; 6.23 against 6.59 on the test clip), with the same range of opening. **V**
+- **The mouth rarely closes fully:** a quarter of the closures the real mouth makes, against 83% cross-driven. The predicted codes stop short of a closed mouth. **V** Two likely causes: the training chunks hold almost no pauses, where the real mouth rests closed (EX-30), and 2.8 minutes of speech, on which the model overfits after 360 steps (EX-27). Neither is tested. **I**
+- Driven from audio, LipsChange scores as its base does, a little better on sync, worse on range.
+
+Video: `output/ec2/trainer-2/compare-t2-stage2-uh1/output/stage2-uh1-ema29_audio_vs_own-codes_self_lips-3s.mp4` (job `compare-t2-stage2-uh1`, from `ac98840`): the editor given its own codes, then given codes from audio, then LipsChange given codes from audio, beside the real footage.
+
 ## Done when
 
 - [x] The tests pass.
-- [ ] The first Stage 2 model is scored audio-driven on the test clip with this inference.
+- [x] The first Stage 2 model is scored audio-driven on the test clip with this inference (2026-12-13, above).

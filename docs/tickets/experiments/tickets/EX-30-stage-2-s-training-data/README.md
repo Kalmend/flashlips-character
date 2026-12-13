@@ -38,6 +38,10 @@ Training on the 306 training addresses (about 15 h, EX-02) gives about 180 times
 - **The order:** later (Oliver: "this could just be a problem we address later"). When it runs, the two silence arms (kept, capped) go against a Stage 2 run that cuts the silences out as the code does today, such as the first one (`stage2-uh1-ema29-s42`). The better arm becomes the default for Stage 2's data.
 - **The data is prepared once either way.** The crops, latents and blendshapes cover every frame; the silences are cut only when the sequences are built (`create_stage2_splits`, the `--stage2-splits-only` step), which takes seconds. So the choice does not hold up the preparation of the training addresses.
 
+## The first Stage 2 model (2026-12-13)
+
+Trained on today's chunks: 48 stretches of speech, about 4,200 frames of the 7,104 (2.8 minutes), with no pause longer than 0.4 s inside a chunk. Driven from audio, the editor makes a quarter of the closures the real mouth makes (0.25 on both clips, against 0.83 cross-driven with real codes), while its sync matches cross-driven ([BUG-23](../../../bugs/tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md)). Whether the missing closures fall in the pauses, as Oliver expected, is not measured: the closures' frames against `audio_quality.npy`'s silent frames would say. **V** (numbers); **I** (the cause)
+
 ## What to try
 
 Against the baseline (the data as made today), each arm on the same data:

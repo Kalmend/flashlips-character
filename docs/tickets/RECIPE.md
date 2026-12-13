@@ -48,7 +48,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 | Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
 |---|---|---|---|---|---|
-| **The audio model** | Mel spectrogram, a CNN and a causal TCN, trained by flow matching | | The first run on this dataset (3,000 steps), then scored audio-driven through Union hole #1 and its LipsChange | Pretrained streaming speech features | [EX-12][ex12] |
+| **The audio model** | Mel spectrogram, a CNN and a causal TCN, trained by flow matching | | The first run on this dataset (2026-12-13, BUG-23): from audio, Sync-C 6.43 on the selection clip, as cross-driven with real codes (6.34), but a quarter of the closures; it overfits after 360 steps on 2.8 minutes of speech | Pretrained streaming speech features | [EX-12][ex12] |
 | **Inference** | Each frame predicted from a 2-second window, as in training | One pass over the whole clip: frames after the first 2 seconds see more history than training gave | | | [BUG-23][bug23] |
 | **Training data** | 2-second chunks cut along Stage 1's splits: 47 chunks; every pause over 0.4 s cut out | | Agreed, for later: train with pauses (Oliver, 2026-12-13); silences kept against pauses capped at about 1 s | Chunks at a random offset each epoch; the step budget | [EX-30][ex30] |
 | **Conditioning** | Audio alone | | | Four reference lips vectors and an emotion class, as in v3 | [EX-13][ex13] |
