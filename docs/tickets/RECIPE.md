@@ -49,7 +49,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 |---|---|---|---|---|---|
 | **The audio model** | Mel spectrogram, a CNN and a causal TCN, trained by flow matching | | The first run on this dataset (3,000 steps), then scored audio-driven through Union hole #1 and its LipsChange | Pretrained streaming speech features | [EX-12][ex12] |
 | **Inference** | Each frame predicted from a 2-second window, as in training | One pass over the whole clip: frames after the first 2 seconds see more history than training gave | | | [BUG-23][bug23] |
-| **Training data** | 2-second chunks cut along Stage 1's splits: 47 chunks; every pause over 0.4 s cut out | | Agreed: train with pauses (Oliver, 2026-12-13). Silences kept against pauses capped at about 1 s, on the trial data | Chunks at a random offset each epoch; the step budget | [EX-30][ex30] |
+| **Training data** | 2-second chunks cut along Stage 1's splits: 47 chunks; every pause over 0.4 s cut out | | Agreed, for later: train with pauses (Oliver, 2026-12-13); silences kept against pauses capped at about 1 s | Chunks at a random offset each epoch; the step budget | [EX-30][ex30] |
 | **Conditioning** | Audio alone | | | Four reference lips vectors and an emotion class, as in v3 | [EX-13][ex13] |
 | **Other drivers** | | | | Audio2Face-3D driving the blendshape branch; a fine-tune of Stage 2 and the editor together, with cross-audio supervision | [EX-14][ex14], [EX-15][ex15] |
 

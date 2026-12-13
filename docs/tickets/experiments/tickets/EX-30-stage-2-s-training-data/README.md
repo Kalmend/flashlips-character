@@ -9,7 +9,7 @@
 | **Related** | [EX-12](../EX-12-pretrained-streaming-speech-features/README.md) (the audio features) |
 | **Baseline** | The first Stage 2 model, trained on the data as `prepare_character` makes it today |
 | **Estimate** | A day of code; a Stage 2 run per arm |
-| **Status** | Agreed (2026-12-13): Oliver wants Stage 2 to train with pauses, at least some, so that the mouth learns to rest when no speech comes. The silence arms run first, on the trial data, against the first Stage 2 run |
+| **Status** | Agreed, for later (2026-12-13): Oliver wants Stage 2 to train with pauses, at least some, so that the mouth learns to rest when no speech comes, and is content to address it later: it is off the critical path |
 
 ## Motivation
 
@@ -35,7 +35,7 @@ Training on the 306 training addresses (about 15 h, EX-02) gives about 180 times
 
 "We should be training with some pauses at least - otherwise if no audio is coming in the mouth will have a difficult time being still."
 
-- **The order:** the two silence arms (kept, capped) run first, on `obama_bench_train`, against the first Stage 2 run (`stage2-uh1-ema29-s42`), which cuts the silences out as the code does today. The better arm becomes the default for Stage 2's data on the training addresses.
+- **The order:** later (Oliver: "this could just be a problem we address later"). When it runs, the two silence arms (kept, capped) go against a Stage 2 run that cuts the silences out as the code does today, such as the first one (`stage2-uh1-ema29-s42`). The better arm becomes the default for Stage 2's data.
 - **The data is prepared once either way.** The crops, latents and blendshapes cover every frame; the silences are cut only when the sequences are built (`create_stage2_splits`, the `--stage2-splits-only` step), which takes seconds. So the choice does not hold up the preparation of the training addresses.
 
 ## What to try
