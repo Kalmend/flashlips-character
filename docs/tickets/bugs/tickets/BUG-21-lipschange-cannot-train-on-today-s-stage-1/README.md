@@ -8,7 +8,7 @@
 | **Depends on** | |
 | **Related** | [BUG-22](../BUG-22-nothing-ties-an-editor-to-its-lips-encoder/README.md) (which encoder goes with which editor), [BUG-14](../BUG-14-silent-fallbacks-against-agents-md/README.md) items 1 and 2, [EX-02](../../../experiments/tickets/EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) (LipsChange #1) |
 | **Estimate** | Half a day |
-| **Status** | Done (2026-12-12) |
+| **Status** | Done (2026-12-13): the rehearsal on Union hole #1, EMA 29 trained and scored. LipsChange fixes the lips' colour (ΔE 3.59 to 1.44) but moves the mouth less and leaks more; by DA-03's rule it places 181st of 417 against its base's 43rd |
 
 ## Motivation
 
@@ -82,7 +82,32 @@ LipsChange (`train_lipschange.py`, `lipschange_trainer.py`) was written for the 
 
 `test_paper_alignment_track_b.py`'s LipsChange tests follow the split of the step into `_pseudo_pairs` and `_losses`.
 
+## The rehearsal (2026-12-12 and 13)
+
+Run on Union hole #1, EMA epoch 29 rather than the combined model, which was still training: the code path is the same.
+
+- **Training:** `lipschange-uh1-ema29`, from `1eba2e2`, on Trainer-2: 10 epochs, about 11 min each, ended 23:26 UTC. Validation loss, EMA model: 63.51 after the first epoch, 58.15 at the last, still falling. The best checkpoints are the last epoch's: `lipschange_best` holds the same weights as `lipschange_latest_epoch009`, and `lipschange_ema_best` as `lipschange_ema_epoch009` (compared tensor by tensor).
+- **Scoring:** `da03-score-t2-lipschange-uh1`, from `ac98840`: the base editor and the nine kept editors on the selection clip, each with its lips encoder. On the leaderboard as LipsChange on Union hole #1, EMA 29 (`lc-uh1-ema29`); the base's report from this job matches its own leaderboard scoring to the third decimal, and is left out as a duplicate.
+
+**By DA-03's rule, pooled with every scored checkpoint, LipsChange does not beat its base.** Its best place is 181st of 417 (the latest epoch's live weights), against 43rd for Union hole #1, EMA epoch 29:
+
+| Cross-driven, selection clip | Union hole #1, EMA 29 | LipsChange, live best | LipsChange, EMA best |
+|---|---|---|---|
+| Lip colour ΔE (lower better) | 3.59 | **1.44** (1st of 417) | 1.43 |
+| Seam ΔE inside the hole | 2.95 | **1.69** | 1.70 |
+| Teeth shown, against the driver's | 0.62 | **0.69** | 0.68 |
+| Sync-C (the real footage: 7.95) | **6.34** | 6.08 | 6.05 |
+| Spread ratio (1 = the driver's range) | **0.822** | 0.781 | 0.778 |
+| Closures the mouth makes, of the driver's (MediaPipe) | **0.83** | 0.63 | |
+| Leak: r with the edited frame (lower better) | **0.148** | 0.181 | 0.188 |
+| Self-driven: mouth PSNR (dB) | 27.4 | **30.2** | 30.2 |
+
+- **What it fixes:** the colour. Its lips are the closest to the real ones of any scored checkpoint, the seam is softer, and more teeth show.
+- **What it costs:** motion. The mouth closes less often, its range is smaller, and it follows the edited frame's mouth more: the muted-mouth symptom, a little worse.
+- **A trap in reading it:** ranked among its own run's nine checkpoints alone, LipsChange's live best places first and the base sixth. A rank counts the checkpoints better than one, so a single base among eight LipsChange checkpoints ranks behind all eight where it is worse, and they rank behind it by one place where it is better. Only the pooled ranking compares like with like.
+- **What it suggests:** LipsChange sees the whole frame, the edited frame's mouth included, which may explain the larger leak. Its loss was still falling at its last epoch, so 10 epochs may be short.
+
 ## Done when
 
 - [x] The tests pass.
-- [ ] A rehearsal on the combined model's Stage 1 runs to its end, and its EMA epochs are scored on the selection clip.
+- [x] A rehearsal runs to its end, and its checkpoints are scored on the selection clip (on Union hole #1, EMA 29, 2026-12-13: above).

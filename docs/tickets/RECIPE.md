@@ -42,7 +42,7 @@ One row per design choice in the pipeline. Each row gives what the recipe uses t
 
 | Choice | In the recipe | Tried and lost | Running or agreed | Not tried | Tickets |
 |---|---|---|---|---|---|
-| **LipsChange** | Not in the recipe | On Landmark-mask baseline #1: no better cross-driven than its base | On Union hole #1, EMA 29: trained, being scored against its base | On the combined model | [EX-02][ex02], [BUG-21][bug21] |
+| **LipsChange** | Not in the recipe | On Landmark-mask baseline #1: no better cross-driven than its base | On Union hole #1, EMA 29 (2026-12-13): lip colour ΔE 3.59 to 1.44, but the mouth closes less and leaks more; 181st of 417 against its base's 43rd | Longer than 10 epochs (its loss still fell); without the edited frame's mouth in view; on the combined model | [EX-02][ex02], [BUG-21][bug21] |
 
 ## Stage 2: audio to z_lips
 
