@@ -18,7 +18,7 @@ Definitions and their sources:
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -213,6 +213,35 @@ def opening_summary(opening: np.ndarray, reference: np.ndarray, paired: bool) ->
 
 # --------------------------------------------------------------------------- mouth sharpness
 
+def sharpness_energy(frames: np.ndarray, masks: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Each frame's summed squared Laplacian of the grey frame over the pixels inside its
+    mask (above 0.5), and that pixel count: (T,) float64 and (T,) int64. mouth_sharpness
+    pools them over the frames; EX-21's matrix resamples them (validity.Reader)."""
+    energy = np.empty(len(frames), dtype=np.float64)
+    pixels = np.empty(len(frames), dtype=np.int64)
+    for t, (frame, mask) in enumerate(zip(frames, masks)):
+        inside = mask > 0.5
+        grey = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        laplacian = cv2.Laplacian(grey, cv2.CV_32F, ksize=BLUR_MATCH_CONFIG.LAPLACIAN_KSIZE)
+        energy[t] = float(np.square(laplacian[inside], dtype=np.float64).sum())
+        pixels[t] = int(inside.sum())
+    return energy, pixels
+
+
+def pooled_sharpness(energy: Sequence[float], pixels: Sequence[int]) -> float:
+    """Mean squared Laplacian over the frames' pixels pooled: the energies summed in order,
+    over the pixel counts summed.
+
+    Raises:
+        ValueError: the frames hold no pixel.
+    """
+    total = sum(float(e) for e in energy)
+    count = sum(int(n) for n in pixels)
+    if count == 0:
+        raise ValueError("The masks hold no pixel: no mouth to measure the sharpness of")
+    return total / count
+
+
 def mouth_sharpness(frames: np.ndarray, masks: np.ndarray) -> float:
     """Mean squared Laplacian of the grey frames over the pixels inside the masks (above
     0.5), all frames pooled: the high-frequency energy of the region.
@@ -220,16 +249,7 @@ def mouth_sharpness(frames: np.ndarray, masks: np.ndarray) -> float:
     Raises:
         ValueError: the masks hold no pixel.
     """
-    total, count = 0.0, 0
-    for frame, mask in zip(frames, masks):
-        inside = mask > 0.5
-        grey = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
-        laplacian = cv2.Laplacian(grey, cv2.CV_32F, ksize=BLUR_MATCH_CONFIG.LAPLACIAN_KSIZE)
-        total += float(np.square(laplacian[inside], dtype=np.float64).sum())
-        count += int(inside.sum())
-    if count == 0:
-        raise ValueError("The masks hold no pixel: no mouth to measure the sharpness of")
-    return total / count
+    return pooled_sharpness(*sharpness_energy(frames, masks))
 
 
 def full_blur_region(mouth_masks: np.ndarray) -> np.ndarray:

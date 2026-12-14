@@ -26,6 +26,11 @@ CODE_FAMILY = {key: family for key, _, family in MM.METRICS}
 EX21 = ("opening_corr", "lmd")
 EX23 = ("area_corr", "contour", "velocity_corr", "lag", "teeth_corr", "cavity_ratio", "lip_de")
 KEYS = ("sync_c",) + EX21 + EX23
+# The image readings a matrix from validity.py's revision of 2026-12-14 judges besides
+IMAGE = ("sharpness_ratio", "de_inside", "de_outside")
+SHARPNESS_FLOOR = 0.011
+# A between_process.py result: the same difference for every key, apart from EX-23's
+BETWEEN = {k: 0.001 for k in KEYS + IMAGE}
 
 
 def matrix(keys: Sequence[str] = KEYS, verdicts: Dict[str, str] = None, floors: Dict[str, float] = None,
@@ -36,11 +41,18 @@ def matrix(keys: Sequence[str] = KEYS, verdicts: Dict[str, str] = None, floors: 
         "clip": {"directory": f"/data/evaluation/{CLIP}", "frames": FRAMES},
         "revision": {"commit": "abcdef0123"},
         "noise_floor": {"full": {"metrics": {
-            k: {"half_width": floors.get(k, P.PRINTED_TIE[k] - P.BETWEEN_PROCESS[k])} for k in keys}}},
+            k: {"half_width": floors[k] if k in floors else P.PRINTED_TIE[k] - P.BETWEEN_PROCESS[k]}
+            for k in keys}}},
         "verdicts": {k: {"verdict": verdicts.get(k, "passes")} for k in keys},
         "metrics": {k: {"label": k.replace("_", " "), "family": families.get(k, CODE_FAMILY.get(k, ""))}
                     for k in keys},
     }
+
+
+def matrix_14(**kwargs) -> dict:
+    """A matrix that has read the 2026-12-14 rule's image readings."""
+    floors = {"sharpness_ratio": SHARPNESS_FLOOR, **kwargs.pop("floors", {})}
+    return matrix(KEYS + IMAGE, floors=floors, **kwargs)
 
 
 def report(values: Dict[str, float], folder: str = "run-a", tag: str = "best", frames: int = FRAMES,
@@ -60,7 +72,7 @@ def report(values: Dict[str, float], folder: str = "run-a", tag: str = "best", f
                       "opening_corr_driver_edited": -0.1, "lmd": v("lmd", 3.0),
                       "opening_std_ratio": v("opening_std_ratio", 0.8)},
             "mouth_mediapipe": {"opening_std_ratio": v("mp_opening_std_ratio", 0.85)},
-            "mouth_blur_matched": {"blur_sigma": v("blur_sigma", 1.0)},
+            "mouth_blur_matched": {"blur_sigma": v("blur_sigma", 1.0), "sharpness_ratio": v("sharpness_ratio", 0.9)},
             "mouth_shape": {"area_corr": v("area_corr"), "area_corr_edited": v("area_corr_edited", 0.1),
                             "area_corr_driver_edited": -0.1, "contour": v("contour", 5.0),
                             "contour_edited": v("contour_edited", 5.0), "contour_driver_edited": 6.3},
@@ -218,6 +230,58 @@ def test_a_metric_without_a_verdict_on_the_test_clip_is_an_error():
         P.counted_metrics(matrix(), matrix(keys=tuple(k for k in KEYS if k != "lmd")))
 
 
+def test_the_2026_12_14_rule_ranks_the_sharpness_and_the_seam_in_appearance():
+    counted, left_out = P.counted_metrics(matrix_14(), matrix_14(), P.RULE_2026_12_14, BETWEEN)
+    by_key = {m.key: m for m in counted}
+    sharp, seam = by_key["sharpness_ratio"], by_key["de_inside"]
+    assert (sharp.family, sharp.direction, sharp.path) == (
+        "appearance", "ratio", "cross.mouth_blur_matched.sharpness_ratio")
+    assert (seam.family, seam.direction, seam.path) == ("appearance", "distance", "cross.seam.de_inside")
+    # Every threshold: the matrix's floor + the measured between-process difference
+    assert sharp.threshold == pytest.approx(SHARPNESS_FLOOR + BETWEEN["sharpness_ratio"])
+    assert seam.threshold == pytest.approx(P.PRINTED_TIE["de_inside"] - P.BETWEEN_PROCESS["de_inside"] + 0.001)
+    assert by_key["lmd"].between == BETWEEN["lmd"]
+    assert by_key["lmd"].threshold == pytest.approx(P.PRINTED_TIE["lmd"] - P.BETWEEN_PROCESS["lmd"] + 0.001)
+    assert by_key["lag"].floor == 1.0
+    assert "beside" in left_out["de_outside"] and "beside" in left_out["sync_c"]
+    # The 2026-12-09 rule on the same matrices: the two readings beside, the rest as it counts them
+    old, old_left = P.counted_metrics(matrix_14(), matrix_14())
+    assert {m.key for m in old} == {m.key for m in counted} - {"sharpness_ratio", "de_inside"}
+    assert "beside" in old_left["sharpness_ratio"] and "beside" in old_left["de_inside"]
+
+
+def test_a_failing_sharpness_does_not_count_under_the_2026_12_14_rule():
+    counted, left_out = P.counted_metrics(matrix_14(), matrix_14(verdicts={"sharpness_ratio": "fails"}),
+                                          P.RULE_2026_12_14, BETWEEN)
+    assert "sharpness_ratio" not in {m.key for m in counted}
+    assert left_out["sharpness_ratio"] == "fails on the test clip"
+
+
+def test_the_2026_12_14_rule_refuses_what_it_cannot_rank():
+    new = matrix_14()
+    with pytest.raises(ValueError, match="Unknown rule"):
+        P.counted_metrics(new, new, "2026-12-31", BETWEEN)
+    with pytest.raises(ValueError, match="not a measured file"):
+        P.counted_metrics(new, new, P.RULE_2026_12_09, BETWEEN)
+    with pytest.raises(ValueError, match="--between-process"):
+        P.counted_metrics(new, new, P.RULE_2026_12_14)
+    # A matrix from before the sharpness was read
+    with pytest.raises(ValueError, match="has not read"):
+        P.counted_metrics(matrix(), matrix(), P.RULE_2026_12_14, BETWEEN)
+    with pytest.raises(ValueError, match="lmd: no between-process"):
+        P.counted_metrics(new, new, P.RULE_2026_12_14, {k: v for k, v in BETWEEN.items() if k != "lmd"})
+    with pytest.raises(ValueError, match="sharpness_ratio: the matrix ranks it in 'shape'"):
+        P.counted_metrics(matrix_14(families={"sharpness_ratio": "shape"}), new, P.RULE_2026_12_14, BETWEEN)
+
+
+def test_load_between(tmp_path):
+    path = tmp_path / "between_process.json"
+    path.write_text(json.dumps({"clip": "/data/x", "between": {"lmd": 0.004, "lag": 0}}))
+    assert P.load_between(path) == {"lmd": 0.004, "lag": 0.0}
+    with pytest.raises(FileNotFoundError, match="between_process"):
+        P.load_between(tmp_path / "missing.json")
+
+
 # --------------------------------------------------------------------------- the score
 
 
@@ -307,14 +371,52 @@ def test_variants_and_the_blur_trial():
         P.variants(es, ms, without=["a:t9"])
 
 
+def test_the_sharpness_ranks_nearest_one_and_the_seam_lowest():
+    ms, _ = P.counted_metrics(matrix_14(), matrix_14(), P.RULE_2026_12_14, BETWEEN)
+    es = entries([report({"sharpness_ratio": 0.7, "de_inside": 3.0}),
+                  report({"sharpness_ratio": 1.05, "de_inside": 1.0}),
+                  report({"sharpness_ratio": 1.3, "de_inside": 1.01})])
+    res = P.score(es, ms)
+    assert res["ranks"]["sharpness_ratio"].tolist() == [2.0, 1.0, 2.0]
+    assert res["ranks"]["de_inside"].tolist() == [3.0, 1.0, 1.0]
+
+
+def test_the_image_trial_adds_the_two_readings_to_the_2026_12_09_rule():
+    ms = metrics()
+    trial = P.image_trial_metrics(matrix(KEYS + ("de_inside",)))
+    by_key = {m.key: m for m in trial}
+    assert by_key["sharpness_ratio"].threshold == P.IMAGE_TRIAL_THRESHOLD
+    assert by_key["de_inside"].threshold == pytest.approx(P.PRINTED_TIE["de_inside"])
+    assert {m.family for m in trial} == {"appearance"}
+    es = entries([quality(0.5, sharpness_ratio=0.8), quality(0.5, sharpness_ratio=0.95, de_inside=2.0),
+                  quality(0.9)])
+    label = P.image_trial_label(trial)
+    assert "not the rule" in label
+    res = P.variants(es, ms, image_trial=trial)[label]
+    assert res["ranks"]["sharpness_ratio"].tolist() == [3.0, 1.0, 2.0]
+    assert res["ranks"]["de_inside"].tolist() == [2.0, 1.0, 2.0]
+    n_appearance = sum(m.family == "appearance" for m in ms)
+    np.testing.assert_allclose(
+        res["family"]["appearance"],
+        (P.score(es, ms)["family"]["appearance"] * n_appearance + res["ranks"]["sharpness_ratio"]
+         + res["ranks"]["de_inside"]) / (n_appearance + 2))
+    with pytest.raises(ValueError, match="fails the seam"):
+        P.image_trial_metrics(matrix(KEYS + ("de_inside",), verdicts={"de_inside": "fails"}))
+    with pytest.raises(ValueError, match="no verdict or floor"):
+        P.image_trial_metrics(matrix())
+    new, _ = P.counted_metrics(matrix_14(), matrix_14(), P.RULE_2026_12_14, BETWEEN)
+    with pytest.raises(ValueError, match="already counted"):
+        P.variants(es, new, image_trial=trial)
+
+
 # --------------------------------------------------------------------------- the run list and the command line
 
 
-def write_inputs(tmp: Path, runs: Dict[str, Dict[str, dict]]) -> Dict[str, Path]:
-    """Matrices and one score file per run under tmp; returns their paths."""
+def write_inputs(tmp: Path, runs: Dict[str, Dict[str, dict]], matrix_of=matrix) -> Dict[str, Path]:
+    """Matrices (matrix_of()) and one score file per run under tmp; returns their paths."""
     paths = {"select": tmp / "select.json", "test": tmp / "test.json"}
-    paths["select"].write_text(json.dumps(matrix()))
-    paths["test"].write_text(json.dumps(matrix()))
+    paths["select"].write_text(json.dumps(matrix_of()))
+    paths["test"].write_text(json.dumps(matrix_of()))
     for label, reports in runs.items():
         paths[label] = tmp / f"scores_{label}.json"
         paths[label].write_text(json.dumps(reports))
@@ -353,9 +455,33 @@ def test_the_command_line_writes_the_pick(tmp_path):
     assert "duplicates dropped (a:best_sync)" in text
     assert P.blur_trial_label(P.BLUR_TRIAL_THRESHOLD) in text
     assert "### b (1 checkpoints)" in text
+    assert f"The rule as set on {P.RULE_2026_12_09} (DA-03); between-process differences: EX-23's." in text
     dump = json.loads(js.read_text(encoding="utf-8"))
+    assert dump["rule"] == P.RULE_2026_12_09
     assert dump["order"][-1] == "b:best"
     assert set(dump["checkpoints"]) == {"a:best", "a:best_sync", "b:best"}
+
+
+def test_the_command_line_ranks_by_the_2026_12_14_rule(tmp_path):
+    paths = write_inputs(tmp_path, {"a": {"best": quality(0.9, sharpness_ratio=0.97, de_inside=1.0)},
+                                    "b": {"best": quality(0.2, folder="run-b")}}, matrix_of=matrix_14)
+    between = tmp_path / "between_process.json"
+    between.write_text(json.dumps({"between": BETWEEN}))
+    out, js = tmp_path / "pick.md", tmp_path / "pick.json"
+    common = [f"a={paths['a']}", f"b={paths['b']}", "--select-matrix", str(paths["select"]),
+              "--test-matrix", str(paths["test"]), "--rule", P.RULE_2026_12_14]
+    P.main(common + ["--between-process", str(between), "--out", str(out), "--json", str(js)])
+    text = out.read_text(encoding="utf-8")
+    assert f"The rule as set on {P.RULE_2026_12_14} (DA-03); between-process differences:" in text
+    assert "between_process.json" in text and "measured with this clip" in text
+    assert "**`a:best`**" in text
+    dump = json.loads(js.read_text(encoding="utf-8"))
+    assert dump["rule"] == P.RULE_2026_12_14
+    counted = {m["key"]: m for m in dump["metrics"]}
+    assert counted["sharpness_ratio"]["family"] == counted["de_inside"]["family"] == "appearance"
+    assert dump["checkpoints"]["a:best"]["values"]["sharpness_ratio"] == 0.97
+    with pytest.raises(ValueError, match="--between-process"):
+        P.main(common + ["--out", str(out)])
 
 
 def test_the_command_line_rejects_an_unknown_same_pair(tmp_path):

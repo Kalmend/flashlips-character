@@ -36,6 +36,13 @@ injected colour shift are their calibrations.
 A metric that fails 1 or 2 fails; one that passes them but moves beyond its noise floor
 under a change it should ignore passes with a stated bias; otherwise it passes.
 
+The lips' sharpness ratio (score.blur_matched's sharpness_ratio: the output's mouth
+sharpness over the clip's, in the clip's sharpness masks) is judged too, with the
+expectations of a reading of sharpness alone (DA-03, 2026-12-14): it falls with the mouth
+blur and stays put under every other change of the frames but JPEG, whose blocks add edges as
+its loss removes texture. The lips' geometry in the fixed masks moves it (the warp), as does
+their contrast (the colour shift darkens them); the matrix states those as biases.
+
 The noise floor of a metric is the half-width of its paired no-change interval: the largest
 of the repeat scoring's difference, the second capture's difference, and the 2.5 and 97.5
 percentiles of the second capture's paired bootstrap differences. Every metric that compares
@@ -64,7 +71,7 @@ from .clip import HeldOutClip
 from .config import MEDIAPIPE_MOUTH_CONFIG, MOUTH_CONFIG, SYNC_CONFIG, VALIDITY_CONFIG
 from .landmarks import MediaPipeLandmarks
 from .metrics import (image_quality_per_frame, lmd, mediapipe_mouth_opening, mouth_opening, opening_summary,
-                      seam_colour)
+                      pooled_sharpness, seam_colour, sharpness_energy)
 from .score import ClipReference, Scorers, clip_reference, score_output
 from .syncnet.scorer import confidence_from_distances
 
@@ -98,6 +105,7 @@ METRICS: Tuple[Metric, ...] = (
     Metric("lmd", "LMD"),
     Metric("de_inside", "seam dE in"),
     Metric("de_outside", "seam dE out"),
+    Metric("sharpness_ratio", "lips sharpness ratio"),
     Metric("psnr", "PSNR"),
     Metric("ssim", "SSIM"),
     Metric("lpips", "LPIPS"),
@@ -156,10 +164,12 @@ class Reading:
     fan: (T, 68, 2) FAN landmarks.
     mp_points: (T, 8, 2) MediaPipe's inner-lip points (INNER_UPPER, then INNER_LOWER) and
         outer eye corners.
-    per_frame: (T,) values: FAN and MediaPipe opening, LMD, seam ΔE and image quality; and
-        the per-frame values the mouth's other metrics are summarised from, as score_output
-        gives them (its details): out/<key> the output's mouth_metrics.frame_series,
-        pair/<key> its pair_values and edited_values against the clip.
+    per_frame: (T,) values: FAN and MediaPipe opening, LMD, seam ΔE, image quality, and the
+        lips' sharpness energy and pixel count (metrics.sharpness_energy in the clip's
+        sharpness masks); and the per-frame values the mouth's other metrics are summarised
+        from, as score_output gives them (its details): out/<key> the output's
+        mouth_metrics.frame_series, pair/<key> its pair_values and edited_values against the
+        clip.
     seconds: how long the scoring took.
     """
     report: Dict[str, object]
@@ -217,6 +227,7 @@ class Reader:
         self.truth_mp_opening = _mp_opening(self.truth_mp_points)
         self.truth_series = self.reference.series
         self.sealed = self.reference.sealed
+        self.truth_sharpness = sharpness_energy(clip.frames, self.reference.sharpness_masks)
 
     def read(self, frames: np.ndarray, audio: np.ndarray) -> Reading:
         """Score a version of the clip (frames and audio of the clip's length).
@@ -239,6 +250,7 @@ class Reader:
         image = image_quality_per_frame(frames, clip.frames, reference.lips_masks, scorers.lpips)
         values.update({k: np.asarray(image[k], dtype=np.float64) for k in _IMAGE})
         values["lmd"] = lmd(fan, reference.fan).astype(np.float64)
+        values["sharpness_energy"], values["sharpness_pixels"] = sharpness_energy(frames, reference.sharpness_masks)
         values["fan_opening"] = mouth_opening(fan).astype(np.float64)
         values["mp_opening"] = _mp_opening(mp_points).astype(np.float64)
         values.update({f"out/{k}": v for k, v in details["series"].items()})
@@ -268,6 +280,11 @@ class Reader:
         }
         for key in _PER_FRAME_MEANS:
             out[key] = float(np.mean(pf[key][frames]))
+        # The output's sharpness over the clip's on the same frames, as score.blur_matched
+        # divides the whole clip's
+        truth_energy, truth_pixels = self.truth_sharpness
+        out["sharpness_ratio"] = (pooled_sharpness(pf["sharpness_energy"][frames], pf["sharpness_pixels"][frames])
+                                  / pooled_sharpness(truth_energy[frames], truth_pixels[frames]))
         series = {k[len("out/"):]: v for k, v in pf.items() if k.startswith("out/")}
         pairs = {k[len("pair/"):]: v for k, v in pf.items() if k.startswith("pair/")}
         out.update(MM.summarise(series, self.truth_series, pairs, self.sealed, paired=True, frames=frames,
@@ -280,11 +297,15 @@ class Reader:
 
         Raises:
             RuntimeError: they do not, or the reading has no per-frame values of the mouth's
-                other metrics (a reading cached before they existed: score again, --fresh).
+                other metrics or of the lips' sharpness (a reading cached before they
+                existed: score again, --fresh).
         """
         if not any(k.startswith("out/") for k in reading.per_frame):
             raise RuntimeError("The reading has no per-frame values of the mouth's other metrics (mouth_metrics.py): "
                                "it was cached before they existed. Score again with --fresh.")
+        if "sharpness_energy" not in reading.per_frame:
+            raise RuntimeError("The reading has no per-frame values of the lips' sharpness: it was cached before "
+                               "they existed. Score again with --fresh.")
         mine = self.summarise(reading)
         report = reading.report
         theirs = {
@@ -292,6 +313,7 @@ class Reader:
             "offset": report["sync"]["offset"],
             **{k: report["mouth"][k] for k in ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")},
             "de_inside": report["seam"]["de_inside"], "de_outside": report["seam"]["de_outside"],
+            "sharpness_ratio": report["mouth_blur_matched"]["sharpness_ratio"],
             **{k: report["image"][k] for k in _IMAGE},
             **{k: MM.reported(report, k) for k in DETAIL},
         }
@@ -370,6 +392,8 @@ BEYOND_SEARCH = tuple(float(k) for k in CFG.AUDIO_DELAYS if k > SYNC_CONFIG.VSHI
 
 _MOUTH = ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")
 _SEAM = ("de_inside", "de_outside")
+# The output's lips sharpness over the clip's, in the clip's sharpness masks (score.blur_matched)
+_SHARPNESS = ("sharpness_ratio",)
 _SYNC = ("sync_c", "sync_d", "offset")
 
 
@@ -397,7 +421,7 @@ SHOULD_MOVE: Dict[str, Tuple[str, ...]] = {
     "colour": ("de_inside",) + _IMAGE + ("lip_de", "ssim_mask"),
     "delay": ("offset",),
     "replace": ("sync_c", "sync_d"),
-    "blur": _IMAGE + ("flicker_ratio", "teeth_ratio", "ssim_mask"),
+    "blur": _IMAGE + ("flicker_ratio", "teeth_ratio", "ssim_mask") + _SHARPNESS,
     "jpeg": _IMAGE + ("ssim_mask",),
     "freeze": ("opening_corr", "opening_std_ratio", "sync_c")
               + _both("width_corr", "aspect_corr", "area_corr", "contour", "velocity_corr", "closure_recall")
@@ -408,17 +432,17 @@ SHOULD_MOVE: Dict[str, Tuple[str, ...]] = {
 SHOULD_STAY_FLAT: Dict[str, Tuple[str, ...]] = {
     "warp": _SEAM + ("offset",)
             + _both("width_corr", "width_std_ratio", "lag")
-            + ("teeth_corr", "teeth_ratio", "cavity_corr", "cavity_ratio", "lip_de"),
-    "colour": _MOUTH + _SYNC + ("de_outside",) + _GEOMETRY + ("flicker_ratio", "sync_visual"),
+            + ("teeth_corr", "teeth_ratio", "cavity_corr", "cavity_ratio", "lip_de") + _SHARPNESS,
+    "colour": _MOUTH + _SYNC + ("de_outside",) + _GEOMETRY + ("flicker_ratio", "sync_visual") + _SHARPNESS,
     # Sync-C and Sync-D only at the delays within the search (WITHIN_SEARCH)
-    "delay": _MOUTH + _SEAM + _IMAGE + ("sync_c", "sync_d") + _DETAIL_JUDGED,
-    "replace": _MOUTH + _SEAM + _IMAGE + _DETAIL_JUDGED,
+    "delay": _MOUTH + _SEAM + _IMAGE + ("sync_c", "sync_d") + _DETAIL_JUDGED + _SHARPNESS,
+    "replace": _MOUTH + _SEAM + _IMAGE + _DETAIL_JUDGED + _SHARPNESS,
     "blur": _MOUTH + _SYNC + _SEAM + _GEOMETRY + ("lip_de", "sync_visual"),
     "jpeg": _MOUTH + _SYNC + _GEOMETRY + ("sync_visual",),
-    "freeze": _SEAM + ("lip_de",),
+    "freeze": _SEAM + ("lip_de",) + _SHARPNESS,
     "lag": _both("width_std_ratio", "aspect_std_ratio", "area_ratio", "area_std_ratio", "velocity_std_ratio",
                  "peak_ratio")
-           + ("bs_std_ratio", "teeth_ratio", "cavity_ratio", "lip_de"),
+           + ("bs_std_ratio", "teeth_ratio", "cavity_ratio", "lip_de") + _SHARPNESS,
 }
 
 
@@ -468,6 +492,7 @@ def monotone_checks() -> List[Monotone]:
         Monotone("replace", "sync_c", CHANGE_BY_KEY["replace"].levels, -1),
         Monotone("replace", "sync_d", CHANGE_BY_KEY["replace"].levels, 1),
         *[Monotone(k, m, CHANGE_BY_KEY[k].levels, -_IMAGE_UP[m]) for k in ("blur", "jpeg") for m in _IMAGE],
+        Monotone("blur", "sharpness_ratio", CHANGE_BY_KEY["blur"].levels, -1),
         Monotone("freeze", "opening_corr", CHANGE_BY_KEY["freeze"].levels, -1),
         Monotone("freeze", "opening_std_ratio", CHANGE_BY_KEY["freeze"].levels, -1),
         Monotone("freeze", "sync_c", CHANGE_BY_KEY["freeze"].levels, -1),

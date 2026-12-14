@@ -482,6 +482,150 @@ The other seven runs place 155th or lower, in the same order as among 284.
   checkpoints: Raised hole, EMA epoch 39 first (1.88), EMA epoch 24 second (2.53), Union hole #1, EMA epoch 29 third
   (3.80). Every competing reading puts a Raised hole checkpoint first (EX-25, "arm B on the test clip").
 
+### 2026-12-14: sharpness and the seam join the rule (Oliver)
+
+**The decision.** The mouth's sharpness joins the rule (Oliver, 2026-12-14), with the seam's colour, in time to rank
+EX-29's framings. The leaderboard restarts on the framing he picks, so the new readings start with it.
+
+**The two readings.** Both join the appearance family.
+- **The lips' sharpness ratio** (`cross.mouth_blur_matched.sharpness_ratio`), nearest 1 best. It is the output's mean
+  squared Laplacian in the lips' full-blur region over the edited frames' (`score.blur_matched`). It is chosen over
+  the blur σ that the same block reports, for three reasons:
+  - The σ is the ratio passed through a decreasing calibration. Below a ratio of 1 the two give the same ranks.
+  - The σ is 0 for every ratio of 1 or more. A mouth sharper than the real one would read as perfect, and the
+    matrix's floor, read on the clip against itself, would be 0. The ratio reads too much sharpness as a fault too.
+  - The σ is undefined beyond its calibration's 4 px, so the rule would stop on a very soft output. The ratio is
+    defined for any output.
+- **The seam ΔE inside** (`cross.seam.de_inside`), lowest best. It is the colour difference, in L\*a\*b\*, between the
+  generated skin in an 8-px band inside the hole's edge and the edited frame there, with the lips left out
+  (`metrics.seam_colour`). Where the hole alone is pasted back, this is the step at the seam.
+  - The seam ΔE outside stays beside: it reads changes to the context outside the hole, which the paste-back
+    discards.
+  - The matrix reads the seam at the landmark mask, and stage1 at the editor's own hole. EX-29's lower head has a
+    longer edge than the landmark mask, so its bands hold more pixels and less noise: the floor errs toward ties.
+- **Weight.** Appearance holds five metrics (the teeth r and ratio, the cavity r and ratio, the lip ΔE). With these
+  two it holds seven, so each new reading is 1/7 of appearance and 1/28 of the final score.
+
+**Tie thresholds.** These are the same as every other metric's: the selection matrix's floor plus the
+between-process difference.
+- **The sharpness ratio's floor** on `obama_bench_select` is 0.0110, from a check on the CPU (below). It is the
+  bootstrap interval's upper end; the second capture, with its ±1 grey-level dither, gives 0.0104, and repeats give 0.
+  - The dither adds about the same Laplacian energy whatever the frame holds, and the ratio divides by the real
+    lips' energy. So it adds the same amount to the ratio at the outputs' level (about 0.25) as at 1.
+  - Near the outputs' level, 0.011 is a blur step of about 0.02 px, the blur σ trial's threshold (above).
+- **The seam's floor** is in the existing matrices: 0.0193 ΔE on the selection clip, with the verdict "passes with a
+  stated bias" (warp 7.4 times the floor, blur 4 px 19 times, freeze 10 frames 32 times).
+- **The between-process term** is measured again with the framing (`between_process.py`).
+  - EX-23's term was measured with FAN's cuDNN benchmark mode on, which has been held off since `8a44498`. EX-23's
+    table no longer describes how the framings are scored.
+- **The trade-off.** At noise thresholds both readings rank almost every difference: on the 467 scored reports
+  below, the sharpness ratio gives 207 distinct ranks and the seam 215. That is far finer than the eye: a seam step
+  shows from about 1-2 ΔE. A perceptual step instead (1 ΔE, say) would tie most checkpoints on the seam and make it
+  count for less. The noise thresholds keep the seam consistent with the lip ΔE, which counts at 0.125 ΔE.
+  Question 2 below.
+
+**Checked against a known change.**
+- **The sharpness ratio** is checked against EX-21's blur. It must fall at every blur level (criterion 1), and the
+  calibration of σ against the ratio comes from the same clip (criterion 2).
+- It must stay within its floor under warp, colour, delay, replacement, freeze and lag (criterion 3). A movement
+  beyond the floor there is a stated bias, not a failure. JPEG is left free: block edges add Laplacian energy, which
+  a sharpness reading cannot tell from detail.
+- **The seam's known change is the colour,** which the matrix already applies.
+- **The check on the CPU.** Scratch script, on the five-point crops of `obama_bench_select`, all 1488 frames, 4 min.
+  It uses no GPU model, so the matrix should give the same numbers but for its 1485 frames:
+
+| Change | Levels | Sharpness ratio |
+|---|---|---|
+| Blur σ (px) | 0.5 / 1 / 2 / 4 | 0.700 / 0.251 / 0.045 / 0.0077 |
+| Warp (opening ×) | 0.5 / 0.7 / 0.85 / 1.15 | 2.94 / 1.82 / 1.30 / 0.78 |
+| Colour (ΔE) | 1 / 2 / 4 / 8 | 0.999 / 0.994 / 0.986 / 0.954 |
+| JPEG quality | 95 / 75 / 50 / 30 / 15 | 1.011 / 1.012 / 1.043 / 1.101 / 1.262 |
+| Freeze (frames) | 2 / 3 / 5 / 10 | 1.000 / 0.997 / 1.012 / 1.021 |
+| Lag (frames) | 1 / 2 / 4 | 0.998 / 0.996 / 0.993 |
+| Delay, replaced audio | every level | 1 (the frames are unchanged) |
+
+- **Blur is recovered at every level,** far beyond the floor.
+- **The warp moves it most.** The lips mask is the clip's own, so a narrower mouth puts more lip edge into it and
+  reads sharper. Colour at 8 ΔE (4.2 times the floor) and freeze at 10 frames (1.9 times) also move it.
+- **The expected verdict** is "passes with a stated bias" (warp, colour, freeze).
+- **These expectations were written after the check was seen.** JPEG was left free because of it.
+
+**On the 467 scored reports.** These are the 20 runs of the leaderboard, five-point crops, with `--image-trial`, which
+is not the rule. The trial is the two readings added to the 2026-12-09 rule: the sharpness at 0.011 and the seam at
+its matrix threshold, 0.0196.
+- **Every output is soft.** The ratio reads 0.06-0.35, median 0.24: the generated lips hold about a quarter of the
+  real lips' Laplacian energy, as with a blur of about 1 px.
+- **LipsChange is the sharpest** (0.32-0.35) and has the lowest seam step (1.69 ΔE against 2.9-3.4 for the others).
+- **Muted mouths do not win.** Among the checkpoints the sharpness rises with the opening (Spearman +0.43 with the
+  opening ratio, +0.49 with the area ratio). The warp's bias does not show as a muted mouth winning.
+- **The pick and the first three do not change:** Rectangle hole, EMA epochs 39, 24 and `ema_best`.
+- **Each run's best checkpoint moves a few places:**
+
+| Run | Best place, the rule | Best place, the trial | Sharpness ratio | Seam ΔE inside |
+|---|---|---|---|---|
+| Rectangle hole | 1 | 1 | 0.263 | 3.01 |
+| Rectangle hole #2 | 7 | 7 | 0.245 | 3.09 |
+| Raised hole | 10 | 17 | 0.226 | 3.29 |
+| Raised hole #2 | 11 | 15 | 0.235 | 3.24 |
+| Shape-judged 20% | 72 | 79 | 0.246 | 2.92 |
+| Shape-judged 15% | 74 | 77 | 0.256 | 2.99 |
+| Union hole #1 | 88 | 87 | 0.258 | 2.95 |
+| Shape-judged 25% #1 | 99 | 116 | 0.243 | 3.05 |
+| LipsChange on Union hole #1, EMA 29 | 225 | 218 | 0.318 | 1.69 |
+
+**Implemented** (uncommitted, for the main session to review and commit):
+- **`metrics.py`.** `mouth_sharpness` is split into `sharpness_energy` (each frame's sum and pixel count) and
+  `pooled_sharpness`, so that the matrix can resample frames. Its number is unchanged.
+- **`validity.py`.** The matrix reads the lips' sharpness ratio (`sharpness_ratio`), checks the clean reading against
+  the report's, and holds the expectations above.
+  - A reading cached by an earlier revision is refused: run with `--fresh` or into a new folder.
+- **`pick.py`.** The rule now has two versions.
+  - `--rule 2026-12-14` ranks the two readings in appearance and needs `--between-process`.
+  - The default stays 2026-12-09, so every pick and leaderboard made so far can be made again. `test_pick`'s
+    bit-for-bit reproduction of the pooled pick passes.
+  - `--image-trial [threshold]` adds the two readings to the 2026-12-09 rule as a variant marked as not the rule. It
+    works with the existing matrices, for tonight's ranking of the framings.
+  - It stops on an unknown rule, a missing or unneeded between-process file, a matrix that has not read the
+    readings, a key missing from the between-process file, and a family that differs from the rule's.
+- **`between_process.py`** (new). It compares groups of stage1 reports of the same weights, each scored in its own
+  process. It checks that each pair shares the clip, the driver and the checkpoint, and keeps each reading's largest
+  difference. pick.py reads its JSON.
+- **Tests.**
+  - `test_pick.py`: the new rule, its refusals, the image trial and the command line.
+  - `test_between_process.py`: new.
+  - `test_validity.py`: the sharpness reading, its resampling, its expectations, and the pooled sharpness against
+    `mouth_sharpness`.
+- **Jobs in this folder,** prepared and not launched:
+  - `rule_matrix_job.sh OUT PYTHON DATA <a|b> <select|test>`: the matrix on a framing's clip.
+  - `between_process_job.sh OUT PYTHON DATA ROOT <a|b> <run> <tag>...`: each tag scored three times in separate
+    processes, with the DA-03 scoring's flags, then `between_process.py`.
+
+**What is left before the rule is used:**
+1. Oliver picks the framing (EX-29).
+2. The matrix on that framing's selection and test clips, from a revision that holds this code. That is two jobs on
+   two GPUs at once, about 4-7 h and 2-5 h; EX-23's took 6.8 h and 5.0 h on the laptop with its CPU shared. On
+   framing B's 320-px crops, first run a smoke test with `--max-frames 300`.
+3. The between-process measurement on that framing's selection clip, with two of its run's checkpoints (about 30 min
+   on one GPU for A, longer for B). It can run beside the matrix.
+4. Then `pick --rule 2026-12-14 --select-matrix <its matrix> --test-matrix <its matrix> --between-process
+   <between_process.json>`. `leaderboard.py` still ranks by the 2026-12-09 rule; passing it the rule's version is
+   the next change.
+
+**Questions for Oliver:**
+1. **Sharpness cross-driven or self-driven?** As implemented, it is read cross-driven, like every other ranked
+   reading.
+   - Cross-driven, the mouth follows another stretch of speech inside the clip's own lips mask, so the reading also
+     depends on the mouth's shape: the warp bias above.
+   - Self-driven, the mouth's shape is the clip's, so it is a pure sharpness reading. But a model that copies the
+     real mouth (the leak) would read sharp, and LipsChange, which sees the real mouth, would gain from it.
+   - Recommendation: cross-driven. The bias does not show among the scored checkpoints.
+2. **Seam threshold: noise or a perceptual step?** At the noise threshold (0.0196 ΔE, as implemented), a difference
+   no one could see still moves a rank. A perceptual step (1 ΔE) ranks only visible differences, but would tie most
+   checkpoints on the seam.
+   - Recommendation: noise, as the lip ΔE does. The seam weighs 1/28 of the final score.
+3. **The weight:** is 1/28 of the final score for each reading the share you want? The alternatives are a family of
+   their own (1/5 of the final score for the two), or one reading for both.
+
 ## Out of scope
 
 - Another speaker or another setting. The editor is trained on one character, and the selection clip matches the reported one.

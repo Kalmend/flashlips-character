@@ -268,6 +268,19 @@ class TestBlurJpegFreeze:
 
 # --------------------------------------------------------------------------- MediaPipe opening
 
+def test_the_lips_energy_pools_to_the_mouth_sharpness(face):
+    """sharpness_energy's per-frame sums, pooled, are mouth_sharpness exactly; an empty mask
+    is refused."""
+    frames, _, _, lips = face
+    textured = np.random.RandomState(0).randint(0, 256, frames.shape).astype(np.uint8)
+    energy, pixels = M.sharpness_energy(textured, lips)
+    assert energy.shape == pixels.shape == (2,)
+    np.testing.assert_array_equal(pixels, (lips > 0.5).sum((1, 2)))
+    assert M.pooled_sharpness(energy, pixels) == M.mouth_sharpness(textured, lips)
+    with pytest.raises(ValueError, match="no pixel"):
+        M.pooled_sharpness(energy, np.zeros(2, dtype=np.int64))
+
+
 def test_mediapipe_opening_is_the_gap_over_the_eye_distance():
     points = np.zeros((1, 478, 2), dtype=np.float32)
     points[0, MEDIAPIPE_MOUTH_CONFIG.EYE_OUTER_LEFT] = (60, 100)
@@ -319,6 +332,8 @@ def _reader(truth_fan_opening, truth_mp_opening):
     reader.truth_mp_opening = np.asarray(truth_mp_opening, dtype=np.float64)
     reader.truth_series = _series(reader.truth_fan_opening)
     reader.sealed = MM.sealed_below(reader.truth_series)
+    n = len(reader.truth_fan_opening)
+    reader.truth_sharpness = (np.linspace(1000.0, 2000.0, n), np.full(n, 400, dtype=np.int64))
     return reader
 
 
@@ -331,6 +346,9 @@ def _reading(n=60, scale=1.0, seed=0):
     per_frame = {k: rng.uniform(0, 1, n) for k in ("lmd", "de_inside", "de_outside") + V._IMAGE}
     per_frame["fan_opening"] = scale * opening
     per_frame["mp_opening"] = scale * opening
+    # The lips as sharp as _reader's clip, times scale
+    per_frame["sharpness_energy"] = scale * np.linspace(1000.0, 2000.0, n)
+    per_frame["sharpness_pixels"] = np.full(n, 400, dtype=np.int64)
     per_frame.update({f"out/{k}": v for k, v in _series(scale * opening).items()})
     per_frame.update({"pair/contour": rng.uniform(0, 2, n), "pair/mp_contour": rng.uniform(0, 2, n),
                       "pair/sync_visual": rng.uniform(0, 5, windows), "pair/lip_de": rng.uniform(0, 1, n),
@@ -353,10 +371,12 @@ class TestReader:
         assert values["velocity_std_ratio"] == pytest.approx(0.8) and values["bs_std_ratio"] == pytest.approx(0.8)
         assert values["width_corr"] == pytest.approx(1.0) and values["lag"] == 0.0
         assert values["teeth_ratio"] == pytest.approx(0.8) and values["flicker_ratio"] == pytest.approx(0.8)
+        assert values["sharpness_ratio"] == pytest.approx(0.8)
         reading.report = {
             "sync": {"lse_c": values["sync_c"], "lse_d": values["sync_d"], "offset": 0},
             "mouth": {k: values[k] for k in ("opening_ratio", "opening_std_ratio", "opening_corr", "lmd")},
             "seam": {"de_inside": values["de_inside"], "de_outside": values["de_outside"]},
+            "mouth_blur_matched": {"sharpness_ratio": values["sharpness_ratio"]},
             "image": {k: values[k] for k in V._IMAGE},
         }
         for key, block, name in MM.REPORTED:
@@ -369,6 +389,30 @@ class TestReader:
         reading.report["mouth_motion_mediapipe"]["lag"] = 1.0
         with pytest.raises(RuntimeError, match="mp_lag"):
             reader.check(reading)
+        reading.report["mouth_motion_mediapipe"]["lag"] = values["mp_lag"]
+        reading.report["mouth_blur_matched"]["sharpness_ratio"] = 0.7
+        with pytest.raises(RuntimeError, match="sharpness_ratio"):
+            reader.check(reading)
+
+    def test_the_sharpness_ratio_of_a_resample_pools_its_own_frames(self):
+        """Over a resample, the output's lips energy over the clip's on the same frames, each
+        pooled over its pixels, as score.blur_matched divides the whole clip's."""
+        reading, opening = _reading()
+        reader = _reader(opening, opening)
+        reading.per_frame["sharpness_energy"] = np.where(np.arange(60) < 30, 500.0, 3000.0)
+        truth, pixels = reader.truth_sharpness
+        frames = np.array([0, 1, 2, 40, 41, 41])
+        expected = reading.per_frame["sharpness_energy"][frames].sum() / truth[frames].sum()
+        got = reader.summarise(reading, frames, np.arange(len(reading.distances)))["sharpness_ratio"]
+        assert got == pytest.approx(expected, rel=1e-12)
+        whole = M.pooled_sharpness(reading.per_frame["sharpness_energy"], pixels) / M.pooled_sharpness(truth, pixels)
+        assert reader.summarise(reading)["sharpness_ratio"] == whole
+
+    def test_a_reading_cached_before_the_lips_sharpness_is_refused(self):
+        reading, opening = _reading()
+        del reading.per_frame["sharpness_energy"]
+        with pytest.raises(RuntimeError, match="sharpness.*--fresh"):
+            _reader(opening, opening).check(reading)
 
     def test_a_reading_cached_before_the_mouths_other_metrics_is_refused(self):
         reading, opening = _reading()
@@ -424,6 +468,7 @@ def _ideal_cells():
                  mp_opening_ratio=1.0, mp_opening_std_ratio=1.0, mp_opening_corr=1.0,
                  psnr=np.inf, ssim=1.0, lpips=0.0, psnr_mouth=np.inf, ssim_mouth=1.0, lpips_mouth=0.0)
     clean.update({k: 1.0 for k in _DETAIL_AT_ONE})
+    clean.update(sharpness_ratio=1.0)
     cells = {}
     for change in V.CHANGES:
         for i, level in enumerate(change.levels):
@@ -459,7 +504,7 @@ def _ideal_cells():
             elif change.key == "colour":
                 v.update(lip_de=level)
             elif change.key == "blur":
-                v.update(flicker_ratio=1 - 0.05 * away, teeth_ratio=1 - 0.05 * away)
+                v.update(flicker_ratio=1 - 0.05 * away, teeth_ratio=1 - 0.05 * away, sharpness_ratio=1 - 0.2 * away)
             elif change.key == "freeze":
                 v.update({k: 1 - 0.05 * away for k in V._both("width_corr", "aspect_corr", "area_corr",
                                                               "velocity_corr", "closure_recall")
@@ -537,6 +582,18 @@ class TestCriteria:
         assert bias["change"] == "blur" and bias["size"] == pytest.approx(0.08)
         heat = V.cross_sensitivity(cells, clean, floor)
         assert heat["blur"]["opening_ratio"]["ratio"] == pytest.approx(8.0)
+
+    def test_the_lips_sharpness_must_fall_with_the_blur_and_states_the_warps_bias(self):
+        cells, clean, floor = _ideal_cells()
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["sharpness_ratio"]["verdict"] == "passes"
+        assert V.role("jpeg", "sharpness_ratio") == "free" and V.role("blur", "sharpness_ratio") == "move"
+        for level in V.CHANGE_BY_KEY["warp"].levels:
+            cells[("warp", level)]["sharpness_ratio"] = 1.0 / level
+        verdicts = V.verdicts(V.criteria(cells, clean, floor))
+        assert verdicts["sharpness_ratio"]["verdict"] == "passes with a stated bias"
+        cells[("blur", 2.0)]["sharpness_ratio"] = 1.0
+        assert V.verdicts(V.criteria(cells, clean, floor))["sharpness_ratio"]["verdict"] == "fails"
 
     def test_a_miscalibrated_opening_fails(self):
         cells, clean, floor = _ideal_cells()
