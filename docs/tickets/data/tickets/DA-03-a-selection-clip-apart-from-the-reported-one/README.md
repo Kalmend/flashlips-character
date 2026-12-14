@@ -573,7 +573,7 @@ its matrix threshold, 0.0196.
 | Shape-judged 25% #1 | 99 | 116 | 0.243 | 3.05 |
 | LipsChange on Union hole #1, EMA 29 | 225 | 218 | 0.318 | 1.69 |
 
-**Implemented** (uncommitted, for the main session to review and commit):
+**Implemented** (commit 4ad0165):
 - **`metrics.py`.** `mouth_sharpness` is split into `sharpness_energy` (each frame's sum and pixel count) and
   `pooled_sharpness`, so that the matrix can resample frames. Its number is unchanged.
 - **`validity.py`.** The matrix reads the lips' sharpness ratio (`sharpness_ratio`), checks the clean reading against
@@ -611,7 +611,20 @@ its matrix threshold, 0.0196.
    <between_process.json>`. `leaderboard.py` still ranks by the 2026-12-09 rule; passing it the rule's version is
    the next change.
 
-**Questions for Oliver:**
+**Oliver's answers (2026-12-14):**
+- **The seam's threshold:** measurement noise, as implemented.
+- **The weight:** 1/28 of the final score for each reading, for now.
+- **Sharpness:** he would postpone it until the editor trains on more footage (EX-27). His reason: driven by
+  another stretch of speech, the mouth "still looks like from the training data and is badly blended in", because
+  one day of footage shows it no variety. Once a model trained on more footage gives a baseline, the cross-driven
+  reading is the one to use.
+  - Open (2026-12-14): the selection clip comes from the training day's own address (the Oval Office address,
+    after the benchmark clip), so its cross-driven case is not footage from another day; that is DA-04's held-out
+    clips, which the rule does not read. He has been asked whether that changes his answer. Until he answers,
+    nothing is picked with the 2026-12-14 rule; the framing comparison uses the 2026-12-09 rule with
+    `--image-trial`.
+
+The questions as they were put:
 1. **Sharpness cross-driven or self-driven?** As implemented, it is read cross-driven, like every other ranked
    reading.
    - Cross-driven, the mouth follows another stretch of speech inside the clip's own lips mask, so the reading also

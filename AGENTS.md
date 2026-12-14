@@ -103,7 +103,9 @@ Usage is in `scripts/deployment/README.md`. Beyond it:
 - **Deleting on a host** (Oliver's rules; anything else is his call):
   - a finished run's non-EMA `*_latest_epochNNN.pt` files, once its `*_final.pt` exists;
   - the checkpoints of a run whose arm has been ruled out. Its logs, code and scores stay;
-    name the runs in the report.
+    name the runs in the report;
+  - temporary artifacts with no further value, such as transfer packs and scratch copies
+    (Oliver, 2026-12-14).
 - **Ours on a host:** only `EC2_REMOTE_ROOT` and the idle watchdog's files. Leave `~/.cache`
   alone.
 - **No changes to cloud infrastructure** (instance types, volumes, networks) without Oliver's
