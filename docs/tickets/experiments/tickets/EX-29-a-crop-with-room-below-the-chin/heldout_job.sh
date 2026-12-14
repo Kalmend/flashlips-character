@@ -3,7 +3,8 @@
 # EX-29's runs are scored on footage from other days (DA-04's step 8 views).
 #
 # Each clip is cut from its video with prepare_character --same-frames-as its five-point
-# original in DATA/evaluation: the frames it kept and its audio-video offset. Frames DA-04 left
+# original in DATA/evaluation: the frames it kept and its audio-video offset. Its blendshapes are
+# extracted, as DA-04 extracted the originals', since every score reads them. Frames DA-04 left
 # out of an original (moved to DATA/excluded_frames/<clip>/frames: the 2016 clip's 1632-1634)
 # are moved out of each new clip the same way, so that both hold the same frames. Each new clip
 # is validated (--validate-only) before that, as the original was, since validation counts the
@@ -14,8 +15,9 @@
 # Reads DATA/obama/test_clips/<clip>.mp4 and DATA/evaluation/<clip>; writes
 # DATA/evaluation/<clip>_stable_a and _stable_b and, in OUT, each new clip's metadata.json,
 # landmarks/ and validation. A new clip this script has already cut is not cut again, only
-# checked and copied again, so that a job stopped by a failed check can be started again. The
-# placements are this ticket's ("the placement fits").
+# checked and copied again, so that a job stopped by a failed check can be started again; its
+# blendshapes are extracted only if it has none. The placements are this ticket's ("the
+# placement fits"). With every clip already cut, the job needs no GPU (--gpu none).
 #
 # One job on one GPU (Trainer-1, where the videos are):
 #   python -m scripts.deployment.ec2 job trainer-1 --name ex29-heldout-data --gpu auto -- \
@@ -88,6 +90,11 @@ for framing in a b; do
       if [ "$rc" -ne 0 ] && [ ! -d "$DATA/excluded_frames/$clip/frames" ]; then
         echo "prepare_character failed on $name (exit $rc)"; exit 1
       fi
+    fi
+    if [ -f "$EVAL/$name/landmarks/blendshapes.npy" ]; then
+      echo "$name has its blendshapes"
+    else
+      "$PY" -m flash_lips.scripts.preprocessing.extract_blendshapes --name "$name" --data-root "$EVAL"
     fi
     validation=$OUT/${name}_validation.txt
     if [ -n "$(ls -A "$DATA/excluded_frames/$name/frames" 2>/dev/null)" ]; then

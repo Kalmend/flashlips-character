@@ -30,7 +30,7 @@ export PYTHONUTF8=1 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6
 
 # Every input before anything runs
 for f in "$POOL/metadata.json" \
-    $(for c in "${CLIPS[@]}"; do echo "$EVAL/${c}_stable_$F/metadata.json $DATA/obama/test_clips/$c.m4a"; done) \
+    $(for c in "${CLIPS[@]}"; do echo "$EVAL/${c}_stable_$F/metadata.json $EVAL/${c}_stable_$F/landmarks/blendshapes.npy $DATA/obama/test_clips/$c.m4a"; done) \
     $(for t in "${TAGS[@]}"; do echo "$R/visual_editor_$t.pt $R/lips_encoder_$t.pt"; done); do
   test -f "$f" || { echo "Missing $f"; exit 2; }
 done
