@@ -621,6 +621,7 @@ ARM_NAMES = tuple(name for name in FIXED_REGIONS if name != EDITOR_MASK_FIXED an
 RAISED, RECTANGLE_RAISED = "fixed_raised16", "fixed_rectangle_raised16"
 OVAL_OUTLINE, LOWER_HEAD = "fixed_oval_outline10_raised16", "fixed_lower_head10_raised16"
 OUTLINE_SHAPES = (OVAL_OUTLINE, LOWER_HEAD)
+NOSE_CUT = "fixed_lower_head10_raised16_nose"
 OBAMA_TRAIN = Path(__file__).parents[2] / "data" / "characters" / "obama_bench_train"
 # The data EX-25's table was computed from (docs/tickets/experiments/tickets/EX-25-a-larger-hole,
 # "The parts and the arms"): the SHA-256 of its landmarks.npy and of its training split's indices
@@ -703,6 +704,7 @@ class TestLargerFixedRegions:
             # wide, so the holes made from it span the crop's width
             OVAL_OUTLINE: (46.8, (130, 255), (0, 255)),
             LOWER_HEAD: (46.1, (130, 255), (0, 255)),
+            NOSE_CUT: (42.6, (130, 255), (0, 255)),
         }
         assert set(expected) == set(FIXED_REGIONS)
         for name, (percent, rows, columns) in expected.items():
@@ -722,7 +724,8 @@ class TestLargerFixedRegions:
 def _face_landmarks(frames=24, chin_drop=20.0, turn=8.0):
     """(N, 106, 2) landmarks of a drawn face: an outline that runs from the temples down to
     the chin along an ellipse, shifted sideways by the head's turn and lengthened by the
-    mouth's opening, and a mouth inside it; the other points sit between the eyes."""
+    mouth's opening, a mouth inside it, and a nose from between the eyes down to a base that
+    drops a little with the opening; the other points sit between the eyes."""
     landmarks = np.zeros((frames, PIPELINE_CONFIG.N_LANDMARKS, 2))
     polygon = list(PIPELINE_CONFIG.FACE_OUTLINE_POLYGON)
     mouth = range(PIPELINE_CONFIG.MOUTH_ALL_START, PIPELINE_CONFIG.MOUTH_ALL_END)
@@ -736,6 +739,10 @@ def _face_landmarks(frames=24, chin_drop=20.0, turn=8.0):
         mouth_angles = 2 * np.pi * np.arange(len(mouth)) / len(mouth)
         landmarks[k, list(mouth)] = np.stack(
             [cx + 25 * np.cos(mouth_angles), cy + 0.45 * b + (6 + 12 * opening) * np.sin(mouth_angles)], 1)
+        # Around the nose from the bridge's top: down the left side, the base, up the right side
+        nose = [(0, -30), (-6, -27), (-9, -5), (-14, 5), (-9, 10), (-4, 12), (0, 14 + 4 * opening),
+                (4, 12), (9, 10), (14, 5), (9, -5), (6, -27)]
+        landmarks[k, list(PIPELINE_CONFIG.NOSE_POLYGON)] = np.array(nose) + (cx, cy)
     return landmarks
 
 
@@ -896,6 +903,57 @@ class TestFaceOutlineShapes:
         assert not FIXED_REGIONS[OVAL_OUTLINE].matches_record(FIXED_REGIONS[LOWER_HEAD].as_record())
 
 
+def _noses(landmarks):
+    """(H, W) bool: the union of the frames' nose polygons, filled."""
+    noses = np.zeros((SIZE, SIZE), dtype=np.uint8)
+    for frame in landmarks:
+        cv2.fillPoly(noses, [np.rint(frame[list(PIPELINE_CONFIG.NOSE_POLYGON)]).astype(np.int32)], 1)
+    return noses.astype(bool)
+
+
+class TestNoseCut:
+    """The lower head with the training frames' noses cut out of it where no frame's mouth is
+    (fixed_lower_head10_raised16_nose)."""
+
+    def test_it_is_the_lower_head_less_the_mirrored_noses_outside_the_mirrored_mouths(self):
+        from flash_lips.scripts.training.mask_generator import editor_region, mouth_hulls, rectangle_bounds
+
+        landmarks = _face_landmarks()
+        frames = range(len(landmarks))
+        lower_head, cut = editor_region(LOWER_HEAD, landmarks, frames), editor_region(NOSE_CUT, landmarks, frames)
+        noses, hulls = _noses(landmarks), mouth_hulls(landmarks, (SIZE, SIZE))
+        np.testing.assert_array_equal(cut, lower_head & (~(noses | noses[:, ::-1]) | hulls | hulls[:, ::-1]))
+        assert (lower_head & noses).any() and not (cut & noses & ~hulls).any(), "the nose below the top is cut out"
+        np.testing.assert_array_equal(cut, cut[:, ::-1])
+        assert rectangle_bounds(cut)[0] == rectangle_bounds(lower_head)[0]
+        assert (cut >= hulls).all()
+
+    def test_a_nose_over_another_frames_mouth_leaves_that_mouth_hidden(self):
+        from flash_lips.scripts.training.mask_generator import editor_region, mouth_hulls
+
+        landmarks = _face_landmarks()
+        hulls = mouth_hulls(landmarks, (SIZE, SIZE))
+        landmarks[0, PIPELINE_CONFIG.NOSE_POLYGON[6], 1] = np.nonzero(hulls.any(1))[0].min() + 6
+        hulls = mouth_hulls(landmarks, (SIZE, SIZE))
+        over = _noses(landmarks) & hulls
+        assert over.any()
+        cut = editor_region(NOSE_CUT, landmarks, range(len(landmarks)))
+        assert cut[over].all() and (cut >= hulls).all()
+
+    def test_the_shapes_field(self):
+        with pytest.raises(ValueError, match="cut_nose"):
+            FixedRegionShape(rectangle=True, cut_nose=True)
+        with pytest.raises(ValueError, match="cut_nose"):
+            FixedRegionShape(raise_px=16, cut_nose=True)
+        assert FIXED_REGIONS[NOSE_CUT].scaled(0.8) == FixedRegionShape(
+            raise_px=13, lower_head=True, outline_margin_px=8, cut_nose=True)
+        lower_heads_record = {key: value for key, value in FIXED_REGIONS[LOWER_HEAD].as_record().items()
+                              if key != "cut_nose"}
+        assert FIXED_REGIONS[LOWER_HEAD].matches_record(lower_heads_record)
+        assert not FIXED_REGIONS[NOSE_CUT].matches_record(lower_heads_record)
+        assert FIXED_REGIONS[NOSE_CUT].matches_record(json.loads(json.dumps(FIXED_REGIONS[NOSE_CUT].as_record())))
+
+
 class TestLargerFixedMaskFiles:
 
     def test_the_plain_unions_files_keep_their_names(self):
@@ -989,7 +1047,7 @@ class TestLargerFixedMaskFiles:
         with pytest.raises(ValueError, match="shape"):
             load_editor_mask(char_dir, RAISED)
 
-    @pytest.mark.parametrize("name", OUTLINE_SHAPES)
+    @pytest.mark.parametrize("name", (*OUTLINE_SHAPES, NOSE_CUT))
     def test_an_outline_shapes_files_record_its_shape(self, tmp_path, mirror_blind_vae, name):
         from flash_lips.scripts.training.mask_generator import editor_region
 

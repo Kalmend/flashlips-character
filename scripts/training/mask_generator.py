@@ -4,7 +4,8 @@ Mask generation utilities for training data augmentation.
 Generates mouth region masks from InsightFace 106-pt facial landmarks, and the region of
 a fixed editor mask: the union of the training frames' masks (fixed_region), shaped by
 its FixedRegionShape (shaped_region, editor_region), and the shapes made from the training
-frames' face outline instead (outline_half_oval, fitted by fit_half_oval; lower_head).
+frames' face outline instead (outline_half_oval, fitted by fit_half_oval; lower_head), with
+the nose cut out of them (nose_notch).
 
 The masks' sizes in pixels (the dilations, the vertical offset, the lips mask's minimum
 area) are the default crop's, measured on the face: a crop that draws the face at another
@@ -458,6 +459,26 @@ def lower_head(landmarks: np.ndarray, image_size: Tuple[int, int], margin_px: in
     return area
 
 
+def nose_notch(landmarks: np.ndarray, image_size: Tuple[int, int]) -> np.ndarray:
+    """(H, W) bool: the union of the frames' nose polygons (NOSE_POLYGON) and its mirror image,
+    less the union of the frames' mouth-and-jaw hulls (mouth_hulls) and its mirror image: what
+    a hole cut around it leaves of every frame's nose, down to its base, without showing any
+    frame's mouth, also flipped.
+
+    Args:
+        landmarks: (N, 106, 2) the frames' landmarks, in crop pixels.
+    """
+    polygons = np.rint(np.asarray(landmarks)[:, list(PIPELINE_CONFIG.NOSE_POLYGON)]).astype(np.int32)
+
+    def draw(canvas, pad):
+        # One polygon at a time: fillPoly fills several polygons by the even-odd rule
+        for polygon in polygons:
+            cv2.fillPoly(canvas, [polygon + pad], 1)
+
+    hulls = mouth_hulls(landmarks, image_size)
+    return _grown_drawing(draw, image_size, 0, 0) & ~(hulls | hulls[:, ::-1])
+
+
 def mouth_hulls(landmarks: np.ndarray, image_size: Tuple[int, int]) -> np.ndarray:
     """(H, W) bool: the union of the frames' mouth-and-jaw hulls (mouth_hull_points), filled
     and not dilated.
@@ -474,7 +495,8 @@ def mouth_hulls(landmarks: np.ndarray, image_size: Tuple[int, int]) -> np.ndarra
 def shaped_region(region: np.ndarray, shape: FixedRegionShape, landmarks: Optional[np.ndarray] = None) -> np.ndarray:
     """(H, W) bool: a region (fixed_region's union) shaped by a FixedRegionShape's steps, in
     its order: grown, raised, then its bounding rectangle, or a shape made from the face
-    outline (outline_half_oval, lower_head) whose top row is the raised region's.
+    outline (outline_half_oval, lower_head) whose top row is the raised region's, with the
+    frames' noses cut out of it (nose_notch) if the shape says so.
 
     A shape made from the face outline must hide every training frame's mouth and jaw: the
     frames' mouth-and-jaw hulls (mouth_hulls) lie inside it.
@@ -502,6 +524,8 @@ def shaped_region(region: np.ndarray, shape: FixedRegionShape, landmarks: Option
         top = rectangle_bounds(region)[0]
         make = outline_half_oval if shape.half_oval else lower_head
         region = make(landmarks, region.shape, shape.outline_margin_px, top)
+        if shape.cut_nose:
+            region = region & ~nose_notch(landmarks, region.shape)
         outside = int((mouth_hulls(landmarks, region.shape) & ~region).sum())
         if outside:
             raise RuntimeError(

@@ -70,6 +70,11 @@ class PipelineConfig:
     LEFT_EYE_IDX: Tuple[int, ...] = tuple(range(33, 43))
     RIGHT_EYE_IDX: Tuple[int, ...] = tuple(range(87, 97))
     NOSE_TIP_IDX: int = 86
+    # The nose's points in order around it: the bridge's top (72), down the image's left side
+    # past the wing (77) to the centre of the base (80), and up the right side past its wing (83)
+    # to the bridge (81). The tip (86) and the bridge's middle (73, 74) lie inside the polygon
+    # (mask_generator.nose_notch)
+    NOSE_POLYGON: Tuple[int, ...] = (72, 75, 76, 77, 78, 79, 80, 85, 84, 83, 82, 81)
     UPPER_LIP_CENTER_IDX: int = 62  # centre of the upper lip's inner edge
     LOWER_LIP_CENTER_IDX: int = 60  # centre of the lower lip's inner edge
     

@@ -26,7 +26,12 @@ A fixed mask has a name (FIXED_REGIONS) that says how its region is made from th
     fixed_lower_head10_raised16     below the same flat top, every training frame's face
                                     outline as a polygon, united, grown by a disc of radius 10
                                     and mirrored: the lower head
-The last two take only their top row from the union; they are for a crop with room below the
+    fixed_lower_head10_raised16_nose  the lower head with the nose cut out: every training
+                                    frame's nose as a polygon (the bridge, the wings and the
+                                    base), united and mirrored, except where it meets a frame's
+                                    mouth-and-jaw hull or its mirror image, so that the nose
+                                    stays the frame's down to its base
+The last three take only their top row from the union; they are for a crop with room below the
 chin, where they can leave the crop's bottom corners (neck, collar, shoulders) to the frame.
 The sizes are the default crop's pixels; a crop that draws the face at another scale
 (data/crop.py, face_scale) takes them scaled with it (FixedRegionShape.scaled), as the union's
@@ -75,10 +80,12 @@ class FixedRegionShape:
                    grown by outline_margin_px and mirrored (mask_generator.lower_head).
         outline_margin_px: the radius of the disc half_oval and lower_head grow the face
                    outline by.
+        cut_nose:  the training frames' noses taken out of the shape made from the face outline
+                   where they meet no frame's mouth-and-jaw hull (mask_generator.nose_notch).
 
     Raises:
         ValueError: more than one of rectangle, half_oval and lower_head; outline_margin_px
-            negative, or non-zero without half_oval or lower_head.
+            negative, or non-zero without half_oval or lower_head; cut_nose without them.
     """
     grow_px: int = 0
     raise_px: int = 0
@@ -86,6 +93,7 @@ class FixedRegionShape:
     half_oval: bool = False
     lower_head: bool = False
     outline_margin_px: int = 0
+    cut_nose: bool = False
 
     def __post_init__(self):
         if self.rectangle + self.half_oval + self.lower_head > 1:
@@ -94,6 +102,8 @@ class FixedRegionShape:
             raise ValueError(f"outline_margin_px is a radius, got {self.outline_margin_px}")
         if self.outline_margin_px and not self.from_outline:
             raise ValueError("outline_margin_px grows the face outline: the shape is not made from it")
+        if self.cut_nose and not self.from_outline:
+            raise ValueError("cut_nose cuts the nose out of a shape made from the face outline: the shape is not")
 
     @property
     def from_outline(self) -> bool:
@@ -128,6 +138,8 @@ FIXED_REGIONS: Mapping[str, FixedRegionShape] = MappingProxyType({
     "fixed_rectangle_raised16": FixedRegionShape(raise_px=16, rectangle=True),
     "fixed_oval_outline10_raised16": FixedRegionShape(raise_px=16, half_oval=True, outline_margin_px=10),
     "fixed_lower_head10_raised16": FixedRegionShape(raise_px=16, lower_head=True, outline_margin_px=10),
+    "fixed_lower_head10_raised16_nose": FixedRegionShape(raise_px=16, lower_head=True, outline_margin_px=10,
+                                                         cut_nose=True),
 })
 # The names training.editor_mask takes: the landmark mask, and the fixed masks
 EDITOR_MASKS = (EDITOR_MASK_LANDMARKS, *FIXED_REGIONS)

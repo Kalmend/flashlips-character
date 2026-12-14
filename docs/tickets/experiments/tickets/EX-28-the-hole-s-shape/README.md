@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
 | **Estimate** | Code: a shape is one more entry in `models/editor_mask.FIXED_REGIONS` and its latents (EX-25's code). Then a Stage 1 run per shape, about 10 h |
-| **Status** | Parked (2026-12-12). Decided by Oliver: Rectangle hole ([EX-25](../EX-25-a-larger-hole/README.md)'s arm D) is the default until the crop holds the chin ([EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). On that crop this ticket tries the half-moon in LatentSync's style, with the nose cut out, fitted to this character from its landmarks. On EX-29's framings the hole is the lower head below the Rectangle hole's top line: every training frame's face outline, united, with a 10 px margin (`fixed_lower_head10_raised16`, Oliver, 2026-12-13). The nose cut out of it is this ticket's next shape |
+| **Status** | In progress (2026-12-14): the nose cut out of Framing A's lower-head hole is coded (`fixed_lower_head10_raised16_nose`: 32.8% of the crop against the lower head's 35.6%) and drawn on Framing A's training frames; waiting on Oliver's approval of the shape, then two seeds (2026-12-14 below). On EX-29's framings the hole is the lower head below the Rectangle hole's top line: every training frame's face outline, united, with a 10 px margin (`fixed_lower_head10_raised16`, Oliver, 2026-12-13) |
 
 ## Motivation
 
@@ -101,3 +101,59 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
 
 - Each shape's leak, sync and image cost are read on both clips, beside the adopted arm's.
 - Oliver has chosen the shape, or kept the adopted arm's.
+
+## 2026-12-14: the nose cut out of the lower head
+
+**Oliver (2026-12-14):** go. The nose is cut out of the lower-head hole, and the shape is drawn on Framing A's frames for his approval before any run; then two seeds.
+
+**The shape** (`fixed_lower_head10_raised16_nose`; `models/editor_mask.py`, `training/mask_generator.nose_notch`):
+- It is the lower head, Framing A's hole, less a notch.
+- The notch is every training frame's nose as a polygon: InsightFace points 72 and 75-85, from the bridge's top down past the wings to the centre of the base, and back up (`NOSE_POLYGON`).
+- These polygons are united and mirrored, except where they meet a frame's mouth-and-jaw hull or its mirror image.
+- The hole stays fixed and symmetric, and every frame's mouth stays inside it.
+
+**On Framing A's 5,688 training frames** (picture: `output/evaluation/ex28/nose_cut.png`; numbers: `nose_cut.json` beside it; both gitignored):
+
+| | Lower head | With the nose cut out |
+|---|---|---|
+| Share of the crop | 35.6% | 32.8% |
+| Top row | 110 | 110; the notch takes 58 px of it |
+
+- **The notch:** 2.8% of the crop, rows 110-140, columns 93-162. V
+- **Where the nose sits:**
+
+  | Part | Rows | Median |
+  |---|---|---|
+  | Tip | 107-129 | 118 |
+  | Wings | 118-132 | 125 |
+  | Base | 125-143 | 133 |
+  | The upper lip's top | 140-163 | 152 |
+
+  So the hole's top line (row 110) crosses the nose near its tip, and the whole nose below it was generated until now. V
+- **Where the cut stops:**
+  - In each frame the nose's base sits at least 12 px above the upper lip (median 18).
+  - Across frames, though, the lowest nose base lies below the highest upper lip, so the union of the noses and the union of the mouths overlap.
+  - The notch stops at the mouths. In 10% of the frames a point of the nose's wings or base therefore lies inside the hole, by a few pixels: frame 4799 in the picture. V
+- **The mirror:** the nose's base sits a median 5 px right of the face outline's centre (the head is turned a little in most frames). The mirrored notch is therefore wider than any one nose, and leaves some cheek beside the nose's left side to the frame. V
+
+**What it risks.**
+- In the five-point crops, EX-25's Step 2 found that the band at the nose's base and tip carried most of the leak.
+- Raised hole, which hid that band, halved the leak and raised cross-driven Sync-C (test clip 6.59 → 7.05).
+- The cut gives those pixels back to the input.
+
+**What it can buy.**
+- The nose stays the frame's own: no generated nose, and no seam across it.
+- 2.8% of the crop less to generate. I
+
+**The runs, after Oliver's approval.**
+- Framing A's recipe with this hole, seeds 42 and 43.
+- First the latents: `precompute_latents --editor-mask fixed_lower_head10_raised16_nose` on `obama_bench_train_stable_a`.
+
+**Adoption rule (set before the runs).**
+- The lower head is the incumbent.
+- The cut is adopted only if both its seeds place above both Framing A seeds (#1, #2) by DA-03's rule (version 2026-12-14, Framing A's thresholds) on the selection clip, and the test clip does not reverse it.
+- Read beside it:
+  - the leak (cross-driven opening r with the edited frame);
+  - cross-driven Sync-C;
+  - the seam's ΔE;
+  - the image cost by region (`hole_cost`: the notch, the hole both share, and the face outside both).
