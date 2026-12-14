@@ -611,6 +611,10 @@ its matrix threshold, 0.0196.
    <between_process.json>`. `leaderboard.py` still ranks by the 2026-12-09 rule; passing it the rule's version is
    the next change.
 
+**Its thresholds on Framing A** (Oliver chose the framing, 2026-12-14; [EX-29](../../../experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md)): from `a6b5656`,
+- the matrix on `obama_bench_select_stable_a` and `obama_bench_test_stable_a` (`da03-matrix-select-a`, `da03-matrix-test-a`), on Trainer-3, since 18:15 UTC;
+- the between-process measurement (`da03-between-a`: Framing A #1's EMA epochs 29 and 39, three scorings each), chained on Trainer-1 after EX-29's held-out scoring.
+
 **Oliver's answers (2026-12-14):**
 - **The seam's threshold:** measurement noise, as implemented.
 - **The weight:** 1/28 of the final score for each reading, for now.
