@@ -44,7 +44,7 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 | Name | Run | Base | Seed | Commit | Host | Status |
 |---|---|---|---|---|---|---|
 | LipsChange on real pairs #1 | `ex33-real-sj15-s42` | Stable rectangle, Shape-judged 15% #1, EMA epoch 49 | 42 | `9ce082d` | Trainer-3 | Finished (2026-12-13 16:56 UTC): 10 epochs of 1,422 steps at batch 4, about 8 min each. Scoring since 16:56 UTC. Scoring chained (`da03-score-t3-ex33-s42`: the base and every kept editor on `obama_bench_select_stable`) |
-| LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Training (since 2026-12-14 20:29 UTC): 10 epochs of 1,422 steps at batch 4. Scoring chained (`da03-score-t3-ex33-a1`: the base and every kept editor on `obama_bench_select_stable_a`) |
+| LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Finished (2026-12-14 21:48 UTC): 10 epochs of 1,422 steps at batch 4. Scoring since 21:49 UTC (`da03-score-t3-ex33-a1`, from `8c9ac1d`: the base and every kept editor on `obama_bench_select_stable_a`) |
 
 - `train_lipschange --pairs real --config l40s --character obama_bench_train_stable --keep-ema-every 2 --seed 42 --allow-unrecorded-crop`. The base predates crop records; it was trained on these stable-point crops at the default placement.
 - A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
