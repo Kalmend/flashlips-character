@@ -6,9 +6,18 @@ of the counted metrics on demand. A second tab holds the checkpoints scored on t
 The page is self-contained (its data in a script tag), opens from the disk, and records the
 score files' MD5s and the commit of the code that made it.
 
+The rule's version is pick.py's (--rule; DA-03): 2026-12-09, the default, or 2026-12-14, which
+also ranks the lips' sharpness ratio and the seam ΔE inside the hole's edge in appearance and
+takes its tie thresholds' between-process term from a between_process.py result
+(--between-process). The page names the version, and the between-process file with its MD5.
+
     python -m flash_lips.scripts.evaluation.leaderboard
     python -m flash_lips.scripts.evaluation.leaderboard --runs docs/tickets/leaderboard_runs.json \\
         --out docs/tickets/leaderboard.html
+    # The 2026-12-14 rule, with a framing's own matrices and between-process differences
+    python -m flash_lips.scripts.evaluation.leaderboard --rule 2026-12-14 \\
+        --select-matrix <the framing's selection matrix.json> --test-matrix <its test matrix.json> \\
+        --between-process <between_process.json>
 
 A newly scored run is one entry in the run list (docs/tickets/leaderboard_runs.json): its
 {tag: stage1 report} JSON on obama_bench_select (a scoring job's per-tag reports merged), its
@@ -92,12 +101,24 @@ SYSTEMS = (
      "each pair head to head: a family goes to the checkpoint better beyond the threshold on more of its "
      "metrics, the pair to the one with more families; score = pairs won − pairs lost (highest best)."),
     ("blur", "Blur σ trial", "low",
-     "the rule with the mouth's blur σ as a sixth appearance metric at a tie threshold of {t:g} px. A trial "
+     "the rule with the mouth's blur σ as one more appearance metric at a tie threshold of {t:g} px. A trial "
      "threshold, not the rule: EX-23's matrix gives blur σ no floor yet (DA-03)."),
 )
+# How the rule scores, in every version; rule_about() adds what the version ranks and where its
+# tie thresholds come from (pick.METHOD_BY_RULE)
 RULE_ABOUT = ("each counted metric ranks the checkpoints (rank = 1 + the number better beyond its tie threshold); "
               "a family's score is its metrics' mean rank; the final score is the mean of the four family scores "
-              "(lowest best). It picks the current model.")
+              "(lowest best).")
+
+
+def rule_about(rule: str, between_path: Optional[str] = None) -> str:
+    """The rule's description on the page under a version (pick.RULES). between_path: the
+    between-process file its tie thresholds take their between-process term from, as the page
+    names it (the 2026-12-14 rule's)."""
+    text = " ".join((RULE_ABOUT,) + P.METHOD_BY_RULE[rule])
+    if between_path is not None:
+        text += f" The between-process differences are read from {between_path}."
+    return text
 
 
 def repo_relative(path: Path) -> str:
@@ -200,6 +221,13 @@ def raw_columns(metrics: Sequence[P.Metric]) -> List[Tuple[Column, Tuple[str, st
     return out
 
 
+def raw_ranked(raw: Sequence[Tuple[Column, Tuple[str, str, str]]], metrics: Sequence[P.Metric]) -> List[str]:
+    """The labels of the raw-reading columns that the rule ranks: those that read a counted
+    metric (the seam ΔE inside, for one, under the 2026-12-14 rule)."""
+    counted = {("cross", m.block, m.name) for m in metrics}
+    return [c.label for c, path in raw if tuple(path) in counted]
+
+
 def direction_words(direction: str) -> str:
     return {"high": "highest", "low": "lowest", "one": "nearest 1", "zero": "nearest 0"}[direction]
 
@@ -265,19 +293,28 @@ def rule_values(main: dict, systems: Dict[str, np.ndarray], rule_place: np.ndarr
 
 
 def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_matrix: Path = P.TEST_MATRIX,
-          blur_threshold: float = P.BLUR_TRIAL_THRESHOLD, now: Optional[dt.datetime] = None,
+          blur_threshold: float = P.BLUR_TRIAL_THRESHOLD, rule: str = P.RULE_2026_12_09,
+          between_process: Optional[Path] = None, now: Optional[dt.datetime] = None,
           rev: Optional[Dict[str, object]] = None) -> dict:
-    """The page's data: every checkpoint of the run list, ranked by the rule and its competitors.
+    """The page's data: every checkpoint of the run list, ranked by a version of the rule
+    (pick.RULES) and its competitors. between_process: the 2026-12-14 rule's between-process
+    differences (a between_process.py result); the 2026-12-09 rule takes EX-23's.
 
     Raises:
-        ValueError: a report is not of the run's checkpoint, a left-out tag is in a score
-            file, a same-weight pair names a missing tag, or a named checkpoint is not in
-            its run's train.log.
+        FileNotFoundError: the between-process file is missing.
+        ValueError: the rule refuses its inputs (pick.counted_metrics: an unknown version, a
+            between-process file missing for the 2026-12-14 rule or given to the 2026-12-09
+            one, ...), a report is not of the run's checkpoint, a left-out tag is in a score
+            file, a same-weight pair names a missing tag, or a named checkpoint is not in its
+            run's train.log.
     """
     runs = P.load_runs(runs_file)
     spec = json.loads(P.repo_path(runs_file).read_text(encoding="utf-8"))
     select, test = P.load_matrix(select_matrix), P.load_matrix(test_matrix)
-    metrics, _ = P.counted_metrics(select, test)
+    between = P.load_between(between_process) if between_process is not None else None
+    metrics, _ = P.counted_metrics(select, test, rule, between)
+    between_file = ({"path": repo_relative(between_process), "md5": P.md5(between_process)}
+                    if between_process is not None else None)
     entries, _ = P.load_scores([(r.label, r.scores) for r in runs])
     clip_notes = P.check_entries(entries, select)
     run_by_label = {r.label: r for r in runs}
@@ -357,7 +394,8 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
             "driver": entries[0].report["cross"]["driver"], "gt_sync_c": rounded(gt["lse_c"]),
             "notes": clip_notes, "checkpoints": len(entries), "runs": len(runs), "metrics": len(metrics),
             "families": {f: sum(m.family == f for m in metrics) for f in P.FAMILIES},
-            "rule_about": RULE_ABOUT,
+            "rule_about": rule_about(rule, between_file["path"] if between_file else None),
+            "raw_ranked": raw_ranked(raw, metrics),
             "systems": [{"key": k, "label": label, "about": about.format(t=blur_threshold)}
                         for k, label, _, about in SYSTEMS],
             "seed_pairs": seed_pairs,
@@ -367,6 +405,7 @@ def build(runs_file: Path = P.RUNS, select_matrix: Path = P.SELECT_MATRIX, test_
             "files": [{"run": r.name, "path": repo_relative(r.scores), "md5": P.md5(r.scores)} for r in runs],
             "matrices": [{"path": repo_relative(p), "commit": m["revision"]["commit"][:7]}
                          for p, m in ((select_matrix, select), (test_matrix, test))],
+            "rule": rule, "between_process": between_file,
             "columns": columns_out, "extra": extra_out, "rows": rows,
         },
         "test": test_clip(spec.get("test_clip", []), run_by_label, epochs, raw, metrics,
@@ -470,6 +509,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--runs", type=P.cli_path, default=P.RUNS, help="the run list")
     ap.add_argument("--select-matrix", type=P.cli_path, default=P.SELECT_MATRIX)
     ap.add_argument("--test-matrix", type=P.cli_path, default=P.TEST_MATRIX)
+    ap.add_argument("--rule", choices=P.RULES, default=P.RULE_2026_12_09,
+                    help=f"the version of the rule, as pick.py takes it (DA-03; default {P.RULE_2026_12_09}). "
+                         f"{P.RULE_2026_12_14} also ranks the lips' sharpness and the seam's colour, and needs "
+                         "--between-process and matrices that read the sharpness")
+    ap.add_argument("--between-process", type=P.cli_path,
+                    help=f"the {P.RULE_2026_12_14} rule's between-process differences, measured with the clip "
+                         "(between_process.py)")
     ap.add_argument("--blur-trial", type=float, default=P.BLUR_TRIAL_THRESHOLD, metavar="PX",
                     help="the blur σ trial's tie threshold (not the rule)")
     ap.add_argument("--out", type=P.cli_path, default=OUT,
@@ -481,12 +527,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     # The help holds σ, which a Windows console's code page cannot print
     sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
-    data = build(args.runs, args.select_matrix, args.test_matrix, args.blur_trial)
+    data = build(args.runs, args.select_matrix, args.test_matrix, args.blur_trial, rule=args.rule,
+                 between_process=args.between_process)
     size = write(data, args.out)
     s = data["selection"]
     first = min(s["rows"], key=lambda r: r["v"][0])
     print(f"Wrote {args.out} ({size / 1024:.0f} KB): {s['checkpoints']} checkpoints of {s['runs']} runs; "
-          f"first by the rule: {first['run']}, {first['checkpoint']}; "
+          f"first by the rule as set on {s['rule']}: {first['run']}, {first['checkpoint']}; "
           f"commit {data['revision']['commit']}{'' if data['revision']['clean'] else ' with uncommitted changes'}")
 
 

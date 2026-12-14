@@ -1,7 +1,8 @@
 """
 Tests of the leaderboard (scripts/evaluation/leaderboard.py): the checkpoints' names from
 train.log, the checks on the run list, the rows and columns of the page's data, the test
-clip's tab and the page written. Synthetic score files (scripts/tests/test_pick.py's reports).
+clip's tab, the rule's versions and the page written. Synthetic score files
+(scripts/tests/test_pick.py's reports and matrices).
 
     .venv\\Scripts\\python.exe -m pytest scripts/tests/test_leaderboard.py -q --tb=short
 """
@@ -10,13 +11,14 @@ import datetime as dt
 import json
 import re
 from pathlib import Path
+from typing import Callable, Dict, Optional
 
 import numpy as np
 import pytest
 
 from flash_lips.scripts.evaluation import leaderboard as L
 from flash_lips.scripts.evaluation import pick as P
-from flash_lips.scripts.tests.test_pick import matrix, quality
+from flash_lips.scripts.tests.test_pick import BETWEEN, matrix, matrix_14, quality
 
 NOW = dt.datetime(2026, 12, 11, 12, 0, tzinfo=dt.timezone.utc)
 REV = {"commit": "abc1234", "clean": True, "changed": []}
@@ -82,23 +84,29 @@ def clip_report(q: float, folder: str, tag: str) -> dict:
     return r
 
 
-def matrix_of_the_test_clip() -> dict:
-    """The test clip's matrix: its own clip, and floors other than the selection clip's."""
-    m = matrix(floors={"lip_de": 0.4, "contour": 0.05})
+def matrix_of_the_test_clip(matrix_of: Callable[..., dict] = matrix) -> dict:
+    """The test clip's matrix (matrix_of()): its own clip, and floors other than the selection
+    clip's."""
+    m = matrix_of(floors={"lip_de": 0.4, "contour": 0.05})
     m["clip"] = {"directory": "/data/evaluation/obama_bench_test", "frames": 698}
     return m
 
 
-def setup(tmp: Path, **changes) -> Path:
+def setup(tmp: Path, matrix_of: Callable[..., dict] = matrix,
+          readings: Optional[Dict[str, Dict[str, Dict[str, float]]]] = None, **changes) -> Path:
     """Two runs of one recipe (seeds 42 and 43) and their test-clip reports under tmp; returns
-    the run list. changes: run A's entry fields to replace."""
-    (tmp / "select.json").write_text(json.dumps(matrix()))
-    (tmp / "test.json").write_text(json.dumps(matrix_of_the_test_clip()))
+    the run list. matrix_of: the matrices' maker (test_pick's matrix or matrix_14); readings:
+    {run label: {tag: {matrix key: value}}} set in the selection clip's reports; changes: run
+    A's entry fields to replace."""
+    (tmp / "select.json").write_text(json.dumps(matrix_of()))
+    (tmp / "test.json").write_text(json.dumps(matrix_of_the_test_clip(matrix_of)))
     (tmp / "a.log").write_text(LOG)
+    readings = readings or {}
+    q = lambda label, tag, quality_: quality(quality_, f"run-{label}", tag, **readings.get(label, {}).get(tag, {}))
     scores = {
-        "a": {"best": quality(0.9, "run-a", "best"), "best_sync": quality(0.9, "run-a", "best_sync"),
-              "ema_epoch002": quality(0.5, "run-a", "ema_epoch002")},
-        "b": {"best": quality(0.3, "run-b", "best"), "ema_epoch002": quality(0.6, "run-b", "ema_epoch002")},
+        "a": {"best": q("a", "best", 0.9), "best_sync": q("a", "best_sync", 0.9),
+              "ema_epoch002": q("a", "ema_epoch002", 0.5)},
+        "b": {"best": q("b", "best", 0.3), "ema_epoch002": q("b", "ema_epoch002", 0.6)},
     }
     for label, reports in scores.items():
         (tmp / f"scores_{label}.json").write_text(json.dumps(reports))
@@ -236,6 +244,116 @@ def test_the_test_clip_tab_ranks_the_complete_reports_with_its_own_thresholds(tm
     assert rows["b:ema_epoch002"]["v"][i["select_place"]] is not None
 
 
+# The 2026-12-14 rule's readings of the image, set apart from the rest: run B's best, the lowest
+# in every other family, has the sharpest lips and the smallest seam step
+IMAGE = {"b": {"best": {"sharpness_ratio": 1.0, "de_inside": 1.0}},
+         "a": {"ema_epoch002": {"sharpness_ratio": 0.5, "de_inside": 4.0}}}
+
+
+def write_between(tmp: Path) -> Path:
+    """A between_process.py result (test_pick's BETWEEN) under tmp."""
+    path = tmp / "between_process.json"
+    path.write_text(json.dumps({"between": BETWEEN}))
+    return path
+
+
+def build_14(tmp: Path) -> dict:
+    """The page's data under the 2026-12-14 rule, with matrices that read its image readings."""
+    runs = setup(tmp, matrix_of=matrix_14, readings=IMAGE)
+    return L.build(runs, tmp / "select.json", tmp / "test.json", rule=P.RULE_2026_12_14,
+                   between_process=write_between(tmp), now=NOW, rev=REV)
+
+
+def test_the_2026_12_09_rule_is_the_default(tmp_path):
+    s = build(tmp_path)["selection"]
+    assert s["rule"] == P.RULE_2026_12_09 and s["between_process"] is None
+    assert s["rule_about"] == L.rule_about(P.RULE_2026_12_09)
+    assert s["rule_about"].startswith(L.RULE_ABOUT)
+    assert all(line in s["rule_about"] for line in P.METHOD_BY_RULE[P.RULE_2026_12_09])
+    assert not any(line in s["rule_about"] for line in P.METHOD_BY_RULE[P.RULE_2026_12_14])
+    # The raw readings the rule ranks: the counted metrics among them, not the seam
+    assert s["raw_ranked"] == [label for source, _, label, *_ in L.RAW if source == "metric"]
+
+
+def test_the_2026_12_14_rule_ranks_with_the_between_process_file_and_the_image_readings(tmp_path):
+    s = build_14(tmp_path)["selection"]
+    test = matrix_of_the_test_clip(matrix_14)
+    ms, _ = P.counted_metrics(matrix_14(), test, P.RULE_2026_12_14, BETWEEN)
+    by_key = {m.key: m for m in ms}
+    runs = P.load_runs(tmp_path / "runs.json")
+    es, _ = P.load_scores([(r.label, r.scores) for r in runs])
+    res = P.score(es, ms)
+    i = {c["key"]: c["i"] for c in s["columns"] + s["extra"] if "i" in c}
+    rows = {r["id"]: r for r in s["rows"]}
+    for n, name in enumerate(res["names"]):
+        assert rows[name]["v"][i["place"]] == P.places(res["final"])[n]
+        assert rows[name]["v"][i["final"]] == pytest.approx(res["final"][n])
+        assert rows[name]["v"][i["fam_appearance"]] == pytest.approx(res["family"]["appearance"][n])
+    # The two readings count in appearance, with the thresholds' between-process term from the file
+    old, _ = P.counted_metrics(matrix(), matrix())
+    assert s["families"]["appearance"] == sum(m.family == "appearance" for m in old) + 2
+    extra = {c["key"]: c for c in s["extra"]}
+    for key, direction in (("sharpness_ratio", "one"), ("de_inside", "low")):
+        assert extra["m_" + key]["group"] == "appearance" and extra["m_" + key]["dir"] == direction
+        assert by_key[key].between == BETWEEN[key]
+        assert f"tie threshold {by_key[key].threshold:.4g}" in extra["m_" + key]["about"]
+    assert rows["b:best"]["v"][i["m_sharpness_ratio"]] == 1.0 and rows["b:best"]["v"][i["m_de_inside"]] == 1.0
+    # They lift run B's best in appearance above where the 2026-12-09 rule puts it on the same reports
+    before = P.score(es, P.counted_metrics(matrix_14(), test)[0])
+    b = res["names"].index("b:best")
+    assert rows["b:best"]["v"][i["fam_appearance"]] < before["family"]["appearance"][b]
+    # Under this rule the seam ΔE inside is a ranked raw reading
+    assert "seam ΔE inside" in s["raw_ranked"]
+
+
+def test_the_page_data_records_the_rule_and_the_between_process_file(tmp_path):
+    s = build_14(tmp_path)["selection"]
+    between = tmp_path / "between_process.json"
+    assert s["rule"] == P.RULE_2026_12_14
+    assert s["between_process"] == {"path": L.repo_relative(between), "md5": P.md5(between)}
+    # The description: what the version ranks, and the file its tie thresholds' between-process term comes from
+    assert s["rule_about"] == L.rule_about(P.RULE_2026_12_14, L.repo_relative(between))
+    assert all(line in s["rule_about"] for line in P.METHOD_BY_RULE[P.RULE_2026_12_14])
+    assert "sharpness ratio (nearest 1)" in s["rule_about"]
+    assert "seam ΔE inside the hole's edge (lowest)" in s["rule_about"]
+    assert f"read from {L.repo_relative(between)}" in s["rule_about"]
+
+
+def test_the_test_clip_tab_ranks_by_the_same_version_of_the_rule(tmp_path):
+    t = build_14(tmp_path)["test"]
+    test = matrix_of_the_test_clip(matrix_14)
+    ms = P.with_floors(P.counted_metrics(matrix_14(), test, P.RULE_2026_12_14, BETWEEN)[0], test)
+    by_key = {m.key: m for m in ms}
+    assert t["metrics"] == len(ms) and t["ranked"] == 2
+    # The test clip's floors plus the measured between-process differences
+    assert by_key["lip_de"].threshold == pytest.approx(0.4 + BETWEEN["lip_de"])
+    assert by_key["sharpness_ratio"].family == "appearance"
+    es = [P.Entry("a", "best", clip_report(0.9, "run-a", "best")),
+          P.Entry("b", "ema_epoch002", clip_report(0.6, "run-b", "ema_epoch002"))]
+    res = P.score(es, ms)
+    i = {c["key"]: c["i"] for c in t["columns"] if "i" in c}
+    rows = {r["id"]: r for r in t["rows"]}
+    for n, name in enumerate(res["names"]):
+        assert rows[name]["v"][i["final"]] == pytest.approx(res["final"][n])
+        assert rows[name]["v"][i["fam_appearance"]] == pytest.approx(res["family"]["appearance"][n])
+
+
+def test_build_lets_the_rules_refusals_surface(tmp_path):
+    runs = setup(tmp_path, matrix_of=matrix_14)
+    between = write_between(tmp_path)
+    matrices = (tmp_path / "select.json", tmp_path / "test.json")
+    with pytest.raises(ValueError, match="--between-process"):
+        L.build(runs, *matrices, rule=P.RULE_2026_12_14, now=NOW, rev=REV)
+    with pytest.raises(ValueError, match="not a measured file"):
+        L.build(runs, *matrices, between_process=between, now=NOW, rev=REV)
+    with pytest.raises(FileNotFoundError, match="between_process"):
+        L.build(runs, *matrices, rule=P.RULE_2026_12_14, between_process=tmp_path / "missing.json", now=NOW, rev=REV)
+    # Matrices that have not read the sharpness
+    runs = setup(tmp_path)
+    with pytest.raises(ValueError, match="has not read"):
+        L.build(runs, *matrices, rule=P.RULE_2026_12_14, between_process=between, now=NOW, rev=REV)
+
+
 def test_the_page_is_self_contained(tmp_path):
     data = build(tmp_path)
     data["selection"]["rows"][0]["checkpoint"] = "</script><b>"     # must not end the data's script tag
@@ -259,3 +377,26 @@ def test_the_command_line_writes_the_page(tmp_path, monkeypatch):
     payload = json.loads(re.search(r'id="data">(.*?)</script>', html, re.S).group(1))
     assert payload["selection"]["checkpoints"] == 5
     assert np.isclose(payload["selection"]["gt_sync_c"], 7.95)
+    assert payload["selection"]["rule"] == P.RULE_2026_12_09
+
+
+def test_the_command_line_takes_the_rules_version(tmp_path, monkeypatch):
+    runs = setup(tmp_path, matrix_of=matrix_14, readings=IMAGE)
+    between = write_between(tmp_path)
+    monkeypatch.setattr(L, "revision", lambda runs_file: REV)
+    out = tmp_path / "board.html"
+    common = ["--runs", str(runs), "--select-matrix", str(tmp_path / "select.json"),
+              "--test-matrix", str(tmp_path / "test.json"), "--out", str(out)]
+    L.main(common + ["--rule", P.RULE_2026_12_14, "--between-process", str(between)])
+    html = out.read_text(encoding="utf-8")
+    s = json.loads(re.search(r'id="data">(.*?)</script>', html, re.S).group(1))["selection"]
+    assert s["rule"] == P.RULE_2026_12_14
+    assert s["between_process"] == {"path": L.repo_relative(P.cli_path(str(between))), "md5": P.md5(between)}
+    assert {"m_sharpness_ratio", "m_de_inside"} <= {c["key"] for c in s["extra"]}
+    # The rule's refusals surface from the command line
+    with pytest.raises(ValueError, match="--between-process"):
+        L.main(common + ["--rule", P.RULE_2026_12_14])
+    with pytest.raises(ValueError, match="not a measured file"):
+        L.main(common + ["--between-process", str(between)])
+    with pytest.raises(SystemExit):
+        L.main(common + ["--rule", "2026-12-31"])

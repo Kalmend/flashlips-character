@@ -321,8 +321,8 @@ function Board(opts) {
   const S = DATA.selection, T = DATA.test, R = DATA.revision;
   const fmt = n => n.toLocaleString("en-GB");
   document.getElementById("lead").innerHTML =
-    `Every scored Stage 1 checkpoint, generated ${esc(DATA.generated)} from the run list <code>${esc(DATA.runs_file)}</code>. `
-    + "Sort by any column; each system's place is beside its score.";
+    `Every scored Stage 1 checkpoint, generated ${esc(DATA.generated)} from the run list <code>${esc(DATA.runs_file)}</code>, `
+    + `ranked by DA-03's rule as set on ${esc(S.rule)}. Sort by any column; each system's place is beside its score.`;
   document.getElementById("tab-select-btn").textContent = `Selection clip (${S.checkpoints})`;
   const testBtn = document.getElementById("tab-test-btn");
   if (T) testBtn.textContent = `Test clip (${T.rows.length})`; else testBtn.hidden = true;
@@ -343,7 +343,7 @@ function Board(opts) {
       metrics: ${fam}.</p>
     <h2>The systems</h2>
     <ul>
-      <li><b>DA-03's rule</b> (Place, Final and the four families): ${esc(S.rule_about)}</li>
+      <li><b>DA-03's rule</b>, as set on ${esc(S.rule)} (Place, Final and the four families): ${esc(S.rule_about)}</li>
       ${S.systems.map(x => `<li><b>${esc(x.label)}</b>: ${esc(x.about)}</li>`).join("")}
     </ul>
     <h2>Read with care</h2>
@@ -358,8 +358,8 @@ function Board(opts) {
         bests; the filter does not change them), darker is better by the column's direction: ratios nearest 1,
         correlations highest, distances lowest, leak readings lowest (a leak distance highest). Places are among
         all ${S.checkpoints}; "=" marks a shared place.</li>
-      <li><b>Raw readings</b> are not ranked by the rule except where they are counted metrics (opening r, r with the
-        edited frame, lip ΔE, teeth r, cavity ratio). Self-driven readings are against this clip's ground truth.
+      <li><b>Raw readings</b> are not ranked by the rule except where they are counted metrics
+        (${S.raw_ranked.map(esc).join(", ")}). Self-driven readings are against this clip's ground truth.
         Hover a header for its JSON path.</li>
     </ul>`;
 
@@ -383,9 +383,13 @@ function Board(opts) {
   const code = R.clean
     ? `the code and run list at commit <code>${esc(R.commit)}</code>`
     : `the code at commit <code>${esc(R.commit)}</code> <b>with uncommitted changes</b> to ${R.changed.map(p => `<code>${esc(p)}</code>`).join(", ")}: not traceable to a commit`;
+  const between = S.between_process
+    ? `<code>${esc(S.between_process.path)}</code> (MD5 <code>${esc(S.between_process.md5)}</code>)`
+    : "EX-23's";
   document.getElementById("footer").innerHTML = `
     <p>Generated ${esc(DATA.generated)} by <code>python -m flash_lips.scripts.evaluation.leaderboard</code>, from ${code}.
-      Matrices: ${S.matrices.map(m => `<code>${esc(m.path)}</code> (commit <code>${esc(m.commit)}</code>)`).join(", ")}.</p>
+      Matrices: ${S.matrices.map(m => `<code>${esc(m.path)}</code> (commit <code>${esc(m.commit)}</code>)`).join(", ")}.
+      The rule as set on <code>${esc(S.rule)}</code> (DA-03); between-process differences: ${between}.</p>
     <p>The selection clip's score files:</p>
     <table>${files}</table>
     ${T ? `<p>The test clip's reports:</p><table>${testFiles}</table>` : ""}`;
