@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | Parked by its rule (2026-12-13), Oliver to confirm: seed 42's best checkpoint places 28th of 59 by DA-03's rule, its base 1st. It loses on motion and leak by small margins and wins the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which the rule does not rank (Seed 42's result) |
+| **Status** | Parked (2026-12-14), to be repeated on EX-29's chosen framing (Oliver). Seed 42's best checkpoint places 28th of 59 by DA-03's rule, its base 1st. It loses on motion and leak by small margins and wins the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which the rule does not rank (Seed 42's result) |
 
 ## Motivation
 
@@ -91,6 +91,8 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
 - **Run seed 43 on today's crop** (about 2 hours with scoring), as if it had passed.
 - **Repeat it on EX-29's chosen framing** (recommended). The framing changes the base, so any LipsChange to run at inference is trained again on it anyway. It costs about 1.5 GPU hours a seed once the framing's pick exists, and the decision is made there, with the video.
 
+**Decided (Oliver, 2026-12-14):** repeat it on EX-29's chosen framing. "It's worth repeating this later since right now it offers no advantage, but that may change based on what we do with the framing." It runs once that framing's pick exists, from the pick as its base. The rule it meets then includes the mouth's sharpness and the seam's colour, which Oliver added to DA-03's rule the same day.
+
 ## The code (`9ce082d`)
 
 - `data/real_pairs.py`: the donor table (training split, at least 25 frames away, five opening groups by the inner-lip gap, the nearest pose by the stable landmarks within the drawn group), the paste (the hole all B, blended into A over 4 px outside its edge), `RealPairDataset` (training draws the group on every load; validation once, from the dataset's seed).
@@ -101,4 +103,5 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
 
 - [x] The pair mode is coded and tested, and committed (`9ce082d`).
 - [x] Seed 42 is trained, scored and compared with its base; the rule above applied: parked (2026-12-13).
-- [ ] If it passes: seed 43, both clips, and Oliver's decision.
+- [x] Oliver's decision on seed 42 (2026-12-14): repeat it on EX-29's chosen framing.
+- [ ] On the chosen framing: seed 42 against its base, with the rule as it then stands; seed 43 and both clips if it passes.

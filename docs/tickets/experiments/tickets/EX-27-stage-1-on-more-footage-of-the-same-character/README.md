@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | Parked (2026-12-11). Decided by Oliver: finish the experiments on the current footage first. The next batch of training runs (EX-24's and EX-25's Stage 1 runs) trains on the current footage (Oliver, 2026-12-11) |
+| **Status** | Parked (2026-12-11). Oliver asks (2026-12-14) whether it comes now, with the crop rework; proposed: right after the framing pick, on the chosen framing (2026-12-14 below). Waiting on Oliver |
 
 ## Motivation
 
@@ -64,3 +64,15 @@ The experiments in flight and the next ones on the roadmap are about the trainin
 - [x] Oliver decides, before the next batch of training runs, whether and when to switch: not yet. That batch (EX-24's and EX-25's Stage 1 runs) trains on `obama_bench_train`, so that it compares with every model so far (2026-12-11).
 - [ ] If taken up: a baseline pair on each new training set, scored with the pick rule and reported on the test clip and on the held-out addresses, against Union hole #1 and #2.
 - [ ] The result says whether the footage is what limits the model, and whether the experiments' conclusions held on it.
+
+## 2026-12-14: does it come now? (Oliver)
+
+**Oliver (2026-12-14):** "Since we are already altering the frame, would now be a good time to introduce more training data from different addresses?" His reason is EX-10's: on one session's footage the model can memorise the look and has no need of the reference image.
+
+**Proposed: yes, right after the framing pick, not in the same runs.**
+- **The preparation is the same work as Stage 2's data,** which has to be prepared on the chosen framing anyway: the 310 training addresses (20.1 h), about 15 h on one L40S and 117 GB at the 256 crop by EX-02's estimate, more at 320. Done once, on the chosen framing, it serves both. Preparing it on both framings would double it.
+- **One change at a time:** the two framings are trained on the 4.7 minutes, so they compare with each other. The footage then becomes its own axis: the chosen framing's recipe on the 310 addresses against its 4.7-minute run, two seeds each. The hour-long middle set is optional.
+- **Training costs no more per run:** a run's length is counted in samples (Union hole #1's 100 epochs are about 570,000), not in passes over the footage. It may run longer if the validation loss still falls.
+- **What it fixes beyond Stage 1:** Stage 2 trained on 2.8 minutes with almost no pauses, and its mouth closes a quarter as often as the real one ([EX-30](../EX-30-stage-2-s-training-data/README.md)). The addresses have the pauses.
+- **What changes in the evaluation:** the benchmark clips come from the session the 4.7 minutes are cut from, so they favour models trained on it. DA-04's view of the other days' clips becomes the one that shows what the footage buys. The 77 held-out addresses, DA-04's three among them, stay out of training.
+- **Code to check before it runs:** the trainer counts epochs and keeps the EMA of every 5th epoch, so a step budget and step-based checkpoints are likely needed at 256 times the footage; the split by video (BUG-20, done) at 310 videos; the data loader at that size.

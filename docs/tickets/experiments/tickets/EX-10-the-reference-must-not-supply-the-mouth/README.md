@@ -8,7 +8,7 @@
 | **Depends on** | [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md) |
 | **Related** | [EX-09](../EX-09-can-the-editor-open-the-mouth-wider/README.md) |
 | **Estimate** | 1 day, plus a Stage 1 run per variant |
-| **Status** | Proposed (2026-12-07). Oliver asked (2026-12-13) whether the reference's mouth blur was ever shown to help: it was not. Step 1 is proposed first (no training) |
+| **Status** | Proposed (2026-12-07). Oliver asked (2026-12-13) whether the reference's mouth blur was ever shown to help: it was not. Oliver (2026-12-14) doubts step 1 on one session's footage; it waits on a model trained on more footage (EX-27) |
 
 ## Motivation
 
@@ -45,3 +45,11 @@ The shortcut measure above (share of opening that follows R), EX-01's mouth-open
 
 - [ ] The baseline's shortcut is measured.
 - [ ] If it is large: the variants against the incumbent on the metrics above. The incumbent stays unless a variant wins; the outcome is recorded here.
+
+## 2026-12-14: Oliver's doubt about step 1
+
+Oliver (2026-12-14): "I have doubts about this experiment's validity when using only one training set. I suspect the reference will matter more if the days and Obama's look change day to day. Currently the model can just memorise the look on the given day and does not need to rely on the reference image."
+
+- **What supports it:** every model so far trains on one session's 4.7 minutes, where the room, the light, the suit and the skin are the same in every frame. DA-04's probe scored the 2016 address with its own references instead of the training session's, and no reading moved by more than 0.03; the output's lips kept the training session's lightness. A model that ignores its reference fits both.
+- **So step 1 on today's models would measure a model that has had no reason to use the reference.** Its result would not carry over to a model trained on many days.
+- **Next:** step 1 runs on a model trained on more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md)), and on DA-04's held-out addresses as well as the benchmark clips, with the clip's own references against the training session's. Whether EX-27 comes now is Oliver's question (EX-27).
