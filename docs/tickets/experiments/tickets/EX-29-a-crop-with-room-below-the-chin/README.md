@@ -360,14 +360,15 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 | z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
 |---|---|---|---|---|
 | Framing A #1, EMA 29 | 7.56 / 0.927 / 0.034 | **7.69** / 1.017 / 0.036 | 7.63 / 1.085 / 0.026 | 7.66 / 1.168 / 0.013 |
+| Framing B #1, EMA 44 (`ex29-b-follow-s42`, 17:23-17:52 UTC) | 7.64 / 0.931 / 0.044 | **7.82** / 1.034 / 0.049 | 7.77 / 1.098 / 0.046 | 7.77 / 1.173 / 0.034 |
 
-A gain adds 0.13 at most, as on the combined model (0.06-0.12): the new framing leaves no more for a gain to fix.
+A gain adds 0.13 at most on A and 0.18 on B, against 0.06-0.12 on the combined model: within seed noise, so neither framing leaves clearly more for a gain to fix. B's follow-up ended at 17:54 UTC with exit code 0.
 
 ### 2026-12-14: the picks on DA-04's held-out addresses
 
 - **The job:** `heldout_score_job.sh` in this folder scores a run's checkpoints cross-driven on the three addresses from other days, prepared on its framing, with the references of the framing's training clip, as DA-04's step 7 does on the five-point clips. The pick keeps its renders.
 - **The first launch failed at once** (`ex29-heldout-score-a`, from `9d8ebfd`, 17:15 UTC): `heldout_job.sh` had not extracted the new clips' blendshapes, which every score reads. It now does (`23381c7`), and the score job checks for them before anything runs. Job `ex29-heldout-blendshapes` (Trainer-1, no GPU, 17:18-17:23 UTC) extracted them for the six clips and passed the same-frames checks again; B's three were copied to Trainer-2.
 - **Framing A #1, EMA 29 and 39:** `ex29-heldout-score-a2` on Trainer-1, from `23381c7`, since 17:25 UTC (about 2 h).
-- **Framing B #1, EMA 44 and 29:** on Trainer-2 after B's test-clip follow-up.
+- **Framing B #1, EMA 44 and 29:** `ex29-heldout-score-b` on Trainer-2, from `23381c7`, since 17:53 UTC (about 3 h on its 320 crops).
 - The combined model cannot be scored on these clips: it is aligned on stable points on today's crop, and on today's crop the clips exist only aligned on five points (DA-04). Readings that do not depend on the crop compare with DA-04's models on the five-point clips.
 
