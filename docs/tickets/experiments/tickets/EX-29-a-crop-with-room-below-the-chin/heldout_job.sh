@@ -3,15 +3,19 @@
 # EX-29's runs are scored on footage from other days (DA-04's step 8 views).
 #
 # Each clip is cut from its video with prepare_character --same-frames-as its five-point
-# original in DATA/evaluation: the frames it kept and its audio-video offset. Then
-# --validate-only and the same-frames check, as data_job.sh does for the benchmark clips.
+# original in DATA/evaluation: the frames it kept and its audio-video offset. Frames DA-04 left
+# out of an original (moved to DATA/excluded_frames/<clip>/frames: the 2016 clip's 1632-1634)
+# are moved out of each new clip the same way, so that both hold the same frames. Each new clip
+# is validated (--validate-only) before that, as the original was, since validation counts the
+# frame files; then the same-frames check, as data_job.sh does for the benchmark clips.
 #
 # Usage: heldout_job.sh OUT PYTHON DATA
 #   OUT, PYTHON, DATA   the job's {out}, {python} and {data}
 # Reads DATA/obama/test_clips/<clip>.mp4 and DATA/evaluation/<clip>; writes
-# DATA/evaluation/<clip>_stable_a and _stable_b (refused if one exists) and, in OUT, each new
-# clip's metadata.json, landmarks/ and validation. The placements are this ticket's ("the
-# placement fits").
+# DATA/evaluation/<clip>_stable_a and _stable_b and, in OUT, each new clip's metadata.json,
+# landmarks/ and validation. A new clip this script has already cut is not cut again, only
+# checked and copied again, so that a job stopped by a failed check can be started again. The
+# placements are this ticket's ("the placement fits").
 #
 # One job on one GPU (Trainer-1, where the videos are):
 #   python -m scripts.deployment.ec2 job trainer-1 --name ex29-heldout-data --gpu auto -- \
@@ -36,11 +40,22 @@ for clip in "${CLIPS[@]}"; do
   for f in "$VIDEOS/$clip.mp4" "$EVAL/$clip/metadata.json" "$EVAL/$clip/landmarks/source_indices.npy"; do
     test -f "$f" || { echo "Missing $f"; exit 2; }
   done
-  for framing in a b; do
-    test ! -e "$EVAL/${clip}_stable_$framing" || { echo "$EVAL/${clip}_stable_$framing exists: remove it to prepare it again"; exit 2; }
-  done
 done
 mkdir -p "$OUT"
+
+exclude_as_original() {  # NEW ORIGINAL: move out of NEW the frames DA-04 moved out of ORIGINAL
+  local from=$DATA/excluded_frames/$2/frames to=$DATA/excluded_frames/$1/frames f moved=0
+  [ -d "$from" ] || return 0
+  mkdir -p "$to"
+  for f in "$from"/*; do
+    f=$(basename "$f")
+    if [ -e "$EVAL/$1/frames/$f" ]; then
+      mv "$EVAL/$1/frames/$f" "$to/$f"
+      moved=$((moved + 1))
+    fi
+  done
+  echo "Moved $moved frames of $1 to $to, as DA-04 left them out of $2"
+}
 
 same_as_original() {  # NEW ORIGINAL: the frames, Stage 1 splits and reference pool
   "$PY" - "$1" "$2" <<'EOF'
@@ -61,16 +76,26 @@ for framing in a b; do
   for clip in "${CLIPS[@]}"; do
     name=${clip}_stable_$framing
     echo "== $name $(date -u +%H:%M:%S)"
-    "$PY" -m flash_lips.scripts.preprocessing.prepare_character --video "$VIDEOS/$clip.mp4" --name "$name" \
-      --output-dir "$EVAL" --alignment "$ALIGNMENT" --face-size "$FACE_SIZE" \
-      --placement-scale "$SCALE" --placement-offset "$OFFSET_X" "$OFFSET_Y" --same-frames-as "$EVAL/$clip"
+    if [ -e "$EVAL/$name" ]; then
+      echo "$EVAL/$name is already cut: checking it again"
+    else
+      "$PY" -m flash_lips.scripts.preprocessing.prepare_character --video "$VIDEOS/$clip.mp4" --name "$name" \
+        --output-dir "$EVAL" --alignment "$ALIGNMENT" --face-size "$FACE_SIZE" \
+        --placement-scale "$SCALE" --placement-offset "$OFFSET_X" "$OFFSET_Y" --same-frames-as "$EVAL/$clip"
+    fi
     validation=$OUT/${name}_validation.txt
-    "$PY" -m flash_lips.scripts.preprocessing.prepare_character --name "$name" --output-dir "$EVAL" \
-      --validate-only > "$validation" || { cat "$validation"; exit 1; }
-    grep -E "Validation: " "$validation"
+    if [ -n "$(ls -A "$DATA/excluded_frames/$name/frames" 2>/dev/null)" ]; then
+      echo "$name: its frames were moved out by an earlier run, which validated it first; not validated again"
+    else
+      "$PY" -m flash_lips.scripts.preprocessing.prepare_character --name "$name" --output-dir "$EVAL" \
+        --validate-only > "$validation" || { cat "$validation"; exit 1; }
+      grep -E "Validation: " "$validation"
+    fi
+    exclude_as_original "$name" "$clip"
     same_as_original "$EVAL/$name" "$EVAL/$clip"
     mkdir -p "$OUT/$name"
     cp "$EVAL/$name/metadata.json" "$OUT/$name/"
+    rm -rf "$OUT/$name/landmarks"
     cp -r "$EVAL/$name/landmarks" "$OUT/$name/"
   done
 done
