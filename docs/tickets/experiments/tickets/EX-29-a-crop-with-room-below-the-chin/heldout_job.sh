@@ -79,9 +79,15 @@ for framing in a b; do
     if [ -e "$EVAL/$name" ]; then
       echo "$EVAL/$name is already cut: checking it again"
     else
+      # prepare_character ends with its own same-frames check, which fails while the frames DA-04
+      # left out of the original are still in the new clip: then the checks below decide
+      rc=0
       "$PY" -m flash_lips.scripts.preprocessing.prepare_character --video "$VIDEOS/$clip.mp4" --name "$name" \
         --output-dir "$EVAL" --alignment "$ALIGNMENT" --face-size "$FACE_SIZE" \
-        --placement-scale "$SCALE" --placement-offset "$OFFSET_X" "$OFFSET_Y" --same-frames-as "$EVAL/$clip"
+        --placement-scale "$SCALE" --placement-offset "$OFFSET_X" "$OFFSET_Y" --same-frames-as "$EVAL/$clip" || rc=$?
+      if [ "$rc" -ne 0 ] && [ ! -d "$DATA/excluded_frames/$clip/frames" ]; then
+        echo "prepare_character failed on $name (exit $rc)"; exit 1
+      fi
     fi
     validation=$OUT/${name}_validation.txt
     if [ -n "$(ls -A "$DATA/excluded_frames/$name/frames" 2>/dev/null)" ]; then
