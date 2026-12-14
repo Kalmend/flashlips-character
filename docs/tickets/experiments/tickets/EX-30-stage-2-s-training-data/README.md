@@ -78,7 +78,19 @@ The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used 
   - the same audio file and offset (−6 frames on both training characters);
   - the same stretches, splits and training curve shape;
   - the same scoring script, clip length and audio file. **V**
-- **Not known yet:** how much of the drop is Stage 2's seed noise, never measured. Seed 43 runs (`stage2-ex29a-ema29-s43`, Trainer-1, from `212ee29`, since 21:20 UTC). **I**
+- **Seed 43 repeats it, lower** (`stage2-ex29a-ema29-s43`, Trainer-1, from `212ee29`, 21:20-22:05 UTC; lowest validation loss at epoch 120, 0.703). **V**
+
+  | Codes from audio | Selection Sync-C | Test Sync-C | Selection closures (MediaPipe) | Selection spread ratio |
+  |---|---|---|---|---|
+  | Stage 2 on Framing A #1, EMA 29, seed 42 | 5.53 | 5.62 | 0.21 | 0.810 |
+  | Stage 2 on Framing A #1, EMA 29, seed 43 | 5.09 | 5.36 | 0.17 | 0.769 |
+  | Stage 2 on Union hole #1, EMA 29 (first model) | 6.43 | 6.23 | 0.25 | 0.807 |
+
+  The two seeds differ by 0.3-0.4 in Sync-C, and both lie 0.6-1.3 below the first model: the drop is beyond Stage 2's seed noise. **V**
+- **What differs between the two bases:** Framing A #1 differs from Union hole #1 in the crop (stable points, the face at 0.8), the hole (the lower head), and the training mix (Shape-judged 15%). The mix trains the lips encoder to carry a mouth that another frame's editor input must follow, which may change what its codes hold. **I**
+- **Separating them:** Stage 2 on Stable rectangle, Shape-judged 15% #1, EMA epoch 49. It has the same mix and stable points, the five-point placement and the rectangle hole, and is scored on `obama_bench_{select,test}_stable`. Run `stage2-sj15st-ema49-s42-r2`, Trainer-3, from `c44d7ad`, since 22:12 UTC. Its encoder records no crop, so the run uses `--allow-unrecorded-crop`. Two launches before it stopped at once and were deleted (logs only): the first at that crop check, the second on a script with Windows line endings.
+  - If it reads like the first model, the framing or the hole costs Stage 2.
+  - If it reads like Framing A, the mix does. **I**
 
 ## What to try
 
