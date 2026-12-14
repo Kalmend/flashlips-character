@@ -91,6 +91,18 @@ The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used 
 - **Separating them:** Stage 2 on Stable rectangle, Shape-judged 15% #1, EMA epoch 49. It has the same mix and stable points, with the face at today's size and the rectangle hole, and is scored on `obama_bench_{select,test}_stable`. Run `stage2-sj15st-ema49-s42-r2`, Trainer-3, from `c44d7ad`, since 22:12 UTC. Its encoder records no crop, so the run uses `--allow-unrecorded-crop`. Two launches before it stopped at once and were deleted (logs only): the first at that crop check, the second on a script with Windows line endings.
   - If it reads like the first model, the framing or the hole costs Stage 2.
   - If it reads like Framing A, the mix does. **I**
+- **It reads like Framing A** (trained 22:12-22:56 UTC, scored by 22:59 UTC; reports in `output/ec2/trainer-3/stage2-sj15st-ema49-s42-r2/output/`). So the crop with the chin and the lower head are not the cause. **V**
+
+  | Codes from audio | Selection Sync-C | Test Sync-C | Selection closures | Selection spread ratio |
+  |---|---|---|---|---|
+  | Union hole #1, EMA 29: five-point crop, union hole, self only | 6.43 | 6.23 | 0.25 | 0.807 |
+  | Stable rectangle, Shape-judged 15% #1, EMA 49: stable points, rectangle, 15% mix | 5.37 | 5.14 | 0.14 | 0.749 |
+  | Framing A #1, EMA 29, seeds 42 / 43: stable points at 0.8, lower head, 15% mix | 5.53 / 5.09 | 5.62 / 5.36 | 0.21 / 0.17 | 0.810 / 0.769 |
+
+  With real codes the combined model reads 7.72 (its own) and 7.27 (another moment's) on its selection clip.
+- **What is left:** between Union hole #1 and the combined model, the alignment and hole changed, and so did the mix. Stable rectangle #1, EMA epoch 29 has stable points and the rectangle but trains self only. Stage 2 on it (`stage2-strect-ema29-s42`, Trainer-3, from `909f61f`, since 23:04 UTC) separates the two.
+  - If it reads like Union hole #1, the mix makes the codes harder to predict from audio.
+  - If it reads like the combined model, the alignment or the hole does. **I**
 
 ## What to try
 
