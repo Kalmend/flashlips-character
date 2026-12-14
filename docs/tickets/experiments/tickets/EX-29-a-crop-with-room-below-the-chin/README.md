@@ -286,3 +286,13 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 - The image readings (lip ΔE 4.27, seam ΔE inside 4.04, sharpness ratio 0.23) are read inside each crop and its hole, so they do not compare with today's crop (How to compare the two framings).
 - **Next:** Framing B #1's scoring (Trainer-2, about 17:10 UTC); both picks on their own test clips with renders (A's, `ex29-a-follow-s42`, chained after `ex29-heldout-data` on Trainer-1, from `8a44498`); DA-04's held-out clips on both framings (being prepared since 16:16 UTC).
 
+### 2026-12-14: DA-04's held-out clips on both framings
+
+- **Prepared** on Trainer-1 by `heldout_job.sh`, in three jobs:
+  - `ex29-heldout-data` (from `520743a`, 16:16-16:21 UTC) cut 2010 and 2013 on framing A and passed them. On 2016 it stopped: DA-04 had moved frames 1632-1634 out of the five-point original (2026-12-12, the crop's jump), so the new clip held 4,576 frame files against 4,573.
+  - `ex29-heldout-data2` (`256c4f8`) moves the same frames out of each new clip, into `{data}/excluded_frames/<clip>_stable_<f>/frames`, after validating it, as the original was validated before. It passed 2016 on A and 2010 and 2013 on B, then stopped on 2016 on B: `prepare_character`'s own same-frames check exits 1 while those frames are still there.
+  - `ex29-heldout-data3` (`93af32e`) goes on past that exit when the original has excluded frames. It passed 2016 on B, 16:36 UTC.
+- **All six clips pass validation and hold the same frames, Stage 1 splits and reference pool as their five-point originals:** 2,853, 2,452 and 4,573 frame files.
+- **Framing B's three clips copied to Trainer-2,** where B's checkpoints are: packed by job `ex29-pack-heldout-b` (1.6 GB), fetched, pushed and unpacked, the same MD5 at both ends. The pack stays in that job's output on Trainer-1 until Oliver says it can go.
+- **Framing A's test-clip follow-up** (`ex29-a-follow-s42`, EMA 29 and 39, from `8a44498`) runs on Trainer-1 since 16:37 UTC.
+
