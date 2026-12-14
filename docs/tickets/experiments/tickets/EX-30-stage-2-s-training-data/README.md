@@ -52,6 +52,34 @@ Trained on today's chunks: 48 stretches of speech, about 4,200 frames of the 7,1
 - **Scoring, in the same job:** `score_stage2.sh`, audio-driven through Framing A #1, EMA epoch 29's editor, on `obama_bench_select_stable_a` and `obama_bench_test_stable_a`, references from `obama_bench_train_stable_a`.
 - **Read against the first model's numbers:** sync, the closures (0.25 of the real mouth's on both clips) and the spread.
 
+**Seed 42's result (2026-12-14).**
+
+The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used the same 48 stretches and the same splits as the first model: 3,171 training frames, 540 validation frames. The validation loss was lowest at epoch 140 (0.685), against epoch 120 for the first model; the scored model is that epoch's. Reports: `output/ec2/trainer-1/stage2-ex29a-ema29-s42/output/score_{select,test}/a1-ema29.json` (gitignored). **V**
+
+| Selection clip | Framing A #1, EMA 29 | Union hole #1, EMA 29 (first model) |
+|---|---|---|
+| Sync-C of the real footage, on each crop | 8.15 | 7.95 |
+| Sync-C, the editor given its own codes | 7.92 | 7.81 |
+| Sync-C, another moment's real codes (cross-driven) | 7.44 | 6.34 |
+| **Sync-C, codes from audio (Stage 2)** | **5.53** | **6.43** |
+| LSE-D from audio (lower better) | 9.65 | 8.81 |
+| Spread ratio from audio (FAN) | 0.810 | 0.807 |
+| Opening r with the real mouth, from audio (FAN) | 0.61 | 0.72 |
+| Closures made, of the real mouth's, from audio (MediaPipe) | 0.21 | 0.25 |
+| Mouth PSNR from audio (dB) | 23.9 | 25.0 |
+
+| Test clip, codes from audio | Sync-C (real: 8.47 / 8.38) | Spread ratio | Opening r | Closures |
+|---|---|---|---|---|
+| Framing A #1, EMA 29 | 5.62 (own codes 7.91, cross-driven 7.58) | 0.807 | 0.64 | 0.31 |
+| Union hole #1, EMA 29 | 6.23 (cross-driven 6.59) | 0.829 | 0.72 | 0.25 |
+
+- **The new editor is better with real codes, and the Stage 2 path is worse with codes from audio.** From audio, Sync-C is 0.68 of the real footage's on the selection clip, against 0.81 for the first model. The test clip shows the same. **V**
+- **No mismatch found** between the two runs:
+  - the same audio file and offset (−6 frames on both training characters);
+  - the same stretches, splits and training curve shape;
+  - the same scoring script, clip length and audio file. **V**
+- **Not known yet:** how much of the drop is Stage 2's seed noise, never measured. Seed 43 runs (`stage2-ex29a-ema29-s43`, Trainer-1, from `212ee29`, since 21:20 UTC). **I**
+
 ## What to try
 
 Against the baseline (the data as made today), each arm on the same data:
