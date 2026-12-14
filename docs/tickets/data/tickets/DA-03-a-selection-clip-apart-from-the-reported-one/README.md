@@ -618,11 +618,10 @@ its matrix threshold, 0.0196.
   another stretch of speech, the mouth "still looks like from the training data and is badly blended in", because
   one day of footage shows it no variety. Once a model trained on more footage gives a baseline, the cross-driven
   reading is the one to use.
-  - Open (2026-12-14): the selection clip comes from the training day's own address (the Oval Office address,
-    after the benchmark clip), so its cross-driven case is not footage from another day; that is DA-04's held-out
-    clips, which the rule does not read. He has been asked whether that changes his answer. Until he answers,
-    nothing is picked with the 2026-12-14 rule; the framing comparison uses the 2026-12-09 rule with
-    `--image-trial`.
+  - Asked whether he meant footage from other days: the selection clip comes from the training day's own address
+    (the Oval Office address, after the benchmark clip), and other days are DA-04's held-out clips, which the rule
+    does not read. **Decided (Oliver, 2026-12-14): he meant other days, so sharpness counts now, read
+    cross-driven,** as implemented. The rule's 2026-12-14 version stands as coded.
 
 The questions as they were put:
 1. **Sharpness cross-driven or self-driven?** As implemented, it is read cross-driven, like every other ranked
