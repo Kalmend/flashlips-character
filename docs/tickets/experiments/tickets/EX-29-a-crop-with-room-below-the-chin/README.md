@@ -338,7 +338,22 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 - The closures are level, cross-driven and self-driven (88-94 closure frames: a third of the selection clip's).
 - Renders: `output/ec2/trainer-1/ex29-a-follow-s42/output/ex29-a-lowerhead-sj15-s42/test_ema_epoch0{29,39}/`.
 
-**Framing B's test-clip follow-up** (`ex29-b-follow-s42`, EMA 44 and 29, from `8a44498`) runs on Trainer-2 since 17:08 UTC.
+**Framing B on the test clip** (`ex29-b-follow-s42`, EMA 44 and 29, from `8a44498`, on Trainer-2; its first stream 17:08-17:23 UTC):
+
+| Reading | Shape-judged 15% #1, EMA 49 | Framing A #1, EMA 29 (pick) | Framing B #1, EMA 44 (pick) | Framing B #1, EMA 29 |
+|---|---|---|---|---|
+| The clip's real frames, Sync-C | 8.28 | 8.47 | 8.53 | 8.53 |
+| Sync-C / Sync-D | 7.59 / 7.62 | 7.58 / 7.61 | 7.57 / **7.71** | **7.69** / 7.65 |
+| Opening r with the driver | 0.911 | 0.921 | 0.922 | **0.927** |
+| Spread ratio, FAN / MediaPipe | **0.954** / 0.945 | 0.922 / **0.971** | 0.928 / 0.935 | 0.929 / 0.930 |
+| Opening r with the edited frame, FAN / MediaPipe | 0.075 / 0.117 | **0.034** / 0.131 | 0.051 / 0.113 | 0.049 / **0.110** |
+| Blendshapes' mean r with the edited frame | **0.021** | 0.054 | 0.077 | 0.069 |
+| Closures made, MediaPipe cross / self | **0.80** / **0.88** | 0.79 / 0.86 | 0.74 / 0.79 | 0.75 / 0.80 |
+
+- **Sync is level across the three** on the test clip: Sync-C 7.57-7.69 against 7.54-7.59 for the combined model's two seeds, inside seed noise (0.27).
+- **B closes a little less often here too** (0.74-0.75 against 0.79-0.80), and also self-driven (0.79-0.80 against 0.86-0.94).
+- **The blendshape leak is higher on both framings** (0.054-0.077 against 0.021-0.027), on the selection clip too.
+- **To look at:** `output/evaluation/ex29/framings_test_cross.mp4` (gitignored): the test clip, cross-driven, in four panels, each scaled to 384 px: the driver's real frames (today's five-point crop), the combined model (Shape-judged 15% #1, EMA 49), Framing A #1, EMA 29 and Framing B #1, EMA 44. The sound is the driver's. Made by a scratch script, not the harness's comparison tool, which compares renders of one crop only.
 
 **Framing A's gain sweep** (z_lips, on its own crops of the test clip; cross Sync-C / spread ratio / r with the edited frame), from the follow-up's second stream (16:37-17:09 UTC):
 
