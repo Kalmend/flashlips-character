@@ -629,7 +629,7 @@ its matrix threshold, 0.0196.
   | EMA epoch 39 | 3.77 | 2.90 | 2.64 | 7.43 | 2.13 |
 
   This is of 25 checkpoints, against 2.42 and 2.97 by the 2026-12-09 rule on `obama_bench_select`'s thresholds. Report: `output/evaluation/da03/pick_ex29-a-s42-rule1214.md`.
-- **Left:** `leaderboard.py` takes the rule's version; then the leaderboard restarts on Framing A, with Framing A #2 once it is scored.
+- **The leaderboard takes the rule's version** (`5898233`): `--rule` and `--between-process`, as pick.py takes them. The page names the version and the between-process file. **Left:** the leaderboard restarts on Framing A, with Framing A #1 and #2 once #2 is scored.
 
 **Oliver's answers (2026-12-14):**
 - **The seam's threshold:** measurement noise, as implemented.
