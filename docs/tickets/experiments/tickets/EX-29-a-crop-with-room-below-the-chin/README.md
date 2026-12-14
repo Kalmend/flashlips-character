@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; the held-out addresses' scores are still reported to him. Framing A #2 (seed 43) trains on Trainer-3 since 18:14 UTC |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; on the held-out addresses its pick also reads the higher sync of the two. Framing A #2 (seed 43) trains on Trainer-3 since 18:14 UTC |
 
 ## Motivation
 
@@ -368,8 +368,9 @@ A gain adds 0.13 at most on A and 0.18 on B, against 0.06-0.12 on the combined m
 
 - **The job:** `heldout_score_job.sh` in this folder scores a run's checkpoints cross-driven on the three addresses from other days, prepared on its framing, with the references of the framing's training clip, as DA-04's step 7 does on the five-point clips. The pick keeps its renders.
 - **The first launch failed at once** (`ex29-heldout-score-a`, from `9d8ebfd`, 17:15 UTC): `heldout_job.sh` had not extracted the new clips' blendshapes, which every score reads. It now does (`23381c7`), and the score job checks for them before anything runs. Job `ex29-heldout-blendshapes` (Trainer-1, no GPU, 17:18-17:23 UTC) extracted them for the six clips and passed the same-frames checks again; B's three were copied to Trainer-2.
-- **Framing A #1, EMA 29 and 39:** `ex29-heldout-score-a2` on Trainer-1, from `23381c7`, since 17:25 UTC (about 2 h).
-- **Framing B #1, EMA 44 and 29:** `ex29-heldout-score-b` on Trainer-2, from `23381c7`, since 17:53 UTC (about 3 h on its 320 crops).
+- **Framing A #1, EMA 29 and 39:** `ex29-heldout-score-a2` on Trainer-1, from `23381c7`, 17:25-19:08 UTC, exit code 0.
+- **Framing B #1, EMA 44 and 29:** `ex29-heldout-score-b` on Trainer-2, from `23381c7`, 17:53-20:00 UTC, exit code 0.
+- Reports: `output/ec2/trainer-1/ex29-heldout-score-a2/output/<clip>/<tag>.json` and `output/ec2/trainer-2/ex29-heldout-score-b/output/<clip>/<tag>.json` (gitignored), the picks with renders.
 - The combined model cannot be scored on these clips: it is aligned on stable points on today's crop, and on today's crop the clips exist only aligned on five points (DA-04). Readings that do not depend on the crop compare with DA-04's models on the five-point clips.
 
 ### 2026-12-14: Oliver chooses Framing A
@@ -384,3 +385,36 @@ A gain adds 0.13 at most on A and 0.18 on B, against 0.06-0.12 on the combined m
 - **Framing A's data copied to Trainer-3:** the three `_stable_a` characters packed on Trainer-1 (job `ex29-pack-a-t3`, 1.3 GB), fetched, pushed and unpacked, the same MD5 at both ends. The pack was deleted on both ends.
 - **Framing A #2** (`ex29-a-lowerhead-sj15-s43`) on Trainer-3, since 18:14 UTC, about 10 h: Framing A #1's command with `run.seed=43`. With #1 it is the reference the leaderboard restarts on.
 - **DA-03's matrix on Framing A's crops** (`da03-matrix-select-a`, `da03-matrix-test-a`) on Trainer-3, since 18:15 UTC, and the between-process measurement (`da03-between-a`, Framing A #1's EMA 29 and 39) chained on Trainer-1 after the held-out scoring. They give the 2026-12-14 rule its thresholds on this framing ([DA-03](../../../data/tickets/DA-03-a-selection-clip-apart-from-the-reported-one/README.md)).
+
+### 2026-12-14: the held-out addresses' scores
+
+Both framings' picks and second checkpoints, cross-driven, against DA-04's models on the same frames of the five-point clips (DA-04's step 7: Union hole #1, EMA 29, the current model then; Rectangle hole and Raised hole, EMA 39). The combined model has no scores here (above). Sync-C, opening r, the spread and the leak do not depend on the crop; the colour readings are read inside each crop and its hole, so they compare roughly.
+
+Cross Sync-C as a share of each clip's own truth (the truth read on each crop: 8.75-8.99, 7.89-7.96, 7.77-7.89):
+
+| Checkpoint | 2010 | 2013 | 2016 |
+|---|---|---|---|
+| Union hole #1, EMA 29 (old crop) | 0.68 | 0.68 | 0.67 |
+| Rectangle hole, EMA 39 (old crop) | 0.64 | 0.77 | 0.53 |
+| Raised hole, EMA 39 (old crop) | 0.71 | 0.78 | 0.68 |
+| Union hole #2, epoch 15 (old crop) | 0.74 | 0.71 | **0.70** |
+| Framing A #1, EMA 29 (pick) | **0.86** | **0.80** | 0.68 |
+| Framing A #1, EMA 39 | 0.83 | 0.79 | 0.66 |
+| Framing B #1, EMA 44 (pick) | 0.76 | 0.77 | 0.60 |
+| Framing B #1, EMA 29 | 0.80 | **0.80** | 0.66 |
+
+Other readings, the picks (Framing A #1, EMA 29 / Framing B #1, EMA 44 / the old crop's four):
+
+| Reading | 2010 | 2013 | 2016 |
+|---|---|---|---|
+| Opening r with the driver (FAN) | **0.88** / 0.79 / 0.59-0.79 | 0.88 / **0.91** / 0.80-0.87 | 0.68 / 0.57 / 0.50-**0.79** |
+| Opening r with the edited frame (FAN, the leak) | **0.025** / 0.048 / 0.09-0.16 | 0.040 / 0.052 / **0.026**-0.084 | **0.034** / 0.119 / 0.08-0.16 |
+| Closures made, MediaPipe | 0.31 / 0.14 / **0.88-0.98** | 0.31 / 0.42 / **0.85-0.92** | 0.13 / 0.39 / 0.31-**0.53** |
+| Lip ΔE (crop-dependent) | 6.0 / 6.1 / **4.1**-5.2 | 24.9 / 25.0 / **23.6**-24.0 | 12.0 / 12.4 / **10.3**-10.7 |
+| Seam ΔE inside (crop-dependent) | 11.2 / 11.7 / **9.6**-11.9 | 22.1 / 22.8 / **18.6**-20.5 | 10.9 / 11.4 / **7.2**-9.7 |
+
+- **The other days do not reverse the choice of Framing A.** Its pick has the higher sync of the two framings' picks on every clip (0.86, 0.80, 0.68 of the truth against B's 0.76, 0.77, 0.60) and the lower FAN leak; B's second checkpoint, EMA 29, comes level with A on 2013 and 2016.
+- **Against the old crop's models, Framing A's sync is higher on 2010 and 2013** (0.86 and 0.80 against at most 0.74 and 0.78) and level on 2016 (0.68 against 0.53-0.70). The opening follows the driver more closely on 2010 and 2013 and less on 2016, and it leaks least on two of the three clips. These models differ from it in alignment, hole and mix as well, not the crop alone.
+- **The colour is wrong on other days for every model,** as DA-04 found: the output keeps the training session's tone. Both framings read a little worse (lip ΔE 6.0 against 4.1-5.2 on 2010); their hole also covers the jaw and chin.
+- **The closures fall far below the old models' by MediaPipe** (0.13-0.42 against 0.31-0.98), and self-driven too. By FAN, Framing A is level with them (2013: 0.32-0.34 against 0.35-0.47), and its `mouthClose` follows the driver more closely (r 0.51-0.65 against 0.06-0.44). Framing A's mouth also opens as wide as the driver's on average (MediaPipe's mean opening 0.117 against the driver's 0.112 on 2010), where the old models' stays smaller (0.074-0.092), and a mouth biased shut is credited with more closures.
+- **Looked at:** `output/evaluation/ex29/closures_heldout_<clip>_mouth.png` (gitignored), for 2010 and 2013: the eight frames, 60 apart or more, where MediaPipe's `jawOpen` is lowest in the driver (cross-driven) and in the frame itself (self-driven); the mouth's region enlarged, the real frame against Framing A #1, EMA 29 and Union hole #1, EMA 29. Framing A's mouth is closed in every frame, but softer than the old model's thin closed line: the lips blur into one band, and the lower lip is often a reddish smear. A blurred seam between the lips would read as slightly parted to MediaPipe, which would explain the reading; the mouths do not show open. Made by scratch scripts (a CPU job on Trainer-1, `ex29-closure-tiles-a`, from `edb9a17`, for the driver's and A's frames; the old model's from DA-04's renders on the laptop).

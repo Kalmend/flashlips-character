@@ -686,3 +686,10 @@ Self-driven PSNR (dB, against the clip's own frames):
 **Decided (Oliver, 2026-12-13):** turn it off with EX-29's rescoring. He asked only what it costs; it costs no speed.
 
 **Done** (`8a44498`): `evaluation/landmarks.FanLandmarks` holds the flags in `MouthConfig` (benchmark off, deterministic off) on every call of both of FAN's networks, as `fan_repeat.py` did for its modes, and records the flags each call ran with. A check on the laptop's GPU (four frames of `obama_bench_test`) ran both networks with the mode off, and the flag stayed off after them. Every scoring from that commit on reads FAN with the mode off; EX-29's two runs are the first, so their scores do not pool with earlier ones. The tie thresholds' between-process term (EX-23) is still the one measured with the mode on: measure it again on the new framing.
+
+### 2026-12-14: EX-29's framings on the three clips
+
+The three clips prepared again on both of EX-29's framings (`heldout_job.sh` in EX-29's folder, the same frames as the five-point originals, blendshapes extracted), and each framing's pick and second checkpoint scored on them (`heldout_score_job.sh`, from `23381c7`). Results in [EX-29](../../../experiments/tickets/EX-29-a-crop-with-room-below-the-chin/README.md) ("the held-out addresses' scores"):
+- Framing A #1, EMA 29, Oliver's chosen framing, reads cross Sync-C at 0.86, 0.80 and 0.68 of each clip's truth, against 0.64-0.74, 0.68-0.78 and 0.53-0.70 for the four checkpoints of step 7 on the five-point clips; Framing B's pick reads 0.76, 0.77 and 0.60.
+- The colour stays the training session's on every model.
+- MediaPipe reads far fewer closures on the framings' outputs; by eye their mouths are closed but blurred.
