@@ -112,3 +112,18 @@ Trainer-2 runs Stage 1 at 1.74 to 1.80 s/it (per-epoch averages) under the same 
 A third run with `performance.compile=true` failed in the Stage 1 trainer ("accessing tensor output of CUDAGraphs that has been overwritten by a subsequent run"), so `t4.yaml` keeps compile off. The `rtx_4090` and `h100_sxm` configs turn compile on and may hit the same error.
 
 **Not verified:** a stop by the idle watchdog itself after the idle time (only its dry run, on Trainer-1; the owner skipped the real test so that Trainer-2 stays up for DP-02). To test it without waiting: `/run/flash-lips/idle-watchdog.override` with `IDLE_MINUTES=2`, see the README. The RunPod path was not run live (no API key); its unit tests and the full suite pass.
+
+### 2026-12-14: Trainer-2's and Trainer-3's disks grown (Oliver)
+
+Both root disks were filling: Trainer-2 at 60 GB free, Trainer-3 at 50 GB (84%), where a Stage 1 run with the EMA of every 5th epoch kept takes about 30 GB, and EX-27's multi-address data would take 120-180 GB on each host that trains on it. Oliver approved growing them (2026-12-14).
+
+| Host | Root disk (gp3, 3000 IOPS, 125 MB/s) | Free after |
+|---|---|---|
+| Trainer-1 | 750 GiB, unchanged | 439 GB |
+| Trainer-2 | 200 → 500 GiB | 350 GB |
+| Trainer-3 | 300 → 1,000 GiB | 728 GB |
+
+- **Done online,** with the scoring jobs running: `modify_volume` through boto3, then `sudo growpart /dev/nvme0n1 1` and `sudo resize2fs /dev/nvme0n1p1` on each host. A volume can only grow, and only once every 6 hours.
+- **Cost:** gp3 at $0.08 per GB-month, so about $24 a month more for Trainer-2 and $56 for Trainer-3, billed while the hosts are stopped too.
+- **Not used:** the g6e hosts also carry local NVMe instance-store disks, unmounted (Trainer-2 one of 419 GB, Trainer-3 two of 1.7 TB). Their contents are lost whenever a host stops, which the idle watchdog does, so they suit only scratch data that can be rebuilt.
+
