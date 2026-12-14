@@ -295,4 +295,48 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 - **All six clips pass validation and hold the same frames, Stage 1 splits and reference pool as their five-point originals:** 2,853, 2,452 and 4,573 frame files.
 - **Framing B's three clips copied to Trainer-2,** where B's checkpoints are: packed by job `ex29-pack-heldout-b` (1.6 GB), fetched, pushed and unpacked, the same MD5 at both ends. The pack stays in that job's output on Trainer-1 until Oliver says it can go.
 - **Framing A's test-clip follow-up** (`ex29-a-follow-s42`, EMA 29 and 39, from `8a44498`) runs on Trainer-1 since 16:37 UTC.
+- The transfer pack was deleted on Trainer-1 and on the laptop (Oliver, 2026-12-14: temporary artifacts with no further value can go).
+
+### 2026-12-14: Framing B #1 scored
+
+**Scoring.** Job `da03-score-t2-ex29-b` on Trainer-2, from `8a44498`, 14:05 to 17:00 UTC: the 26 kept checkpoints on `obama_bench_select_stable_b` with the pool of `obama_bench_train_stable_b`. The epoch-4 EMA model is left out (lip ΔE 14.2). Reports: `output/evaluation/da03/scores_ex29-b-lowerhead-sj15-s42{,-no4}.json` (gitignored). No two checkpoints hold the same weights.
+
+**DA-03's rule,** as set on 2026-12-09, with `obama_bench_select`'s thresholds (`--thresholds-for obama_bench_select_stable_b`) and `--image-trial`: its pick is **EMA epoch 44** (2.98), then EMA 29 (3.38) and 34 (3.77). With the sharpness and the seam added (the trial), EMA 44 stays first (3.45). Pick: `output/evaluation/da03/pick_ex29-b-s42.md`.
+
+**Against Framing A and the combined model,** on the readings that do not depend on the crop (cross-driven, each on its own crops of the selection clip):
+
+| Reading | Shape-judged 15% #1, EMA 49 (today's crop) | Shape-judged 15% #2, EMA 49 (today's crop) | Framing A #1, EMA 29 (pick) | Framing B #1, EMA 44 (pick) | Framing B #1, EMA 29 |
+|---|---|---|---|---|---|
+| The clip's real frames, Sync-C | 8.04 | 8.04 | 8.15 | 8.19 | 8.19 |
+| Sync-C / Sync-D | 7.27 / 8.15 | 7.27 / 8.12 | 7.44 / 8.06 | 7.59 / 7.87 | **7.67 / 7.86** |
+| Opening r with the driver | 0.888 | 0.890 | 0.899 | 0.897 | **0.905** |
+| Spread ratio, FAN / MediaPipe | **0.900 / 0.929** | 0.891 / 0.925 | 0.890 / 0.919 | 0.888 / 0.891 | 0.890 / 0.887 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.021 / 0.026 | **0.004 / 0.011** | 0.007 / 0.058 | 0.018 / 0.049 | -0.006 / 0.046 |
+| Blendshapes' mean r with the edited frame | 0.007 | **0.000** | 0.026 | 0.025 | 0.023 |
+| Closures made, of the driver's: MediaPipe cross / self | 0.89 / 0.92 | **0.93 / 0.96** | 0.76 / 0.80 | 0.68 / 0.82 | 0.73 / 0.82 |
+| Closures made, of the driver's: FAN cross | 0.28 | 0.32 | 0.35 | 0.37 | 0.34 |
+| `mouthClose` blendshape's r with the driver | 0.45 | 0.41 | 0.72 | 0.72 | 0.72 |
+
+- **Sync is highest on B:** Sync-C 7.59-7.67, 93-94% of the real frames', against A's 7.44 (91%) and the combined model's 7.27 (90%).
+- **The spread is lower on B by MediaPipe** (0.89 against 0.92-0.93), level by FAN.
+- **The leak is like A's:** higher than the combined model's on MediaPipe and the blendshapes.
+- **The closures are not the mouth's size.** B's mouth has today's size (FAN's eye-corner distance 126 px, as on today's crop; A's 101 px), yet by MediaPipe it closes on fewer of the driver's closures than A does. Both framings also miss more self-driven, where the mouth's shape comes from the frame itself. The readings disagree, though: by FAN both framings close more often than the combined model, and the `mouthClose` blendshape follows the driver much more closely (r 0.72 against 0.41-0.45).
+- **On the test clip the closure gap does not show** (Framing A's follow-up, below). So it is not settled as a defect of the new framing; the side-by-side renders are to be looked at.
+
+**Framing A on the test clip** (`ex29-a-follow-s42`, its first stream, 16:37-16:50 UTC; 698 frames, cross-driven):
+
+| Reading | Shape-judged 15% #1, EMA 49 | Shape-judged 15% #2, EMA 49 | Framing A #1, EMA 29 (pick) | Framing A #1, EMA 39 |
+|---|---|---|---|---|
+| The clip's real frames, Sync-C | 8.28 | 8.29 | 8.47 | 8.47 |
+| Sync-C / Sync-D | 7.59 / 7.62 | 7.54 / 7.60 | 7.58 / 7.61 | **7.61 / 7.58** |
+| Opening r with the driver | 0.911 | 0.913 | **0.921** | **0.921** |
+| Spread ratio, FAN / MediaPipe | **0.954** / 0.945 | 0.944 / 0.923 | 0.922 / 0.971 | 0.923 / **0.980** |
+| Opening r with the edited frame, FAN / MediaPipe | 0.075 / **0.117** | 0.080 / 0.132 | **0.034** / 0.131 | 0.038 / 0.132 |
+| Closures made, MediaPipe cross / self | **0.80** / 0.88 | 0.77 / **0.94** | 0.79 / 0.86 | 0.78 / 0.88 |
+
+- Level with the combined model: Sync-C 7.58-7.61 against 7.54-7.59. Each framing's real frames read higher on its own crops (8.47 against 8.28), so the share of the real frames' is a little lower (90% against 91-92%).
+- The closures are level, cross-driven and self-driven (88-94 closure frames: a third of the selection clip's).
+- Renders: `output/ec2/trainer-1/ex29-a-follow-s42/output/ex29-a-lowerhead-sj15-s42/test_ema_epoch0{29,39}/`.
+
+**Framing B's test-clip follow-up** (`ex29-b-follow-s42`, EMA 44 and 29, from `8a44498`) runs on Trainer-2 since 17:08 UTC.
 
