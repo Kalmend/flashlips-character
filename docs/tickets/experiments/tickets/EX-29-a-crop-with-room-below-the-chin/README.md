@@ -261,3 +261,28 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 - **Their last epoch's check** in training, on each framing's own crops of the test clip, cross-driven, EMA: A Sync-C 7.30, spread ratio 0.861, r with the edited frame 0.049; B 7.16, 0.934 and 0.047. Each framing reads its own crops, so these do not compare with each other or with earlier runs; the selection clip decides.
 - **Non-EMA latest weights deleted** on both hosts, the final weights being there (Trainer-1 440 GB free, Trainer-2 61 GB).
 - **Scoring:** `da03-score-t1-ex29-a` and `da03-score-t2-ex29-b`, from `8a44498`, since 14:05 UTC, about 2 h on A's crops and longer on B's. The held-out preparation follows A's on Trainer-1.
+
+### 2026-12-14: Framing A #1 scored
+
+**Scoring.** Job `da03-score-t1-ex29-a` on Trainer-1, from `8a44498` (FAN's cuDNN benchmark mode off), 14:05 to 16:14 UTC: the 26 kept checkpoints on `obama_bench_select_stable_a` with the pool of `obama_bench_train_stable_a`. The epoch-4 EMA model is left out (lip ΔE 14.3). Reports: `output/evaluation/da03/scores_ex29-a-lowerhead-sj15-s42{,-no4}.json` (gitignored). No two checkpoints hold the same weights. These scores stay off the leaderboard, which restarts on the framing Oliver picks.
+
+**DA-03's rule,** as set on 2026-12-09, with `obama_bench_select`'s thresholds (`--thresholds-for obama_bench_select_stable_a`) and `--image-trial`: its pick is **EMA epoch 29** (2.42), then EMA 39 (2.97) and 44 (3.29). Pick: `output/evaluation/da03/pick_ex29-a-s42.md`.
+
+**Against the combined model on today's crop,** on the readings that do not depend on the crop (cross-driven, each on its own crops of the selection clip):
+
+| Reading | Shape-judged 15% #1, EMA 49 (today's crop) | Shape-judged 15% #2, EMA 49 (today's crop) | Framing A #1, EMA 29 (pick) | Framing A #1, EMA 39 |
+|---|---|---|---|---|
+| The clip's real frames, Sync-C | 8.04 | 8.04 | 8.15 | 8.15 |
+| Sync-C / Sync-D | 7.27 / 8.15 | 7.27 / 8.12 | **7.44 / 8.06** | 7.43 / **8.02** |
+| Opening r with the driver | 0.888 | 0.890 | **0.899** | 0.895 |
+| Spread ratio, FAN / MediaPipe | **0.900 / 0.929** | 0.891 / 0.925 | 0.890 / 0.919 | 0.892 / 0.927 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.021 / 0.026 | **0.004 / 0.011** | 0.007 / 0.058 | 0.008 / 0.055 |
+| Blendshapes' mean r with the edited frame | 0.007 | **0.000** | 0.026 | 0.023 |
+| Closures made, of the driver's (MediaPipe) | 0.89 | **0.93** | 0.76 | 0.76 |
+
+- **Sync is higher** (Sync-C 7.44 against 7.27, 91% of the real frames' against 90%), and the opening follows the driver a little more closely.
+- **The mouth closes less often:** 0.76 of the driver's closures against 0.89-0.93.
+- **The leak is mixed:** lower or level on FAN, higher on MediaPipe (0.055-0.058 against 0.011-0.026) and on the blendshapes (0.023-0.026 against 0.000-0.007).
+- The image readings (lip ΔE 4.27, seam ΔE inside 4.04, sharpness ratio 0.23) are read inside each crop and its hole, so they do not compare with today's crop (How to compare the two framings).
+- **Next:** Framing B #1's scoring (Trainer-2, about 17:10 UTC); both picks on their own test clips with renders (A's, `ex29-a-follow-s42`, chained after `ex29-heldout-data` on Trainer-1, from `8a44498`); DA-04's held-out clips on both framings (being prepared since 16:16 UTC).
+
