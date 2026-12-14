@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | In progress (2026-12-14): repeated on Framing A, the chosen framing (Oliver): LipsChange on real pairs on Framing A #1, EMA 29 trains on Trainer-3, its scoring chained (Framing A below). On the stable rectangle, seed 42's best checkpoint placed 28th of 59 by DA-03's rule, its base 1st: it lost on motion and leak by small margins and won the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which that rule did not rank (Seed 42's result) |
+| **Status** | In progress (2026-12-14): on Framing A, seed 42's first test passes. Four LipsChange checkpoints place 1st-4th of 34 by DA-03's 2026-12-14 rule, its base 5th. It ties on sync, wins the seam, lip colour and sharpness, and loses a little range, closures and leak. Next by the rule: the test clip (scoring) and seed 43 from Framing A #2's pick (Framing A, seed 42's result) |
 
 ## Motivation
 
@@ -44,7 +44,7 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 | Name | Run | Base | Seed | Commit | Host | Status |
 |---|---|---|---|---|---|---|
 | LipsChange on real pairs #1 | `ex33-real-sj15-s42` | Stable rectangle, Shape-judged 15% #1, EMA epoch 49 | 42 | `9ce082d` | Trainer-3 | Finished (2026-12-13 16:56 UTC): 10 epochs of 1,422 steps at batch 4, about 8 min each. Scoring since 16:56 UTC. Scoring chained (`da03-score-t3-ex33-s42`: the base and every kept editor on `obama_bench_select_stable`) |
-| LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Finished (2026-12-14 21:48 UTC): 10 epochs of 1,422 steps at batch 4. Scoring since 21:49 UTC (`da03-score-t3-ex33-a1`, from `8c9ac1d`: the base and every kept editor on `obama_bench_select_stable_a`) |
+| LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Finished (2026-12-14 21:48 UTC): 10 epochs of 1,422 steps at batch 4. Scored 21:49-22:36 UTC (`da03-score-t3-ex33-a1`, from `8c9ac1d`): its best checkpoints place 1st-4th of 34, the base 5th. Test clip: `ex33-test-t3-a1`, from `b3e84b8`, since 22:40 UTC |
 
 - `train_lipschange --pairs real --config l40s --character obama_bench_train_stable --keep-ema-every 2 --seed 42 --allow-unrecorded-crop`. The base predates crop records; it was trained on these stable-point crops at the default placement.
 - A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
@@ -124,3 +124,41 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
 - **If none of its checkpoints places above its base, Stage 1.5 stays parked.**
 - If one does, seed 43 runs from Framing A #2 at its DA-03 pick, under the first run's adoption rule.
 - The 2026-12-14 rule ranks the seam's ΔE inside the hole's edge, where the first run won by a wide margin, and the lips' sharpness ratio.
+
+### Seed 42's result on Framing A (2026-12-14)
+
+**Scoring:** job `da03-score-t3-ex33-a1` on Trainer-3, from `8c9ac1d`, 21:49-22:36 UTC. It scored the base and the run's eight kept editors on `obama_bench_select_stable_a`, with references from `obama_bench_train_stable_a`. Files (gitignored, in `output/evaluation/da03/`): the scores `scores_ex33-real-a1-ema29-s42.json`; the pick `pick_ex33-a1.{md,json}`, by the rule of 2026-12-14 on Framing A's thresholds, pooled with Framing A #1's 25 checkpoints. **V**
+
+| Place | Checkpoint | Final | Shape | Motion | Appearance | Leakage |
+|---|---|---|---|---|---|---|
+| 1 | LipsChange, live weights, last epoch | 4.62 | 2.85 | 4.82 | 4.00 | 6.80 |
+| 2 | LipsChange, live weights, lowest validation loss | 4.67 | 2.85 | 4.82 | 4.00 | 7.00 |
+| 3 | LipsChange, EMA epoch 9 | 5.13 | 3.05 | 3.45 | 6.29 | 7.73 |
+| 4 | LipsChange, EMA, lowest validation loss | 5.51 | 3.45 | 4.64 | 5.29 | 8.67 |
+| 5-6 | the base, Framing A #1, EMA epoch 29, in its own scoring and in this one | 5.62 | 4.95 | 1.45 | 12.29 | 3.80 |
+| 7 | Framing A #1, EMA epoch 39 | 6.12 | 4.85 | 2.91 | 13.57 | 3.13 |
+
+**By the rule set before the run, the first test passes:** LipsChange checkpoints place above their base. The base's two scorings read the same to the second decimal. **V**
+
+**The readings,** cross-driven on the selection clip (the base against LipsChange, live weights, last epoch):
+
+| Reading | Base | LipsChange | Better |
+|---|---|---|---|
+| Sync-C (the real footage: 8.14) | 7.44 | 7.44 | tie |
+| Spread ratio (FAN / MediaPipe) | 0.891 / 0.919 | 0.880 / 0.891 | base |
+| Opening r with the driver (FAN) | 0.899 | 0.887 | base, by little |
+| Closures made, of the driver's (MediaPipe) | 0.755 | 0.665 | base |
+| Leak: opening r with the edited frame (FAN / MediaPipe) | 0.007 / 0.058 | 0.017 / 0.046 | mixed, all small |
+| Leak: blendshapes' r with the edited frame | 0.026 | 0.039 | base |
+| Seam ΔE inside / outside the hole's edge | 4.04 / 2.40 | 2.33 / 2.02 | **LipsChange** |
+| Lip ΔE | 4.27 | 1.77 | **LipsChange** (may be flattered, below) |
+| Sharpness ratio, blur-matched (1 = as sharp as the truth) | 0.23 | 0.37 | **LipsChange** |
+
+- **The trade-off is the first run's:** sync tied; a little less range, fewer full closures and a little more leak; a much better image where the hole's edge was. **V**
+- **The rule now ranks the image,** the seam and the sharpness (Oliver, 2026-12-14). This is what turns the outcome against the stable rectangle's, where the image was reported beside the rank but did not count. **V**
+- **Lip ΔE may flatter LipsChange:** it sees the edited frame's real lips and can copy their colour (RS-08 §1.2). **I**
+
+**Next, by the rule:**
+- **The test clip** (`ex33-test-t3-a1`, Trainer-3, from `b3e84b8`, since 22:40 UTC): the base and every kept editor on `obama_bench_test_stable_a`.
+- **Seed 43 from Framing A #2 at its DA-03 pick,** once Framing A #2 is trained and scored (its scoring is chained: `da03-score-t3-ex29-a2`).
+- **Adopted only if** both seeds place above both bases (Framing A #1 and #2) on the selection clip, and the test clip does not reverse it. Adopted means LipsChange runs at inference, and that is Oliver's to confirm. A comparison video comes with the decision.
