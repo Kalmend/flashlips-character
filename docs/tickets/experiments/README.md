@@ -51,7 +51,7 @@ The trade-off that stopped the project in June 2026 ([D3](../research/DECISIONS.
 
 | Ticket | What | Depends on | Estimate | Status |
 |---|---|---|---|---|
-| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-14): Shape-judged 15% adopted for the combined model by Oliver (2026-12-13). Seed 43 confirms it on the selection clip: the two 15% seeds place 1st and 3rd of 100, the self-only seeds 9th and 30th. Seed 43's test clip is running. Variants 3-7 untested |
+| [EX-19](tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) | A seamless face without a muted mouth: the whole-image perceptual term against near pairs, a colour-matched target, a gradient-domain or a shape-only mouth loss ([visual](tickets/EX-19-a-seamless-face-without-a-muted-mouth/visual.html)) | EX-01, EX-02, BUG-06 | 1 day for step 1; 1 day + training per variant | In progress (2026-12-14): Shape-judged 15% adopted for the combined model by Oliver (2026-12-13). The rule set before the runs is met on both seeds (2026-12-14): the 15% seeds place 1st and 3rd of 100 on the selection clip, the self-only seeds 9th and 30th, and the test clip does not reverse it. Variants 3-7 untested |
 
 ### Colour seam
 

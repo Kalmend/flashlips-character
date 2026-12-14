@@ -627,8 +627,8 @@ The data job is in EX-25.
 |---|---|---|---|---|
 | Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Finished 07:22 UTC; scored and picked (below) |
 | Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scored and picked (below) |
-| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Finished 17:41 UTC; scored and picked (below); test clip running. Non-EMA latest weights deleted |
-| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Finished 17:55 UTC; scored and picked (below); test clip running. Non-EMA latest weights deleted |
+| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Finished 17:41 UTC; scored, picked and reported on the test clip (below). Non-EMA latest weights deleted |
+| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Finished 17:55 UTC; scored, picked and reported on the test clip (below). Non-EMA latest weights deleted |
 
 ```
 python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-s42 -- --config l40s run.character=obama_bench_train_stable training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable" training.keep_ema_every_n_epochs=5
@@ -790,3 +790,36 @@ Oliver (2026-12-13), on the seed-42 test-clip reports: "We keep seeing it as a t
 - **The cost,** as on seed 42, is small: the teeth ratio 0.02-0.05 lower, lip ΔE level.
 
 **The test clip,** the rule's second condition: jobs `combined-follow-s43` (Stable rectangle #2, EMA 44 and 29) and `combined-follow-sj15-s43` (Shape-judged 15% #2, EMA 49 and 29) on Trainer-3, from `188b03b` as seed 42's, since 14:17 UTC: each pick on `obama_bench_test_stable` with renders, every kept EMA checkpoint through the sync check with both references, and the gain test on the first.
+
+### 2026-12-14: seed 43 on the test clip: the rule is met
+
+**The jobs,** on Trainer-3, from `188b03b`: `combined-follow-s43` (Stable rectangle #2, EMA 44 and 29) and `combined-follow-sj15-s43` (Shape-judged 15% #2, EMA 49 and 29), 14:17 to about 14:50 UTC. Outputs: `output/ec2/trainer-3/combined-follow{,-sj15}-s43/output/` (gitignored).
+
+**All 698 frames of `obama_bench_test_stable`, cross-driven unless marked self** (real frames: Sync-C 8.28). EX-22's seed noise: Sync-C 0.27, spread ratio 0.031, r with the edited frame 0.005-0.007.
+
+| Reading | Stable rectangle #1, EMA 29 | Shape-judged 15% #1, EMA 49 | Stable rectangle #2, EMA 44 | Stable rectangle #2, EMA 29 | Shape-judged 15% #2, EMA 49 | Shape-judged 15% #2, EMA 29 |
+|---|---|---|---|---|---|---|
+| Sync-C / Sync-D | 7.46 / 7.76 | **7.58 / 7.62** | 7.51 / 7.72 | 7.45 / 7.76 | 7.54 / **7.60** | **7.56** / 7.67 |
+| Spread ratio, FAN / MediaPipe | 0.923 / 0.925 | **0.954 / 0.945** | 0.921 / 0.932 | 0.927 / 0.921 | 0.944 / 0.923 | **0.947** / 0.926 |
+| Opening r with the driver | **0.920** | 0.911 | 0.914 | 0.911 | 0.913 | 0.913 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.089 / 0.127 | **0.075 / 0.117** | **0.078** / 0.132 | 0.085 / 0.131 | 0.080 / 0.132 | 0.079 / **0.116** |
+| Blendshapes' mean r with the edited frame | 0.019 | 0.021 | 0.025 | 0.021 | 0.027 | **0.013** |
+| Closures made, of the driver's (MediaPipe) | 0.70 | 0.80 | **0.83** | 0.76 | 0.77 | 0.80 |
+| Lip ΔE | 1.71 | 1.66 | 1.62 | **1.60** | 1.65 | 1.66 |
+| Teeth ratio | 0.860 | 0.834 | 0.865 | **0.876** | 0.822 | 0.857 |
+| Seam ΔE inside / outside | 0.91 / 0.90 | 0.84 / **0.78** | 0.86 / 0.84 | 0.92 / 0.88 | **0.75 / 0.78** | 0.81 / 0.84 |
+| Self PSNR / PSNR in the mouth box / LPIPS | 32.63 / 30.71 / 0.0333 | **32.82 / 30.84** / 0.0322 | 32.71 / 30.66 / 0.0325 | 32.71 / 30.69 / 0.0329 | 32.74 / 30.81 / 0.0323 | 32.66 / 30.72 / 0.0330 |
+
+- **The test clip does not reverse the selection clip on seed 43.** Against Stable rectangle #2, the 15% mix reads Sync-C 7.54-7.56 against 7.45-7.51 and FAN's spread ratio 0.944-0.947 against 0.921-0.927, both within seed noise. The leak, closures, lip colour and image metrics are level, and its seam is a little lower (inside 0.75-0.81 against 0.86-0.92).
+- **Stable rectangle #2 is closer to the mix than #1 was,** as on the selection clip: self-reconstruction alone varies more between seeds.
+
+**The gain sweep** (z_lips; cross Sync-C / spread ratio / r with the edited frame):
+
+| z_lips gain | ×1 | ×1.25 | ×1.5 | ×2 |
+|---|---|---|---|---|
+| Stable rectangle #2, EMA 44 | 7.49 / 0.911 / 0.075 | **7.62** / 0.997 / 0.066 | **7.62** / 1.051 / 0.063 | 7.55 / 1.125 / 0.052 |
+| Shape-judged 15% #2, EMA 49 | 7.58 / 0.939 / 0.086 | 7.62 / 1.008 / 0.071 | **7.64** / 1.060 / 0.061 | 7.61 / 1.123 / 0.050 |
+
+- The mix gains 0.06 at most, self-reconstruction alone 0.13, as on seed 42 (0.12 against 0.15): the mix leaves less for a gain to fix.
+
+**The rule set before the runs is met:** both 15% seeds place above both self-only seeds on the selection clip (1st and 3rd against 9th and 30th of 100), and the test clip does not reverse it on either seed. Oliver's adoption of the 15% mix (2026-12-13) stands on both seeds. Self-reconstruction alone on the combined model is a ruled-out arm; its runs' checkpoints stay for now, the disks having been grown (DP-01, 2026-12-14).
