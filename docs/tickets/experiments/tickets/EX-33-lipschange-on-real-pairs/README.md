@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | Parked (2026-12-14), to be repeated on EX-29's chosen framing (Oliver). Seed 42's best checkpoint places 28th of 59 by DA-03's rule, its base 1st. It loses on motion and leak by small margins and wins the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which the rule does not rank (Seed 42's result) |
+| **Status** | In progress (2026-12-14): repeated on Framing A, the chosen framing (Oliver): LipsChange on real pairs on Framing A #1, EMA 29 trains on Trainer-3, its scoring chained (Framing A below). On the stable rectangle, seed 42's best checkpoint placed 28th of 59 by DA-03's rule, its base 1st: it lost on motion and leak by small margins and won the seam's colour by a wide one (cross seam ΔE 1.30 against 3.04), which that rule did not rank (Seed 42's result) |
 
 ## Motivation
 
@@ -44,6 +44,7 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 | Name | Run | Base | Seed | Commit | Host | Status |
 |---|---|---|---|---|---|---|
 | LipsChange on real pairs #1 | `ex33-real-sj15-s42` | Stable rectangle, Shape-judged 15% #1, EMA epoch 49 | 42 | `9ce082d` | Trainer-3 | Finished (2026-12-13 16:56 UTC): 10 epochs of 1,422 steps at batch 4, about 8 min each. Scoring since 16:56 UTC. Scoring chained (`da03-score-t3-ex33-s42`: the base and every kept editor on `obama_bench_select_stable`) |
+| LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Training (since 2026-12-14 20:29 UTC): 10 epochs of 1,422 steps at batch 4. Scoring chained (`da03-score-t3-ex33-a1`: the base and every kept editor on `obama_bench_select_stable_a`) |
 
 - `train_lipschange --pairs real --config l40s --character obama_bench_train_stable --keep-ema-every 2 --seed 42 --allow-unrecorded-crop`. The base predates crop records; it was trained on these stable-point crops at the default placement.
 - A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
@@ -105,3 +106,21 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
 - [x] Seed 42 is trained, scored and compared with its base; the rule above applied: parked (2026-12-13).
 - [x] Oliver's decision on seed 42 (2026-12-14): repeat it on EX-29's chosen framing.
 - [ ] On the chosen framing: seed 42 against its base, with the rule as it then stands; seed 43 and both clips if it passes.
+
+## On Framing A (2026-12-14)
+
+**Oliver (2026-12-14):** go, on the new base: Framing A #1, EMA epoch 29.
+
+**What changes against the first run:**
+- **The base:** Framing A #1, EMA epoch 29. Its editor mask is the lower head (`fixed_lower_head10_raised16`, 35.6% of the 256 crop), so the donor's region pasted into each input is the lower head, against the rectangle before.
+- **The crop:** the base records Framing A's crop, so the run needs no `--allow-unrecorded-crop`.
+- **The rest is the same:** the objective, 10 epochs, `--keep-ema-every 2`, seed 42.
+- **The checkpoint's copy:** the base's editor and lips encoder were copied from Trainer-1 to Trainer-3 (`data/checkpoints/ex29-a1-ema29`, a temporary copy deleted once the run is scored).
+
+**The command:** `train_lipschange --pairs real --config l40s --character obama_bench_train_stable_a --reconstruction-checkpoint {data}/checkpoints/ex29-a1-ema29/visual_editor_ema_epoch029.pt --keep-ema-every 2 --seed 42`, from `8c9ac1d`. The log confirms real pairs and the lower head as R_phi's mask.
+
+**The rule, as before, on the new base (set before the scoring):**
+- The run is scored on `obama_bench_select_stable_a` with its base, by DA-03's rule version 2026-12-14 on Framing A's thresholds, pooled with Framing A #1's checkpoints.
+- **If none of its checkpoints places above its base, Stage 1.5 stays parked.**
+- If one does, seed 43 runs from Framing A #2 at its DA-03 pick, under the first run's adoption rule.
+- The 2026-12-14 rule ranks the seam's ΔE inside the hole's edge, where the first run won by a wide margin, and the lips' sharpness ratio.

@@ -615,6 +615,22 @@ its matrix threshold, 0.0196.
 - the matrix on `obama_bench_select_stable_a` and `obama_bench_test_stable_a` (`da03-matrix-select-a`, `da03-matrix-test-a`), on Trainer-3, since 18:15 UTC;
 - the between-process measurement (`da03-between-a`: Framing A #1's EMA epochs 29 and 39, three scorings each), chained on Trainer-1 after EX-29's held-out scoring.
 
+**Done (2026-12-14):**
+- **The jobs:** the test-clip matrix ran 18:15-19:22 UTC, the selection-clip matrix 18:15-20:32 UTC (both exit code 0), and the between-process measurement 19:42-20:13 UTC.
+- **The files** (fetched, gitignored):
+  - `output/ec2/trainer-3/da03-matrix-{select,test}-a/output/matrix_obama_bench_{select,test}_stable_a/matrix.json`;
+  - `output/ec2/trainer-1/da03-between-a/output/between_process.json`.
+- **The sharpness ratio** passes on the selection matrix with a stated bias (under warp, colour and freeze); the seam's ΔE passes.
+- **Framing A #1 ranked by the rule:** `pick --rule 2026-12-14` on these thresholds still picks EMA epoch 29.
+
+  | Checkpoint | Final | Shape | Motion | Appearance | Leakage |
+  |---|---|---|---|---|---|
+  | EMA epoch 29 | 3.41 | 2.90 | 1.45 | 6.57 | 2.73 |
+  | EMA epoch 39 | 3.77 | 2.90 | 2.64 | 7.43 | 2.13 |
+
+  This is of 25 checkpoints, against 2.42 and 2.97 by the 2026-12-09 rule on `obama_bench_select`'s thresholds. Report: `output/evaluation/da03/pick_ex29-a-s42-rule1214.md`.
+- **Left:** `leaderboard.py` takes the rule's version; then the leaderboard restarts on Framing A, with Framing A #2 once it is scored.
+
 **Oliver's answers (2026-12-14):**
 - **The seam's threshold:** measurement noise, as implemented.
 - **The weight:** 1/28 of the final score for each reading, for now.

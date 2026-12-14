@@ -42,6 +42,16 @@ Training on the 306 training addresses (about 15 h, EX-02) gives about 180 times
 
 Trained on today's chunks: 48 stretches of speech, about 4,200 frames of the 7,104 (2.8 minutes), with no pause longer than 0.4 s inside a chunk. Driven from audio, the editor makes a quarter of the closures the real mouth makes (0.25 on both clips, against 0.83 cross-driven with real codes), while its sync matches cross-driven ([BUG-23](../../../bugs/tickets/BUG-23-stage-2-sees-more-history-at-inference-than-in-training/README.md)). Whether the missing closures fall in the pauses, as Oliver expected, is not measured: the closures' frames against `audio_quality.npy`'s silent frames would say. **V** (numbers); **I** (the cause)
 
+## Stage 2 on Framing A (2026-12-14)
+
+**Oliver (2026-12-14):** go. Stage 2 trains again on the new base, so that this ticket's runs compare against a Stage 2 of Framing A.
+
+- **Run:** Stage 2 on Framing A #1, EMA 29 (`stage2-ex29a-ema29-s42`), on Trainer-1, from `8c9ac1d`, since 20:22 UTC.
+- **What it is:** the repo's `train_stage2.sh`. It makes the Stage 2 splits of `obama_bench_train_stable_a` again, then trains 1000 epochs at batch 16, seed 42, with Framing A #1, EMA epoch 29's lips encoder giving the target codes.
+- **The data:** the same speech as the first model's (`obama_bench_train`'s frames on Framing A's crop), cut into chunks the same way. This run is the baseline for the pauses, not a change of data.
+- **Scoring, in the same job:** `score_stage2.sh`, audio-driven through Framing A #1, EMA epoch 29's editor, on `obama_bench_select_stable_a` and `obama_bench_test_stable_a`, references from `obama_bench_train_stable_a`.
+- **Read against the first model's numbers:** sync, the closures (0.25 of the real mouth's on both clips) and the spread.
+
 ## What to try
 
 Against the baseline (the data as made today), each arm on the same data:
