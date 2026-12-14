@@ -234,10 +234,10 @@ Code at `d5b51af` (laptop, CPU; the 5,688 training frames of `obama_bench_train_
 
 **The two runs**, seed 42, both from `9ca1ba0`, the `l40s` config (batch 16), 100 epochs, the EMA of every 5th epoch kept. The recipe is the combined model's (EX-19: stable points, Shape-judged 15%); only the crop and the hole differ from it. Their names follow OVERVIEW's scheme.
 
-| Name | Run | Host | Crop | Started | Time per epoch |
-|---|---|---|---|---|---|
-| Framing A #1 | `ex29-a-lowerhead-sj15-s42` | Trainer-1 | 256, the face at 0.8 | 16:31 UTC | about 6 min, about 10 h in all |
-| Framing B #1 | `ex29-b-lowerhead-sj15-s42` | Trainer-2 | 320, the face at 1.0 | 16:25 UTC | about 10.5 min, about 17-18 h in all |
+| Name | Run | Host | Crop | Started | Time per epoch | Status |
+|---|---|---|---|---|---|---|
+| Framing A #1 | `ex29-a-lowerhead-sj15-s42` | Trainer-1 | 256, the face at 0.8 | 16:31 UTC | about 6 min, about 10 h in all | Finished 2026-12-14 03:49 UTC, exit code 0; scoring since 14:05 UTC. Non-EMA latest weights deleted |
+| Framing B #1 | `ex29-b-lowerhead-sj15-s42` | Trainer-2 | 320, the face at 1.0 | 16:25 UTC | about 10.5 min, about 17-18 h in all | Finished 2026-12-14 09:08 UTC, exit code 0; scoring since 14:05 UTC. Non-EMA latest weights deleted |
 
 ```
 python -m scripts.deployment.ec2 train trainer-1 --run ex29-a-lowerhead-sj15-s42 -- --config l40s run.character=obama_bench_train_stable_a training.editor_mask=fixed_lower_head10_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable_a" training.keep_ema_every_n_epochs=5 training.strategy=mixed training.cross_fraction=0.15 training.cross_reference=blanked training.cross_targets=shape
@@ -254,3 +254,10 @@ python -m scripts.deployment.ec2 train trainer-2 --run ex29-b-lowerhead-sj15-s42
 
 - Both framings are prepared, trained, picked and read on both clips, and looked at.
 - Oliver has chosen the framing, and the leaderboard restarts on it.
+
+### 2026-12-14: both framings trained
+
+- **Framing A #1** finished at 03:49 UTC and **Framing B #1** at 09:08 UTC, both with exit code 0. Their scorings started only at 14:05 UTC: the laptop lost its connection to the hosts from 00:51 to 14:05 UTC, so the chains could not see the runs end. Trainer-1 sat idle about 10 h and Trainer-2 about 5 h.
+- **Their last epoch's check** in training, on each framing's own crops of the test clip, cross-driven, EMA: A Sync-C 7.30, spread ratio 0.861, r with the edited frame 0.049; B 7.16, 0.934 and 0.047. Each framing reads its own crops, so these do not compare with each other or with earlier runs; the selection clip decides.
+- **Non-EMA latest weights deleted** on both hosts, the final weights being there (Trainer-1 440 GB free, Trainer-2 61 GB).
+- **Scoring:** `da03-score-t1-ex29-a` and `da03-score-t2-ex29-b`, from `8a44498`, since 14:05 UTC, about 2 h on A's crops and longer on B's. The held-out preparation follows A's on Trainer-1.

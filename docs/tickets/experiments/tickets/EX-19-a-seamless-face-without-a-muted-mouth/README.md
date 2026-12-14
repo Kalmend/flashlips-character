@@ -627,8 +627,8 @@ The data job is in EX-25.
 |---|---|---|---|---|
 | Stable rectangle #1 | `combined-rect-stable-s42` | self-reconstruction alone | 42 | Finished 07:22 UTC; scored and picked (below) |
 | Stable rectangle, Shape-judged 15% #1 | `combined-rect-stable-sj15-s42` | 15% cross, reference blanked, shape targets | 42 | Finished 08:25 UTC; scored and picked (below) |
-| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Finished 17:41 UTC; scoring on the selection clip since 17:41 UTC. Non-EMA latest weights deleted |
-| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Finished 17:55 UTC; scoring on the selection clip since 17:55 UTC. Non-EMA latest weights deleted |
+| Stable rectangle #2 | `combined-rect-stable-s43` | self-reconstruction alone | 43 | Finished 17:41 UTC; scored and picked (below); test clip running. Non-EMA latest weights deleted |
+| Stable rectangle, Shape-judged 15% #2 | `combined-rect-stable-sj15-s43` | as #1 | 43 | Finished 17:55 UTC; scored and picked (below); test clip running. Non-EMA latest weights deleted |
 
 ```
 python -m scripts.deployment.ec2 train trainer-3 --run combined-rect-stable-s42 -- --config l40s run.character=obama_bench_train_stable training.editor_mask=fixed_rectangle_raised16 "training.sync_val_clip={data}/characters/obama_bench_test_stable" training.keep_ema_every_n_epochs=5
@@ -753,3 +753,40 @@ Oliver (2026-12-13), on the seed-42 test-clip reports: "We keep seeing it as a t
 - **Adopted:** the combined model trains with 15% shape-judged cross samples beside self-reconstruction. With the stable-point crops and the Rectangle hole it is the default and the baseline from here (Oliver, 2026-12-13).
 - **The evidence it rests on:** on seed 42, 15% leads on the selection clip (the first 12 places) and on the test clip (Sync-C 7.54-7.58 against 7.39-7.46, spread ratio 0.954-0.963 against 0.923); on the union hole, 15% and 20% placed first among those runs on both clips.
 - **The rule set before the runs** asked for both seeds. Seed 43 of both mixes is scored tonight and checks the adoption. If both seed-43 runs place the other way, that goes to Oliver.
+
+### 2026-12-14: seed 43 scored: the rule's first condition holds
+
+**Scoring.** Jobs `da03-score-t3-combined-s43` (Stable rectangle #2, 2026-12-13 17:41 to 19:58 UTC) and `da03-score-t3-combined-sj15-s43` (Stable rectangle, Shape-judged 15% #2, 17:55 to 20:11 UTC) on Trainer-3, from `188b03b`, as seed 42's: the 26 kept checkpoints of each on `obama_bench_select_stable` with the pool of `obama_bench_train_stable`. The epoch-4 EMA models are left out (lip ΔE 13.6 and 14.3). Reports: `output/evaluation/da03/scores_combined-rect-stable{,-sj15}-s43{,-no4}.json` (gitignored). Neither run holds two checkpoints with the same weights.
+
+**DA-03's rule, the four runs together** (100 checkpoints, `obama_bench_select`'s thresholds, `--thresholds-for obama_bench_select_stable`). Pick: `output/evaluation/da03/pick_combined_mix_4.md`.
+
+| Run | Best place | Its best checkpoint (final score) |
+|---|---|---|
+| Stable rectangle, Shape-judged 15% #1 | 1st | EMA epoch 49 (11.94) |
+| Stable rectangle, Shape-judged 15% #2 | 3rd | EMA epoch 49 (12.95) |
+| Stable rectangle #2 | 9th | EMA epoch 44 (14.77) |
+| Stable rectangle #1 | 30th | EMA epoch 24 (18.80) |
+
+- **Both 15% seeds place above both self-only seeds,** the rule's first condition. The first eight places hold six checkpoints of 15% #1 and two of 15% #2.
+- **Under the rule's other readings** (mid-rank, plain ranks, ties dropped, EX-21's motion) the first five are always 15% checkpoints, of both seeds.
+
+**The readings,** cross-driven on the stable-point selection clip (real frames: Sync-C 8.04):
+
+| Reading | Stable rectangle #1, EMA 29 | Shape-judged 15% #1, EMA 49 | Stable rectangle #2, EMA 44 | Stable rectangle #2, EMA 29 | Shape-judged 15% #2, EMA 49 | Shape-judged 15% #2, EMA 29 |
+|---|---|---|---|---|---|---|
+| Sync-C / Sync-D | 7.17 / 8.24 | 7.27 / 8.15 | 7.21 / 8.17 | 7.29 / 8.17 | 7.27 / **8.12** | **7.32** / 8.15 |
+| Opening r with the driver | 0.877 | 0.888 | 0.877 | 0.880 | 0.890 | **0.892** |
+| Spread ratio | 0.876 | 0.900 | 0.887 | **0.901** | 0.891 | 0.889 |
+| Opening r with the edited frame, FAN / MediaPipe (the leak) | 0.022 / 0.035 | 0.021 / 0.026 | 0.016 / 0.024 | 0.019 / 0.026 | **0.004** / 0.011 | 0.006 / **0.009** |
+| Blendshapes' mean r with the edited frame | 0.011 | 0.007 | 0.009 | 0.007 | **0.000** | −0.003 |
+| Closures made, of the driver's (MediaPipe) | 0.91 | 0.89 | 0.91 | 0.92 | 0.93 | **0.94** |
+| Teeth ratio | **0.673** | 0.644 | 0.657 | 0.671 | 0.621 | 0.635 |
+| Lip ΔE | **3.85** | 3.94 | 4.01 | 3.96 | 4.05 | 3.90 |
+| Seam ΔE inside / outside | 3.12 / 1.67 | **3.04 / 1.51** | 3.13 / 1.58 | 3.14 / 1.63 | 3.09 / 1.51 | 3.12 / 1.56 |
+| Self PSNR / LPIPS | 30.16 / 0.0590 | **30.27 / 0.0569** | 30.16 / 0.0575 | 30.18 / 0.0585 | 30.20 / 0.0570 | 30.17 / 0.0584 |
+
+- **On seed 43 the mix wins on the leak and on following the driver,** not on the range. The leak falls to a quarter on FAN (0.004-0.006 against 0.016-0.019) and to less than half on MediaPipe; the opening follows the driver a little more closely (r 0.890-0.892 against 0.877-0.880), and the mouth closes a little more often. The spread ratio is level (0.889-0.891 against 0.887-0.901), where on seed 42 the mix had given back 0.02-0.03 of it.
+- **Self-reconstruction alone varies more between seeds than the mix:** Stable rectangle #2 reads Sync-C 7.21-7.29 and spread ratio 0.89-0.90, above #1's 7.13-7.17 and 0.88. The two 15% seeds read alike (Sync-C 7.27 and 7.27-7.32).
+- **The cost,** as on seed 42, is small: the teeth ratio 0.02-0.05 lower, lip ΔE level.
+
+**The test clip,** the rule's second condition: jobs `combined-follow-s43` (Stable rectangle #2, EMA 44 and 29) and `combined-follow-sj15-s43` (Shape-judged 15% #2, EMA 49 and 29) on Trainer-3, from `188b03b` as seed 42's, since 14:17 UTC: each pick on `obama_bench_test_stable` with renders, every kept EMA checkpoint through the sync check with both references, and the gain test on the first.
