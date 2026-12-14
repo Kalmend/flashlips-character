@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | Parked (2026-12-11). Oliver asks (2026-12-14) whether it comes now, with the crop rework; proposed: right after the framing pick, on the chosen framing (2026-12-14 below). Waiting on Oliver |
+| **Status** | Agreed (2026-12-14): Oliver: go, "important for diversity". Scoped and costed on Framing A (2026-12-14 below); he asks whether all 310 addresses are needed, given the years they span. Waiting on his choice of training sets |
 
 ## Motivation
 
@@ -76,3 +76,52 @@ The experiments in flight and the next ones on the roadmap are about the trainin
 - **What it fixes beyond Stage 1:** Stage 2 trained on 2.8 minutes with almost no pauses, and its mouth closes a quarter as often as the real one ([EX-30](../EX-30-stage-2-s-training-data/README.md)). The addresses have the pauses.
 - **What changes in the evaluation:** the benchmark clips come from the session the 4.7 minutes are cut from, so they favour models trained on it. DA-04's view of the other days' clips becomes the one that shows what the footage buys. The 77 held-out addresses, DA-04's three among them, stay out of training.
 - **Code to check before it runs:** the trainer counts epochs and keeps the EMA of every 5th epoch, so a step budget and step-based checkpoints are likely needed at 256 times the footage; the split by video (BUG-20, done) at 310 videos; the data loader at that size.
+
+## 2026-12-14: scope and cost on Framing A
+
+**Oliver (2026-12-14):** go, "4 is important for diversity". His questions:
+- Are all 310 addresses needed?
+- Footage from 2009 to 2016 shows him at different ages. Could that make the task too complex and lose what a single-character model gains?
+- What would a run's training time be with all 310?
+
+**The footage by year** (the training addresses; 306 of them have trusted audio offsets, EX-02):
+
+| Year | 2009 | 2010 | 2011 | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 |
+|---|---|---|---|---|---|---|---|---|---|
+| Addresses | 31 | 40 | 39 | 45 | 36 | 36 | 44 | 38 | 1 |
+| Hours | 2.6 | 3.1 | 2.4 | 2.7 | 2.2 | 2.1 | 2.6 | 2.3 | 0.1 |
+
+The benchmark clips come from 2010-06-15. DA-04's held-out addresses are from 2010, 2013 and 2016. V
+
+**The years.**
+- The model still learns one person: one face, one voice. 
+- It generates only the lower face inside the hole. The hair, the eyes and the forehead are the frame's own.
+- Across the years the lower face changes a little: greying stubble and deeper lines beside the mouth. The light, the room, the camera and the grade change more. I
+- One session teaches the model to paint that session's look. That is DA-04's failure on other days: the mouth "looks like from the training data and is badly blended in" (Oliver).
+- Varied sessions force the model to take the look from the reference frame (EX-10). I
+- **That needs a code change.** Training draws each frame's reference from one pool for the whole character (`visual_editor_dataset.py`), not from the frame's own address. Across the years, a 2016 frame could get a 2009 reference, and the model would learn to ignore the reference again. The reference must come from the frame's own address, as it does at inference, where it comes from the clip being edited. V (code read)
+- **His concern can be tested directly.** Train on the years near the benchmark's, 2009-2011 (110 addresses, 8.1 h), and on all years (306 addresses, about 20 h), at the same budget. The 2010 clips (the benchmark's and DA-04's 2010 address) say whether the spread costs anything near 2010. The 2013 and 2016 addresses say what it buys.
+
+**Training time** (Framing A on one L40S: Framing A #1's 100 epochs, 35,600 steps of 16, took 11.3 h, about 50,000 samples an hour):
+
+| Budget | One L40S | Each frame seen |
+|---|---|---|
+| Today's, 570,000 samples | 11 h, whatever the footage | 100 times on the 4.7 minutes; 0.8 on 2009-2011; 0.3 on all years |
+| One pass over 2009-2011 (0.73 M frames) | about 15 h | once |
+| One pass over all years (1.81 M frames) | about 36 h | once |
+
+- **The first runs keep today's budget,** so they compare with Framing A #1 and #2 on the same budget (D1).
+- **A longer run may pay.** A model that no longer memorises may keep improving past the budget. The validation loss at the end of the first runs says whether to try 2-3 times the budget.
+- **Several GPUs:** `ec2 train --gpus N` runs the Stage 1 trainer under DistributedDataParallel. On Trainer-3's four GPUs a run takes about a quarter of the time if the loader keeps up. But four batches of 16 change the effective batch, so this is a recipe change to test first, or the batch per GPU drops to 4.
+
+**Preparation** (EX-02's estimate at 256 for the 310: about 15 GPU hours and 117 GB):
+- The 2009-2011 subset is about 40% of that.
+- On Trainer-3's four GPUs at once (711 GB free), all of it takes about 4 h of wall time.
+- Stage 2 needs it too, for the pauses (EX-30).
+
+**Before it runs** (about a day of code):
+1. **The reference from the frame's own address** (above).
+2. **A step budget and step-based checkpoints and EMA saves.** One epoch over all years is 113,000 steps, about 36 h.
+3. **The loader and the latent cache at 1.81 M frames.**
+4. **The validation split by address at 306 videos** (BUG-20's split by video, done).
+5. **A screening pass** over the addresses for cutaways and other faces, as DA-04's: 56 min of CPU for 79 videos, so about 3.7 h for 306.
