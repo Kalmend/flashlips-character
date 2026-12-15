@@ -115,6 +115,23 @@ The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used 
   - Stage 2 on Rectangle hole #1 (`stage2-rect-ema29-s42`: five-point crop, the rectangle; Trainer-3, since 03:52 UTC);
   - Stage 2 on Aligned on stable points #1 (`stage2-stalign-ema29-s42`: stable points, the union hole; Trainer-1, since 03:52 UTC).
   - Whichever reads like the combined model carries the cause. Possible mechanisms, untested: with a larger hole the editor needs more from the codes (the jaw and cheeks as well as the lips), so they may carry more that audio does not predict; with the stable-point crop the mouth moves within the crop with the head, and the codes may carry its position. **I**
+- **Both cost sync from audio, and their costs about add up** (Rectangle hole's Stage 2 trained to 04:41 UTC, Aligned on stable points' to 04:49 UTC, each with its scoring; reports in `output/ec2/trainer-3/stage2-rect-ema29-s42/output/` and `output/ec2/trainer-1/stage2-stalign-ema29-s42/output/`). **V**
+
+  | Codes from audio, Stage 2 seed 42 on each base's EMA epoch 29 | Crop | Hole | Selection Sync-C | Test Sync-C | Selection closures | Selection spread ratio | Selection opening r |
+  |---|---|---|---|---|---|---|---|
+  | Union hole #1 | five-point | union | 6.43 | 6.23 | 0.25 | 0.807 | |
+  | Rectangle hole #1 | five-point | rectangle | 6.04 | 5.87 | 0.19 | 0.787 | 0.684 |
+  | Aligned on stable points #1 | stable points | union | 5.78 | 5.72 | 0.19 | 0.773 | 0.647 |
+  | Stable rectangle #1 | stable points | rectangle | 5.35 | 5.26 | 0.17 | 0.737 | 0.633 |
+
+  - Against Union hole #1: the rectangle costs 0.39 and 0.36; the stable-point crop 0.65 and 0.51; both 1.08 and 0.97, about the sum.
+  - Real footage reads 7.95-8.04 on the selection clip and 8.28-8.36 on the test clip on both crops, so the crops do not explain it.
+  - **Seed noise:** Stage 2's two seeds on Framing A #1 differ by 0.3-0.4. Each change alone is one seed and lies near that noise (the hole's within it); their sum lies well beyond it, and so do Framing A's seeds and the combined model. **V**
+- **What it means, untested.** Both changes were adopted because the editor leaks less of the edited frame's mouth (EX-24, EX-25), and with real codes it is better. But the codes become harder to predict from audio. A plausible reading: with the mouth corners in the crop's fit, the crop follows the mouth, and the lips code needs to say little about where the mouth sits; with the stable points, the mouth moves within the crop with the head and the jaw, and a larger hole makes the editor draw the jaw line and cheeks too. Either way the code carries more that audio cannot tell (head pose, the jaw's place), and Stage 2, which hears only audio, averages it out: lower sync, smaller spread, fewer closures. **I**
+- **Ways to test or fix it** (none started; Oliver's call):
+  1. **A diagnostic, no training:** how much of each base's lips code is predicted by the head's pose and the face's place in the crop (a linear fit over the training frames). If the reading above holds, Stable rectangle's and Framing A's codes depend on the pose more than Union hole #1's.
+  2. **Stage 2 given the edited frame's own code** ([EX-13](../EX-13-stage-2-conditioning-from-v3/README.md), v3's reference lips vectors): the part of the code that audio cannot tell comes from the frame being edited.
+  3. **More footage for Stage 2** (the addresses, EX-27's preparation): helps if Stage 2 is short of data, not if the code holds pose.
 
 ## What to try
 
