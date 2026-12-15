@@ -1,6 +1,6 @@
 # flash-lips: where the project stands
 
-As of 2026-12-11. What runs on the hosts is as of 2026-12-10, 22:00 UTC.
+As of 2026-12-15. **The work is halting** to save costs (Oliver, 2026-12-15): the runs in flight finish and are scored, then every host stops. **To resume, read [the status at the halt](../STATUS_AT_HALT.md) first:** where things stand, what was in flight, the work queue and how to restart.
 
 This page lists what ran, what each trained model scored, and what comes next. Each item leads with a plain name; its ticket follows in brackets and links to the detail.
 
