@@ -1,0 +1,61 @@
+{
+  "character": "obama_bench_train_stable_a",
+  "editor_mask": "fixed_lower_head10_raised16",
+  "region_sha256": "c9979adae6fa6036ab3331c3665de84159200693b536721b008eb494a7b57874",
+  "record": {
+    "editor_mask": "fixed_lower_head10_raised16",
+    "shape": {
+      "grow_px": 0,
+      "raise_px": 13,
+      "rectangle": false,
+      "half_oval": false,
+      "lower_head": true,
+      "outline_margin_px": 8
+    },
+    "crop": {
+      "face_alignment": "stable_points",
+      "face_size": 256,
+      "placement": {
+        "scale": 0.8,
+        "offset": [
+          0.021882,
+          -0.063805
+        ]
+      },
+      "template": [
+        [
+          0.31814359999999997,
+          0.3263886
+        ],
+        [
+          0.4388988,
+          0.32504700000000003
+        ],
+        [
+          0.596182,
+          0.3241038
+        ],
+        [
+          0.713314,
+          0.3241246
+        ],
+        [
+          0.520682,
+          0.3009262
+        ],
+        [
+          0.473086,
+          0.3252214
+        ],
+        [
+          0.5668707999999999,
+          0.3245782
+        ]
+      ]
+    },
+    "region_sha256": "c9979adae6fa6036ab3331c3665de84159200693b536721b008eb494a7b57874",
+    "train_split_sha256": "7d724e5aa0c18a84d98721e12a38df530edfb12721cd1b4bbd39f6a95f0aa480",
+    "train_frames": 5688,
+    "region_fraction": 0.3560791015625
+  }
+}

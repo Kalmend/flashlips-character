@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "name": "obama_addr296_stable_a",
+  "move": true,
+  "inputs": [
+    {
+      "path": "{data}/characters/obama_addr296_stable_a_q1",
+      "metadata_sha256": "cecd5d78aef760d94b10f945566afbb385fa1aaf4f41bcce5f6cd35e8a07eadd",
+      "n_frames": 351377,
+      "first_frame": 0,
+      "source_index_shift": 0
+    },
+    {
+      "path": "{data}/characters/obama_addr296_stable_a_q2",
+      "metadata_sha256": "a3c06cc0565ebe945c602db93cdb3614091da1c0608b7116636e0ff2d83aa186",
+      "n_frames": 355414,
+      "first_frame": 351377,
+      "source_index_shift": 414536
+    },
+    {
+      "path": "{data}/characters/obama_addr296_stable_a_q3",
+      "metadata_sha256": "2e02e6e89c3c97b0e10bdb5931c56b004348765ee7744f78fadb892721d71c47",
+      "n_frames": 352114,
+      "first_frame": 706791,
+      "source_index_shift": 825420
+    },
+    {
+      "path": "{data}/characters/obama_addr296_stable_a_q4",
+      "metadata_sha256": "1a3c8a0ee7bff3884e9208ba7d83215240ff3e33b2132cc44e0d0ff66c962f11",
+      "n_frames": 349288,
+      "first_frame": 1058905,
+      "source_index_shift": 1235259
+    }
+  ],
+  "arrays": {
+    "landmarks/blendshapes.npy": {
+      "dtype": "float32",
+      "row_shape": [
+        52
+      ]
+    },
+    "landmarks/confidences.npy": {
+      "dtype": "float32",
+      "row_shape": []
+    },
+    "landmarks/keypoints.npy": {
+      "dtype": "float64",
+      "row_shape": [
+        5,
+        2
+      ]
+    },
+    "landmarks/landmarks.npy": {
+      "dtype": "float64",
+      "row_shape": [
+        106,
+        2
+      ]
+    },
+    "landmarks/source_indices.npy": {
+      "dtype": "int32",
+      "row_shape": []
+    },
+    "landmarks/transforms.npy": {
+      "dtype": "float64",
+      "row_shape": [
+        2,
+        3
+      ]
+    },
+    "audio/has_audio.npy": {
+      "dtype": "bool",
+      "row_shape": []
+    },
+    "audio/mel_spectrograms.npy": {
+      "dtype": "float32",
+      "row_shape": [
+        80
+      ]
+    },
+    "audio/waveform_16khz.npy": {
+      "dtype": "float32",
+      "row_shape": [
+        640
+      ]
+    }
+  },
+  "started_at": "2026-12-15T11:39:47.491363",
+  "completed_at": "2026-12-15T11:43:06.713826"
+}

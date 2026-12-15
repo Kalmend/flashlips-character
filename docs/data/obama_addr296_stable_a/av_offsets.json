@@ -1,0 +1,7523 @@
+{
+ "videos_measured": [
+  "010111_WeeklyAddress.mp4",
+  "010116_WeeklyAddress.mp4",
+  "010210_WeeklyAddress.mp4",
+  "010315_WeeklyAddress.mp4",
+  "010513_WeeklyAddress.mp4",
+  "010712_WeeklyAddress.mp4",
+  "010811_WeeklyAddress.mp4",
+  "010910_WeeklyAddress.mp4",
+  "010915_WeeklyAddress.mp4",
+  "011015_WeeklyAddress.mp4",
+  "011114_WeeklyAddress.mp4",
+  "011213_WeeklyAddress.mp4",
+  "011511_WeeklyAddress.mp4",
+  "011610_WeeklyAddress.mp4",
+  "011616_WeeklyAddress.mp4",
+  "011715_WeeklyAddress.mp4",
+  "011814_WeeklyAddress.mp4",
+  "011913_WeeklyAddress.mp4",
+  "012112_WeeklyAddress.mp4",
+  "012316_WeeklyAddress.mp4",
+  "012415_WeeklyAddress.mp4",
+  "012514_WeeklyAddress.mp4",
+  "012812_WeeklyAddress.mp4",
+  "013010_WeeklyAddress.mp4",
+  "013016_WeeklyAddress.mp4",
+  "013115_WeeklyAddress.mp4",
+  "020114_WeeklyAddress.mp4",
+  "020213_WeeklyAddress.mp4",
+  "020511_WeeklyAddress.mp4",
+  "020610_WeeklyAddress.mp4",
+  "020715_WeeklyAddress.mp4",
+  "020913_WeeklyAddress.mp4",
+  "021112_WeeklyAddress.mp4",
+  "021211_WeeklyAddress.mp4",
+  "021310_WeeklyAddress.mp4",
+  "021316_WeeklyAddress.mp4",
+  "021415_WeeklyAddress.mp4",
+  "021514_WeeklyAddress.mp4",
+  "021613_WeeklyAddress.mp4",
+  "021812_WeeklyAddress.mp4",
+  "021911_WeeklyAddress.mp4",
+  "022010_WeeklyAddress.mp4",
+  "022016_WeeklyAddress.mp4",
+  "022115_WeeklyAddress.mp4",
+  "022214_WeeklyAddress.mp4",
+  "022313_WeeklyAddress.mp4",
+  "022512_WeeklyAddress.mp4",
+  "022710_WeeklyAddress.mp4",
+  "022815_WeeklyAddress.mp4",
+  "030114_WeeklyAddress.mp4",
+  "030312_WeeklyAddress.mp4",
+  "030511_WeeklyAddress.mp4",
+  "030516_WeeklyAddress.mp4",
+  "030715_WeeklyAddress.mp4",
+  "030814_WeeklyAddress.mp4",
+  "031012_WeeklyAddress.mp4",
+  "031211_WeeklyAddress.mp4",
+  "031415_WeeklyAddress.mp4",
+  "031514_WeeklyAddress.mp4",
+  "031613_WeeklyAddress.mp4",
+  "031712_WeeklyAddress.mp4",
+  "031916_WeeklyAddress.mp4",
+  "032010_WeeklyAddress.mp4",
+  "032115_WeeklyAddress.mp4",
+  "032214_WeeklyAddress.mp4",
+  "032313_WeeklyAddress.mp4",
+  "032412_WeeklyAddress.mp4",
+  "032611_WeeklyAddress.mp4",
+  "032616_WeeklyAddress.mp4",
+  "032815_WeeklyAddress.mp4",
+  "033013_WeeklyAddress.mp4",
+  "033112_WeeklyAddress.mp4",
+  "040211_WeeklyAddress.mp4",
+  "040310_WeeklyAddress.mp4",
+  "040415_WeeklyAddress.mp4",
+  "040514_WeeklyAddress.mp4",
+  "040613_WeeklyAddress.mp4",
+  "040712_WeeklyAddress.mp4",
+  "041115_WeeklyAddress.mp4",
+  "041214_WeeklyAddress.mp4",
+  "041313_WeeklyAddress.mp4",
+  "041412_WeeklyAddress.mp4",
+  "041710_WeeklyAddress.mp4",
+  "041815_WeeklyAddress.mp4",
+  "042013_WeeklyAddress.mp4",
+  "042112_WeeklyAddress.mp4",
+  "042311_WeeklyAddress.mp4",
+  "042410_WeeklyAddress.mp4",
+  "042515_WeeklyAddress.mp4",
+  "042614_WeeklyAddress.mp4",
+  "042812_WeeklyAddress.mp4",
+  "043011_WeeklyAddress.mp4",
+  "050110_WeeklyAddress.mp4",
+  "050215_WeeklyAddress.mp4",
+  "050314_WeeklyAddress.mp4",
+  "050413_WeeklyAddress.mp4",
+  "050512_WeeklyAddress.mp4",
+  "050810_WeeklyAddress.mp4",
+  "050815_WeeklyAddress.mp4",
+  "051014_WeeklyAddress.mp4",
+  "051113_WeeklyAddress.mp4",
+  "051212_WeeklyAddress.mp4",
+  "051411_WeeklyAddress.mp4",
+  "051510_WeeklyAddress.mp4",
+  "051615_WeeklyAddress.mp4",
+  "051813_WeeklyAddress.mp4",
+  "052111_WeeklyAddress.mp4",
+  "052210_WeeklyAddress.mp4",
+  "052315_WeeklyAddress.mp4",
+  "052513_WeeklyAddress.mp4",
+  "052612_WeeklyAddress.mp4",
+  "052811_WeeklyAddress.mp4",
+  "052910_WeeklyAddress.mp4",
+  "060113_WeeklyAddress.mp4",
+  "060212_WeeklyAddress.mp4",
+  "060411_WeeklyAddress.mp4",
+  "060510_WeeklyAddress.mp4",
+  "060615_WeeklyAddress.mp4",
+  "060714_WeeklyAddress.mp4",
+  "060813_WeeklyAddress.mp4",
+  "060912_WeeklyAddress.mp4",
+  "061111_WeeklyAddress.mp4",
+  "061210_WeeklyAddress.mp4",
+  "061315_WeeklyAddress.mp4",
+  "061414_WeeklyAddress.mp4",
+  "061612_WeeklyAddress.mp4",
+  "061811_WeeklyAddress.mp4",
+  "062015_WeeklyAddress.mp4",
+  "062114_WeeklyAddress.mp4",
+  "062312_WeeklyAddress.mp4",
+  "062610_WeeklyAddress.mp4",
+  "062913_WeeklyAddress.mp4",
+  "063012_WeeklyAddress.mp4",
+  "070211_WeeklyAddress.mp4",
+  "070413_WeeklyAddress.mp4",
+  "070414_WeeklyAddress.mp4",
+  "070712_WeeklyAddress.mp4",
+  "070911_WeeklyAddress.mp4",
+  "071010_WeeklyAddress.mp4",
+  "071115_WeeklyAddress.mp4",
+  "071214_WeeklyAddress.mp4",
+  "071313_WeeklyAddress.mp4",
+  "071412_WeeklyAddress.mp4",
+  "071611_WeeklyAddress.mp4",
+  "071710_WeeklyAddress.mp4",
+  "071815_WeeklyAddress.mp4",
+  "071914_WeeklyAddress.mp4",
+  "072013_WeeklyAddress.mp4",
+  "072112_WeeklyAddress.mp4",
+  "072311_WeeklyAddress.mp4",
+  "072410_WeeklyAddress.mp4",
+  "072515_WeeklyAddress.mp4",
+  "072614_WeeklyAddress.mp4",
+  "072812_WeeklyAddress.mp4",
+  "073011_WeeklyAddress.mp4",
+  "073110_WeeklyAddress.mp4",
+  "080214_WeeklyAddress.mp4",
+  "080313_WeeklyAddress.mp4",
+  "080611_WeeklyAddress.mp4",
+  "080710_WeeklyAddress.mp4",
+  "080815_WeeklyAddress.mp4",
+  "080914_WeeklyAddress.mp4",
+  "081112_WeeklyAddress.mp4",
+  "081311_WeeklyAddress.mp4",
+  "081515_WeeklyAddress.mp4",
+  "081614_WeeklyAddress.mp4",
+  "082011_WeeklyAddress.mp4",
+  "082110_WeeklyAddress.mp4",
+  "082215_WeeklyAddress.mp4",
+  "082413_WeeklyAddress.mp4",
+  "082512_WeeklyAddress.mp4",
+  "082711_WeeklyAddress.mp4",
+  "082810_WeeklyAddress.mp4",
+  "082915_WeeklyAddress.mp4",
+  "083014_WeeklyAddress.mp4",
+  "083113_WeeklyAddress.mp4",
+  "090112_WeeklyAddress.mp4",
+  "090311_WeeklyAddress.mp4",
+  "090515_WeeklyAddress.mp4",
+  "090614_WeeklyAddress.mp4",
+  "091110_WeeklyAddress.mp4",
+  "091209_Weekly_Address.mp4",
+  "091215_WeeklyAddress.mp4",
+  "091314_WeeklyAddress.mp4",
+  "091413_WeeklyAddress.mp4",
+  "091512_WeeklyAddress.mp4",
+  "091810_WeeklyAddress.mp4",
+  "091909_Weekly_Address.mp4",
+  "091915_WeeklyAddress.mp4",
+  "092014_WeeklyAddress.mp4",
+  "092113_WeeklyAddress.mp4",
+  "092510_WeeklyAddress.mp4",
+  "092615_WeeklyAddress.mp4",
+  "092714_WeeklyAddress.mp4",
+  "092813_WeeklyAddress.mp4",
+  "092912_WeeklyAddress.mp4",
+  "100210_WeeklyAddress.mp4",
+  "100309_Weekly_Address.mp4",
+  "100315_WeeklyAddress.mp4",
+  "100414_WeeklyAddress.mp4",
+  "100513_WeeklyAddress.mp4",
+  "100612_WeeklyAddress.mp4",
+  "100811_WeeklyAddress.mp4",
+  "100910_WeeklyAddress.mp4",
+  "101213_WeeklyAddress.mp4",
+  "101312_WeeklyAddress.mp4",
+  "101511_WeeklyAddress.mp4",
+  "101709_WeeklyAddress.mp4",
+  "101715_WeeklyAddress.mp4",
+  "101814_WeeklyAddress.mp4",
+  "102012_WeeklyAddress.mp4",
+  "102211_WeeklyAddress.mp4",
+  "102409_WeeklyAddress.mp4",
+  "102415_WeeklyAddress.mp4",
+  "102514_WeeklyAddress.mp4",
+  "102613_WeeklyAddress.mp4",
+  "102712_WeeklyAddress.mp4",
+  "102911_WeeklyAddress.mp4",
+  "103010_WeeklyAddress.mp4",
+  "103109_WeeklyAddress.mp4",
+  "103115_WeeklyAddress.mp4",
+  "110213_WeeklyAddress.mp4",
+  "110312_WeeklyAddress.mp4",
+  "110511_WeeklyAddress.mp4",
+  "110610_WeeklyAddress.mp4",
+  "110709_WeeklyAddress.mp4",
+  "110715_WeeklyAddress.mp4",
+  "111012_WeeklyAddress.mp4",
+  "111310_WeeklyAddress.mp4",
+  "111415_WeeklyAddress.mp4",
+  "111514_WeeklyAddress.mp4",
+  "111712_WeeklyAddress.mp4",
+  "111911_WeeklyAddress.mp4",
+  "112109_Weekly_Address.mp4",
+  "112212_WeeklyAddress.mp4",
+  "112214_WeeklyAddress.mp4",
+  "112411_WeeklyAddress.mp4",
+  "112510_WeeklyAddress.mp4",
+  "112714_WeeklyAddress.mp4",
+  "112809_WeeklyAddress.mp4",
+  "112813_WeeklyAddress.mp4",
+  "120112_WeeklyAddress.mp4",
+  "120311_WeeklyAddress.mp4",
+  "120410_WeeklyAddress.mp4",
+  "120509_WeeklyAddress.mp4",
+  "120515_WeeklyAddress.mp4",
+  "120812_WeeklyAddress.mp4",
+  "121011_WeeklyAddress.mp4",
+  "121110_WeeklyAddress.mp4",
+  "121215_WeeklyAddress.mp4",
+  "121512_WeeklyAddress.mp4",
+  "121711_WeeklyAddress.mp4",
+  "121810_WeeklyAddress.mp4",
+  "121909_WeeklyAddress.mp4",
+  "122113_WeeklyAddress.mp4",
+  "122212_WeeklyAddress.mp4",
+  "122510_WeeklyAddress.mp4",
+  "122513_WeeklyAddress.mp4",
+  "122515_WeeklyAddress.mp4",
+  "122912_WeeklyAddress.mp4",
+  "123111_WeeklyAddress.mp4",
+  "20090124_WeeklyAddress.mp4",
+  "20090314_Weekly_Address.mp4",
+  "20090328_Weekly_Address.mp4",
+  "20090404_Weekly_Address.mp4",
+  "20090425_Weekly_Address.mp4",
+  "20090502_Weekly_Address.mp4",
+  "20090509_Weekly_Address.mp4",
+  "20090516_Weekly_Address.mp4",
+  "20090523_Weekly_Address.mp4",
+  "20090530_Weekly_Address.mp4",
+  "20090606_WeeklyAddress.mp4",
+  "20090613_WeeklyAddress.mp4",
+  "20090620_WeeklyAddress.mp4",
+  "20090627_Weekly_Address.mp4",
+  "20090704_Weekly_Address.mp4",
+  "20090718_Weekly_Address.mp4",
+  "20090725_Weekly_Address.mp4",
+  "20090801_Weekly_Address.mp4",
+  "20090808_Weekly_Address.mp4",
+  "20090829_Weekly_Address.mp4",
+  "20160409_Weekly_Address_HD.mp4",
+  "20160430_Weekly_Address_HD.mp4",
+  "20160507_Weekly_Address_HD.mp4",
+  "20160514_Weekly_Address_HD.mp4",
+  "20160521_Weekly_Address_HD.mp4",
+  "20160528_Weekly_Address_HD.mp4",
+  "20160604_Weekly_Address_HD.mp4",
+  "20160611_Weekly_Address_HD.mp4",
+  "20160625_Weekly_Address_HD.mp4",
+  "20160702_Weekly_Address_w_B_roll_HD.mp4",
+  "20160709_VPOTUS_Weekly_Address_HD.mp4",
+  "20160716_Weekly_Address_HD.mp4",
+  "20160730_VPOTUS_Weekly_Address_HD.mp4",
+  "20160806_Weekly_Address_HD.mp4",
+  "20160827_Weekly_Address_HD.mp4",
+  "20160903_Weekly_Address_HD.mp4",
+  "20160917_POTUS_Weekly_Address_HD.mp4",
+  "20160924_Weekly_Address_HD.mp4",
+  "20161001_Weekly_Address_HD.mp4",
+  "20161008_Weekly_Address_HD.mp4",
+  "20161022_Weekly_Address_HD.mp4",
+  "20161029_VPOTUS_Weekly_Address_HD.mp4",
+  "20161105_Weekly_Address_HD.mp4",
+  "20161112_POTUS_Weekly_Address_HD.mp4",
+  "20161119_VPOTUS_Weekly_Address_HD.mp4",
+  "20161210_Weekly_Address_HD.mp4",
+  "20161217_Weekly_Address_HD.mp4",
+  "20161224_Weekly_Address_HD.mp4",
+  "20170114_Weekly_Address_HD.mp4"
+ ],
+ "offsets": {
+  "010111_WeeklyAddress": {
+   "video": "010111_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2744,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.45068359375,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010116_WeeklyAddress": {
+   "video": "010116_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.438148498535156,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "010210_WeeklyAddress": {
+   "video": "010210_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.26789665222168,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010315_WeeklyAddress": {
+   "video": "010315_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 9,
+     "-2": 13
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.727721929550171,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "010513_WeeklyAddress": {
+   "video": "010513_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.635241508483887,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010712_WeeklyAddress": {
+   "video": "010712_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.127748489379883,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010811_WeeklyAddress": {
+   "video": "010811_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2702,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 3,
+     "1": 1
+    },
+    "offset": -1,
+    "agreement": 0.9545454545454546,
+    "confidence": 8.958614349365234,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010910_WeeklyAddress": {
+   "video": "010910_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.601524353027344,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "010915_WeeklyAddress": {
+   "video": "010915_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2597,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.317634582519531,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "011015_WeeklyAddress": {
+   "video": "011015_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2748,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.68722152709961,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "011114_WeeklyAddress": {
+   "video": "011114_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.947725057601929,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "011213_WeeklyAddress": {
+   "video": "011213_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2689,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.505125045776367,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "011511_WeeklyAddress": {
+   "video": "011511_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2719,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.011393070220947,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "011610_WeeklyAddress": {
+   "video": "011610_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 4
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.164958000183105,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "011616_WeeklyAddress": {
+   "video": "011616_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2566,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 19,
+     "-2": 2
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.881354331970215,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "011715_WeeklyAddress": {
+   "video": "011715_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.131420135498047,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "011814_WeeklyAddress": {
+   "video": "011814_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.927629470825195,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "011913_WeeklyAddress": {
+   "video": "011913_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.931478500366211,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "012112_WeeklyAddress": {
+   "video": "012112_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 22
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 9.348447322845459,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "012316_WeeklyAddress": {
+   "video": "012316_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.052250385284424,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "012415_WeeklyAddress": {
+   "video": "012415_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.878231048583984,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "012514_WeeklyAddress": {
+   "video": "012514_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.238675117492676,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "012812_WeeklyAddress": {
+   "video": "012812_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2725,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.819046020507812,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "013010_WeeklyAddress": {
+   "video": "013010_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.917747497558594,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "013016_WeeklyAddress": {
+   "video": "013016_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.680539608001709,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "013115_WeeklyAddress": {
+   "video": "013115_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2598,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.377395629882812,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "020114_WeeklyAddress": {
+   "video": "020114_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2602,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.481391906738281,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "020213_WeeklyAddress": {
+   "video": "020213_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2720,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.394104480743408,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "020511_WeeklyAddress": {
+   "video": "020511_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.15349292755127,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "020610_WeeklyAddress": {
+   "video": "020610_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.893789291381836,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "020715_WeeklyAddress": {
+   "video": "020715_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 2,
+     "-3": 9,
+     "-2": 11
+    },
+    "offset": -2,
+    "agreement": 0.9090909090909091,
+    "confidence": 8.380611419677734,
+    "first_half_offset": -3.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "020913_WeeklyAddress": {
+   "video": "020913_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.474154472351074,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021112_WeeklyAddress": {
+   "video": "021112_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2717,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.73922061920166,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021211_WeeklyAddress": {
+   "video": "021211_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.060624122619629,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021310_WeeklyAddress": {
+   "video": "021310_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2747,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.015806674957275,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021316_WeeklyAddress": {
+   "video": "021316_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.545804023742676,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "021415_WeeklyAddress": {
+   "video": "021415_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.524126529693604,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "021514_WeeklyAddress": {
+   "video": "021514_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.56855583190918,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "021613_WeeklyAddress": {
+   "video": "021613_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.289327621459961,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021812_WeeklyAddress": {
+   "video": "021812_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.084785461425781,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "021911_WeeklyAddress": {
+   "video": "021911_WeeklyAddress.mp4",
+   "untrusted": "The windows of 021911_WeeklyAddress.mp4 disagree on its audio-video offset: 72% of the 18 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 12, '0': 1, '1': 1, '2': 3, '3': 1}). If 021911_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 021911_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 021911_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately."
+  },
+  "022010_WeeklyAddress": {
+   "video": "022010_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 8,
+     "-1": 14
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.438940525054932,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "022016_WeeklyAddress": {
+   "video": "022016_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.28016710281372,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "022115_WeeklyAddress": {
+   "video": "022115_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2596,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.302447319030762,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "022214_WeeklyAddress": {
+   "video": "022214_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.876813888549805,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "022313_WeeklyAddress": {
+   "video": "022313_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.20813798904419,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "022512_WeeklyAddress": {
+   "video": "022512_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.015386581420898,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "022710_WeeklyAddress": {
+   "video": "022710_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2709,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 7,
+     "0": 15
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 8.956547260284424,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "022815_WeeklyAddress": {
+   "video": "022815_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 9,
+     "-2": 13
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.19019079208374,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "030114_WeeklyAddress": {
+   "video": "030114_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 22
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 8.811323165893555,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "030312_WeeklyAddress": {
+   "video": "030312_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.62680435180664,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "030511_WeeklyAddress": {
+   "video": "030511_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.383973121643066,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "030516_WeeklyAddress": {
+   "video": "030516_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2623,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.602865219116211,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "030715_WeeklyAddress": {
+   "video": "030715_WeeklyAddress.mp4",
+   "offset": -5,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-6": 9,
+     "-5": 13
+    },
+    "offset": -5,
+    "agreement": 1.0,
+    "confidence": 7.965158462524414,
+    "first_half_offset": -5.0,
+    "second_half_offset": -6.0
+   }
+  },
+  "030814_WeeklyAddress": {
+   "video": "030814_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2610,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.749053001403809,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "031012_WeeklyAddress": {
+   "video": "031012_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.877031326293945,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "031211_WeeklyAddress": {
+   "video": "031211_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16,
+     "0": 3,
+     "1": 3
+    },
+    "offset": -1,
+    "agreement": 0.8636363636363636,
+    "confidence": 8.872579574584961,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "031415_WeeklyAddress": {
+   "video": "031415_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 10,
+     "-2": 12
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.076866626739502,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "031514_WeeklyAddress": {
+   "video": "031514_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2500,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.317094802856445,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "031613_WeeklyAddress": {
+   "video": "031613_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2734,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.980581760406494,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "031712_WeeklyAddress": {
+   "video": "031712_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 14,
+    "window_frames": 1686,
+    "min_confidence": 5.0,
+    "confident_windows": 14,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 14
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 8.895396709442139,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "031916_WeeklyAddress": {
+   "video": "031916_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.960390329360962,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "032010_WeeklyAddress": {
+   "video": "032010_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2705,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.259649753570557,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "032115_WeeklyAddress": {
+   "video": "032115_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2596,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.5630202293396,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "032214_WeeklyAddress": {
+   "video": "032214_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 23
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.203815460205078,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "032313_WeeklyAddress": {
+   "video": "032313_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.192505836486816,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "032412_WeeklyAddress": {
+   "video": "032412_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.081616401672363,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "032611_WeeklyAddress": {
+   "video": "032611_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16,
+     "0": 3,
+     "1": 3
+    },
+    "offset": -1,
+    "agreement": 0.8636363636363636,
+    "confidence": 8.741162300109863,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "032616_WeeklyAddress": {
+   "video": "032616_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.854306221008301,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "032815_WeeklyAddress": {
+   "video": "032815_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2554,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.278928756713867,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "033013_WeeklyAddress": {
+   "video": "033013_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2720,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.9667387008667,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "033112_WeeklyAddress": {
+   "video": "033112_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.88219690322876,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "040211_WeeklyAddress": {
+   "video": "040211_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2712,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16,
+     "0": 3,
+     "1": 2,
+     "2": 1
+    },
+    "offset": -1,
+    "agreement": 0.8636363636363636,
+    "confidence": 8.776319026947021,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "040310_WeeklyAddress": {
+   "video": "040310_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.546016693115234,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "040415_WeeklyAddress": {
+   "video": "040415_WeeklyAddress.mp4",
+   "offset": -6,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-6": 22
+    },
+    "offset": -6,
+    "agreement": 1.0,
+    "confidence": 8.163092613220215,
+    "first_half_offset": -6.0,
+    "second_half_offset": -6.0
+   }
+  },
+  "040514_WeeklyAddress": {
+   "video": "040514_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.917191505432129,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "040613_WeeklyAddress": {
+   "video": "040613_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.51142692565918,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "040712_WeeklyAddress": {
+   "video": "040712_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.893585205078125,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "041115_WeeklyAddress": {
+   "video": "041115_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2741,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.455933570861816,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "041214_WeeklyAddress": {
+   "video": "041214_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2715,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 20,
+     "-2": 2
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.489133834838867,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "041313_WeeklyAddress": {
+   "video": "041313_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 30,
+    "window_frames": 3504,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.002544403076172,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "041412_WeeklyAddress": {
+   "video": "041412_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.418907642364502,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "041710_WeeklyAddress": {
+   "video": "041710_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2718,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.970465183258057,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "041815_WeeklyAddress": {
+   "video": "041815_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 23
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.786386489868164,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "042013_WeeklyAddress": {
+   "video": "042013_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2731,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 7.997052431106567,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "042112_WeeklyAddress": {
+   "video": "042112_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.386290550231934,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "042311_WeeklyAddress": {
+   "video": "042311_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2707,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 2,
+     "1": 3
+    },
+    "offset": -1,
+    "agreement": 0.8636363636363636,
+    "confidence": 8.77678108215332,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "042410_WeeklyAddress": {
+   "video": "042410_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2712,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.831621170043945,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "042515_WeeklyAddress": {
+   "video": "042515_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.040750980377197,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "042614_WeeklyAddress": {
+   "video": "042614_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-5": 1,
+     "-4": 21
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 8.254656791687012,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "042812_WeeklyAddress": {
+   "video": "042812_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2707,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.84830617904663,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "043011_WeeklyAddress": {
+   "video": "043011_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2730,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.632168769836426,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "050110_WeeklyAddress": {
+   "video": "050110_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.131969451904297,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "050215_WeeklyAddress": {
+   "video": "050215_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2570,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.662273406982422,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "050314_WeeklyAddress": {
+   "video": "050314_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2737,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 2,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.421943187713623,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "050413_WeeklyAddress": {
+   "video": "050413_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.46042776107788,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "050512_WeeklyAddress": {
+   "video": "050512_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2714,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.557268142700195,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "050810_WeeklyAddress": {
+   "video": "050810_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.739561080932617,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "050815_WeeklyAddress": {
+   "video": "050815_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.976893901824951,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "051014_WeeklyAddress": {
+   "video": "051014_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 8,
+     "-2": 14
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.340523719787598,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "051113_WeeklyAddress": {
+   "video": "051113_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2682,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 2,
+     "-1": 20
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.285954475402832,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "051212_WeeklyAddress": {
+   "video": "051212_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.055100917816162,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "051411_WeeklyAddress": {
+   "video": "051411_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 3,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 9.154701709747314,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "051510_WeeklyAddress": {
+   "video": "051510_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2735,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.820408344268799,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "051615_WeeklyAddress": {
+   "video": "051615_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.445217609405518,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "051813_WeeklyAddress": {
+   "video": "051813_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 22
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 9.330632209777832,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "052111_WeeklyAddress": {
+   "video": "052111_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2701,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.118463039398193,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "052210_WeeklyAddress": {
+   "video": "052210_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.456172943115234,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "052315_WeeklyAddress": {
+   "video": "052315_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.635488033294678,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "052513_WeeklyAddress": {
+   "video": "052513_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 1,
+     "0": 21
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 8.353047370910645,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "052612_WeeklyAddress": {
+   "video": "052612_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2732,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.066401481628418,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "052811_WeeklyAddress": {
+   "video": "052811_WeeklyAddress.mp4",
+   "untrusted": "The windows of 052811_WeeklyAddress.mp4 disagree on its audio-video offset: 73% of the 22 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 14, '0': 2, '1': 3, '2': 1, '3': 2}). If 052811_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 052811_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 052811_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately."
+  },
+  "052910_WeeklyAddress": {
+   "video": "052910_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.172065258026123,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "060113_WeeklyAddress": {
+   "video": "060113_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2737,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16,
+     "0": 6
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.652997493743896,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "060212_WeeklyAddress": {
+   "video": "060212_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2720,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.299631118774414,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "060411_WeeklyAddress": {
+   "video": "060411_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2714,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 3,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 8.582708358764648,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "060510_WeeklyAddress": {
+   "video": "060510_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2728,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.431624412536621,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "060615_WeeklyAddress": {
+   "video": "060615_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.0872802734375,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "060714_WeeklyAddress": {
+   "video": "060714_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-5": 9,
+     "-4": 12
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 8.436349868774414,
+    "first_half_offset": -4.0,
+    "second_half_offset": -5.0
+   }
+  },
+  "060813_WeeklyAddress": {
+   "video": "060813_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.14823579788208,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "060912_WeeklyAddress": {
+   "video": "060912_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.660485744476318,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "061111_WeeklyAddress": {
+   "video": "061111_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.476088047027588,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "061210_WeeklyAddress": {
+   "video": "061210_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2701,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.436179161071777,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "061315_WeeklyAddress": {
+   "video": "061315_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.32512378692627,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "061414_WeeklyAddress": {
+   "video": "061414_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 9.192096710205078,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "061612_WeeklyAddress": {
+   "video": "061612_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.224660873413086,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "061811_WeeklyAddress": {
+   "video": "061811_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 15,
+     "0": 3,
+     "1": 3,
+     "2": 1
+    },
+    "offset": -1,
+    "agreement": 0.8181818181818182,
+    "confidence": 8.751625537872314,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "062015_WeeklyAddress": {
+   "video": "062015_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2568,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.55702018737793,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "062114_WeeklyAddress": {
+   "video": "062114_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.233241081237793,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "062312_WeeklyAddress": {
+   "video": "062312_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.87774133682251,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "062610_WeeklyAddress": {
+   "video": "062610_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2741,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.863936424255371,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "062913_WeeklyAddress": {
+   "video": "062913_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.8616743087768555,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "063012_WeeklyAddress": {
+   "video": "063012_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2486,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.098930358886719,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "070211_WeeklyAddress": {
+   "video": "070211_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2743,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 4
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.57751750946045,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "070413_WeeklyAddress": {
+   "video": "070413_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.895897388458252,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "070414_WeeklyAddress": {
+   "video": "070414_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.438611030578613,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "070712_WeeklyAddress": {
+   "video": "070712_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2704,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.180937767028809,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "070911_WeeklyAddress": {
+   "video": "070911_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.33769416809082,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "071010_WeeklyAddress": {
+   "video": "071010_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2733,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.461918830871582,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "071115_WeeklyAddress": {
+   "video": "071115_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 3,
+     "-2": 19
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.4602837562561035,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "071214_WeeklyAddress": {
+   "video": "071214_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 16,
+     "-2": 6
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.720566034317017,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "071313_WeeklyAddress": {
+   "video": "071313_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.309662818908691,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "071412_WeeklyAddress": {
+   "video": "071412_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 22
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 9.126781463623047,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "071611_WeeklyAddress": {
+   "video": "071611_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 2,
+     "1": 3
+    },
+    "offset": -1,
+    "agreement": 0.8695652173913043,
+    "confidence": 9.793050765991211,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "071710_WeeklyAddress": {
+   "video": "071710_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2721,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.030452728271484,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "071815_WeeklyAddress": {
+   "video": "071815_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.167048931121826,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "071914_WeeklyAddress": {
+   "video": "071914_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.858814239501953,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "072013_WeeklyAddress": {
+   "video": "072013_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 6,
+     "-2": 16
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.212562561035156,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "072112_WeeklyAddress": {
+   "video": "072112_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 21
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 7.836792945861816,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "072311_WeeklyAddress": {
+   "video": "072311_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2703,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.393837451934814,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "072410_WeeklyAddress": {
+   "video": "072410_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2745,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.11724853515625,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "072515_WeeklyAddress": {
+   "video": "072515_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2717,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.592645645141602,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "072614_WeeklyAddress": {
+   "video": "072614_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.654372215270996,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "072812_WeeklyAddress": {
+   "video": "072812_WeeklyAddress.mp4",
+   "offset": 0,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "0": 22
+    },
+    "offset": 0,
+    "agreement": 1.0,
+    "confidence": 9.28764820098877,
+    "first_half_offset": 0.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "073011_WeeklyAddress": {
+   "video": "073011_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2723,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 3,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 8.29504108428955,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "073110_WeeklyAddress": {
+   "video": "073110_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 26,
+    "window_frames": 2632,
+    "min_confidence": 5.0,
+    "confident_windows": 16,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.548247337341309,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "080214_WeeklyAddress": {
+   "video": "080214_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 9.318025588989258,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "080313_WeeklyAddress": {
+   "video": "080313_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.924823760986328,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "080611_WeeklyAddress": {
+   "video": "080611_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2721,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 3,
+     "1": 1
+    },
+    "offset": -1,
+    "agreement": 0.9545454545454546,
+    "confidence": 9.010890007019043,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "080710_WeeklyAddress": {
+   "video": "080710_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.930712699890137,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "080815_WeeklyAddress": {
+   "video": "080815_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2550,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.746696472167969,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "080914_WeeklyAddress": {
+   "video": "080914_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 23
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.132345199584961,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "081112_WeeklyAddress": {
+   "video": "081112_WeeklyAddress.mp4",
+   "untrusted": "The windows of 081112_WeeklyAddress.mp4 disagree on its audio-video offset: 45% of the 22 confident windows lie within \u00b11 of the median -4, fewer than 80% (offsets and window counts: {'-6': 6, '-4': 10, '-2': 3, '-1': 3}). If 081112_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 081112_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 081112_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately."
+  },
+  "081311_WeeklyAddress": {
+   "video": "081311_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2734,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 3,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 9.110661506652832,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "081515_WeeklyAddress": {
+   "video": "081515_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.690220832824707,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "081614_WeeklyAddress": {
+   "video": "081614_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2717,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 9.094317436218262,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "082011_WeeklyAddress": {
+   "video": "082011_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 17,
+     "0": 3,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 8.696473121643066,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "082110_WeeklyAddress": {
+   "video": "082110_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.435397148132324,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "082215_WeeklyAddress": {
+   "video": "082215_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 16,
+     "-3": 6
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 7.99280571937561,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "082413_WeeklyAddress": {
+   "video": "082413_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 11,
+     "-2": 11
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.069068908691406,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "082512_WeeklyAddress": {
+   "video": "082512_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.998512268066406,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "082711_WeeklyAddress": {
+   "video": "082711_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2714,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.692601203918457,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "082810_WeeklyAddress": {
+   "video": "082810_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2742,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.539578914642334,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "082915_WeeklyAddress": {
+   "video": "082915_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.707689046859741,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "083014_WeeklyAddress": {
+   "video": "083014_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.083899974822998,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "083113_WeeklyAddress": {
+   "video": "083113_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2681,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 3,
+     "-3": 19
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.247472286224365,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "090112_WeeklyAddress": {
+   "video": "090112_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.858119487762451,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "090311_WeeklyAddress": {
+   "video": "090311_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.14322805404663,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "090515_WeeklyAddress": {
+   "video": "090515_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 9.085585594177246,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "090614_WeeklyAddress": {
+   "video": "090614_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 9,
+     "-2": 13
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.168012619018555,
+    "first_half_offset": -3.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "091110_WeeklyAddress": {
+   "video": "091110_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2729,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.245091915130615,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "091209_Weekly_Address": {
+   "video": "091209_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 4,
+     "-1": 18
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.763821601867676,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "091215_WeeklyAddress": {
+   "video": "091215_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.520806312561035,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "091314_WeeklyAddress": {
+   "video": "091314_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21,
+     "-2": 1
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.495027542114258,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "091413_WeeklyAddress": {
+   "video": "091413_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.304576396942139,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "091512_WeeklyAddress": {
+   "video": "091512_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.644767761230469,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "091810_WeeklyAddress": {
+   "video": "091810_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2733,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.602262020111084,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "091909_Weekly_Address": {
+   "video": "091909_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2714,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.818859577178955,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "091915_WeeklyAddress": {
+   "video": "091915_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 9,
+     "-2": 13
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.812764644622803,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "092014_WeeklyAddress": {
+   "video": "092014_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.269952774047852,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "092113_WeeklyAddress": {
+   "video": "092113_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 3,
+     "-2": 19
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.8678741455078125,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "092510_WeeklyAddress": {
+   "video": "092510_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.360949993133545,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "092615_WeeklyAddress": {
+   "video": "092615_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 2,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.384599685668945,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "092714_WeeklyAddress": {
+   "video": "092714_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2500,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.794103145599365,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "092813_WeeklyAddress": {
+   "video": "092813_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 22
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 8.668694496154785,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "092912_WeeklyAddress": {
+   "video": "092912_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.30707311630249,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "100210_WeeklyAddress": {
+   "video": "100210_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2709,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.908008575439453,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "100309_Weekly_Address": {
+   "video": "100309_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.837451934814453,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "100315_WeeklyAddress": {
+   "video": "100315_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2597,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 21
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.8362860679626465,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "100414_WeeklyAddress": {
+   "video": "100414_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 9.186215877532959,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "100513_WeeklyAddress": {
+   "video": "100513_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22,
+     "-1": 1
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.348883628845215,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "100612_WeeklyAddress": {
+   "video": "100612_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.86493968963623,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "100811_WeeklyAddress": {
+   "video": "100811_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 3,
+     "1": 1
+    },
+    "offset": -1,
+    "agreement": 0.9545454545454546,
+    "confidence": 8.674692153930664,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "100910_WeeklyAddress": {
+   "video": "100910_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.375479221343994,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "101213_WeeklyAddress": {
+   "video": "101213_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.505291938781738,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "101312_WeeklyAddress": {
+   "video": "101312_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.39675521850586,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "101511_WeeklyAddress": {
+   "video": "101511_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2688,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 4
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.78995418548584,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "101709_WeeklyAddress": {
+   "video": "101709_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.52569055557251,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "101715_WeeklyAddress": {
+   "video": "101715_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2728,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.55614185333252,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "101814_WeeklyAddress": {
+   "video": "101814_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.649702072143555,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "102012_WeeklyAddress": {
+   "video": "102012_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.800023078918457,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "102211_WeeklyAddress": {
+   "video": "102211_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.594323635101318,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "102409_WeeklyAddress": {
+   "video": "102409_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2717,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.830607414245605,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "102415_WeeklyAddress": {
+   "video": "102415_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.026206016540527,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "102514_WeeklyAddress": {
+   "video": "102514_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2749,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 9.020551681518555,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "102613_WeeklyAddress": {
+   "video": "102613_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 23
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 7.997406005859375,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "102712_WeeklyAddress": {
+   "video": "102712_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2706,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.717700958251953,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "102911_WeeklyAddress": {
+   "video": "102911_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2719,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 3,
+     "1": 1
+    },
+    "offset": -1,
+    "agreement": 0.9545454545454546,
+    "confidence": 9.228657245635986,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "103010_WeeklyAddress": {
+   "video": "103010_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2713,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.261777877807617,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "103109_WeeklyAddress": {
+   "video": "103109_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.088955879211426,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "103115_WeeklyAddress": {
+   "video": "103115_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.068916320800781,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "110213_WeeklyAddress": {
+   "video": "110213_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 22
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 9.087592124938965,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "110312_WeeklyAddress": {
+   "video": "110312_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 28,
+    "window_frames": 2959,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.179226875305176,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "110511_WeeklyAddress": {
+   "video": "110511_WeeklyAddress.mp4",
+   "untrusted": "The windows of 110511_WeeklyAddress.mp4 disagree on its audio-video offset: 77% of the 22 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 14, '0': 3, '1': 2, '2': 2, '3': 1}). If 110511_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 110511_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 110511_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately."
+  },
+  "110610_WeeklyAddress": {
+   "video": "110610_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2746,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.61242389678955,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "110709_WeeklyAddress": {
+   "video": "110709_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2713,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.149160385131836,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "110715_WeeklyAddress": {
+   "video": "110715_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.453365802764893,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "111012_WeeklyAddress": {
+   "video": "111012_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2747,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 2,
+     "-1": 20
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.76440143585205,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "111310_WeeklyAddress": {
+   "video": "111310_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2709,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 10.098267078399658,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "111415_WeeklyAddress": {
+   "video": "111415_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.132150650024414,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "111514_WeeklyAddress": {
+   "video": "111514_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.646143913269043,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "111712_WeeklyAddress": {
+   "video": "111712_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.502950668334961,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "111911_WeeklyAddress": {
+   "video": "111911_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.312846660614014,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112109_Weekly_Address": {
+   "video": "112109_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.878111362457275,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112212_WeeklyAddress": {
+   "video": "112212_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.87492561340332,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112214_WeeklyAddress": {
+   "video": "112214_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 16,
+     "-2": 6
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.204209327697754,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "112411_WeeklyAddress": {
+   "video": "112411_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.173616409301758,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112510_WeeklyAddress": {
+   "video": "112510_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.307006359100342,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112714_WeeklyAddress": {
+   "video": "112714_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.447728633880615,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "112809_WeeklyAddress": {
+   "video": "112809_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.933853149414062,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "112813_WeeklyAddress": {
+   "video": "112813_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2694,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 22
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 8.267340660095215,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "120112_WeeklyAddress": {
+   "video": "120112_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.13105297088623,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "120311_WeeklyAddress": {
+   "video": "120311_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2706,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.95932388305664,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "120410_WeeklyAddress": {
+   "video": "120410_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2710,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.425804615020752,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "120509_WeeklyAddress": {
+   "video": "120509_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 4
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.816802501678467,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "120515_WeeklyAddress": {
+   "video": "120515_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 15,
+     "-2": 7
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.182791233062744,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "120812_WeeklyAddress": {
+   "video": "120812_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.26156997680664,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "121011_WeeklyAddress": {
+   "video": "121011_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.86402177810669,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "121110_WeeklyAddress": {
+   "video": "121110_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 16,
+     "0": 3,
+     "1": 2,
+     "2": 1
+    },
+    "offset": -1,
+    "agreement": 0.8636363636363636,
+    "confidence": 9.19957971572876,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "121215_WeeklyAddress": {
+   "video": "121215_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.453596115112305,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "121512_WeeklyAddress": {
+   "video": "121512_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2743,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.131081104278564,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "121711_WeeklyAddress": {
+   "video": "121711_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2728,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 20,
+     "0": 2
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.60107421875,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "121810_WeeklyAddress": {
+   "video": "121810_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 18,
+     "0": 2,
+     "1": 2
+    },
+    "offset": -1,
+    "agreement": 0.9090909090909091,
+    "confidence": 9.290891647338867,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "121909_WeeklyAddress": {
+   "video": "121909_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19,
+     "0": 3
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.727888107299805,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "122113_WeeklyAddress": {
+   "video": "122113_WeeklyAddress.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2675,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 10,
+     "-2": 12
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.523247241973877,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "122212_WeeklyAddress": {
+   "video": "122212_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 44,
+    "window_frames": 5492,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.500373840332031,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "122510_WeeklyAddress": {
+   "video": "122510_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 40,
+    "window_frames": 4686,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 14,
+     "0": 3,
+     "1": 3
+    },
+    "offset": -1,
+    "agreement": 0.85,
+    "confidence": 7.955253601074219,
+    "first_half_offset": -1.0,
+    "second_half_offset": 0.0
+   }
+  },
+  "122513_WeeklyAddress": {
+   "video": "122513_WeeklyAddress.mp4",
+   "offset": -4,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 46,
+    "window_frames": 5500,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 20,
+     "-3": 1
+    },
+    "offset": -4,
+    "agreement": 1.0,
+    "confidence": 7.386203765869141,
+    "first_half_offset": -4.0,
+    "second_half_offset": -4.0
+   }
+  },
+  "122515_WeeklyAddress": {
+   "video": "122515_WeeklyAddress.mp4",
+   "offset": -3,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 42,
+    "window_frames": 5236,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-4": 8,
+     "-3": 12
+    },
+    "offset": -3,
+    "agreement": 1.0,
+    "confidence": 7.913577079772949,
+    "first_half_offset": -3.0,
+    "second_half_offset": -3.5
+   }
+  },
+  "122912_WeeklyAddress": {
+   "video": "122912_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2675,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.162569999694824,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "123111_WeeklyAddress": {
+   "video": "123111_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2682,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.824983596801758,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090124_WeeklyAddress": {
+   "video": "20090124_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 4,
+     "-1": 18
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.561252117156982,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090314_Weekly_Address": {
+   "video": "20090314_Weekly_Address.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2718,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21,
+     "-1": 1
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.841972351074219,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20090328_Weekly_Address": {
+   "video": "20090328_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2669,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.482458114624023,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090404_Weekly_Address": {
+   "video": "20090404_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 7.4561614990234375,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090425_Weekly_Address": {
+   "video": "20090425_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.213848114013672,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090502_Weekly_Address": {
+   "video": "20090502_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2739,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.090418815612793,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090509_Weekly_Address": {
+   "video": "20090509_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2749,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.945072174072266,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090516_Weekly_Address": {
+   "video": "20090516_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2706,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 1,
+     "-1": 21
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.313218116760254,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090523_Weekly_Address": {
+   "video": "20090523_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2718,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.282173156738281,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090530_Weekly_Address": {
+   "video": "20090530_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2701,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 23
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.195969581604004,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090606_WeeklyAddress": {
+   "video": "20090606_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 5,
+     "-1": 17
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.136162757873535,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090613_WeeklyAddress": {
+   "video": "20090613_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 3,
+     "-1": 19
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.896745681762695,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090620_WeeklyAddress": {
+   "video": "20090620_WeeklyAddress.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.848053455352783,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090627_Weekly_Address": {
+   "video": "20090627_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.143326759338379,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090704_Weekly_Address": {
+   "video": "20090704_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2738,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21,
+     "0": 1
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.784812450408936,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090718_Weekly_Address": {
+   "video": "20090718_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.363458633422852,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090725_Weekly_Address": {
+   "video": "20090725_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 5,
+     "-1": 17
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.602781772613525,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090801_Weekly_Address": {
+   "video": "20090801_Weekly_Address.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 30,
+    "window_frames": 3641,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 12,
+     "-1": 10
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.88876724243164,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20090808_Weekly_Address": {
+   "video": "20090808_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 5,
+     "-1": 18
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 9.19369888305664,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20090829_Weekly_Address": {
+   "video": "20090829_Weekly_Address.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2657,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 4,
+     "-1": 18
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.187222003936768,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20160409_Weekly_Address_HD": {
+   "video": "20160409_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.982291221618652,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160430_Weekly_Address_HD": {
+   "video": "20160430_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2748,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.769917249679565,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160507_Weekly_Address_HD": {
+   "video": "20160507_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2482,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.482135772705078,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160514_Weekly_Address_HD": {
+   "video": "20160514_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 44,
+    "window_frames": 5500,
+    "min_confidence": 5.0,
+    "confident_windows": 19,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 19
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.720672607421875,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160521_Weekly_Address_HD": {
+   "video": "20160521_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.603211402893066,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20160528_Weekly_Address_HD": {
+   "video": "20160528_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 30,
+    "window_frames": 2625,
+    "min_confidence": 5.0,
+    "confident_windows": 12,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 3,
+     "-1": 9
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 7.318377494812012,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.5
+   }
+  },
+  "20160604_Weekly_Address_HD": {
+   "video": "20160604_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 21
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 7.639727592468262,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20160611_Weekly_Address_HD": {
+   "video": "20160611_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 23,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 23,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 23
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.506378173828125,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160625_Weekly_Address_HD": {
+   "video": "20160625_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 14,
+    "window_frames": 1349,
+    "min_confidence": 5.0,
+    "confident_windows": 14,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 14
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.593987464904785,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160702_Weekly_Address_w_B_roll_HD": {
+   "video": "20160702_Weekly_Address_w_B_roll_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2264,
+    "min_confidence": 5.0,
+    "confident_windows": 18,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 7,
+     "-1": 11
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.174712657928467,
+    "first_half_offset": -1.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160709_VPOTUS_Weekly_Address_HD": {
+   "video": "20160709_VPOTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2582,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 20,
+     "-1": 1
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.5034379959106445,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160716_Weekly_Address_HD": {
+   "video": "20160716_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2602,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.4534687995910645,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160730_VPOTUS_Weekly_Address_HD": {
+   "video": "20160730_VPOTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 44,
+    "window_frames": 5484,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 2,
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.308837890625,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160806_Weekly_Address_HD": {
+   "video": "20160806_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.49538516998291,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160827_Weekly_Address_HD": {
+   "video": "20160827_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.05566692352295,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160903_Weekly_Address_HD": {
+   "video": "20160903_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 1,
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.591503620147705,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160917_POTUS_Weekly_Address_HD": {
+   "video": "20160917_POTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2561,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.817714691162109,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20160924_Weekly_Address_HD": {
+   "video": "20160924_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2581,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 2,
+     "-2": 19
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.483549118041992,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161001_Weekly_Address_HD": {
+   "video": "20161001_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.664412498474121,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161008_Weekly_Address_HD": {
+   "video": "20161008_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 22
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.665133953094482,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20161022_Weekly_Address_HD": {
+   "video": "20161022_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 21,
+    "window_frames": 2607,
+    "min_confidence": 5.0,
+    "confident_windows": 21,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 21
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.112922668457031,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161029_VPOTUS_Weekly_Address_HD": {
+   "video": "20161029_VPOTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2713,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-3": 11,
+     "-2": 10,
+     "-1": 1
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.126530647277832,
+    "first_half_offset": -2.0,
+    "second_half_offset": -3.0
+   }
+  },
+  "20161105_Weekly_Address_HD": {
+   "video": "20161105_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.361608505249023,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161112_POTUS_Weekly_Address_HD": {
+   "video": "20161112_POTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 20,
+    "window_frames": 2500,
+    "min_confidence": 5.0,
+    "confident_windows": 20,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 20
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.579890727996826,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161119_VPOTUS_Weekly_Address_HD": {
+   "video": "20161119_VPOTUS_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 22
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.897551536560059,
+    "first_half_offset": -2.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161210_Weekly_Address_HD": {
+   "video": "20161210_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 1,
+     "-1": 21
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.416382789611816,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20161217_Weekly_Address_HD": {
+   "video": "20161217_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2750,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 16,
+     "-1": 6
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 8.453239440917969,
+    "first_half_offset": -1.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "20161224_Weekly_Address_HD": {
+   "video": "20161224_Weekly_Address_HD.mp4",
+   "offset": -1,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 46,
+    "window_frames": 5500,
+    "min_confidence": 5.0,
+    "confident_windows": 19,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-1": 19
+    },
+    "offset": -1,
+    "agreement": 1.0,
+    "confidence": 8.328319549560547,
+    "first_half_offset": -1.0,
+    "second_half_offset": -1.0
+   }
+  },
+  "20170114_Weekly_Address_HD": {
+   "video": "20170114_Weekly_Address_HD.mp4",
+   "offset": -2,
+   "method": "syncnet",
+   "sync": {
+    "span_seconds": 5.0,
+    "spans": 24,
+    "min_track_seconds": 2.0,
+    "windows": 22,
+    "window_frames": 2729,
+    "min_confidence": 5.0,
+    "confident_windows": 22,
+    "agreement_frames": 1,
+    "offsets_of_confident_windows": {
+     "-2": 14,
+     "-1": 8
+    },
+    "offset": -2,
+    "agreement": 1.0,
+    "confidence": 7.929058313369751,
+    "first_half_offset": -1.0,
+    "second_half_offset": -2.0
+   }
+  },
+  "summary": {
+   "videos": 310,
+   "recorded": 310,
+   "offsets": {
+    "-6": 1,
+    "-5": 1,
+    "-4": 8,
+    "-3": 40,
+    "-2": 80,
+    "-1": 168,
+    "0": 8
+   },
+   "untrusted": {
+    "021911_WeeklyAddress.mp4": "The windows of 021911_WeeklyAddress.mp4 disagree on its audio-video offset: 72% of the 18 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 12, '0': 1, '1': 1, '2': 3, '3': 1}). If 021911_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 021911_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 021911_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately.",
+    "052811_WeeklyAddress.mp4": "The windows of 052811_WeeklyAddress.mp4 disagree on its audio-video offset: 73% of the 22 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 14, '0': 2, '1': 3, '2': 1, '3': 2}). If 052811_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 052811_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 052811_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately.",
+    "081112_WeeklyAddress.mp4": "The windows of 081112_WeeklyAddress.mp4 disagree on its audio-video offset: 45% of the 22 confident windows lie within \u00b11 of the median -4, fewer than 80% (offsets and window counts: {'-6': 6, '-4': 10, '-2': 3, '-1': 3}). If 081112_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 081112_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 081112_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately.",
+    "110511_WeeklyAddress.mp4": "The windows of 110511_WeeklyAddress.mp4 disagree on its audio-video offset: 77% of the 22 confident windows lie within \u00b11 of the median -1, fewer than 80% (offsets and window counts: {'-1': 14, '0': 3, '1': 2, '2': 2, '3': 1}). If 110511_WeeklyAddress.mp4's offset is known, state it: prepare_character --av-offset-video 110511_WeeklyAddress.mp4=<frames> (SyncNet's sign: negative when the audio is late), or --av-offset-video 110511_WeeklyAddress.mp4=0 to keep its audio as it is, deliberately."
+   }
+  }
+ }
+}

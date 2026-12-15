@@ -1,0 +1,5216 @@
+{
+ "trainer-1": {
+  "obama_addr_pilot": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 42990666
+    },
+    "frames": {
+     "files": 14922,
+     "bytes": 1576031866
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 28532383
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17485398
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 141895
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 3767,
+     "sha256": "a7163e7bea7e437bd3146e5a90c47317488e0b399a4692bd136a636bbbd8b68d"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr_pilot",
+    "created_at": "2026-12-08T11:10:07.074021",
+    "updated_at": "2026-12-08T11:14:20.460169",
+    "n_frames": 14922,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 734.3199999999999,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 12024,
+    "val_frames": 1500,
+    "test_frames": 750
+   },
+   "video_sources": [
+    "010111_WeeklyAddress.mp4",
+    "073110_WeeklyAddress.mp4",
+    "20170114_Weekly_Address_HD.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/010111_WeeklyAddress.mp4",
+    {
+     "total_frames": 4489,
+     "processed_frames": 3820,
+     "failed_frames": 669,
+     "success_rate": 0.8509690354199153,
+     "processing_time_seconds": 67.9279408454895,
+     "video_duration_seconds": 179.56,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2744,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 22
+      },
+      "offset": -1,
+      "agreement": 1.0,
+      "confidence": 8.45068359375,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 4125,
+     "sha256": "5b9ece04564e4ce18a30965ed47059c4ab10567c8557a37de5b597addf2c1e24",
+     "entries": 750
+    },
+    "train.txt": {
+     "bytes": 63672,
+     "sha256": "77e239f52d0c334b21505dd4439fa074b8b360ed3c65e2a3070e02c38fd0c6dd",
+     "entries": 12024
+    },
+    "val.txt": {
+     "bytes": 7265,
+     "sha256": "098060a166c37bf345adae48b26a7b8c870092583afdeb4e1186004825580abf",
+     "entries": 1500
+    }
+   }
+  },
+  "obama_addr_train": {
+   "folders": {
+    "audio": {
+     "files": 0,
+     "bytes": 0
+    },
+    "frames": {
+     "files": 0,
+     "bytes": 0
+    },
+    "landmarks": {
+     "files": 0,
+     "bytes": 0
+    },
+    "stage1": {
+     "files": 0,
+     "bytes": 0
+    }
+   },
+   "files": {},
+   "splits": {}
+  },
+  "obama_bench_select": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 138947339
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 2846628
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18597619
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 19739
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1546,
+     "sha256": "4245657315e24738f972e52cb9981bcb1b2ecd481c36f8d2ef9393375306c9f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select",
+    "created_at": "2026-12-09T13:47:57.918731",
+    "updated_at": "2026-12-09T13:48:09.579922",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 12,
+     "success_rate": 0.992,
+     "processing_time_seconds": 139.18298411369324,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 625,
+     "sha256": "c61a2dd9819b47071fa00856144e459198e3fb7def6e1bf846bd6c41c1855f0b",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 6294,
+     "sha256": "251ef0f01ed472016f072386b872c69a3b7a39a725173a194257be064edaf867",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 515,
+     "sha256": "33c0c89e90fda39d0c6650df30c4ebc7f6c1465d3518c457f74ac02c1c35a04d",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 138973856
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18585883
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18616
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1534,
+     "sha256": "369f5fcaa25215b7e5e44817526333be4712fe9e18632b5f86c24060d9a9dc27"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable",
+    "created_at": "2026-12-12T03:17:34.756801",
+    "updated_at": "2026-12-12T03:17:34.875707",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 26.49066138267517,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 146691377
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 19690587
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18172
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2148,
+     "sha256": "1e9b33b984d32cf3d7d1fe837255506be9404de187c3d8f9c0b7f480f1af85bf"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable_a",
+    "created_at": "2026-12-13T03:00:25.443430",
+    "updated_at": "2026-12-13T03:00:25.561891",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 26.30439305305481,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 60128292
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 1351391
+    },
+    "latents": {
+     "files": 4,
+     "bytes": 23134720
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17001505
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 7187
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1469,
+     "sha256": "8eb76eebb6ed76e3cd1e38e2e1af3a946b94001e11f7e7bd240b174df36d6d31"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test",
+    "created_at": "2026-12-07T14:00:28.335578",
+    "updated_at": "2026-12-07T21:46:36.164146",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 601,
+    "val_frames": 70,
+    "test_frames": 35
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 22,
+     "success_rate": 0.9697802197802198,
+     "processing_time_seconds": 27.707919597625732,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 8,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   },
+   "latents": [
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_test_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 60259110
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17034629
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 7187
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1522,
+     "sha256": "f1171d327c84eba6ed3fd53c90d3416eb86b133646a4f16d5a6010a95b2dcdc4"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable",
+    "created_at": "2026-12-12T03:16:39.498184",
+    "updated_at": "2026-12-12T03:16:39.602632",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 15.980123043060303,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 64629874
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18283406
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 6975
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2135,
+     "sha256": "5695cf6cacf606f99c2b73b0beeb958487a9ddeadf1ce0cf86b1a869492eb70a"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable_a",
+    "created_at": "2026-12-13T02:59:24.017788",
+    "updated_at": "2026-12-13T02:59:24.124725",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 16.15670919418335,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_train": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 605472014
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 13584367
+    },
+    "latents": {
+     "files": 16,
+     "bytes": 582158947
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17089794
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 79349
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1484,
+     "sha256": "50aee70db3b1506e55271008dadd04fb9728c7283293ec426fa2fdf25a740ab8"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train",
+    "created_at": "2026-12-07T14:04:54.526891",
+    "updated_at": "2026-12-07T21:46:24.681827",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 6039,
+    "val_frames": 710,
+    "test_frames": 355
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 168,
+     "success_rate": 0.976897689768977,
+     "processing_time_seconds": 235.10013031959534,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 6,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.74185848236084,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed.json",
+    "editor_mask_fixed.npy",
+    "editor_mask_fixed_raised16.json",
+    "editor_mask_fixed_raised16.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_fixed.npy",
+    "latents_masked_fixed_flipped.npy",
+    "latents_masked_fixed_raised16.npy",
+    "latents_masked_fixed_raised16_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 605933232
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 6,
+     "bytes": 232850397
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17081759
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1535,
+     "sha256": "01990a1782a07b0b4111d17cba4d3de1139e67ab35726b8dfdb6c0a9a015c68c"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable",
+    "created_at": "2026-12-12T03:19:54.573839",
+    "updated_at": "2026-12-12T03:19:54.782119",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 103.96448612213135,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.74185848236084,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed.json",
+    "editor_mask_fixed.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed.npy",
+    "latents_masked_fixed_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 646169754
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 10,
+     "bytes": 349309941
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18227895
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2150,
+     "sha256": "36c3918ad494f905eb6ff3d50daf134419b3e41ce20f7e4e84296865e09fc8f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable_a",
+    "created_at": "2026-12-13T03:02:53.436798",
+    "updated_at": "2026-12-13T03:02:53.649922",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 105.09453415870667,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.738738059997559,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed_lower_head10_raised16.json",
+    "editor_mask_fixed_lower_head10_raised16.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed_lower_head10_raised16.npy",
+    "latents_masked_fixed_lower_head10_raised16_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy"
+   ]
+  },
+  "synth_smoke": {
+   "folders": {
+    "frames": {
+     "files": 240,
+     "bytes": 25784354
+    },
+    "landmarks": {
+     "files": 2,
+     "bytes": 253696
+    },
+    "stage1": {
+     "files": 4,
+     "bytes": 1127
+    }
+   },
+   "files": {},
+   "splits": {
+    "test.txt": {
+     "bytes": 96,
+     "sha256": "c913aa6f4bff87ca31f2738d7d597f4fb8d09497388f1a328c4fa08dce63b60d",
+     "entries": 24
+    },
+    "train.txt": {
+     "bytes": 908,
+     "sha256": "7ca5f7f578532e3a93d9a376bcf78f8fd661071e4ae6e6e7b5747e6eeed841cd",
+     "entries": 192
+    },
+    "val.txt": {
+     "bytes": 86,
+     "sha256": "e81d9d7d82e8cfd1224c7913ed3534f2681c272e3797553a33845240da452f88",
+     "entries": 24
+    }
+   }
+  }
+ },
+ "trainer-2": {
+  "obama_bench_select": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 138947339
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 2846628
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18597619
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 19739
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1546,
+     "sha256": "4245657315e24738f972e52cb9981bcb1b2ecd481c36f8d2ef9393375306c9f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select",
+    "created_at": "2026-12-09T13:47:57.918731",
+    "updated_at": "2026-12-09T13:48:09.579922",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 12,
+     "success_rate": 0.992,
+     "processing_time_seconds": 139.18298411369324,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 625,
+     "sha256": "c61a2dd9819b47071fa00856144e459198e3fb7def6e1bf846bd6c41c1855f0b",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 6294,
+     "sha256": "251ef0f01ed472016f072386b872c69a3b7a39a725173a194257be064edaf867",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 515,
+     "sha256": "33c0c89e90fda39d0c6650df30c4ebc7f6c1465d3518c457f74ac02c1c35a04d",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 146691377
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 19690587
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18172
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2148,
+     "sha256": "1e9b33b984d32cf3d7d1fe837255506be9404de187c3d8f9c0b7f480f1af85bf"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable_a",
+    "created_at": "2026-12-13T03:00:25.443430",
+    "updated_at": "2026-12-13T03:00:25.561891",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 26.30439305305481,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable_b": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 210322062
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 28216307
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18172
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2157,
+     "sha256": "14e1c37599a97588533f1f7375bdd3aa8a025d7bc55aa2d0362adc068758743e"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable_b",
+    "created_at": "2026-12-13T03:09:34.657126",
+    "updated_at": "2026-12-13T03:09:34.777860",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 320,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 320,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.022272,
+       -0.063024
+      ]
+     },
+     "template": [
+      [
+       0.3185336,
+       0.32716959999999995
+      ],
+      [
+       0.4392888,
+       0.325828
+      ],
+      [
+       0.596572,
+       0.3248848
+      ],
+      [
+       0.713704,
+       0.3249056
+      ],
+      [
+       0.521072,
+       0.30170719999999995
+      ],
+      [
+       0.473476,
+       0.3260024
+      ],
+      [
+       0.5672607999999999,
+       0.32535919999999996
+      ]
+     ]
+    },
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 28.72187852859497,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 60128292
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 1351391
+    },
+    "latents": {
+     "files": 4,
+     "bytes": 23134720
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17001505
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 7187
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1469,
+     "sha256": "2390ab4c74bfcc269d08c6c93fe4ba0c7aaa4ca3c09e3c6dc9976c5db439d7e0"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test",
+    "created_at": "2026-12-07T14:00:28.335578",
+    "updated_at": "2026-12-07T22:03:43.354971",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 601,
+    "val_frames": 70,
+    "test_frames": 35
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 22,
+     "success_rate": 0.9697802197802198,
+     "processing_time_seconds": 27.707919597625732,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 8,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   },
+   "latents": [
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_test_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 64629874
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18283406
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 6975
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2135,
+     "sha256": "5695cf6cacf606f99c2b73b0beeb958487a9ddeadf1ce0cf86b1a869492eb70a"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable_a",
+    "created_at": "2026-12-13T02:59:24.017788",
+    "updated_at": "2026-12-13T02:59:24.124725",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 16.15670919418335,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test_stable_b": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 91890530
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 25987491
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 6975
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2145,
+     "sha256": "f30b53c5485b83f57ab0bb4ff3f07ace4bbfcedb6609668f6cecd5b334e86718"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable_b",
+    "created_at": "2026-12-13T03:08:30.568124",
+    "updated_at": "2026-12-13T03:08:30.673731",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 320,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 320,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.022272,
+       -0.063024
+      ]
+     },
+     "template": [
+      [
+       0.3185336,
+       0.32716959999999995
+      ],
+      [
+       0.4392888,
+       0.325828
+      ],
+      [
+       0.596572,
+       0.3248848
+      ],
+      [
+       0.713704,
+       0.3249056
+      ],
+      [
+       0.521072,
+       0.30170719999999995
+      ],
+      [
+       0.473476,
+       0.3260024
+      ],
+      [
+       0.5672607999999999,
+       0.32535919999999996
+      ]
+     ]
+    },
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 15.071235656738281,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_train": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 605472014
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 13584367
+    },
+    "latents": {
+     "files": 8,
+     "bytes": 349242511
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17089794
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1485,
+     "sha256": "3275e176610998d7fdc1cace0e5177c5b3ca8668426563d1f0476604d138cc9e"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train",
+    "created_at": "2026-12-07T14:04:54.526891",
+    "updated_at": "2026-12-13T01:50:03.466602",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 6039,
+    "val_frames": 710,
+    "test_frames": 355
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 168,
+     "success_rate": 0.976897689768977,
+     "processing_time_seconds": 235.10013031959534,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 6,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.738738059997559,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed.json",
+    "editor_mask_fixed.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_fixed.npy",
+    "latents_masked_fixed_flipped.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 646169754
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 10,
+     "bytes": 349309941
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18227895
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2150,
+     "sha256": "36c3918ad494f905eb6ff3d50daf134419b3e41ce20f7e4e84296865e09fc8f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable_a",
+    "created_at": "2026-12-13T03:02:53.436798",
+    "updated_at": "2026-12-13T03:02:53.649922",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 105.09453415870667,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.738738059997559,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed_lower_head10_raised16.json",
+    "editor_mask_fixed_lower_head10_raised16.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed_lower_head10_raised16.npy",
+    "latents_masked_fixed_lower_head10_raised16_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable_b": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 918318011
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 10,
+     "bytes": 545795072
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 25889844
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2159,
+     "sha256": "66742bdaea7c4ccb6f8fa9df721127d71aa256a7806e6792b52f23bd0ba6ce94"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable_b",
+    "created_at": "2026-12-13T03:12:11.457932",
+    "updated_at": "2026-12-13T03:12:11.671674",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 320,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 320,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.022272,
+       -0.063024
+      ]
+     },
+     "template": [
+      [
+       0.3185336,
+       0.32716959999999995
+      ],
+      [
+       0.4392888,
+       0.325828
+      ],
+      [
+       0.596572,
+       0.3248848
+      ],
+      [
+       0.713704,
+       0.3249056
+      ],
+      [
+       0.521072,
+       0.30170719999999995
+      ],
+      [
+       0.473476,
+       0.3260024
+      ],
+      [
+       0.5672607999999999,
+       0.32535919999999996
+      ]
+     ]
+    },
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 113.10582971572876,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.738738059997559,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed_lower_head10_raised16.json",
+    "editor_mask_fixed_lower_head10_raised16.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed_lower_head10_raised16.npy",
+    "latents_masked_fixed_lower_head10_raised16_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy"
+   ]
+  },
+  "synth_smoke": {
+   "folders": {
+    "frames": {
+     "files": 240,
+     "bytes": 25784354
+    },
+    "landmarks": {
+     "files": 2,
+     "bytes": 253696
+    },
+    "latents": {
+     "files": 2,
+     "bytes": 3932416
+    },
+    "stage1": {
+     "files": 4,
+     "bytes": 1127
+    }
+   },
+   "files": {},
+   "splits": {
+    "test.txt": {
+     "bytes": 96,
+     "sha256": "c913aa6f4bff87ca31f2738d7d597f4fb8d09497388f1a328c4fa08dce63b60d",
+     "entries": 24
+    },
+    "train.txt": {
+     "bytes": 908,
+     "sha256": "7ca5f7f578532e3a93d9a376bcf78f8fd661071e4ae6e6e7b5747e6eeed841cd",
+     "entries": 192
+    },
+    "val.txt": {
+     "bytes": 86,
+     "sha256": "e81d9d7d82e8cfd1224c7913ed3534f2681c272e3797553a33845240da452f88",
+     "entries": 24
+    }
+   },
+   "latents": [
+    "latents.npy",
+    "latents_masked.npy"
+   ]
+  }
+ },
+ "trainer-3": {
+  "obama_addr296_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4057004417
+    },
+    "frames": {
+     "files": 1408193,
+     "bytes": 144732915900
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 2872715495
+    },
+    "latents": {
+     "files": 13,
+     "bytes": 46149390361
+    },
+    "stage1": {
+     "files": 58006,
+     "bytes": 5997998216
+    }
+   },
+   "files": {
+    "merge.json": {
+     "bytes": 2246,
+     "sha256": "b333a8ed55748aaf3a7a66e2992dea33914f36ddbcceea85bccee7a3c2ce8090"
+    },
+    "metadata.json": {
+     "bytes": 333989,
+     "sha256": "aaf5d655d8d2ab3b604cbaf151124c9853c2cf4cb17eb3321632975c16a07f5a"
+    },
+    "screen_rejects.txt": {
+     "bytes": 513512,
+     "sha256": "7e5f7a4e81e10fbf2153f8e1aab7632a88c088d12815a77bb1d57166b4a37104"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr296_stable_a",
+    "created_at": "2026-12-15T08:08:32.938716",
+    "updated_at": "2026-12-15T11:43:06.702047",
+    "n_frames": 1408193,
+    "n_reference_frames": 0,
+    "total_duration_seconds": 68631.52,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 0,
+    "val_frames": 0,
+    "test_frames": 0
+   },
+   "video_sources": [
+    "010111_WeeklyAddress.mp4",
+    "010116_WeeklyAddress.mp4",
+    "010210_WeeklyAddress.mp4",
+    "010315_WeeklyAddress.mp4",
+    "010513_WeeklyAddress.mp4",
+    "010712_WeeklyAddress.mp4",
+    "010811_WeeklyAddress.mp4",
+    "010910_WeeklyAddress.mp4",
+    "010915_WeeklyAddress.mp4",
+    "011015_WeeklyAddress.mp4",
+    "011114_WeeklyAddress.mp4",
+    "011213_WeeklyAddress.mp4",
+    "011511_WeeklyAddress.mp4",
+    "011610_WeeklyAddress.mp4",
+    "011616_WeeklyAddress.mp4",
+    "011715_WeeklyAddress.mp4",
+    "011814_WeeklyAddress.mp4",
+    "011913_WeeklyAddress.mp4",
+    "012112_WeeklyAddress.mp4",
+    "012316_WeeklyAddress.mp4",
+    "012415_WeeklyAddress.mp4",
+    "012514_WeeklyAddress.mp4",
+    "012812_WeeklyAddress.mp4",
+    "013010_WeeklyAddress.mp4",
+    "013016_WeeklyAddress.mp4",
+    "013115_WeeklyAddress.mp4",
+    "020114_WeeklyAddress.mp4",
+    "020213_WeeklyAddress.mp4",
+    "020511_WeeklyAddress.mp4",
+    "020610_WeeklyAddress.mp4",
+    "020715_WeeklyAddress.mp4",
+    "020913_WeeklyAddress.mp4",
+    "021112_WeeklyAddress.mp4",
+    "021211_WeeklyAddress.mp4",
+    "021310_WeeklyAddress.mp4",
+    "021316_WeeklyAddress.mp4",
+    "021415_WeeklyAddress.mp4",
+    "021514_WeeklyAddress.mp4",
+    "021613_WeeklyAddress.mp4",
+    "021812_WeeklyAddress.mp4",
+    "022010_WeeklyAddress.mp4",
+    "022016_WeeklyAddress.mp4",
+    "022115_WeeklyAddress.mp4",
+    "022214_WeeklyAddress.mp4",
+    "022313_WeeklyAddress.mp4",
+    "022512_WeeklyAddress.mp4",
+    "022710_WeeklyAddress.mp4",
+    "022815_WeeklyAddress.mp4",
+    "030114_WeeklyAddress.mp4",
+    "030312_WeeklyAddress.mp4",
+    "030511_WeeklyAddress.mp4",
+    "030516_WeeklyAddress.mp4",
+    "030715_WeeklyAddress.mp4",
+    "030814_WeeklyAddress.mp4",
+    "031012_WeeklyAddress.mp4",
+    "031211_WeeklyAddress.mp4",
+    "031415_WeeklyAddress.mp4",
+    "031514_WeeklyAddress.mp4",
+    "031613_WeeklyAddress.mp4",
+    "031712_WeeklyAddress.mp4",
+    "031916_WeeklyAddress.mp4",
+    "032010_WeeklyAddress.mp4",
+    "032115_WeeklyAddress.mp4",
+    "032214_WeeklyAddress.mp4",
+    "032313_WeeklyAddress.mp4",
+    "032412_WeeklyAddress.mp4",
+    "032611_WeeklyAddress.mp4",
+    "032616_WeeklyAddress.mp4",
+    "032815_WeeklyAddress.mp4",
+    "033013_WeeklyAddress.mp4",
+    "033112_WeeklyAddress.mp4",
+    "040211_WeeklyAddress.mp4",
+    "040310_WeeklyAddress.mp4",
+    "040415_WeeklyAddress.mp4",
+    "040514_WeeklyAddress.mp4",
+    "040613_WeeklyAddress.mp4",
+    "040712_WeeklyAddress.mp4",
+    "041115_WeeklyAddress.mp4",
+    "041214_WeeklyAddress.mp4",
+    "041313_WeeklyAddress.mp4",
+    "041412_WeeklyAddress.mp4",
+    "041710_WeeklyAddress.mp4",
+    "041815_WeeklyAddress.mp4",
+    "042013_WeeklyAddress.mp4",
+    "042112_WeeklyAddress.mp4",
+    "042311_WeeklyAddress.mp4",
+    "042410_WeeklyAddress.mp4",
+    "042515_WeeklyAddress.mp4",
+    "042614_WeeklyAddress.mp4",
+    "042812_WeeklyAddress.mp4",
+    "043011_WeeklyAddress.mp4",
+    "050110_WeeklyAddress.mp4",
+    "050215_WeeklyAddress.mp4",
+    "050314_WeeklyAddress.mp4",
+    "050413_WeeklyAddress.mp4",
+    "050512_WeeklyAddress.mp4",
+    "050810_WeeklyAddress.mp4",
+    "050815_WeeklyAddress.mp4",
+    "051014_WeeklyAddress.mp4",
+    "051113_WeeklyAddress.mp4",
+    "051212_WeeklyAddress.mp4",
+    "051411_WeeklyAddress.mp4",
+    "051510_WeeklyAddress.mp4",
+    "051615_WeeklyAddress.mp4",
+    "051813_WeeklyAddress.mp4",
+    "052111_WeeklyAddress.mp4",
+    "052210_WeeklyAddress.mp4",
+    "052315_WeeklyAddress.mp4",
+    "052513_WeeklyAddress.mp4",
+    "052612_WeeklyAddress.mp4",
+    "052910_WeeklyAddress.mp4",
+    "060113_WeeklyAddress.mp4",
+    "060212_WeeklyAddress.mp4",
+    "060411_WeeklyAddress.mp4",
+    "060510_WeeklyAddress.mp4",
+    "060615_WeeklyAddress.mp4",
+    "060714_WeeklyAddress.mp4",
+    "060813_WeeklyAddress.mp4",
+    "060912_WeeklyAddress.mp4",
+    "061111_WeeklyAddress.mp4",
+    "061210_WeeklyAddress.mp4",
+    "061315_WeeklyAddress.mp4",
+    "061414_WeeklyAddress.mp4",
+    "061612_WeeklyAddress.mp4",
+    "061811_WeeklyAddress.mp4",
+    "062015_WeeklyAddress.mp4",
+    "062114_WeeklyAddress.mp4",
+    "062312_WeeklyAddress.mp4",
+    "062610_WeeklyAddress.mp4",
+    "062913_WeeklyAddress.mp4",
+    "063012_WeeklyAddress.mp4",
+    "070211_WeeklyAddress.mp4",
+    "070413_WeeklyAddress.mp4",
+    "070414_WeeklyAddress.mp4",
+    "070712_WeeklyAddress.mp4",
+    "070911_WeeklyAddress.mp4",
+    "071010_WeeklyAddress.mp4",
+    "071115_WeeklyAddress.mp4",
+    "071214_WeeklyAddress.mp4",
+    "071313_WeeklyAddress.mp4",
+    "071412_WeeklyAddress.mp4",
+    "071611_WeeklyAddress.mp4",
+    "071710_WeeklyAddress.mp4",
+    "071815_WeeklyAddress.mp4",
+    "071914_WeeklyAddress.mp4",
+    "072013_WeeklyAddress.mp4",
+    "072112_WeeklyAddress.mp4",
+    "072311_WeeklyAddress.mp4",
+    "072410_WeeklyAddress.mp4",
+    "072515_WeeklyAddress.mp4",
+    "072614_WeeklyAddress.mp4",
+    "072812_WeeklyAddress.mp4",
+    "073011_WeeklyAddress.mp4",
+    "073110_WeeklyAddress.mp4",
+    "080214_WeeklyAddress.mp4",
+    "080313_WeeklyAddress.mp4",
+    "080611_WeeklyAddress.mp4",
+    "080710_WeeklyAddress.mp4",
+    "080815_WeeklyAddress.mp4",
+    "080914_WeeklyAddress.mp4",
+    "081311_WeeklyAddress.mp4",
+    "081515_WeeklyAddress.mp4",
+    "081614_WeeklyAddress.mp4",
+    "082011_WeeklyAddress.mp4",
+    "082110_WeeklyAddress.mp4",
+    "082215_WeeklyAddress.mp4",
+    "082413_WeeklyAddress.mp4",
+    "082512_WeeklyAddress.mp4",
+    "082711_WeeklyAddress.mp4",
+    "082810_WeeklyAddress.mp4",
+    "082915_WeeklyAddress.mp4",
+    "083014_WeeklyAddress.mp4",
+    "083113_WeeklyAddress.mp4",
+    "090112_WeeklyAddress.mp4",
+    "090311_WeeklyAddress.mp4",
+    "090515_WeeklyAddress.mp4",
+    "090614_WeeklyAddress.mp4",
+    "091110_WeeklyAddress.mp4",
+    "091209_Weekly_Address.mp4",
+    "091215_WeeklyAddress.mp4",
+    "091314_WeeklyAddress.mp4",
+    "091413_WeeklyAddress.mp4",
+    "091512_WeeklyAddress.mp4",
+    "091810_WeeklyAddress.mp4",
+    "091909_Weekly_Address.mp4",
+    "091915_WeeklyAddress.mp4",
+    "092014_WeeklyAddress.mp4",
+    "092113_WeeklyAddress.mp4",
+    "092510_WeeklyAddress.mp4",
+    "092615_WeeklyAddress.mp4",
+    "092714_WeeklyAddress.mp4",
+    "092813_WeeklyAddress.mp4",
+    "092912_WeeklyAddress.mp4",
+    "100210_WeeklyAddress.mp4",
+    "100309_Weekly_Address.mp4",
+    "100315_WeeklyAddress.mp4",
+    "100414_WeeklyAddress.mp4",
+    "100513_WeeklyAddress.mp4",
+    "100612_WeeklyAddress.mp4",
+    "100811_WeeklyAddress.mp4",
+    "100910_WeeklyAddress.mp4",
+    "101213_WeeklyAddress.mp4",
+    "101312_WeeklyAddress.mp4",
+    "101511_WeeklyAddress.mp4",
+    "101709_WeeklyAddress.mp4",
+    "101715_WeeklyAddress.mp4",
+    "101814_WeeklyAddress.mp4",
+    "102012_WeeklyAddress.mp4",
+    "102211_WeeklyAddress.mp4",
+    "102409_WeeklyAddress.mp4",
+    "102415_WeeklyAddress.mp4",
+    "102514_WeeklyAddress.mp4",
+    "102613_WeeklyAddress.mp4",
+    "102712_WeeklyAddress.mp4",
+    "102911_WeeklyAddress.mp4",
+    "103010_WeeklyAddress.mp4",
+    "103109_WeeklyAddress.mp4",
+    "103115_WeeklyAddress.mp4",
+    "110213_WeeklyAddress.mp4",
+    "110312_WeeklyAddress.mp4",
+    "110610_WeeklyAddress.mp4",
+    "110709_WeeklyAddress.mp4",
+    "110715_WeeklyAddress.mp4",
+    "111012_WeeklyAddress.mp4",
+    "111310_WeeklyAddress.mp4",
+    "111415_WeeklyAddress.mp4",
+    "111514_WeeklyAddress.mp4",
+    "111712_WeeklyAddress.mp4",
+    "111911_WeeklyAddress.mp4",
+    "112109_Weekly_Address.mp4",
+    "112212_WeeklyAddress.mp4",
+    "112214_WeeklyAddress.mp4",
+    "112411_WeeklyAddress.mp4",
+    "112510_WeeklyAddress.mp4",
+    "112714_WeeklyAddress.mp4",
+    "112809_WeeklyAddress.mp4",
+    "112813_WeeklyAddress.mp4",
+    "120112_WeeklyAddress.mp4",
+    "120311_WeeklyAddress.mp4",
+    "120410_WeeklyAddress.mp4",
+    "120509_WeeklyAddress.mp4",
+    "120515_WeeklyAddress.mp4",
+    "120812_WeeklyAddress.mp4",
+    "121011_WeeklyAddress.mp4",
+    "121110_WeeklyAddress.mp4",
+    "121215_WeeklyAddress.mp4",
+    "121512_WeeklyAddress.mp4",
+    "121711_WeeklyAddress.mp4",
+    "121810_WeeklyAddress.mp4",
+    "121909_WeeklyAddress.mp4",
+    "122113_WeeklyAddress.mp4",
+    "122912_WeeklyAddress.mp4",
+    "123111_WeeklyAddress.mp4",
+    "20090124_WeeklyAddress.mp4",
+    "20090314_Weekly_Address.mp4",
+    "20090328_Weekly_Address.mp4",
+    "20090404_Weekly_Address.mp4",
+    "20090425_Weekly_Address.mp4",
+    "20090502_Weekly_Address.mp4",
+    "20090509_Weekly_Address.mp4",
+    "20090516_Weekly_Address.mp4",
+    "20090523_Weekly_Address.mp4",
+    "20090530_Weekly_Address.mp4",
+    "20090606_WeeklyAddress.mp4",
+    "20090613_WeeklyAddress.mp4",
+    "20090620_WeeklyAddress.mp4",
+    "20090627_Weekly_Address.mp4",
+    "20090704_Weekly_Address.mp4",
+    "20090718_Weekly_Address.mp4",
+    "20090725_Weekly_Address.mp4",
+    "20090801_Weekly_Address.mp4",
+    "20090808_Weekly_Address.mp4",
+    "20090829_Weekly_Address.mp4",
+    "20160409_Weekly_Address_HD.mp4",
+    "20160430_Weekly_Address_HD.mp4",
+    "20160507_Weekly_Address_HD.mp4",
+    "20160521_Weekly_Address_HD.mp4",
+    "20160528_Weekly_Address_HD.mp4",
+    "20160604_Weekly_Address_HD.mp4",
+    "20160611_Weekly_Address_HD.mp4",
+    "20160625_Weekly_Address_HD.mp4",
+    "20160702_Weekly_Address_w_B_roll_HD.mp4",
+    "20160716_Weekly_Address_HD.mp4",
+    "20160806_Weekly_Address_HD.mp4",
+    "20160827_Weekly_Address_HD.mp4",
+    "20160903_Weekly_Address_HD.mp4",
+    "20160917_POTUS_Weekly_Address_HD.mp4",
+    "20160924_Weekly_Address_HD.mp4",
+    "20161001_Weekly_Address_HD.mp4",
+    "20161008_Weekly_Address_HD.mp4",
+    "20161022_Weekly_Address_HD.mp4",
+    "20161105_Weekly_Address_HD.mp4",
+    "20161112_POTUS_Weekly_Address_HD.mp4",
+    "20161210_Weekly_Address_HD.mp4",
+    "20161217_Weekly_Address_HD.mp4",
+    "20170114_Weekly_Address_HD.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/010111_WeeklyAddress.mp4",
+    {
+     "total_frames": 4489,
+     "processed_frames": 3820,
+     "failed_frames": 669,
+     "success_rate": 0.8509690354199153,
+     "processing_time_seconds": 77.37489295005798,
+     "video_duration_seconds": 179.56,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2744,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 22
+      },
+      "offset": -1,
+      "agreement": 1.0,
+      "confidence": 8.45068359375,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {
+    "split_videos.json": {
+     "bytes": 5642,
+     "sha256": "da61b92d2d2125238b0547bae5fa6640c1b68676e1f83d570d7abe857fa6c9aa",
+     "content": {
+      "split": "whole videos (tools/address_splits.py)",
+      "manifest": "{data}/obama/manifest.json",
+      "seed": 42,
+      "val_per_year": 2,
+      "test_per_year": 0,
+      "val": [
+       "022313_WeeklyAddress",
+       "031712_WeeklyAddress",
+       "041710_WeeklyAddress",
+       "052513_WeeklyAddress",
+       "061315_WeeklyAddress",
+       "072311_WeeklyAddress",
+       "072812_WeeklyAddress",
+       "080815_WeeklyAddress",
+       "100414_WeeklyAddress",
+       "101511_WeeklyAddress",
+       "102514_WeeklyAddress",
+       "110610_WeeklyAddress",
+       "20090502_Weekly_Address",
+       "20090829_Weekly_Address",
+       "20160528_Weekly_Address_HD",
+       "20160702_Weekly_Address_w_B_roll_HD"
+      ],
+      "test": [],
+      "videos_without_frames": [
+       "010315_WeeklyAddress",
+       "041115_WeeklyAddress",
+       "041313_WeeklyAddress",
+       "051014_WeeklyAddress",
+       "090614_WeeklyAddress",
+       "120410_WeeklyAddress"
+      ],
+      "videos_by_year": {
+       "2011": {
+        "train": 34,
+        "val": 2,
+        "test": 0,
+        "none": 0
+       },
+       "2016": {
+        "train": 30,
+        "val": 2,
+        "test": 0,
+        "none": 0
+       },
+       "2010": {
+        "train": 36,
+        "val": 2,
+        "test": 0,
+        "none": 1
+       },
+       "2015": {
+        "train": 39,
+        "val": 2,
+        "test": 0,
+        "none": 2
+       },
+       "2013": {
+        "train": 32,
+        "val": 2,
+        "test": 0,
+        "none": 1
+       },
+       "2012": {
+        "train": 41,
+        "val": 2,
+        "test": 0,
+        "none": 0
+       },
+       "2014": {
+        "train": 32,
+        "val": 2,
+        "test": 0,
+        "none": 2
+       },
+       "2009": {
+        "train": 29,
+        "val": 2,
+        "test": 0,
+        "none": 0
+       },
+       "2017": {
+        "train": 1,
+        "val": 0,
+        "test": 0,
+        "none": 0
+       }
+      },
+      "frames": {
+       "train": 1267646,
+       "val": 67960,
+       "test": 0,
+       "excluded": 72587
+      },
+      "excluded_frames": {
+       "{data}/characters/obama_addr296_stable_a/latents/editor_mask_fixed_lower_head10_raised16_outside.txt": 2663,
+       "{data}/characters/obama_addr296_stable_a/screen_rejects.txt": 72017
+      },
+      "train_split_sha256": "4c1e18caf63dc82e97c8324d96feaae53656bc82109b885f074ac309b957b8d4",
+      "subsets": {
+       "train_2009_2011.txt": {
+        "years": [
+         2009,
+         2011
+        ],
+        "videos": 99,
+        "frames": 524880,
+        "addresses": [
+         "010111_WeeklyAddress",
+         "010210_WeeklyAddress",
+         "010811_WeeklyAddress",
+         "010910_WeeklyAddress",
+         "011511_WeeklyAddress",
+         "011610_WeeklyAddress",
+         "013010_WeeklyAddress",
+         "020511_WeeklyAddress",
+         "020610_WeeklyAddress",
+         "021211_WeeklyAddress",
+         "021310_WeeklyAddress",
+         "022010_WeeklyAddress",
+         "022710_WeeklyAddress",
+         "030511_WeeklyAddress",
+         "031211_WeeklyAddress",
+         "032010_WeeklyAddress",
+         "032611_WeeklyAddress",
+         "040211_WeeklyAddress",
+         "040310_WeeklyAddress",
+         "042311_WeeklyAddress",
+         "042410_WeeklyAddress",
+         "043011_WeeklyAddress",
+         "050110_WeeklyAddress",
+         "050810_WeeklyAddress",
+         "051411_WeeklyAddress",
+         "051510_WeeklyAddress",
+         "052111_WeeklyAddress",
+         "052210_WeeklyAddress",
+         "052910_WeeklyAddress",
+         "060411_WeeklyAddress",
+         "060510_WeeklyAddress",
+         "061111_WeeklyAddress",
+         "061210_WeeklyAddress",
+         "061811_WeeklyAddress",
+         "062610_WeeklyAddress",
+         "070211_WeeklyAddress",
+         "070911_WeeklyAddress",
+         "071010_WeeklyAddress",
+         "071611_WeeklyAddress",
+         "071710_WeeklyAddress",
+         "072410_WeeklyAddress",
+         "073011_WeeklyAddress",
+         "073110_WeeklyAddress",
+         "080611_WeeklyAddress",
+         "080710_WeeklyAddress",
+         "081311_WeeklyAddress",
+         "082011_WeeklyAddress",
+         "082110_WeeklyAddress",
+         "082711_WeeklyAddress",
+         "082810_WeeklyAddress",
+         "090311_WeeklyAddress",
+         "091110_WeeklyAddress",
+         "091209_Weekly_Address",
+         "091810_WeeklyAddress",
+         "091909_Weekly_Address",
+         "092510_WeeklyAddress",
+         "100210_WeeklyAddress",
+         "100309_Weekly_Address",
+         "100811_WeeklyAddress",
+         "100910_WeeklyAddress",
+         "101709_WeeklyAddress",
+         "102211_WeeklyAddress",
+         "102409_WeeklyAddress",
+         "102911_WeeklyAddress",
+         "103010_WeeklyAddress",
+         "103109_WeeklyAddress",
+         "110709_WeeklyAddress",
+         "111310_WeeklyAddress",
+         "111911_WeeklyAddress",
+         "112109_Weekly_Address",
+         "112411_WeeklyAddress",
+         "112510_WeeklyAddress",
+         "112809_WeeklyAddress",
+         "120311_WeeklyAddress",
+         "120509_WeeklyAddress",
+         "121011_WeeklyAddress",
+         "121110_WeeklyAddress",
+         "121711_WeeklyAddress",
+         "121810_WeeklyAddress",
+         "121909_WeeklyAddress",
+         "123111_WeeklyAddress",
+         "20090124_WeeklyAddress",
+         "20090314_Weekly_Address",
+         "20090328_Weekly_Address",
+         "20090404_Weekly_Address",
+         "20090425_Weekly_Address",
+         "20090509_Weekly_Address",
+         "20090516_Weekly_Address",
+         "20090523_Weekly_Address",
+         "20090530_Weekly_Address",
+         "20090606_WeeklyAddress",
+         "20090613_WeeklyAddress",
+         "20090620_WeeklyAddress",
+         "20090627_Weekly_Address",
+         "20090704_Weekly_Address",
+         "20090718_Weekly_Address",
+         "20090725_Weekly_Address",
+         "20090801_Weekly_Address",
+         "20090808_Weekly_Address"
+        ],
+        "sha256": "3ff2bde093b6e438d4987395f1b130b6a70ee2990bbfae053ee45437af3e34a4"
+       }
+      }
+     }
+    },
+    "test.txt": {
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "entries": 0
+    },
+    "train.txt": {
+     "bytes": 9139618,
+     "sha256": "c170b9ffeb1081d5d4682ea0886500ba2fb8855417580947ac7a24a7b66c0ed9",
+     "entries": 1267646
+    },
+    "train_2009_2011.txt": {
+     "bytes": 3838670,
+     "sha256": "62d72e63dc9cb681759042c2b6c2ee3f60ae997761dfa001a0606423bc4ec9b7",
+     "entries": 524880
+    },
+    "val.txt": {
+     "bytes": 497257,
+     "sha256": "62f6368302ee3120711c251f1a2bb81a77f36515c23c53d313c9f42f3329956b",
+     "entries": 67960
+    }
+   },
+   "latents": [
+    "cache",
+    "editor_mask_fixed_lower_head10_raised16.npy",
+    "editor_mask_fixed_lower_head10_raised16_outside.txt",
+    "editor_mask_fixed_lower_head10_raised16_source.json"
+   ],
+   "merge": {
+    "version": 1,
+    "name": "obama_addr296_stable_a",
+    "move": true,
+    "inputs": [
+     {
+      "path": "{data}/characters/obama_addr296_stable_a_q1",
+      "metadata_sha256": "cecd5d78aef760d94b10f945566afbb385fa1aaf4f41bcce5f6cd35e8a07eadd",
+      "n_frames": 351377,
+      "first_frame": 0,
+      "source_index_shift": 0
+     },
+     {
+      "path": "{data}/characters/obama_addr296_stable_a_q2",
+      "metadata_sha256": "a3c06cc0565ebe945c602db93cdb3614091da1c0608b7116636e0ff2d83aa186",
+      "n_frames": 355414,
+      "first_frame": 351377,
+      "source_index_shift": 414536
+     },
+     {
+      "path": "{data}/characters/obama_addr296_stable_a_q3",
+      "metadata_sha256": "2e02e6e89c3c97b0e10bdb5931c56b004348765ee7744f78fadb892721d71c47",
+      "n_frames": 352114,
+      "first_frame": 706791,
+      "source_index_shift": 825420
+     },
+     {
+      "path": "{data}/characters/obama_addr296_stable_a_q4",
+      "metadata_sha256": "1a3c8a0ee7bff3884e9208ba7d83215240ff3e33b2132cc44e0d0ff66c962f11",
+      "n_frames": 349288,
+      "first_frame": 1058905,
+      "source_index_shift": 1235259
+     }
+    ],
+    "arrays": {
+     "landmarks/blendshapes.npy": {
+      "dtype": "float32",
+      "row_shape": [
+       52
+      ]
+     },
+     "landmarks/confidences.npy": {
+      "dtype": "float32",
+      "row_shape": []
+     },
+     "landmarks/keypoints.npy": {
+      "dtype": "float64",
+      "row_shape": [
+       5,
+       2
+      ]
+     },
+     "landmarks/landmarks.npy": {
+      "dtype": "float64",
+      "row_shape": [
+       106,
+       2
+      ]
+     },
+     "landmarks/source_indices.npy": {
+      "dtype": "int32",
+      "row_shape": []
+     },
+     "landmarks/transforms.npy": {
+      "dtype": "float64",
+      "row_shape": [
+       2,
+       3
+      ]
+     },
+     "audio/has_audio.npy": {
+      "dtype": "bool",
+      "row_shape": []
+     },
+     "audio/mel_spectrograms.npy": {
+      "dtype": "float32",
+      "row_shape": [
+       80
+      ]
+     },
+     "audio/waveform_16khz.npy": {
+      "dtype": "float32",
+      "row_shape": [
+       640
+      ]
+     }
+    },
+    "started_at": "2026-12-15T11:39:47.491363",
+    "completed_at": "2026-12-15T11:43:06.713826"
+   }
+  },
+  "obama_addr296_stable_a_q1": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 1012317521
+    },
+    "frames": {
+     "files": 0,
+     "bytes": 0
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 716810855
+    },
+    "stage1": {
+     "files": 0,
+     "bytes": 0
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 86263,
+     "sha256": "cecd5d78aef760d94b10f945566afbb385fa1aaf4f41bcce5f6cd35e8a07eadd"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr296_stable_a_q1",
+    "created_at": "2026-12-15T08:08:50.389317",
+    "updated_at": "2026-12-15T10:10:56.158941",
+    "n_frames": 351377,
+    "n_reference_frames": 0,
+    "total_duration_seconds": 17294.04,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 0,
+    "val_frames": 0,
+    "test_frames": 0
+   },
+   "video_sources": [
+    "010111_WeeklyAddress.mp4",
+    "010116_WeeklyAddress.mp4",
+    "010210_WeeklyAddress.mp4",
+    "010315_WeeklyAddress.mp4",
+    "010513_WeeklyAddress.mp4",
+    "010712_WeeklyAddress.mp4",
+    "010811_WeeklyAddress.mp4",
+    "010910_WeeklyAddress.mp4",
+    "010915_WeeklyAddress.mp4",
+    "011015_WeeklyAddress.mp4",
+    "011114_WeeklyAddress.mp4",
+    "011213_WeeklyAddress.mp4",
+    "011511_WeeklyAddress.mp4",
+    "011610_WeeklyAddress.mp4",
+    "011616_WeeklyAddress.mp4",
+    "011715_WeeklyAddress.mp4",
+    "011814_WeeklyAddress.mp4",
+    "011913_WeeklyAddress.mp4",
+    "012112_WeeklyAddress.mp4",
+    "012316_WeeklyAddress.mp4",
+    "012415_WeeklyAddress.mp4",
+    "012514_WeeklyAddress.mp4",
+    "012812_WeeklyAddress.mp4",
+    "013010_WeeklyAddress.mp4",
+    "013016_WeeklyAddress.mp4",
+    "013115_WeeklyAddress.mp4",
+    "020114_WeeklyAddress.mp4",
+    "020213_WeeklyAddress.mp4",
+    "020511_WeeklyAddress.mp4",
+    "020610_WeeklyAddress.mp4",
+    "020715_WeeklyAddress.mp4",
+    "020913_WeeklyAddress.mp4",
+    "021112_WeeklyAddress.mp4",
+    "021211_WeeklyAddress.mp4",
+    "021310_WeeklyAddress.mp4",
+    "021316_WeeklyAddress.mp4",
+    "021415_WeeklyAddress.mp4",
+    "021514_WeeklyAddress.mp4",
+    "021613_WeeklyAddress.mp4",
+    "021812_WeeklyAddress.mp4",
+    "022010_WeeklyAddress.mp4",
+    "022016_WeeklyAddress.mp4",
+    "022115_WeeklyAddress.mp4",
+    "022214_WeeklyAddress.mp4",
+    "022313_WeeklyAddress.mp4",
+    "022512_WeeklyAddress.mp4",
+    "022710_WeeklyAddress.mp4",
+    "022815_WeeklyAddress.mp4",
+    "030114_WeeklyAddress.mp4",
+    "030312_WeeklyAddress.mp4",
+    "030511_WeeklyAddress.mp4",
+    "030516_WeeklyAddress.mp4",
+    "030715_WeeklyAddress.mp4",
+    "030814_WeeklyAddress.mp4",
+    "031012_WeeklyAddress.mp4",
+    "031211_WeeklyAddress.mp4",
+    "031415_WeeklyAddress.mp4",
+    "031514_WeeklyAddress.mp4",
+    "031613_WeeklyAddress.mp4",
+    "031712_WeeklyAddress.mp4",
+    "031916_WeeklyAddress.mp4",
+    "032010_WeeklyAddress.mp4",
+    "032115_WeeklyAddress.mp4",
+    "032214_WeeklyAddress.mp4",
+    "032313_WeeklyAddress.mp4",
+    "032412_WeeklyAddress.mp4",
+    "032611_WeeklyAddress.mp4",
+    "032616_WeeklyAddress.mp4",
+    "032815_WeeklyAddress.mp4",
+    "033013_WeeklyAddress.mp4",
+    "033112_WeeklyAddress.mp4",
+    "040211_WeeklyAddress.mp4",
+    "040310_WeeklyAddress.mp4",
+    "040415_WeeklyAddress.mp4",
+    "040514_WeeklyAddress.mp4",
+    "040613_WeeklyAddress.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/010111_WeeklyAddress.mp4",
+    {
+     "total_frames": 4489,
+     "processed_frames": 3820,
+     "failed_frames": 669,
+     "success_rate": 0.8509690354199153,
+     "processing_time_seconds": 77.37489295005798,
+     "video_duration_seconds": 179.56,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2744,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 22
+      },
+      "offset": -1,
+      "agreement": 1.0,
+      "confidence": 8.45068359375,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {}
+  },
+  "obama_addr296_stable_a_q2": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 1023948118
+    },
+    "frames": {
+     "files": 0,
+     "bytes": 0
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 725046335
+    },
+    "stage1": {
+     "files": 0,
+     "bytes": 0
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 86334,
+     "sha256": "a3c06cc0565ebe945c602db93cdb3614091da1c0608b7116636e0ff2d83aa186"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr296_stable_a_q2",
+    "created_at": "2026-12-15T08:08:32.938716",
+    "updated_at": "2026-12-15T10:09:39.144050",
+    "n_frames": 355414,
+    "n_reference_frames": 0,
+    "total_duration_seconds": 17137.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 0,
+    "val_frames": 0,
+    "test_frames": 0
+   },
+   "video_sources": [
+    "040712_WeeklyAddress.mp4",
+    "041115_WeeklyAddress.mp4",
+    "041214_WeeklyAddress.mp4",
+    "041313_WeeklyAddress.mp4",
+    "041412_WeeklyAddress.mp4",
+    "041710_WeeklyAddress.mp4",
+    "041815_WeeklyAddress.mp4",
+    "042013_WeeklyAddress.mp4",
+    "042112_WeeklyAddress.mp4",
+    "042311_WeeklyAddress.mp4",
+    "042410_WeeklyAddress.mp4",
+    "042515_WeeklyAddress.mp4",
+    "042614_WeeklyAddress.mp4",
+    "042812_WeeklyAddress.mp4",
+    "043011_WeeklyAddress.mp4",
+    "050110_WeeklyAddress.mp4",
+    "050215_WeeklyAddress.mp4",
+    "050314_WeeklyAddress.mp4",
+    "050413_WeeklyAddress.mp4",
+    "050512_WeeklyAddress.mp4",
+    "050810_WeeklyAddress.mp4",
+    "050815_WeeklyAddress.mp4",
+    "051014_WeeklyAddress.mp4",
+    "051113_WeeklyAddress.mp4",
+    "051212_WeeklyAddress.mp4",
+    "051411_WeeklyAddress.mp4",
+    "051510_WeeklyAddress.mp4",
+    "051615_WeeklyAddress.mp4",
+    "051813_WeeklyAddress.mp4",
+    "052111_WeeklyAddress.mp4",
+    "052210_WeeklyAddress.mp4",
+    "052315_WeeklyAddress.mp4",
+    "052513_WeeklyAddress.mp4",
+    "052612_WeeklyAddress.mp4",
+    "052910_WeeklyAddress.mp4",
+    "060113_WeeklyAddress.mp4",
+    "060212_WeeklyAddress.mp4",
+    "060411_WeeklyAddress.mp4",
+    "060510_WeeklyAddress.mp4",
+    "060615_WeeklyAddress.mp4",
+    "060714_WeeklyAddress.mp4",
+    "060813_WeeklyAddress.mp4",
+    "060912_WeeklyAddress.mp4",
+    "061111_WeeklyAddress.mp4",
+    "061210_WeeklyAddress.mp4",
+    "061315_WeeklyAddress.mp4",
+    "061414_WeeklyAddress.mp4",
+    "061612_WeeklyAddress.mp4",
+    "061811_WeeklyAddress.mp4",
+    "062015_WeeklyAddress.mp4",
+    "062114_WeeklyAddress.mp4",
+    "062312_WeeklyAddress.mp4",
+    "062610_WeeklyAddress.mp4",
+    "062913_WeeklyAddress.mp4",
+    "063012_WeeklyAddress.mp4",
+    "070211_WeeklyAddress.mp4",
+    "070413_WeeklyAddress.mp4",
+    "070414_WeeklyAddress.mp4",
+    "070712_WeeklyAddress.mp4",
+    "070911_WeeklyAddress.mp4",
+    "071010_WeeklyAddress.mp4",
+    "071115_WeeklyAddress.mp4",
+    "071214_WeeklyAddress.mp4",
+    "071313_WeeklyAddress.mp4",
+    "071412_WeeklyAddress.mp4",
+    "071611_WeeklyAddress.mp4",
+    "071710_WeeklyAddress.mp4",
+    "071815_WeeklyAddress.mp4",
+    "071914_WeeklyAddress.mp4",
+    "072013_WeeklyAddress.mp4",
+    "072112_WeeklyAddress.mp4",
+    "072311_WeeklyAddress.mp4",
+    "072410_WeeklyAddress.mp4",
+    "072515_WeeklyAddress.mp4",
+    "072614_WeeklyAddress.mp4",
+    "072812_WeeklyAddress.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/040712_WeeklyAddress.mp4",
+    {
+     "total_frames": 3399,
+     "processed_frames": 2481,
+     "failed_frames": 918,
+     "success_rate": 0.7299205648720212,
+     "processing_time_seconds": 59.89780282974243,
+     "video_duration_seconds": 135.96,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2750,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 22
+      },
+      "offset": -1,
+      "agreement": 1.0,
+      "confidence": 8.893585205078125,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {}
+  },
+  "obama_addr296_stable_a_q3": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 1014440818
+    },
+    "frames": {
+     "files": 0,
+     "bytes": 0
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 718314335
+    },
+    "stage1": {
+     "files": 0,
+     "bytes": 0
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 81897,
+     "sha256": "2e02e6e89c3c97b0e10bdb5931c56b004348765ee7744f78fadb892721d71c47"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr296_stable_a_q3",
+    "created_at": "2026-12-15T08:28:25.397087",
+    "updated_at": "2026-12-15T10:28:55.853869",
+    "n_frames": 352114,
+    "n_reference_frames": 0,
+    "total_duration_seconds": 17057.28,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 0,
+    "val_frames": 0,
+    "test_frames": 0
+   },
+   "video_sources": [
+    "073011_WeeklyAddress.mp4",
+    "073110_WeeklyAddress.mp4",
+    "080214_WeeklyAddress.mp4",
+    "080313_WeeklyAddress.mp4",
+    "080611_WeeklyAddress.mp4",
+    "080710_WeeklyAddress.mp4",
+    "080815_WeeklyAddress.mp4",
+    "080914_WeeklyAddress.mp4",
+    "081311_WeeklyAddress.mp4",
+    "081515_WeeklyAddress.mp4",
+    "081614_WeeklyAddress.mp4",
+    "082011_WeeklyAddress.mp4",
+    "082110_WeeklyAddress.mp4",
+    "082215_WeeklyAddress.mp4",
+    "082413_WeeklyAddress.mp4",
+    "082512_WeeklyAddress.mp4",
+    "082711_WeeklyAddress.mp4",
+    "082810_WeeklyAddress.mp4",
+    "082915_WeeklyAddress.mp4",
+    "083014_WeeklyAddress.mp4",
+    "083113_WeeklyAddress.mp4",
+    "090112_WeeklyAddress.mp4",
+    "090311_WeeklyAddress.mp4",
+    "090515_WeeklyAddress.mp4",
+    "090614_WeeklyAddress.mp4",
+    "091110_WeeklyAddress.mp4",
+    "091209_Weekly_Address.mp4",
+    "091215_WeeklyAddress.mp4",
+    "091314_WeeklyAddress.mp4",
+    "091413_WeeklyAddress.mp4",
+    "091512_WeeklyAddress.mp4",
+    "091810_WeeklyAddress.mp4",
+    "091909_Weekly_Address.mp4",
+    "091915_WeeklyAddress.mp4",
+    "092014_WeeklyAddress.mp4",
+    "092113_WeeklyAddress.mp4",
+    "092510_WeeklyAddress.mp4",
+    "092615_WeeklyAddress.mp4",
+    "092714_WeeklyAddress.mp4",
+    "092813_WeeklyAddress.mp4",
+    "092912_WeeklyAddress.mp4",
+    "100210_WeeklyAddress.mp4",
+    "100309_Weekly_Address.mp4",
+    "100315_WeeklyAddress.mp4",
+    "100414_WeeklyAddress.mp4",
+    "100513_WeeklyAddress.mp4",
+    "100612_WeeklyAddress.mp4",
+    "100811_WeeklyAddress.mp4",
+    "100910_WeeklyAddress.mp4",
+    "101213_WeeklyAddress.mp4",
+    "101312_WeeklyAddress.mp4",
+    "101511_WeeklyAddress.mp4",
+    "101709_WeeklyAddress.mp4",
+    "101715_WeeklyAddress.mp4",
+    "101814_WeeklyAddress.mp4",
+    "102012_WeeklyAddress.mp4",
+    "102211_WeeklyAddress.mp4",
+    "102409_WeeklyAddress.mp4",
+    "102415_WeeklyAddress.mp4",
+    "102514_WeeklyAddress.mp4",
+    "102613_WeeklyAddress.mp4",
+    "102712_WeeklyAddress.mp4",
+    "102911_WeeklyAddress.mp4",
+    "103010_WeeklyAddress.mp4",
+    "103109_WeeklyAddress.mp4",
+    "103115_WeeklyAddress.mp4",
+    "110213_WeeklyAddress.mp4",
+    "110312_WeeklyAddress.mp4",
+    "110610_WeeklyAddress.mp4",
+    "110709_WeeklyAddress.mp4",
+    "110715_WeeklyAddress.mp4",
+    "111012_WeeklyAddress.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/073011_WeeklyAddress.mp4",
+    {
+     "total_frames": 5956,
+     "processed_frames": 4673,
+     "failed_frames": 1283,
+     "success_rate": 0.7845869711215581,
+     "processing_time_seconds": 104.67365980148315,
+     "video_duration_seconds": 238.24,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2723,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 17,
+       "0": 3,
+       "1": 2
+      },
+      "offset": -1,
+      "agreement": 0.9090909090909091,
+      "confidence": 8.29504108428955,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {}
+  },
+  "obama_addr296_stable_a_q4": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 1006299112
+    },
+    "frames": {
+     "files": 0,
+     "bytes": 0
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 712549295
+    },
+    "stage1": {
+     "files": 0,
+     "bytes": 0
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 82309,
+     "sha256": "1a3c8a0ee7bff3884e9208ba7d83215240ff3e33b2132cc44e0d0ff66c962f11"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_addr296_stable_a_q4",
+    "created_at": "2026-12-15T08:28:07.696849",
+    "updated_at": "2026-12-15T10:28:26.501209",
+    "n_frames": 349288,
+    "n_reference_frames": 0,
+    "total_duration_seconds": 17143.08,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 0,
+    "val_frames": 0,
+    "test_frames": 0
+   },
+   "video_sources": [
+    "111310_WeeklyAddress.mp4",
+    "111415_WeeklyAddress.mp4",
+    "111514_WeeklyAddress.mp4",
+    "111712_WeeklyAddress.mp4",
+    "111911_WeeklyAddress.mp4",
+    "112109_Weekly_Address.mp4",
+    "112212_WeeklyAddress.mp4",
+    "112214_WeeklyAddress.mp4",
+    "112411_WeeklyAddress.mp4",
+    "112510_WeeklyAddress.mp4",
+    "112714_WeeklyAddress.mp4",
+    "112809_WeeklyAddress.mp4",
+    "112813_WeeklyAddress.mp4",
+    "120112_WeeklyAddress.mp4",
+    "120311_WeeklyAddress.mp4",
+    "120410_WeeklyAddress.mp4",
+    "120509_WeeklyAddress.mp4",
+    "120515_WeeklyAddress.mp4",
+    "120812_WeeklyAddress.mp4",
+    "121011_WeeklyAddress.mp4",
+    "121110_WeeklyAddress.mp4",
+    "121215_WeeklyAddress.mp4",
+    "121512_WeeklyAddress.mp4",
+    "121711_WeeklyAddress.mp4",
+    "121810_WeeklyAddress.mp4",
+    "121909_WeeklyAddress.mp4",
+    "122113_WeeklyAddress.mp4",
+    "122912_WeeklyAddress.mp4",
+    "123111_WeeklyAddress.mp4",
+    "20090124_WeeklyAddress.mp4",
+    "20090314_Weekly_Address.mp4",
+    "20090328_Weekly_Address.mp4",
+    "20090404_Weekly_Address.mp4",
+    "20090425_Weekly_Address.mp4",
+    "20090502_Weekly_Address.mp4",
+    "20090509_Weekly_Address.mp4",
+    "20090516_Weekly_Address.mp4",
+    "20090523_Weekly_Address.mp4",
+    "20090530_Weekly_Address.mp4",
+    "20090606_WeeklyAddress.mp4",
+    "20090613_WeeklyAddress.mp4",
+    "20090620_WeeklyAddress.mp4",
+    "20090627_Weekly_Address.mp4",
+    "20090704_Weekly_Address.mp4",
+    "20090718_Weekly_Address.mp4",
+    "20090725_Weekly_Address.mp4",
+    "20090801_Weekly_Address.mp4",
+    "20090808_Weekly_Address.mp4",
+    "20090829_Weekly_Address.mp4",
+    "20160409_Weekly_Address_HD.mp4",
+    "20160430_Weekly_Address_HD.mp4",
+    "20160507_Weekly_Address_HD.mp4",
+    "20160521_Weekly_Address_HD.mp4",
+    "20160528_Weekly_Address_HD.mp4",
+    "20160604_Weekly_Address_HD.mp4",
+    "20160611_Weekly_Address_HD.mp4",
+    "20160625_Weekly_Address_HD.mp4",
+    "20160702_Weekly_Address_w_B_roll_HD.mp4",
+    "20160716_Weekly_Address_HD.mp4",
+    "20160806_Weekly_Address_HD.mp4",
+    "20160827_Weekly_Address_HD.mp4",
+    "20160903_Weekly_Address_HD.mp4",
+    "20160917_POTUS_Weekly_Address_HD.mp4",
+    "20160924_Weekly_Address_HD.mp4",
+    "20161001_Weekly_Address_HD.mp4",
+    "20161008_Weekly_Address_HD.mp4",
+    "20161022_Weekly_Address_HD.mp4",
+    "20161105_Weekly_Address_HD.mp4",
+    "20161112_POTUS_Weekly_Address_HD.mp4",
+    "20161210_Weekly_Address_HD.mp4",
+    "20161217_Weekly_Address_HD.mp4",
+    "20170114_Weekly_Address_HD.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/25fps/111310_WeeklyAddress.mp4",
+    {
+     "total_frames": 4891,
+     "processed_frames": 4449,
+     "failed_frames": 442,
+     "success_rate": 0.9096299325291352,
+     "processing_time_seconds": 86.79839062690735,
+     "video_duration_seconds": 195.64,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -1,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 22,
+      "window_frames": 2709,
+      "min_confidence": 5.0,
+      "confident_windows": 22,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-1": 22
+      },
+      "offset": -1,
+      "agreement": 1.0,
+      "confidence": 10.098267078399658,
+      "first_half_offset": -1.0,
+      "second_half_offset": -1.0
+     },
+     "frames_without_audio": 0
+    }
+   ],
+   "splits": {}
+  },
+  "obama_bench_select": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 138947339
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 2846628
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18597619
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 19739
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1546,
+     "sha256": "4245657315e24738f972e52cb9981bcb1b2ecd481c36f8d2ef9393375306c9f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select",
+    "created_at": "2026-12-09T13:47:57.918731",
+    "updated_at": "2026-12-09T13:48:09.579922",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 12,
+     "success_rate": 0.992,
+     "processing_time_seconds": 139.18298411369324,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 625,
+     "sha256": "c61a2dd9819b47071fa00856144e459198e3fb7def6e1bf846bd6c41c1855f0b",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 6294,
+     "sha256": "251ef0f01ed472016f072386b872c69a3b7a39a725173a194257be064edaf867",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 515,
+     "sha256": "33c0c89e90fda39d0c6650df30c4ebc7f6c1465d3518c457f74ac02c1c35a04d",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 138973856
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18585883
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18616
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1535,
+     "sha256": "7e6c26be11bd82f8f7295b2ce3b1e12034c1ef972c82874470c298ed9ada211b"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable",
+    "created_at": "2026-12-12T20:59:10.524681",
+    "updated_at": "2026-12-12T20:59:10.642870",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 27.014032125473022,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_select_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 4287312
+    },
+    "frames": {
+     "files": 1488,
+     "bytes": 146691377
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 3037295
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 19690587
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 18172
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2148,
+     "sha256": "1e9b33b984d32cf3d7d1fe837255506be9404de187c3d8f9c0b7f480f1af85bf"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_select_stable_a",
+    "created_at": "2026-12-13T03:00:25.443430",
+    "updated_at": "2026-12-13T03:00:25.561891",
+    "n_frames": 1488,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 60.0,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 1166,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_select.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_select.mp4",
+    {
+     "total_frames": 1500,
+     "processed_frames": 1488,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 26.30439305305481,
+     "video_duration_seconds": 60.0,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -3,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 11,
+      "min_track_seconds": 2.0,
+      "windows": 11,
+      "window_frames": 1375,
+      "min_confidence": 5.0,
+      "confident_windows": 11,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-3": 11
+      },
+      "offset": -3,
+      "agreement": 1.0,
+      "confidence": 8.712547302246094,
+      "first_half_offset": -3.0,
+      "second_half_offset": -3.0
+     },
+     "frames_without_audio": 3
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "0e45d5bb9550799286efe25603d7692288c5194e504b676488586caafd324d4a",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 5128,
+     "sha256": "d07b17562044080a51c14e2521383bd2203846c51661630fbfa7d87ff52f81a8",
+     "entries": 1166
+    },
+    "val.txt": {
+     "bytes": 390,
+     "sha256": "b8dc7f785708f1492f5fc8d489ea08e8fbe373a5d14551f3e89f1ef1b847e185",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 60128292
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 1351391
+    },
+    "latents": {
+     "files": 4,
+     "bytes": 23134720
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17001505
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 7187
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1469,
+     "sha256": "2390ab4c74bfcc269d08c6c93fe4ba0c7aaa4ca3c09e3c6dc9976c5db439d7e0"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test",
+    "created_at": "2026-12-07T14:00:28.335578",
+    "updated_at": "2026-12-07T22:03:43.354971",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 601,
+    "val_frames": 70,
+    "test_frames": 35
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 22,
+     "success_rate": 0.9697802197802198,
+     "processing_time_seconds": 27.707919597625732,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 8,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   },
+   "latents": [
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_test_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 60259110
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17034629
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 7187
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1522,
+     "sha256": "4aa637b1d8fa89e01d682fad6d0529edb86a5725c2c15e0e0da751c2d5913765"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable",
+    "created_at": "2026-12-12T20:58:13.682291",
+    "updated_at": "2026-12-12T20:58:13.800986",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 14.418275833129883,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_test_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 2034370
+    },
+    "frames": {
+     "files": 706,
+     "bytes": 64629874
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 1442015
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18283406
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 6975
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2135,
+     "sha256": "5695cf6cacf606f99c2b73b0beeb958487a9ddeadf1ce0cf86b1a869492eb70a"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_test_stable_a",
+    "created_at": "2026-12-13T02:59:24.017788",
+    "updated_at": "2026-12-13T02:59:24.124725",
+    "n_frames": 706,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 29.12,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 408,
+    "val_frames": 125,
+    "test_frames": 125
+   },
+   "video_sources": [
+    "Obama_test.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_test.mp4",
+    {
+     "total_frames": 728,
+     "processed_frames": 706,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 16.15670919418335,
+     "video_duration_seconds": 29.12,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 5,
+      "min_track_seconds": 2.0,
+      "windows": 5,
+      "window_frames": 625,
+      "min_confidence": 5.0,
+      "confident_windows": 5,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 5
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.927412033081055,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 8
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 500,
+     "sha256": "1bac0e6cf85e4becc7e3a3c8031fd418bb32e05448bea4a8791e95df69ca2b92",
+     "entries": 125
+    },
+    "train.txt": {
+     "bytes": 1522,
+     "sha256": "3acec30f000eac8704ecc18e51da65312541066ce64ca18b0fe8e3a2abf9ab32",
+     "entries": 408
+    },
+    "val.txt": {
+     "bytes": 500,
+     "sha256": "63a01abe4574cf50ad4c96e162b3ed7b45e2313de2aa3d4778c4d96f8c05d2b4",
+     "entries": 125
+    }
+   }
+  },
+  "obama_bench_train": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 605472014
+    },
+    "landmarks": {
+     "files": 5,
+     "bytes": 13584367
+    },
+    "latents": {
+     "files": 16,
+     "bytes": 582158947
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17089794
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1484,
+     "sha256": "79556a6b03fec1cc57e2e708c2b2b9e8ac3ecdc3c0bce50a3308da64a1851489"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train",
+    "created_at": "2026-12-07T14:04:54.526891",
+    "updated_at": "2026-12-12T20:57:53.346514",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "train_frames": 6039,
+    "val_frames": 710,
+    "test_frames": 355
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 168,
+     "success_rate": 0.976897689768977,
+     "processing_time_seconds": 235.10013031959534,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "frames_without_audio": 6,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.74185848236084,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     }
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed.json",
+    "editor_mask_fixed.npy",
+    "editor_mask_fixed_raised16.json",
+    "editor_mask_fixed_raised16.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked.npy",
+    "latents_masked_fixed.npy",
+    "latents_masked_fixed_flipped.npy",
+    "latents_masked_fixed_raised16.npy",
+    "latents_masked_fixed_raised16_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy",
+    "latents_masked_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 605933232
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 10,
+     "bytes": 349308616
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 17081759
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 1534,
+     "sha256": "24458b36a605dfecae2e068a3b5b75d9a045e70cb171bd8cf6a70e7f2bfe5ddc"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable",
+    "created_at": "2026-12-12T21:01:34.259746",
+    "updated_at": "2026-12-12T21:01:34.471840",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 105.4206919670105,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.74185848236084,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed.json",
+    "editor_mask_fixed.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed.npy",
+    "latents_masked_fixed_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy"
+   ]
+  },
+  "obama_bench_train_stable_a": {
+   "folders": {
+    "audio": {
+     "files": 3,
+     "bytes": 20467008
+    },
+    "frames": {
+     "files": 7104,
+     "bytes": 646169754
+    },
+    "landmarks": {
+     "files": 7,
+     "bytes": 14493935
+    },
+    "latents": {
+     "files": 14,
+     "bytes": 465768883
+    },
+    "stage1": {
+     "files": 204,
+     "bytes": 18227895
+    },
+    "stage2": {
+     "files": 5,
+     "bytes": 77330
+    }
+   },
+   "files": {
+    "metadata.json": {
+     "bytes": 2150,
+     "sha256": "36c3918ad494f905eb6ff3d50daf134419b3e41ce20f7e4e84296865e09fc8f9"
+    }
+   },
+   "metadata": {
+    "character_name": "obama_bench_train_stable_a",
+    "created_at": "2026-12-13T03:02:53.436798",
+    "updated_at": "2026-12-13T03:02:53.649922",
+    "n_frames": 7104,
+    "n_reference_frames": 200,
+    "total_duration_seconds": 290.88,
+    "face_size": 256,
+    "mel_n_mels": 80,
+    "target_fps": 25.0,
+    "face_alignment": "stable_points",
+    "crop": {
+     "face_alignment": "stable_points",
+     "face_size": 256,
+     "placement": {
+      "scale": 0.8,
+      "offset": [
+       0.021882,
+       -0.063805
+      ]
+     },
+     "template": [
+      [
+       0.31814359999999997,
+       0.3263886
+      ],
+      [
+       0.4388988,
+       0.32504700000000003
+      ],
+      [
+       0.596182,
+       0.3241038
+      ],
+      [
+       0.713314,
+       0.3241246
+      ],
+      [
+       0.520682,
+       0.3009262
+      ],
+      [
+       0.473086,
+       0.3252214
+      ],
+      [
+       0.5668707999999999,
+       0.3245782
+      ]
+     ]
+    },
+    "train_frames": 5688,
+    "val_frames": 750,
+    "test_frames": 354
+   },
+   "video_sources": [
+    "Obama_train.mp4"
+   ],
+   "processing_stats_example": [
+    "{data}/obama/benchmark/25fps/Obama_train.mp4",
+    {
+     "total_frames": 7272,
+     "processed_frames": 7104,
+     "failed_frames": 0,
+     "success_rate": 1.0,
+     "processing_time_seconds": 105.09453415870667,
+     "video_duration_seconds": 290.88,
+     "original_fps": 25.0,
+     "effective_fps": 25.0,
+     "frame_skip": 1,
+     "first_frame": 0,
+     "source_index_offset": 0,
+     "av_offset_frames": -6,
+     "av_offset_method": "syncnet",
+     "av_sync": {
+      "span_seconds": 5.0,
+      "spans": 24,
+      "min_track_seconds": 2.0,
+      "windows": 24,
+      "window_frames": 3000,
+      "min_confidence": 5.0,
+      "confident_windows": 24,
+      "agreement_frames": 1,
+      "offsets_of_confident_windows": {
+       "-6": 24
+      },
+      "offset": -6,
+      "agreement": 1.0,
+      "confidence": 8.738738059997559,
+      "first_half_offset": -6.0,
+      "second_half_offset": -6.0
+     },
+     "frames_without_audio": 6
+    }
+   ],
+   "splits": {
+    "test.txt": {
+     "bytes": 1770,
+     "sha256": "2dd4742db579141de7f55ccd7eaf209350ea7ae9ef45f4a7ae7a82da224e0b2a",
+     "entries": 354
+    },
+    "train.txt": {
+     "bytes": 27479,
+     "sha256": "8007662c87bb6465eff6e6cc2bf79cae76abb43ff073c8656c2951984a1e2075",
+     "entries": 5688
+    },
+    "val.txt": {
+     "bytes": 3625,
+     "sha256": "3f27e674b813b85196c8efcd66cb68397a852dd96bb8d8936d927c73e27dfb71",
+     "entries": 750
+    }
+   },
+   "latents": [
+    "editor_mask_fixed_lower_head10_raised16.json",
+    "editor_mask_fixed_lower_head10_raised16.npy",
+    "editor_mask_fixed_lower_head10_raised16_nose.json",
+    "editor_mask_fixed_lower_head10_raised16_nose.npy",
+    "editor_mask_fixed_rectangle_raised16.json",
+    "editor_mask_fixed_rectangle_raised16.npy",
+    "latents.npy",
+    "latents_flipped.npy",
+    "latents_masked_fixed_lower_head10_raised16.npy",
+    "latents_masked_fixed_lower_head10_raised16_flipped.npy",
+    "latents_masked_fixed_lower_head10_raised16_nose.npy",
+    "latents_masked_fixed_lower_head10_raised16_nose_flipped.npy",
+    "latents_masked_fixed_rectangle_raised16.npy",
+    "latents_masked_fixed_rectangle_raised16_flipped.npy"
+   ]
+  },
+  "synth_smoke": {
+   "folders": {
+    "frames": {
+     "files": 240,
+     "bytes": 25784354
+    },
+    "landmarks": {
+     "files": 2,
+     "bytes": 253696
+    },
+    "latents": {
+     "files": 2,
+     "bytes": 3932416
+    },
+    "stage1": {
+     "files": 4,
+     "bytes": 1127
+    }
+   },
+   "files": {},
+   "splits": {
+    "test.txt": {
+     "bytes": 96,
+     "sha256": "c913aa6f4bff87ca31f2738d7d597f4fb8d09497388f1a328c4fa08dce63b60d",
+     "entries": 24
+    },
+    "train.txt": {
+     "bytes": 908,
+     "sha256": "7ca5f7f578532e3a93d9a376bcf78f8fd661071e4ae6e6e7b5747e6eeed841cd",
+     "entries": 192
+    },
+    "val.txt": {
+     "bytes": 86,
+     "sha256": "e81d9d7d82e8cfd1224c7913ed3534f2681c272e3797553a33845240da452f88",
+     "entries": 24
+    }
+   },
+   "latents": [
+    "latents.npy",
+    "latents_masked.npy"
+   ]
+  }
+ }
+}

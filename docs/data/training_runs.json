@@ -1,0 +1,2105 @@
+{
+ "trainer-1": [
+  {
+   "run": "addr-offsets",
+   "commit": "c83860a",
+   "launched": "2026-12-08T12:42:59Z",
+   "kind": "prepare_character",
+   "characters": [],
+   "exit": "143"
+  },
+  {
+   "run": "addr-offsets-2",
+   "commit": "95dac0a",
+   "launched": "2026-12-08T15:18:28Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "143"
+  },
+  {
+   "run": "addr-offsets-3",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T04:33:02Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "addr-pilot",
+   "commit": "ae7fee8",
+   "launched": "2026-12-08T11:05:16Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_addr_pilot"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "addr-train",
+   "commit": "cbb6a53",
+   "launched": "2026-12-08T11:20:18Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_addr_train"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "da03-between-a",
+   "commit": "a6b5656",
+   "launched": "2026-12-14T19:41:56Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_select_stable_",
+    "obama_bench_train",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-cut",
+   "commit": "efd2877",
+   "launched": "2026-12-09T11:36:45Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-ex22-s43",
+   "commit": "315afff",
+   "launched": "2026-12-10T11:54:46Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t1-arms",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T17:33:00Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t1-ex24",
+   "commit": "598f133",
+   "launched": "2026-12-12T13:34:58Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t1-ex24-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T02:55:32Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t1-ex25-b",
+   "commit": "0edb0e8",
+   "launched": "2026-12-11T23:59:36Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t1-ex29-a",
+   "commit": "8a44498",
+   "launched": "2026-12-14T14:05:53Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-check",
+   "commit": "02b7061",
+   "launched": "2026-12-11T12:33:08Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-cut",
+   "commit": "3b66045",
+   "launched": "2026-12-11T11:58:34Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-prepare",
+   "commit": "02b7061",
+   "launched": "2026-12-11T12:17:12Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-score-t1",
+   "commit": "805f564",
+   "launched": "2026-12-13T05:15:14Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-screen",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T02:49:17Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-to-t2",
+   "commit": "598f133",
+   "launched": "2026-12-12T18:48:41Z",
+   "kind": "other",
+   "characters": [
+    "obama_addr_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-to-t3",
+   "commit": "598f133",
+   "launched": "2026-12-12T04:45:30Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex02-rescore-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T02:27:06Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex02-stage1-candidates-seed42",
+   "commit": "1b9f154",
+   "launched": "2026-12-08T14:43:44Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex09-gain-s43",
+   "commit": "315afff",
+   "launched": "2026-12-10T05:40:58Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex18-p025-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T14:02:46Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "143"
+  },
+  {
+   "run": "ex18-p050-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T03:03:35Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-p100-sweep",
+   "commit": "b428133",
+   "launched": "2026-12-10T04:38:33Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v1-p100-s42",
+   "commit": "a5a8cde",
+   "launched": "2026-12-09T18:33:06Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-rescore-test-s43",
+   "commit": "0edb0e8",
+   "launched": "2026-12-11T23:31:28Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-score-s43",
+   "commit": "bed983f",
+   "launched": "2026-12-09T01:58:11Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-stage1-fixed-seed43",
+   "commit": "46e3c31",
+   "launched": "2026-12-08T15:46:10Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-follow",
+   "commit": "598f133",
+   "launched": "2026-12-12T16:12:36Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "ex24-stable-align-s42",
+   "commit": "297927e",
+   "launched": "2026-12-12T03:28:14Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-stable-align-s43",
+   "commit": "598f133",
+   "launched": "2026-12-12T16:53:27Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-stable-data",
+   "commit": "297927e",
+   "launched": "2026-12-12T03:16:15Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-stable-follow",
+   "commit": "598f133",
+   "launched": "2026-12-12T16:13:18Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-stable-follow-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T10:24:48Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-b-follow",
+   "commit": "0edb0e8",
+   "launched": "2026-12-12T02:39:41Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-b-raised16-s42",
+   "commit": "2c60a37",
+   "launched": "2026-12-11T13:24:43Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-step2-select",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T03:57:42Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-step3-latents",
+   "commit": "2c60a37",
+   "launched": "2026-12-11T13:19:39Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-identity",
+   "commit": "c8c8458",
+   "launched": "2026-12-15T08:29:14Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-screen",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:56:07Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-a-follow-s42",
+   "commit": "8a44498",
+   "launched": "2026-12-14T16:37:49Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable_",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-a-lowerhead-sj15-s42",
+   "commit": "9ca1ba0",
+   "launched": "2026-12-13T16:31:48Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-closure-tiles-a",
+   "commit": "edb9a17",
+   "launched": "2026-12-14T19:47:48Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-heldout-blendshapes",
+   "commit": "23381c7",
+   "launched": "2026-12-14T17:18:15Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-heldout-data",
+   "commit": "520743a",
+   "launched": "2026-12-14T16:16:08Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "ex29-heldout-data2",
+   "commit": "256c4f8",
+   "launched": "2026-12-14T16:26:52Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "1"
+  },
+  {
+   "run": "ex29-heldout-data3",
+   "commit": "93af32e",
+   "launched": "2026-12-14T16:35:18Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-heldout-score-a",
+   "commit": "9d8ebfd",
+   "launched": "2026-12-14T17:15:51Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "ex29-heldout-score-a2",
+   "commit": "23381c7",
+   "launched": "2026-12-14T17:25:07Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-pack-a-t3",
+   "commit": "a6b5656",
+   "launched": "2026-12-14T18:05:23Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-pack-heldout-b",
+   "commit": "8a44498",
+   "launched": "2026-12-14T16:38:56Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20100410_stable_b",
+    "obama_addr_20130727_stable_b",
+    "obama_addr_20161124_stable_b"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-bench-prepare",
+   "commit": "28548d3",
+   "launched": "2026-12-07T11:02:08Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "obama-bench-prepare-2",
+   "commit": "92e8799",
+   "launched": "2026-12-07T12:02:06Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-download",
+   "commit": "819e5b5",
+   "launched": "2026-12-07T10:53:22Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-encode",
+   "commit": "2f9b5ed",
+   "launched": "2026-12-07T11:04:42Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-finalize",
+   "commit": "a98e6fc",
+   "launched": "2026-12-07T10:59:13Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-index",
+   "commit": "6d41a93",
+   "launched": "2026-12-07T10:51:48Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-match",
+   "commit": "819e5b5",
+   "launched": "2026-12-07T10:53:09Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-samples",
+   "commit": "d4cdc07",
+   "launched": "2026-12-07T12:24:41Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-split",
+   "commit": "9f145a2",
+   "launched": "2026-12-07T12:35:37Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-transcribe",
+   "commit": "bae3a55",
+   "launched": "2026-12-07T10:48:41Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-ex29a-ema29-s42",
+   "commit": "8c9ac1d",
+   "launched": "2026-12-14T20:22:40Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-ex29a-ema29-s43",
+   "commit": "212ee29",
+   "launched": "2026-12-14T21:17:42Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-stalign-ema29-s42",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:52:51Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  }
+ ],
+ "trainer-2": [
+  {
+   "run": "compare-t2-lipschange-uh1",
+   "commit": "ac98840",
+   "launched": "2026-12-13T01:41:19Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "compare-t2-stage2-uh1",
+   "commit": "ac98840",
+   "launched": "2026-12-13T02:47:19Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "cs75-ema64-test",
+   "commit": "4de27a5",
+   "launched": "2026-12-11T11:46:10Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-ex22-s42",
+   "commit": "315afff",
+   "launched": "2026-12-10T12:23:21Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-arms",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T17:33:13Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "143"
+  },
+  {
+   "run": "da03-score-t2-arms2",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T17:50:16Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "143"
+  },
+  {
+   "run": "da03-score-t2-arms3",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T22:40:59Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-ex29-b",
+   "commit": "8a44498",
+   "launched": "2026-12-14T14:05:34Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_b",
+    "obama_bench_train_stable_b"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-ex33-a2",
+   "commit": "8c9ac1d",
+   "launched": "2026-12-15T10:13:51Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-lipschange-uh1",
+   "commit": "ac98840",
+   "launched": "2026-12-13T00:49:28Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-p015-s42",
+   "commit": "598f133",
+   "launched": "2026-12-12T16:47:02Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t2-p025-s43",
+   "commit": "0edb0e8",
+   "launched": "2026-12-12T00:01:39Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-clips-t2",
+   "commit": "598f133",
+   "launched": "2026-12-12T18:54:05Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-fan-repeat",
+   "commit": "0d9b119",
+   "launched": "2026-12-12T21:30:45Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-fan-repeat-held",
+   "commit": "d4158d4",
+   "launched": "2026-12-13T10:48:51Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-score-t2",
+   "commit": "805f564",
+   "launched": "2026-12-12T19:44:23Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex02-rescore-s43",
+   "commit": "bed983f",
+   "launched": "2026-12-09T03:59:53Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex02-stage1-candidates-seed43",
+   "commit": "1b9f154",
+   "launched": "2026-12-08T14:16:31Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex09-gain-s42",
+   "commit": "315afff",
+   "launched": "2026-12-10T12:04:23Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex18-copy-check",
+   "commit": "b428133",
+   "launched": "2026-12-10T00:56:17Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex18-p075-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T14:20:36Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex18-p100-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T04:06:23Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v1-p050-s42",
+   "commit": "b428133",
+   "launched": "2026-12-10T01:00:38Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "ex19-v1-p050-s42-sync",
+   "commit": "315afff",
+   "launched": "2026-12-10T11:45:43Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p015-s42",
+   "commit": "805f564",
+   "launched": "2026-12-12T19:13:08Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p025-s43",
+   "commit": "0edb0e8",
+   "launched": "2026-12-12T02:39:53Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p015-s42",
+   "commit": "297927e",
+   "launched": "2026-12-12T03:16:29Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p025-s43",
+   "commit": "1a9fb6f",
+   "launched": "2026-12-11T12:33:48Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-rescore-test-s42",
+   "commit": "0edb0e8",
+   "launched": "2026-12-11T23:31:41Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-score-s42",
+   "commit": "bed983f",
+   "launched": "2026-12-09T03:29:40Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex22-stage1-fixed",
+   "commit": "46e3c31",
+   "launched": "2026-12-08T15:45:50Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-vae-bench",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T04:22:59Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-b-follow-s42",
+   "commit": "8a44498",
+   "launched": "2026-12-14T17:07:57Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable_",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-b-lowerhead-sj15-s42",
+   "commit": "9ca1ba0",
+   "launched": "2026-12-13T16:25:14Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable_b",
+    "obama_bench_train_stable_b"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-data",
+   "commit": "0c9e480",
+   "launched": "2026-12-13T02:58:53Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-heldout-score-b",
+   "commit": "23381c7",
+   "launched": "2026-12-14T17:53:26Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-lower-head-latents",
+   "commit": "9ca1ba0",
+   "launched": "2026-12-13T16:18:55Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-pack-a",
+   "commit": "9ca1ba0",
+   "launched": "2026-12-13T16:25:38Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-compare-test",
+   "commit": "ea9fd02",
+   "launched": "2026-12-15T12:12:56Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-real-a2-ema44-s43",
+   "commit": "8c9ac1d",
+   "launched": "2026-12-15T08:53:14Z",
+   "kind": "train_lipschange",
+   "characters": [
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-test-t2-a2",
+   "commit": "b3e84b8",
+   "launched": "2026-12-15T11:24:54Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "latents-synth-smoke",
+   "commit": "bae3a55",
+   "launched": "2026-12-07T10:48:45Z",
+   "kind": "other",
+   "characters": [
+    "synth_smoke"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "lipschange-uh1-ema29",
+   "commit": "1eba2e2",
+   "launched": "2026-12-12T21:37:14Z",
+   "kind": "train_lipschange",
+   "characters": [
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "obama-train-audio-t2",
+   "commit": "d9fcbb2",
+   "launched": "2026-12-13T01:46:53Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-score-test-uh1-ema29-s42",
+   "commit": "5902a1a",
+   "launched": "2026-12-13T02:48:55Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-score-uh1-ema29-s42",
+   "commit": "5902a1a",
+   "launched": "2026-12-13T02:36:35Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-uh1-ema29-s42",
+   "commit": "d9fcbb2",
+   "launched": "2026-12-13T01:50:55Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  }
+ ],
+ "trainer-3": [
+  {
+   "run": "combined-follow-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-13T11:21:38Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-follow-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-14T14:17:21Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-follow-sj15-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-13T11:54:51Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-follow-sj15-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-14T14:17:49Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-rect-stable-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-12T21:10:51Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-rect-stable-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-13T07:36:18Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-rect-stable-sj15-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-12T21:11:15Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-rect-stable-sj15-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-13T06:54:36Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "combined-stable-data",
+   "commit": "47f71d4",
+   "launched": "2026-12-12T20:36:56Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_train_stable"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "combined-stable-data2",
+   "commit": "5c97e5a",
+   "launched": "2026-12-12T20:41:42Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train",
+    "obama_bench_train_stable"
+   ],
+   "exit": "2"
+  },
+  {
+   "run": "combined-stable-data3",
+   "commit": "5c97e5a",
+   "launched": "2026-12-12T20:54:23Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train",
+    "obama_bench_train_stable"
+   ],
+   "exit": "2"
+  },
+  {
+   "run": "combined-stable-data4",
+   "commit": "5c97e5a",
+   "launched": "2026-12-12T20:57:21Z",
+   "kind": "prepare_character",
+   "characters": [
+    "obama_bench_",
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "compare-t3-ex33-s42",
+   "commit": "651eef2",
+   "launched": "2026-12-13T17:53:23Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-matrix-select-a",
+   "commit": "a6b5656",
+   "launched": "2026-12-14T18:14:44Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "da03-matrix-test-a",
+   "commit": "a6b5656",
+   "launched": "2026-12-14T18:14:58Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-combined-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-13T07:24:19Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-combined-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-13T17:41:19Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-combined-sj15-s42",
+   "commit": "188b03b",
+   "launched": "2026-12-13T08:27:57Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-combined-sj15-s43",
+   "commit": "188b03b",
+   "launched": "2026-12-13T17:55:39Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex25-b-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T05:15:01Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex25-d",
+   "commit": "598f133",
+   "launched": "2026-12-12T15:06:15Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex25-d-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T04:36:04Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex28-s42",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T15:32:42Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex28-s43",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T15:18:21Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex29-a2",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T05:23:02Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex33-a1",
+   "commit": "8c9ac1d",
+   "launched": "2026-12-14T21:49:19Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-ex33-s42",
+   "commit": "9ce082d",
+   "launched": "2026-12-13T16:56:30Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-p020-s42",
+   "commit": "598f133",
+   "launched": "2026-12-12T15:53:44Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-p025-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T00:23:58Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-p050-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T00:18:13Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-p050-s43",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T00:24:11Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da03-score-t3-p075-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T00:18:26Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-matrix-obama_addr_20100410",
+   "commit": "1efce02",
+   "launched": "2026-12-12T09:57:06Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20100410"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-matrix-obama_addr_20130727",
+   "commit": "1efce02",
+   "launched": "2026-12-12T14:35:39Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20130727"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-matrix-obama_addr_20161124",
+   "commit": "1efce02",
+   "launched": "2026-12-12T09:56:54Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_addr_20161124"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-ownref-2016",
+   "commit": "bade1db",
+   "launched": "2026-12-13T11:09:03Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "da04-ownref-compare",
+   "commit": "bade1db",
+   "launched": "2026-12-13T12:07:44Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-rect-2016",
+   "commit": "805f564",
+   "launched": "2026-12-13T09:44:34Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "da04-rect-2016-compare",
+   "commit": "bade1db",
+   "launched": "2026-12-13T10:24:06Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "da04-score-t3",
+   "commit": "598f133",
+   "launched": "2026-12-12T18:46:59Z",
+   "kind": "score",
+   "characters": [
+    "obama_addr_20100410",
+    "obama_addr_20130727",
+    "obama_addr_20161124",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "evaltest-tar",
+   "commit": "56337d5",
+   "launched": "2026-12-12T07:46:26Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_eval"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex09-colour-s43",
+   "commit": "315afff",
+   "launched": "2026-12-10T12:43:29Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p020-s42",
+   "commit": "598f133",
+   "launched": "2026-12-12T18:22:33Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p025-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T03:07:14Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p050-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T03:07:41Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p050-s43",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T03:07:54Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-follow-p075-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-11T03:08:06Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p020-s42",
+   "commit": "598f133",
+   "launched": "2026-12-12T04:44:17Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p025-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T13:00:00Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p050-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T12:59:27Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p050-s43",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T12:59:44Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex19-v2-p075-s42",
+   "commit": "0eb7d55",
+   "launched": "2026-12-10T13:00:28Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-ex25-step2",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T02:43:31Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex24-ex25-visual",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T03:13:41Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_test"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-b-follow-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T10:46:51Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-b-raised16-s43",
+   "commit": "805f564",
+   "launched": "2026-12-12T18:58:57Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-d-follow",
+   "commit": "598f133",
+   "launched": "2026-12-12T17:36:36Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-d-follow-s43",
+   "commit": "805f564",
+   "launched": "2026-12-13T10:35:46Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-d-rect130-s42",
+   "commit": "598f133",
+   "launched": "2026-12-12T04:57:06Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-d-rect130-s43",
+   "commit": "598f133",
+   "launched": "2026-12-12T18:28:51Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex25-step3-latents-t3",
+   "commit": "598f133",
+   "launched": "2026-12-12T04:43:46Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-a-2009-2011-s42",
+   "commit": "68a9a5d",
+   "launched": "2026-12-15T11:49:20Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_addr296_stable_a",
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "143"
+  },
+  {
+   "run": "ex27-addr-get",
+   "commit": "98b92bd",
+   "launched": "2026-12-15T07:14:16Z",
+   "kind": "other",
+   "characters": [
+    "obama_dataset"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-b-all-s42",
+   "commit": "68a9a5d",
+   "launched": "2026-12-15T11:49:34Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_addr296_stable_a",
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "143"
+  },
+  {
+   "run": "ex27-build",
+   "commit": "d26cbf8",
+   "launched": "2026-12-15T11:39:38Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-prep-q12",
+   "commit": "e90c46b",
+   "launched": "2026-12-15T08:07:22Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-prep-q34",
+   "commit": "e90c46b",
+   "launched": "2026-12-15T08:26:30Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex27-score-mouth",
+   "commit": "68a9a5d",
+   "launched": "2026-12-15T11:51:22Z",
+   "kind": "score",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "ex28-a-nose-sj15-s42",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:49:52Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex28-a-nose-sj15-s43",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:50:08Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex28-nose-latents",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:44:09Z",
+   "kind": "other",
+   "characters": [
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-a-lowerhead-sj15-s43",
+   "commit": "a6b5656",
+   "launched": "2026-12-14T18:14:11Z",
+   "kind": "train_stage1",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-a2-follow",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T07:52:26Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test",
+    "obama_bench_test_stable_",
+    "obama_bench_train_stable_"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex29-placement-fit",
+   "commit": "5902a1a",
+   "launched": "2026-12-13T02:37:58Z",
+   "kind": "evaluat",
+   "characters": [
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-lc-real-sj15-s42",
+   "commit": "9ce082d",
+   "launched": "2026-12-13T15:36:11Z",
+   "kind": "train_lipschange",
+   "characters": [
+    "obama_bench_train_stable"
+   ],
+   "exit": "1"
+  },
+  {
+   "run": "ex33-real-a1-ema29-s42",
+   "commit": "8c9ac1d",
+   "launched": "2026-12-14T20:29:44Z",
+   "kind": "train_lipschange",
+   "characters": [
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-real-sj15-s42",
+   "commit": "9ce082d",
+   "launched": "2026-12-13T15:36:57Z",
+   "kind": "train_lipschange",
+   "characters": [
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "ex33-test-t3-a1",
+   "commit": "b3e84b8",
+   "launched": "2026-12-14T22:44:11Z",
+   "kind": "score",
+   "characters": [
+    "obama_bench_test_stable_a",
+    "obama_bench_train_stable_a"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "fixed1-ema29-copy",
+   "commit": "cfe4c10",
+   "launched": "2026-12-11T03:53:39Z",
+   "kind": "other",
+   "characters": [],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-rect-ema29-s42",
+   "commit": "e88bc1d",
+   "launched": "2026-12-15T03:52:35Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_select",
+    "obama_bench_test",
+    "obama_bench_train"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-sj15st-ema49-s42-r2",
+   "commit": "c44d7ad",
+   "launched": "2026-12-14T22:12:14Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  },
+  {
+   "run": "stage2-strect-ema29-s42",
+   "commit": "909f61f",
+   "launched": "2026-12-14T23:05:00Z",
+   "kind": "train_stage2",
+   "characters": [
+    "obama_bench_select_stable",
+    "obama_bench_test_stable",
+    "obama_bench_train_stable"
+   ],
+   "exit": "0"
+  }
+ ]
+}
