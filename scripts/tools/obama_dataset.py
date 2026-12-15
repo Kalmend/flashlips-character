@@ -38,6 +38,9 @@ Subcommands (each one is resumable; run them in this order):
     split       hold out a fraction of whole addresses, excluding the clip's source
     screen      find the held-out addresses' shots, faces and head poses, and their longest
                 stretch fit for a test clip (video_screen.py); CPU is enough
+    identity    compare the faces of each clean stretch the screen found with the speaker's: the
+                similarity of their InsightFace embeddings with the benchmark clip's
+                (video_identity.py); GPU if available
     cut         cut a held-out address's stretch as a test clip
 
 Usage on a host (see scripts/deployment/README.md, "Long jobs that are not training"):
@@ -51,6 +54,7 @@ import argparse
 import html
 import json
 import logging
+import multiprocessing
 import os
 import random
 import re
@@ -60,7 +64,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -1221,6 +1225,96 @@ def cmd_screen(args: argparse.Namespace) -> None:
     logger.info("Screened %d videos in %.0f s; table: %s", len(records), time.time() - t0, csv_path)
 
 
+def identity_executor(workers: int) -> Executor:
+    """The executor of the identity pass: one thread of this process for one worker, else
+    `workers` spawned processes (CUDA does not survive a fork). Each worker builds its own
+    InsightFace embedder (video_identity.init_worker)."""
+    from flash_lips.scripts.tools import video_identity
+
+    if workers < 1:
+        raise ValueError(f"--workers must be at least 1, got {workers}")
+    if workers == 1:
+        return ThreadPoolExecutor(1, initializer=video_identity.init_worker)
+    return ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
+                               initializer=video_identity.init_worker)
+
+
+def cmd_identity(args: argparse.Namespace) -> None:
+    """Check whose face each clean stretch of the screen shows (video_identity.py), into
+    --out-dir: the reference (reference.json), per video its identity record, then the table
+    of all (identity.csv, identity.json). The videos are resolved as the screen resolves
+    them; each one's screen record is <--screen-dir>/<name>.json. A video whose identity
+    record exists is not read again, and an existing reference is reused, unless --fresh."""
+    from flash_lips.scripts.tools import video_identity
+
+    layout = Layout(Path(args.root))
+    targets = screen_targets(layout, load_manifest(layout), args.ids, args.videos)
+    screen_dir, out_dir = Path(args.screen_dir), Path(args.out_dir)
+    every = args.every if args.every is not None else video_identity.REFERENCE_EVERY
+    min_similarity = args.min_similarity if args.min_similarity is not None else video_identity.MIN_SIMILARITY
+    missing = [name for name, _, _ in targets if not (screen_dir / f"{name}.json").exists()]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} video(s) have no screen record in {screen_dir} (e.g. {missing[:5]}). "
+                                "Run: python -m flash_lips.scripts.tools.obama_dataset screen --ids "
+                                f"{' '.join(missing[:5])} ...")
+    reference_video = Path(args.reference) if args.reference else layout.bench_part("train")
+    if not reference_video.is_file():
+        raise FileNotFoundError(f"Reference video not found: {reference_video}. Give --reference, or run: "
+                                f"python -m flash_lips.scripts.tools.obama_dataset clip --root {layout.root} ...")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    reference_file = out_dir / video_identity.REFERENCE_FILE
+    todo = [(name, video) for name, video, _ in targets
+            if args.fresh or not video_identity.identity_path(out_dir, name).exists()]
+    todo_names = {name for name, _ in todo}
+    done = [name for name, _, _ in targets if name not in todo_names]
+    t0 = time.time()
+    pool = None
+    try:
+        if reference_file.exists() and not args.fresh:
+            reference = video_identity.read_reference(reference_file)
+            if (reference.source, reference.every) != (str(reference_video), every):
+                raise ValueError(f"{reference_file} is every {reference.every}th frame of {reference.source}, not every "
+                                 f"{every}th of {reference_video}: pass --fresh, or another --out-dir")
+        else:
+            pool = identity_executor(args.workers)
+            reference = pool.submit(video_identity.worker_reference, str(reference_video), every).result()
+            video_identity.write_reference(reference_file, reference)
+            logger.info("Reference: %d frames of %s (%d without a face), %s", len(reference.frames), reference_video,
+                        len(reference.frames_without_face), reference.model)
+        records, failed = {}, {}
+        for name in done:
+            records[name] = video_identity.read_identity(out_dir, name)
+            if records[name]["reference"] != reference.describe():
+                raise ValueError(f"{video_identity.identity_path(out_dir, name)} was made with another reference "
+                                 f"({records[name]['reference']}): pass --fresh")
+        if todo:
+            pool = pool or identity_executor(args.workers)
+            futures = {pool.submit(video_identity.worker_identify, name, str(video), str(screen_dir / f"{name}.json"),
+                                   reference, str(out_dir)): name for name, video in todo}
+            for n, future in enumerate(as_completed(futures), 1):
+                name = futures[future]
+                try:
+                    records[name] = record = future.result()
+                except Exception as exc:  # each video's error is logged; the pass fails once all are done
+                    failed[name] = f"{type(exc).__name__}: {exc}"
+                    logger.error("%d/%d %s: %s", n, len(todo), name, failed[name])
+                    continue
+                lowest = min((s["median"] for s in record["stretches"]), default=None)
+                logger.info("%d/%d %s: %d clean stretches, lowest median %s; %.0f s in all", n, len(todo), name,
+                            len(record["stretches"]), "-" if lowest is None else f"{lowest:.3f}", time.time() - t0)
+    finally:
+        if pool is not None:  # on an error, the videos not yet started are not read
+            pool.shutdown(cancel_futures=True)
+    if failed:
+        raise RuntimeError(f"{len(failed)} of {len(todo)} videos failed, no table written: "
+                           + "; ".join(f"{name}: {error}" for name, error in sorted(failed.items())))
+    csv_path, _ = video_identity.write_identity_table([records[name] for name, _, _ in targets], out_dir,
+                                                      min_similarity)
+    below = sum(bool(video_identity.low_stretches(r, min_similarity)) for r in records.values())
+    logger.info("Identity of %d videos in %.0f s, %d with a stretch below %.2f; table: %s", len(records),
+                time.time() - t0, below, min_similarity, csv_path)
+
+
 def default_clip_name(address: dict) -> str:
     """obama_addr_YYYYMMDD, from the address's date."""
     if not address.get("date"):
@@ -1368,6 +1462,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-yaw", type=float, help=f"largest |yaw| of a frontal face, degrees {settings}")
     p.add_argument("--max-pitch", type=float, help=f"largest |pitch| of a frontal face, degrees {settings}")
     p.add_argument("--min-eye-px", type=float, help=f"smallest outer-eye-corner distance, px {settings}")
+
+    p = add("identity", cmd_identity, "compare each screened clean stretch's faces with the speaker's")
+    p.add_argument("--screen-dir", required=True, help="the screen's records, one <name>.json per video")
+    p.add_argument("--out-dir", required=True, help="the reference, the identity records and the table go here")
+    p.add_argument("--reference", help="a video of the speaker alone, at 25 fps "
+                                       "(default: the benchmark clip's training part, benchmark/25fps/Obama_train.mp4)")
+    p.add_argument("--ids", nargs="+", help="these address ids (default: the split's held-out addresses)")
+    p.add_argument("--videos", nargs="+", help="other screened 25 fps videos, named by file stem")
+    p.add_argument("--every", type=int, help="the reference's faces from every Nth frame "
+                                             "(default: video_identity.REFERENCE_EVERY, one a second)")
+    p.add_argument("--workers", type=int, default=1,
+                   help="videos read at once, each in its own process with its own InsightFace models")
+    p.add_argument("--min-similarity", type=float, help="the table's threshold on a stretch's median similarity "
+                                                        "(default: video_identity.MIN_SIMILARITY)")
+    p.add_argument("--fresh", action="store_true",
+                   help="compute the reference and every video's record again, even those that exist")
 
     p = add("cut", cmd_cut, "cut a held-out address's stretch as a test clip")
     p.add_argument("--id", required=True, help="the held-out address")

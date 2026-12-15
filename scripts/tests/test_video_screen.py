@@ -3,12 +3,17 @@ Unit tests for scripts/tools/video_screen.py and obama_dataset's screen subcomma
 changes from the frame differences, the faces' verdicts, the clean stretches, the contact
 sheet and the table. The videos are generated with PyAV (two scenes with a hard cut, then a
 fade to black); InsightFace is replaced by a reader that returns given records.
+
+And for scripts/tools/video_identity.py and obama_dataset's identity subcommand: the face at
+the screen's box, the stretches' similarities, the reference and the records. Their video's
+frames are flat greys that tell their own number, so the fake embedder can say which frames
+it was given.
 """
 
 import csv
 import json
 from argparse import Namespace
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +22,7 @@ import pytest
 from PIL import Image
 
 from flash_lips.scripts.tools import obama_dataset as od
+from flash_lips.scripts.tools import video_identity as vi
 from flash_lips.scripts.tools import video_screen as vs
 
 FPS = vs.FPS
@@ -47,7 +53,8 @@ def _frame(t: int) -> np.ndarray:
     return frame
 
 
-def write_video(path: Path, fps: int = int(FPS), n_frames: int = N_FRAMES) -> Path:
+def write_video(path: Path, fps: int = int(FPS), n_frames: int = N_FRAMES, draw=_frame) -> Path:
+    """An MPEG-4 video of n_frames 160x90 frames, frame t drawn by draw(t) (RGB)."""
     import av
 
     with av.open(str(path), "w") as out:
@@ -55,7 +62,7 @@ def write_video(path: Path, fps: int = int(FPS), n_frames: int = N_FRAMES) -> Pa
         stream.width, stream.height, stream.pix_fmt = 160, 90, "yuv420p"
         stream.bit_rate = 4_000_000
         for t in range(n_frames):
-            out.mux(stream.encode(av.VideoFrame.from_ndarray(_frame(t), format="rgb24")))
+            out.mux(stream.encode(av.VideoFrame.from_ndarray(draw(t), format="rgb24")))
         out.mux(stream.encode(None))
     return path
 
@@ -305,3 +312,226 @@ def test_screen_subcommand_writes_the_table_and_resumes(tmp_path, monkeypatch):
     # A second run finds both records and screens nothing
     od.cmd_screen(args)
     assert len(readers) == 1
+
+
+# --------------------------------------------------------------------------- identity
+
+# Frame t of the numbered video is a flat grey of NUMBERED_GREY + NUMBERED_STEP * t
+NUMBERED_GREY, NUMBERED_STEP, NUMBERED_FRAMES = 10, 3, 75
+# The box the screen records for the speaker (_face's), the box the embedder finds near it,
+# and a bystander's small face apart from it
+SPEAKER_BOX = _face()["box"]
+FOUND_BOX = (42.0, 12.0, 82.0, 72.0)
+BYSTANDER_BOX = (120.0, 60.0, 140.0, 80.0)
+# Embeddings, not normalised: the speaker's, a guest's and a bystander's
+OBAMA = np.array([1.0, 0.2, 0.0, 0.0])
+GUEST = np.array([0.1, 1.0, 0.0, 0.0])
+BYSTANDER = np.array([0.0, 0.0, 2.0, 0.0])
+REFERENCE = vi.Reference("Obama_train.mp4", "fake/arcface", 25, [0, 25], [], vi.normalised([1.0, 0.0, 0.0, 0.0]))
+
+
+def _numbered_frame(t: int) -> np.ndarray:
+    return np.full((90, 160, 3), NUMBERED_GREY + NUMBERED_STEP * t, np.uint8)
+
+
+def _frame_number(bgr: np.ndarray) -> int:
+    return int(round((float(bgr.mean()) - NUMBERED_GREY) / NUMBERED_STEP))
+
+
+class _Embedder:
+    """In a frame of the numbered video, finds the speaker near SPEAKER_BOX (the guest from
+    frame guest_from on, Obama before) and a bystander; in a frame of `no_speaker` only the
+    bystander, in a frame of `no_face` nobody. Keeps the numbers of the frames it is given."""
+    model = REFERENCE.model
+
+    def __init__(self, guest_from=NUMBERED_FRAMES, no_speaker=(), no_face=()):
+        self.guest_from, self.no_speaker, self.no_face = guest_from, set(no_speaker), set(no_face)
+        self.frames = []
+
+    def __call__(self, bgr):
+        t = _frame_number(bgr)
+        self.frames.append(t)
+        if t in self.no_face:
+            return []
+        bystander = vi.Face(BYSTANDER_BOX, BYSTANDER)
+        if t in self.no_speaker:
+            return [bystander]
+        return [bystander, vi.Face(FOUND_BOX, GUEST if t >= self.guest_from else OBAMA)]
+
+
+def _screen_record(name, stretches, frames=NUMBERED_FRAMES, every=5):
+    """A screen record of the numbered video: a sample every `every` frames, clean within the
+    [start, end) stretches and without a face elsewhere."""
+    samples = []
+    for frame in range(0, frames, every):
+        clean = any(start <= frame < end for start, end in stretches)
+        samples.append({"frame": frame, "verdict": vs.CLEAN if clean else "no_face", **(_face() if clean else NO_FACE)})
+    return {"name": name, "frames": frames, "samples": samples,
+            "stretches": [{"start": a, "end": b, "seconds": (b - a) / FPS} for a, b in stretches]}
+
+
+def _write_screen(screen_dir: Path, record) -> Path:
+    screen_dir.mkdir(parents=True, exist_ok=True)
+    path = screen_dir / f"{record['name']}.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    return path
+
+
+def test_the_face_at_the_screens_box_is_matched():
+    near = vi.Face(FOUND_BOX, OBAMA)
+    larger = vi.Face((100.0, 0.0, 160.0, 90.0), GUEST)  # apart from the box, and the largest
+    grazing = vi.Face((70.0, 60.0, 110.0, 90.0), BYSTANDER)  # overlaps the box a little
+    face, iou = vi.matching_face([larger, grazing, near], SPEAKER_BOX)
+    assert face is near
+    assert iou == pytest.approx(38 * 58 / (2 * 40 * 60 - 38 * 58))
+    assert vi.box_iou(SPEAKER_BOX, SPEAKER_BOX) == 1.0 and vi.box_iou(SPEAKER_BOX, BYSTANDER_BOX) == 0.0
+    assert vi.largest_face([near, larger, grazing]) is larger
+    for faces in ([larger], []):
+        with pytest.raises(ValueError, match="overlaps"):
+            vi.matching_face(faces, SPEAKER_BOX)
+
+
+def test_stretch_medians_and_lows():
+    samples = [{"frame": f, "similarity": s} for f, s in ((0, 0.9), (25, 0.7), (50, 0.8), (100, 0.2), (125, 0.1),
+                                                          (150, 0.6))]
+    stretches = vi.stretch_similarities([(0, 75), (100, 175)], samples)
+    assert stretches == [{"start": 0, "end": 75, "samples": 3, "median": 0.8, "min": 0.7},
+                         {"start": 100, "end": 175, "samples": 3, "median": 0.2, "min": 0.1}]
+    assert vi.low_stretches({"stretches": stretches}) == [stretches[1]]
+    assert vi.low_stretches({"stretches": stretches}, min_similarity=0.1) == []
+    with pytest.raises(ValueError, match="no clean sample"):
+        vi.stretch_similarities([(60, 90)], samples)
+
+
+def test_the_reference_is_the_mean_of_the_largest_faces(tmp_path):
+    video = write_video(tmp_path / "reference.mp4", n_frames=NUMBERED_FRAMES, draw=_numbered_frame)
+    embedder = _Embedder(guest_from=50, no_face=[25])
+    reference = vi.reference_embedding(video, embedder, every=25)
+    assert embedder.frames == [0, 25, 50]
+    assert reference.frames == [0, 50] and reference.frames_without_face == [25] and reference.every == 25
+    assert reference.model == embedder.model and reference.source == str(video)
+    np.testing.assert_allclose(reference.embedding, vi.normalised(vi.normalised(OBAMA) + vi.normalised(GUEST)))
+    vi.write_reference(tmp_path / "reference.json", reference)
+    again = vi.read_reference(tmp_path / "reference.json")
+    assert again.describe() == reference.describe() == {"source": str(video), "model": embedder.model, "every": 25,
+                                                        "frames": 2, "frames_without_face": 1}
+    assert again.frames == reference.frames
+    np.testing.assert_array_equal(again.embedding, reference.embedding)
+    with pytest.raises(ValueError, match="No face"):
+        vi.reference_embedding(video, _Embedder(no_face=range(NUMBERED_FRAMES)), every=25)
+
+
+def test_identity_reads_the_screens_frames_and_round_trips(tmp_path):
+    video = write_video(tmp_path / "numbered.mp4", n_frames=NUMBERED_FRAMES, draw=_numbered_frame)
+    record = _screen_record("addr", [(0, 30), (40, 75)])
+    record.update(address_id="addr", date="2013-04-13", title="Weekly Address")
+    screen_path = _write_screen(tmp_path / "screen", record)
+    embedder = _Embedder(guest_from=55)
+    out = tmp_path / "identity"
+    identity = vi.identify_video("addr", video, screen_path, embedder, REFERENCE, out)
+
+    clean = list(range(0, 30, 5)) + list(range(40, 75, 5))
+    # Only the clean samples' frames are read, numbered as the screen numbers them
+    assert embedder.frames == clean
+    assert [s["frame"] for s in identity["samples"]] == clean
+    assert {s["iou"] for s in identity["samples"]} == {round(vi.box_iou(FOUND_BOX, SPEAKER_BOX), 3)}
+    obama = round(float(vi.normalised(OBAMA) @ REFERENCE.embedding), 4)
+    guest = round(float(vi.normalised(GUEST) @ REFERENCE.embedding), 4)
+    # The second stretch is Obama's for three samples, then the guest's for four
+    assert identity["stretches"] == [{"start": 0, "end": 30, "samples": 6, "median": obama, "min": obama},
+                                     {"start": 40, "end": 75, "samples": 7, "median": guest, "min": guest}]
+    assert identity["reference"] == REFERENCE.describe() and identity["frames"] == NUMBERED_FRAMES
+    assert (identity["address_id"], identity["date"], identity["screen"]) == ("addr", "2013-04-13", str(screen_path))
+    saved = json.loads(vi.identity_path(out, "addr").read_text(encoding="utf-8"))
+    assert saved == identity == vi.read_identity(out, "addr")
+    assert vi.low_stretches(saved) == [saved["stretches"][1]]
+
+
+def test_identity_refuses_a_missing_face_another_copy_or_model(tmp_path):
+    video = write_video(tmp_path / "numbered.mp4", n_frames=NUMBERED_FRAMES, draw=_numbered_frame)
+    screen_path = _write_screen(tmp_path / "screen", _screen_record("addr", [(0, 75)]))
+    out = tmp_path / "identity"
+    # The screen saw a face at frame 45; none is found at its box there
+    with pytest.raises(ValueError, match="frame 45"):
+        vi.identify_video("addr", video, screen_path, _Embedder(no_speaker=[45]), REFERENCE, out)
+    with pytest.raises(ValueError, match="frame 45"):
+        vi.identify_video("addr", video, screen_path, _Embedder(no_face=[45]), REFERENCE, out)
+    assert not vi.identity_path(out, "addr").exists()
+    other = _write_screen(tmp_path / "other", _screen_record("addr", [(0, 75)], frames=NUMBERED_FRAMES + 1))
+    with pytest.raises(ValueError, match="another copy"):
+        vi.identify_video("addr", video, other, _Embedder(), REFERENCE, out)
+    with pytest.raises(ValueError, match="embedded by"):
+        vi.identify_video("addr", video, screen_path, _Embedder(), replace(REFERENCE, model="other/model"), out)
+    with pytest.raises(ValueError, match="not of b"):
+        vi.identify_video("b", video, screen_path, _Embedder(), REFERENCE, out)
+    with pytest.raises(FileNotFoundError, match="screen --ids b"):
+        vi.identify_video("b", video, tmp_path / "screen" / "b.json", _Embedder(), REFERENCE, out)
+    with pytest.raises(FileNotFoundError, match="identity --ids b"):
+        vi.read_identity(out, "b")
+
+
+def test_identity_table_lowest_median_first(tmp_path):
+    def record(name, stretches):
+        return {"name": name, "date": "2013-04-13", "stretches": [
+            {"start": a, "end": b, "samples": 3, "median": m, "min": m - 0.1} for a, b, m in stretches]}
+
+    records = [record("a", [(0, 250, 0.8), (300, 400, 0.6)]), record("b", [(0, 100, 0.7), (100, 150, 0.1)]),
+               record("c", [])]
+    csv_path, json_path = vi.write_identity_table(records, tmp_path)
+    with open(csv_path, encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert [r["name"] for r in rows] == ["b", "a", "c"]
+    assert (rows[0]["stretches"], rows[0]["lowest_median"], rows[0]["stretches_below"]) == ("2", "0.1", "1")
+    assert rows[0]["seconds_below"] == str(round(50 / FPS, 2)) and rows[0]["clean_seconds"] == str(round(150 / FPS, 2))
+    assert rows[1]["stretches_below"] == "0" and rows[2]["lowest_median"] == ""
+    assert {r["min_similarity"] for r in rows} == {str(vi.MIN_SIMILARITY)}
+    assert json.loads(json_path.read_text(encoding="utf-8"))[0]["seconds_below"] == round(50 / FPS, 2)
+
+
+def test_identity_subcommand_writes_the_table_and_resumes(tmp_path, monkeypatch):
+    layout = od.Layout(tmp_path / "obama")
+    layout.root.mkdir()
+    video = write_video(layout.root / "25fps.mp4", n_frames=NUMBERED_FRAMES, draw=_numbered_frame)
+    reference = write_video(tmp_path / "Obama_train.mp4", n_frames=NUMBERED_FRAMES, draw=_numbered_frame)
+    _manifest(layout, video)
+    screen_dir = tmp_path / "screen"
+    _write_screen(screen_dir, _screen_record("a", [(0, 30), (40, 75)]))
+    _write_screen(screen_dir, _screen_record("b", [(0, 75)]))
+    embedders = []
+
+    class FakeEmbedder(_Embedder):
+        def __init__(self):
+            super().__init__(guest_from=55)
+            embedders.append(self)
+
+    monkeypatch.setattr(vi, "InsightFaceEmbedder", FakeEmbedder)
+    out = tmp_path / "identity"
+    args = Namespace(root=str(layout.root), screen_dir=str(screen_dir), out_dir=str(out), reference=str(reference),
+                     ids=None, videos=None, every=None, workers=1, min_similarity=None, fresh=False)
+    od.cmd_identity(args)
+    assert len(embedders) == 1
+    saved = vi.read_reference(out / vi.REFERENCE_FILE)
+    assert saved.frames == list(range(0, NUMBERED_FRAMES, vi.REFERENCE_EVERY)) and saved.source == str(reference)
+    with open(out / "identity.csv", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    # a's second stretch is the guest's from its fourth sample on; b's one stretch mostly Obama's
+    assert [r["name"] for r in rows] == ["a", "b"]
+    assert (rows[0]["stretches_below"], rows[0]["seconds_below"]) == ("1", str(round(35 / FPS, 2)))
+    assert rows[1]["stretches_below"] == "0"
+    assert vi.read_identity(out, "a")["reference"] == saved.describe()
+
+    # A second run finds the reference and both records and reads nothing
+    od.cmd_identity(args)
+    assert len(embedders) == 1
+    with pytest.raises(ValueError, match="pass --fresh"):
+        od.cmd_identity(Namespace(**{**vars(args), "every": 10}))
+
+    # A screen record whose frame count is not the video's is refused, and no table written
+    _write_screen(screen_dir, _screen_record("b", [(0, 75)], frames=NUMBERED_FRAMES - 1))
+    (out / "identity.csv").unlink()
+    with pytest.raises(RuntimeError, match="another copy"):
+        od.cmd_identity(Namespace(**{**vars(args), "fresh": True}))
+    assert not (out / "identity.csv").exists()
+    (screen_dir / "b.json").unlink()
+    with pytest.raises(FileNotFoundError, match="screen --ids b"):
+        od.cmd_identity(args)

@@ -14,7 +14,10 @@ Stage 1 splits by whole addresses for a character prepared from many Obama weekl
              training.train_split of train_stage1), recorded in split_videos.json
     rejects  list the frames a screening pass (obama_dataset screen) did not find clean: every
              frame outside its clean stretches (a cut or fade, no face, a second large face,
-             a small face, the head turned too far), as a file for split's --exclude-frames
+             a small face, the head turned too far), as a file for split's --exclude-frames.
+             With --identity-dir (obama_dataset identity), also every clean stretch whose
+             faces are not the speaker's: its median similarity to the speaker's reference
+             embedding is below --min-similarity (video_identity.MIN_SIMILARITY)
 
 An address's date comes from the dataset's manifest (tools/obama_dataset.py): a video's file
 name is its address_id.
@@ -26,7 +29,8 @@ Usage:
     python -m flash_lips.scripts.tools.address_splits subset --name <character> \
         --manifest <data>/obama/manifest.json --years 2009 2011
     python -m flash_lips.scripts.tools.address_splits rejects --name <character> \
-        --screen-dir <the screen job's output>/screen --out <character dir>/screen_rejects.txt
+        --screen-dir <the screen job's output>/screen --out <character dir>/screen_rejects.txt \
+        --identity-dir <the identity job's output>/identity
 
 The Stage 2 splits follow the Stage 1 splits: make them again afterwards
 (prepare_character --name <character> --stage2-splits-only).
@@ -45,6 +49,7 @@ from ..data.character_metadata import frame_videos, source_videos
 from ..data.config import CONFIG, FILES
 from ..data.editor_mask_files import read_frame_list, split_digest, train_split_file, write_frame_list
 from ..preprocessing.character_data_pipeline import select_reference_pool, video_split
+from .video_identity import MIN_SIMILARITY, low_stretches, read_identity
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -214,7 +219,8 @@ def write_year_subset(
     return path, subset
 
 
-def screen_rejects(character_dir: Path, screen_dir: Path) -> Tuple[np.ndarray, Dict[str, Dict[str, int]]]:
+def screen_rejects(character_dir: Path, screen_dir: Path, identity_dir: Optional[Path] = None,
+                   min_similarity: float = MIN_SIMILARITY) -> Tuple[np.ndarray, Dict[str, Dict[str, int]]]:
     """The character's frames that no clean stretch of the screen holds, and per video its
     frames and how many of them are rejected.
 
@@ -223,10 +229,18 @@ def screen_rejects(character_dir: Path, screen_dir: Path) -> Tuple[np.ndarray, D
     to them by its source index (landmarks/source_indices.npy) less its video's
     source_index_offset, its frame number in that copy.
 
+    With identity_dir, each video's identity record there (obama_dataset identity) is read
+    too, and every clean stretch whose median similarity to the speaker is below
+    min_similarity is rejected whole. A video's counts then say how many of its frames are
+    rejected for identity alone ("identity": frames the screen kept) and in how many
+    stretches ("identity_stretches").
+
     Raises:
-        FileNotFoundError: a video has no screen record, or the character no source indices.
+        FileNotFoundError: a video has no screen record, or no identity record when
+            identity_dir is given, or the character no source indices.
         ValueError: a record is another video's, or a frame's source index lies beyond the
-            screened copy's frames (the record was made from another copy).
+            screened copy's frames (the record was made from another copy), or an identity
+            record's stretches are not its screen record's.
     """
     character_dir, screen_dir = Path(character_dir), Path(screen_dir)
     indices_path = character_dir / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE
@@ -251,9 +265,23 @@ def screen_rejects(character_dir: Path, screen_dir: Path) -> Tuple[np.ndarray, D
         clean = np.zeros(record["frames"], dtype=bool)
         for stretch in record["stretches"]:
             clean[stretch["start"]:stretch["end"]] = True
-        out = np.flatnonzero(~clean[local]) + video.first_frame
+        screen_clean = clean[local]
+        low = []
+        if identity_dir is not None:
+            identity = read_identity(identity_dir, stem)
+            bounds = [(s["start"], s["end"]) for s in record["stretches"]]
+            if identity["frames"] != record["frames"] or [(s["start"], s["end"]) for s in identity["stretches"]] != bounds:
+                raise ValueError(f"{stem}'s identity record in {identity_dir} is not of its screen record in {screen_dir}: "
+                                 f"run: python -m flash_lips.scripts.tools.obama_dataset identity --ids {stem} --fresh ...")
+            low = low_stretches(identity, min_similarity)
+            for stretch in low:
+                clean[stretch["start"]:stretch["end"]] = False
+        kept = clean[local]
+        out = np.flatnonzero(~kept) + video.first_frame
         rejected.append(out)
         counts[stem] = {"frames": video.n_frames, "rejected": len(out)}
+        if identity_dir is not None:
+            counts[stem].update(identity=int(np.sum(screen_clean & ~kept)), identity_stretches=len(low))
     return np.concatenate([np.zeros(0, dtype=np.int64)] + rejected), counts
 
 
@@ -288,17 +316,31 @@ def main() -> None:
     rejects.add_argument("--screen-dir", type=Path, required=True,
                          help="The screen's records, one <address>.json per video (obama_dataset screen)")
     rejects.add_argument("--out", type=Path, required=True, help="The file of rejected frames, one per line")
+    rejects.add_argument("--identity-dir", type=Path,
+                         help="The identity records, one <address>.identity.json per video (obama_dataset identity): "
+                              "reject whole every clean stretch whose median similarity is below --min-similarity")
+    rejects.add_argument("--min-similarity", type=float,
+                         help=f"With --identity-dir: the lowest median similarity of a stretch kept "
+                              f"(default: {MIN_SIMILARITY}, video_identity.MIN_SIMILARITY)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     character_dir = args.data_root / args.name
     if args.command == "rejects":
-        frames, counts = screen_rejects(character_dir, args.screen_dir)
+        if args.min_similarity is not None and args.identity_dir is None:
+            parser.error("--min-similarity needs --identity-dir")
+        min_similarity = MIN_SIMILARITY if args.min_similarity is None else args.min_similarity
+        frames, counts = screen_rejects(character_dir, args.screen_dir, args.identity_dir, min_similarity)
         write_frame_list(args.out, frames)
         total = sum(c["frames"] for c in counts.values())
         print(json.dumps(counts, indent=2))
         print(f"{args.out}: {len(frames)} of {total} frames rejected ({len(frames) / total:.1%}), "
               f"{len(counts)} videos")
+        if args.identity_dir is not None:
+            identity = sum(c["identity"] for c in counts.values())
+            stretches = sum(c["identity_stretches"] for c in counts.values())
+            print(f"Of them {identity} for identity alone: {stretches} clean stretches whose median similarity is "
+                  f"below {min_similarity}, in {sum(bool(c['identity_stretches']) for c in counts.values())} videos")
         return
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if args.command == "split":

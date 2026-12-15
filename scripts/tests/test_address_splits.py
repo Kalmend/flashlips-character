@@ -1,5 +1,6 @@
 """
-Stage 1 splits by whole addresses and training subsets by year (tools/address_splits.py).
+Stage 1 splits by whole addresses, training subsets by year, and the frames a screen and an
+identity pass reject (tools/address_splits.py).
 """
 
 import json
@@ -9,9 +10,11 @@ import pytest
 
 from flash_lips.scripts.data.character_metadata import frame_videos
 from flash_lips.scripts.data.config import FileNames as FILES
+from flash_lips.scripts.data.editor_mask_files import read_frame_list
 from flash_lips.scripts.tools import address_splits
 from flash_lips.scripts.tools.address_splits import held_out_by_year, write_address_splits, write_year_subset
 from flash_lips.scripts.tools.make_synthetic_character import make_character
+from flash_lips.scripts.tools.video_identity import MIN_SIMILARITY, identity_path
 
 NAME = "addresses"
 YEARS = [2009, 2009, 2009, 2010, 2010, 2011, 2011, 2012]
@@ -157,3 +160,72 @@ class TestScreenRejects:
         _write_screen(screen, "synthetic_7", VIDEO_FRAMES - 1, [(0, VIDEO_FRAMES - 1)])
         with pytest.raises(ValueError, match="synthetic_7"):
             address_splits.screen_rejects(character, screen)
+
+
+def _write_identity(identity_dir, name, frames, stretches):
+    """An identity record (obama_dataset identity) with the given (start, end, median) stretches."""
+    record = {"name": name, "frames": frames,
+              "stretches": [{"start": s, "end": e, "samples": 3, "median": m, "min": m} for s, e, m in stretches]}
+    identity_path(identity_dir, name).write_text(json.dumps(record))
+
+
+# A stretch's median similarity: the speaker's, and another person's
+SPEAKER, OTHER = MIN_SIMILARITY + 0.4, MIN_SIMILARITY - 0.2
+
+
+class TestIdentityRejects:
+
+    @staticmethod
+    def _records(tmp_path):
+        """Screen and identity records: synthetic_1 has two clean stretches, the second of
+        another person; every other video is clean and the speaker's throughout."""
+        screen, identity = tmp_path / "screen", tmp_path / "identity"
+        screen.mkdir()
+        identity.mkdir()
+        for k in range(len(YEARS)):
+            _write_screen(screen, f"synthetic_{k}", VIDEO_FRAMES, [(0, VIDEO_FRAMES)])
+            _write_identity(identity, f"synthetic_{k}", VIDEO_FRAMES, [(0, VIDEO_FRAMES, SPEAKER)])
+        _write_screen(screen, "synthetic_1", VIDEO_FRAMES, [(0, 10), (12, 25)])
+        _write_identity(identity, "synthetic_1", VIDEO_FRAMES, [(0, 10, SPEAKER), (12, 25, OTHER)])
+        return screen, identity
+
+    def test_a_stretch_of_another_person_is_rejected_whole(self, character, tmp_path):
+        screen, identity = self._records(tmp_path)
+        frames, counts = address_splits.screen_rejects(character, screen, identity)
+        first = VIDEO_FRAMES  # synthetic_1's first frame
+        assert frames.tolist() == list(range(first + 10, first + VIDEO_FRAMES))
+        assert counts["synthetic_1"] == {"frames": VIDEO_FRAMES, "rejected": 20, "identity": 13,
+                                         "identity_stretches": 1}
+        assert counts["synthetic_0"] == {"frames": VIDEO_FRAMES, "rejected": 0, "identity": 0, "identity_stretches": 0}
+        # Below a lower threshold the stretch is kept: only the screen's rejects are left
+        frames, counts = address_splits.screen_rejects(character, screen, identity, min_similarity=OTHER - 0.01)
+        assert frames.tolist() == [first + 10, first + 11] + list(range(first + 25, first + VIDEO_FRAMES))
+        assert counts["synthetic_1"]["identity"] == 0
+
+    def test_a_missing_or_mismatched_identity_record_is_refused(self, character, tmp_path):
+        screen, identity = self._records(tmp_path)
+        identity_path(identity, "synthetic_7").unlink()
+        with pytest.raises(FileNotFoundError, match="identity --ids synthetic_7"):
+            address_splits.screen_rejects(character, screen, identity)
+        _write_identity(identity, "synthetic_7", VIDEO_FRAMES, [(0, VIDEO_FRAMES - 5, SPEAKER)])
+        with pytest.raises(ValueError, match="synthetic_7"):
+            address_splits.screen_rejects(character, screen, identity)
+        _write_identity(identity, "synthetic_7", VIDEO_FRAMES + 1, [(0, VIDEO_FRAMES, SPEAKER)])
+        with pytest.raises(ValueError, match="synthetic_7"):
+            address_splits.screen_rejects(character, screen, identity)
+
+    def test_the_command_line_counts_the_identity_rejects(self, character, tmp_path, monkeypatch, capsys):
+        screen, identity = self._records(tmp_path)
+        out = tmp_path / "rejects.txt"
+        common = ["address_splits", "rejects", "--name", NAME, "--data-root", str(tmp_path), "--screen-dir",
+                  str(screen), "--out", str(out)]
+        monkeypatch.setattr("sys.argv", [*common, "--identity-dir", str(identity)])
+        address_splits.main()
+        assert len(read_frame_list(out)) == 20
+        assert "Of them 13 for identity alone: 1 clean stretches" in capsys.readouterr().out
+        monkeypatch.setattr("sys.argv", [*common, "--identity-dir", str(identity), "--min-similarity", str(OTHER - 0.01)])
+        address_splits.main()
+        assert len(read_frame_list(out)) == 7
+        monkeypatch.setattr("sys.argv", [*common, "--min-similarity", "0.5"])
+        with pytest.raises(SystemExit):
+            address_splits.main()

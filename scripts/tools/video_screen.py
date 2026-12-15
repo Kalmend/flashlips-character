@@ -25,6 +25,9 @@ screen_video writes, per video: <name>.json (the record), <name>.npz (the per-fr
 differences and brightness, to try other thresholds without decoding again) and <name>.jpg
 (a contact sheet of the samples, each framed in the colour of its verdict). write_table
 gathers the records into screen.csv and screen.json.
+
+The screen counts faces; it does not tell whose they are. video_identity.py compares each
+clean stretch's faces with the speaker's.
 """
 
 from __future__ import annotations
@@ -34,9 +37,10 @@ import json
 import math
 import os
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -259,23 +263,21 @@ def clean_stretches(sample_frames: Sequence[int], verdicts: Sequence[str], shot_
 
 # --------------------------------------------------------------------------- decoding
 
-def scan_video(video: Path, sample_step: int, read_faces: Callable[[np.ndarray], Dict[str, object]]) -> Scan:
-    """Decode every frame of *video* once: a grey thumbnail of each, and read_faces on the
-    BGR frame of every sample_step-th frame from frame 0.
+@contextmanager
+def open_video(video: Path) -> Iterator[Tuple["av.container.InputContainer", "av.video.stream.VideoStream"]]:
+    """The opened container of *video* and its first video stream, decoded with threads.
+    Its frames, numbered in decoding order from 0, are the frame numbers of the screen.
 
     Raises:
         FileNotFoundError: the video does not exist.
-        ValueError: it has no video stream or frames, or it does not run at FPS: frame
-            numbers are those of the 25 fps copy a test clip is cut from.
+        ValueError: it has no video stream, or it does not run at FPS: frame numbers are
+            those of the 25 fps copy a test clip is cut from.
     """
     import av
-    from av.video.reformatter import Interpolation, VideoReformatter
 
     video = Path(video)
     if not video.is_file():
         raise FileNotFoundError(f"Video not found: {video}")
-    thumbs, samples = [], []
-    shrink, sheet = VideoReformatter(), VideoReformatter()
     with av.open(str(video)) as container:
         if not container.streams.video:
             raise ValueError(f"{video} has no video stream")
@@ -283,8 +285,25 @@ def scan_video(video: Path, sample_step: int, read_faces: Callable[[np.ndarray],
         stream.thread_type = "AUTO"
         fps = float(stream.average_rate)
         if abs(fps - FPS) > 1e-3:
-            raise ValueError(f"{video} runs at {fps:g} fps: screen its {FPS:g} fps copy, whose frame numbers a "
-                             "test clip is cut at")
+            raise ValueError(f"{video} runs at {fps:g} fps: read its {FPS:g} fps copy, whose frame numbers the "
+                             "screen and a test clip use")
+        yield container, stream
+
+
+def scan_video(video: Path, sample_step: int, read_faces: Callable[[np.ndarray], Dict[str, object]]) -> Scan:
+    """Decode every frame of *video* once (open_video): a grey thumbnail of each, and
+    read_faces on the BGR frame of every sample_step-th frame from frame 0.
+
+    Raises:
+        FileNotFoundError: the video does not exist.
+        ValueError: it has no video stream or frames, or it does not run at FPS.
+    """
+    from av.video.reformatter import Interpolation, VideoReformatter
+
+    thumbs, samples = [], []
+    shrink, sheet = VideoReformatter(), VideoReformatter()
+    with open_video(video) as (container, stream):
+        fps = float(stream.average_rate)
         width, height = stream.codec_context.width, stream.codec_context.height
         sheet_size = (SHEET_WIDTH, 2 * round(SHEET_WIDTH * height / width / 2))
         for index, frame in enumerate(container.decode(stream)):
@@ -398,7 +417,8 @@ def contact_sheet(images: Sequence[np.ndarray], labels: Sequence[str], colours: 
     return sheet
 
 
-def _write_json(path: Path, data) -> None:
+def write_json(path: Path, data) -> None:
+    """Write *data* as JSON to *path* atomically: a reader never sees a half-written file."""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
@@ -457,7 +477,7 @@ def screen_video(video: Path, read_faces: Callable[[np.ndarray], Dict[str, objec
                           colours, [s.faces.get("box") for s in scan.samples],
                           scale=scan.samples[0].thumbnail.shape[1] / scan.width)
     sheet.save(out_dir / f"{name}.jpg", quality=85)
-    _write_json(out_dir / f"{name}.json", record)
+    write_json(out_dir / f"{name}.json", record)
     return record
 
 
@@ -524,5 +544,5 @@ def write_table(records: Sequence[Dict[str, object]], out_dir: Path) -> Tuple[Pa
         writer = csv.DictWriter(fh, fieldnames=TABLE_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    _write_json(json_path, rows)
+    write_json(json_path, rows)
     return csv_path, json_path
