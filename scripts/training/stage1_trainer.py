@@ -18,6 +18,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+import numpy as np
 import torch
 import torch.distributed as dist
 import torch.nn as nn
@@ -64,6 +65,7 @@ class _VisualEditorDDP(DistributedDataParallel):
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
+from ..data.latent_cache import CACHED_SUFFIX, FLIPPED_KEY, LATENT_KEYS, REFERENCE_KEY, LatentCache, PartialLatents
 from ..models import (
     FlashLipsEncoder,
     VisualEditor,
@@ -162,6 +164,9 @@ class Stage1Trainer:
             editor's and the lips encoder's, live, EMA and final: what the models were
             trained on (train_stage1 records the frames' crop, models/provenance.py
             crop_record). None: nothing (default)
+        latent_cache: The datasets' latent cache (VisualEditorDataset.latent_cache), which
+            the latents a step encodes for samples it holds none of are written to; needed
+            when the batches come with a latent cache's latents. None: none (default)
 
     Example:
         >>> trainer = Stage1Trainer(
@@ -202,10 +207,16 @@ class Stage1Trainer:
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
         cross_targets: str = CROSS_TARGETS_APPEARANCE,
         provenance: Optional[Mapping[str, Any]] = None,
+        latent_cache: Optional[LatentCache] = None,
     ):
         self.lips_encoder = lips_encoder
         self.visual_editor = visual_editor
         self.provenance = dict(provenance or {})
+        self.latent_cache = latent_cache
+        # Latents encoded for the cache, on their way to the host: written at the next
+        # micro-batch or at the end of the pass (_write_latents), so a step never waits for
+        # the GPU to hand them over
+        self._unwritten_latents: List[tuple] = []
         self.criterion = criterion.to(device)  # Move criterion to device (VGG/VGGFace have parameters)
         self.optimizer = optimizer
         self.device = device
@@ -480,12 +491,45 @@ class Stage1Trainer:
             # After warmup, leave LR scheduling to the scheduler.
             return
     
-    def _batch_to_device(self, batch: Dict) -> Dict[str, Optional[torch.Tensor]]:
+    def _batch_to_device(self, batch: Dict) -> Dict[str, Any]:
         """The strategy inputs of a batch, on the device (copies are asynchronous from
-        pinned memory). Pre-computed latents are None when the dataset has none."""
+        pinned memory). The latents are the dataset's pre-computed ones, None when it has
+        none; when its samples come with a latent cache's (VisualEditorDataset's
+        latent_cache), the PartialLatents that encode the missing rows the strategy uses,
+        which the trainer writes to its latent_cache (_write_latents).
+
+        Raises:
+            ValueError: the batch holds a latent cache's latents and the trainer has no
+                latent_cache to store the latents it encodes in.
+        """
         def to_device(key: str) -> Optional[torch.Tensor]:
             value = batch.get(key)
             return None if value is None else value.to(self.device, non_blocking=True)
+
+        def latents(key: str):
+            value = to_device(key)
+            if value is None or key + CACHED_SUFFIX not in batch:
+                return value
+            if self.latent_cache is None:
+                raise ValueError(
+                    "The batch holds latents read from a latent cache, and the trainer has no latent_cache "
+                    "to store the ones it encodes in: give it the dataset's (VisualEditorDataset.latent_cache)"
+                )
+            group, of = LATENT_KEYS[key]
+            frames = np.asarray(batch["frame_idx"] if of == "frame" else batch[REFERENCE_KEY])
+            flipped = np.asarray(batch[FLIPPED_KEY], dtype=bool)
+
+            def store(positions: np.ndarray, rows: torch.Tensor) -> None:
+                if rows.is_cuda:
+                    host = torch.empty(rows.shape, dtype=rows.dtype, pin_memory=True)
+                    host.copy_(rows, non_blocking=True)
+                    copied = torch.cuda.Event()
+                    copied.record()
+                else:
+                    host, copied = rows, None
+                self._unwritten_latents.append((group, frames[positions], flipped[positions], host, copied))
+
+            return PartialLatents(value, np.asarray(batch[key + CACHED_SUFFIX], dtype=bool), store)
 
         return dict(
             gt_frame=to_device('target'),
@@ -497,11 +541,20 @@ class Stage1Trainer:
             ref_editor_mask=to_device('reference_editor_mask'),
             lips_mask=to_device('lips_mask'),
             blendshapes=to_device('blendshapes'),
-            z_gt=to_device('z_target'),
-            z_gt_masked=to_device('z_target_masked'),
-            z_ref=to_device('z_reference'),
-            z_cross_input=to_device('z_reference_masked'),
+            z_gt=latents('z_target'),
+            z_gt_masked=latents('z_target_masked'),
+            z_ref=latents('z_reference'),
+            z_cross_input=latents('z_reference_masked'),
         )
+
+    def _write_latents(self) -> None:
+        """Write the latents encoded for the cache to the latent cache, once each has reached
+        the host (rows first, then their flags: LatentCache.store)."""
+        for group, frames, flipped, host, copied in self._unwritten_latents:
+            if copied is not None:
+                copied.synchronize()
+            self.latent_cache.store(group, frames, flipped, host.numpy())
+        self._unwritten_latents = []
 
     def _barrier(self) -> None:
         """Wait for every rank (no-op on one device)."""
@@ -571,6 +624,7 @@ class Stage1Trainer:
             disable=not self.is_main,
         )
         for batch_idx, batch in enumerate(pbar):
+            self._write_latents()  # the previous micro-batch's, copied to the host by now
             inputs = self._batch_to_device(batch)
             global_step = self.current_epoch * total_batches + batch_idx
             if not pending:
@@ -671,7 +725,8 @@ class Stage1Trainer:
             pending = []
             interval_samples = 0
             interval_start = time.perf_counter()
-        
+        self._write_latents()
+
         # Average losses
         if n_batches == 0:
             logger.warning("No batches processed in epoch!")
@@ -710,6 +765,7 @@ class Stage1Trainer:
                 dynamic_ncols=True,
             )
             for batch_idx, batch in enumerate(pbar):
+                self._write_latents()
                 losses = self.strategy.compute_validation_losses(
                     batch_idx=batch_idx,
                     epoch=self.current_epoch,
@@ -728,6 +784,7 @@ class Stage1Trainer:
                     total_losses[key] += value.item()
 
                 n_batches += 1
+        self._write_latents()
 
         # Average losses
         if n_batches == 0:
@@ -1122,12 +1179,13 @@ class Stage1Trainer:
         cross_reference: str = CROSS_REFERENCE_VISIBLE,
         cross_targets: str = CROSS_TARGETS_APPEARANCE,
         provenance: Optional[Mapping[str, Any]] = None,
+        latent_cache: Optional[LatentCache] = None,
     ) -> "Stage1Trainer":
         """Create trainer from existing checkpoints (for resuming training). The editor
         keeps the input mask and input size its checkpoint records. The EMA models start
         from the live models' weights (the EMA checkpoints are not read), and so does the
         shape judge. provenance: as Stage1Trainer's; the caller checks it against what the
-        checkpoints record."""
+        checkpoints record. latent_cache: as Stage1Trainer's."""
         visual_editor_ckpt = load_visual_editor(visual_editor_checkpoint, device=device)
         lips_encoder_ckpt = load_flashlips_encoder(lips_encoder_checkpoint, device=device)
 
@@ -1173,6 +1231,7 @@ class Stage1Trainer:
             cross_reference=cross_reference,
             cross_targets=cross_targets,
             provenance=provenance,
+            latent_cache=latent_cache,
         )
 
         # Restore training state

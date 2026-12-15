@@ -35,6 +35,8 @@ and beside it
         mouth, so no split may hold them
 The record of a borrowed region's latents holds the source record and the digest of the
 outside frames in place of the training split's: the region does not depend on the split.
+A run that encodes its latents itself (data/latent_cache.py) reads a borrowed region whose
+latents were never made on its source record alone (load_editor_mask's without_latents).
 """
 
 import hashlib
@@ -280,7 +282,45 @@ def fixed_mask_record(mask: EditorMask, character_dir: Path) -> Dict[str, object
     }
 
 
-def load_editor_mask(character_dir: Path, name: str, train_split: str = FILES.TRAIN_SPLIT) -> EditorMask:
+def _unrecorded_borrowed_region(character_dir: Path, name: str) -> Optional[EditorMask]:
+    """A borrowed fixed region of a name whose latents were never made (no record of them and
+    no masked latent file), checked against its source record: the region, the shape and the
+    crop the source made it with. None when the region is not borrowed, has a record, or has
+    masked latent files.
+
+    Raises:
+        FileNotFoundError, ValueError: as borrowed_source; the source record names another
+            mask, a region of another shape or crop.
+    """
+    character_dir = Path(character_dir)
+    latents_dir = character_dir / FILES.LATENTS_DIR
+    region_file, record_file = region_files(latents_dir, name)
+    if record_file.exists() or any(path.exists() for path in masked_latent_files(latents_dir, name)):
+        return None
+    source = borrowed_source(character_dir, name)
+    if source is None:
+        return None
+    redo = f"Borrow it again: {borrow_command(character_dir.name, source.get('character', '<source>'), name)}"
+    made_with = source.get("record", {})
+    crop = character_crop(character_dir)
+    if source.get("editor_mask") != name or made_with.get("editor_mask") != name:
+        raise ValueError(f"The {name} region of {character_dir.name} was borrowed as another mask's. {redo}")
+    # As load_editor_mask reads a record: without a crop, the default crop; without a shape, the plain union's
+    if CROP_KEY in made_with:
+        made_in = Crop.from_record(made_with[CROP_KEY])
+    else:
+        made_in = Crop.placed(crop.face_alignment, CONFIG.DEFAULT_FACE_SIZE)
+    if not made_in.matches(crop):
+        raise ValueError(f"The {name} region of {character_dir.name} was made in another crop than its frames'. {redo}")
+    if not region_shape(name, crop).matches_record(
+            made_with.get(RECORD_SHAPE_KEY, FIXED_REGIONS[EDITOR_MASK_FIXED].as_record())):
+        raise ValueError(f"The {name} region of {character_dir.name} was made with another shape than the mask's. {redo}")
+    return EditorMask.fixed(np.load(region_file).astype(bool), name)
+
+
+def load_editor_mask(
+    character_dir: Path, name: str, train_split: str = FILES.TRAIN_SPLIT, without_latents: bool = False,
+) -> EditorMask:
     """The editor mask of a name for a character: the landmark mask, or the fixed region
     precompute_latents wrote beside the latents, checked against its record.
 
@@ -295,6 +335,9 @@ def load_editor_mask(character_dir: Path, name: str, train_split: str = FILES.TR
         train_split: the file under stage1/splits/ that holds the run's training frames
             (train_split_file): a region made from the character's own frames must have been
             made from it.
+        without_latents: the run encodes the latents itself (data/latent_cache.py): a
+            borrowed region whose latents were never made, so that it has no record, is
+            checked against its source record alone (_unrecorded_borrowed_region).
 
     Raises:
         FileNotFoundError: the fixed region, its record or the character's metadata.json is
@@ -309,6 +352,10 @@ def load_editor_mask(character_dir: Path, name: str, train_split: str = FILES.TR
     if check_editor_mask_name(name) == EDITOR_MASK_LANDMARKS:
         return LANDMARK_EDITOR_MASK
     character_dir = Path(character_dir)
+    if without_latents:
+        unrecorded = _unrecorded_borrowed_region(character_dir, name)
+        if unrecorded is not None:
+            return unrecorded
     character = character_dir.name
     latents_dir = character_dir / FILES.LATENTS_DIR
     region_file, record_file = region_files(latents_dir, name)

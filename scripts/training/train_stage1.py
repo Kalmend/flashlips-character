@@ -53,6 +53,7 @@ from flash_lips.scripts.models.config import (
 from flash_lips.scripts.data.character_metadata import source_videos
 from flash_lips.scripts.data.config import FileNames as FILES
 from flash_lips.scripts.data.crop import Crop, character_crop
+from flash_lips.scripts.data.latent_cache import LatentCache
 from flash_lips.scripts.models.editor_mask import EditorMask, check_editor_mask_name
 from flash_lips.scripts.models.provenance import check_crop, crop_record, read_extra_state
 from flash_lips.scripts.training.epoch_sampling import EpochSampler, validation_subset
@@ -133,18 +134,23 @@ def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, 
     of that many of its samples spread over its videos (epoch_sampling.validation_subset,
     seeded with cfg.run.seed): the same on every rank and at every validation.
 
+    With cfg.training.latent_cache, both read the latents from the character's latent cache
+    when it has no pre-computed latents (VisualEditorDataset's latent_cache).
+
     Raises:
         ValueError: an unknown editor mask, before any data is read.
     """
     data_root = _resolve_path(cfg.run.data_root)
     editor_mask = check_editor_mask_name(cfg.training.editor_mask)
     train_split = cfg.training.get("train_split") or FILES.TRAIN_SPLIT
+    latent_cache = bool(cfg.training.get("latent_cache", False))
     train_dataset = VisualEditorDataset(
         cfg.run.character, data_root, split="train", rng_seed=DEFAULT_RNG_SEED + rank,
-        editor_mask=editor_mask, train_split=train_split,
+        editor_mask=editor_mask, train_split=train_split, latent_cache=latent_cache,
     )
     val_dataset = VisualEditorDataset(
         cfg.run.character, data_root, split="val", editor_mask=editor_mask, train_split=train_split,
+        latent_cache=latent_cache,
     )
     val_samples = cfg.training.get("val_samples")
     if val_samples is not None:
@@ -256,6 +262,7 @@ def build_trainer(
     *,
     editor_mask: EditorMask,
     crop: Crop,
+    latent_cache: Optional[LatentCache] = None,
 ) -> tuple[Stage1Trainer, int]:
     """Build the Stage 1 trainer and return (trainer, start_epoch).
 
@@ -267,7 +274,8 @@ def build_trainer(
     size, every checkpoint records it, the reference blur's sigma
     (training.ref_corrupt_sigma_max, in the default crop's pixels) is scaled with its
     face, and a checkpoint resumed must record it (or, with run.allow_unrecorded_crop,
-    record none).
+    record none). latent_cache: the datasets' latent cache (VisualEditorDataset.latent_cache),
+    which the trainer writes the latents it encodes to.
 
     Raises:
         ValueError: the editor to resume was trained with another editor mask, another
@@ -336,6 +344,7 @@ def build_trainer(
             sync_validation=sync_validation,
             keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
             provenance=provenance,
+            latent_cache=latent_cache,
         )
         start_epoch = trainer.current_epoch + 1
     else:
@@ -382,6 +391,7 @@ def build_trainer(
                 sync_validation=sync_validation,
                 keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
                 provenance=provenance,
+                latent_cache=latent_cache,
             )
             start_epoch = trainer.current_epoch + 1
         else:
@@ -440,6 +450,7 @@ def build_trainer(
                 sync_validation=sync_validation,
                 keep_ema_every_n_epochs=cfg.training.keep_ema_every_n_epochs,
                 provenance=provenance,
+                latent_cache=latent_cache,
             )
             start_epoch = 0
 
@@ -511,7 +522,7 @@ def train_stage1(cfg: DictConfig):
         sync_validation = make_sync_validation(cfg, device) if rank == 0 else None
         trainer, start_epoch = build_trainer(
             cfg, device, output_dir, log_dir, sync_validation, editor_mask=train_dataset.editor_mask,
-            crop=train_dataset.crop,
+            crop=train_dataset.crop, latent_cache=train_dataset.latent_cache,
         )
         trainer.train(train_loader, val_loader, epochs=cfg.training.epochs, start_epoch=start_epoch)
     finally:

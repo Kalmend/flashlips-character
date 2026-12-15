@@ -246,6 +246,12 @@ class FileNames:
     # no split may hold
     EDITOR_MASK_SOURCE_PATTERN: str = "editor_mask_{}_source.json"
     EDITOR_MASK_OUTSIDE_PATTERN: str = "editor_mask_{}_outside.txt"
+    # Latents encoded by training on first use (data/latent_cache.py, training.latent_cache),
+    # under the latents directory: the frames' (shared by every editor mask) and the frames
+    # masked with a fixed editor mask's region, by the mask's name
+    LATENT_CACHE_DIR: str = "cache"
+    LATENT_CACHE_FULL: str = "full"
+    LATENT_CACHE_MASKED_PATTERN: str = "masked_{}"
 
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"
@@ -263,6 +269,9 @@ class FileNames:
     # (N_frames,) bool: the frame's audio window lies wholly inside its video's audio track
     HAS_AUDIO_FILE: str = "has_audio.npy"
     METADATA_FILE: str = "metadata.json"
+    # A character merged from others (preprocessing/merge_characters.py): what it was merged
+    # from and how; beside metadata.json
+    MERGE_RECORD_FILE: str = "merge.json"
     REFERENCE_INDICES_FILE: str = "reference_indices.txt"
     
     # Split files

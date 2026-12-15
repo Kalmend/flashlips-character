@@ -35,12 +35,13 @@ import math
 import numbers
 from abc import ABC, abstractmethod
 from fractions import Fraction
-from typing import Dict, Optional
+from typing import Dict, Optional, Union
 
 import torch
 import torch.nn.functional as F
 from torchvision import transforms
 
+from ..data.latent_cache import PartialLatents
 from ..models.config import VISUAL_EDITOR_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,19 @@ def corrupt_reference_mouth(
     return ref_frame * (1.0 - ref_mask) + blurred * ref_mask
 
 
+def vae_latents(
+    visual_editor: torch.nn.Module, images: torch.Tensor, latents: Union[torch.Tensor, PartialLatents, None],
+) -> torch.Tensor:
+    """(B, 4, S/8, S/8) the frozen VAE's latents of images: latents when they are a tensor
+    (pre-computed), the cached rows with the others encoded when they are a latent cache's
+    (PartialLatents.complete), all encoded when None (VisualEditor.encode, deterministic)."""
+    if latents is None:
+        return visual_editor.encode(images, deterministic=True)
+    if isinstance(latents, PartialLatents):
+        return latents.complete(visual_editor, images)
+    return latents
+
+
 def check_editor_masks(gt_editor_mask: Optional[torch.Tensor], ref_editor_mask: Optional[torch.Tensor]) -> None:
     """Raises ValueError unless both editor masks are given."""
     if gt_editor_mask is None or ref_editor_mask is None:
@@ -249,6 +263,10 @@ class TrainingStrategy(ABC):
             z_cross_input:   Pre-computed VAE latent of ref_frame * (1 - ref_editor_mask),
                              the editor input of cross-reconstruction (and its reference,
                              when that is blanked).
+                             Each of the four latents is a tensor, or a latent cache's
+                             rows of some of the batch (data/latent_cache.PartialLatents),
+                             the others encoded only if the strategy uses them, or None:
+                             encoded (vae_latents).
             augment:         Apply the strategy's random augmentations (ColorJitter on the
                              z_lips source, reference-mouth blur). Off for validation.
             shape_judge:     A frozen lips encoder in eval mode, required when
@@ -362,12 +380,10 @@ class SelfReconStrategy(TrainingStrategy):
 
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
 
-        # Use pre-computed latents when available (eliminates frozen VAE encodes).
+        # Pre-computed or cached latents, where given, spare the frozen VAE's encodes
         with torch.no_grad():
-            if z_gt is None:
-                z_gt = visual_editor.encode(gt_frame, deterministic=True)
-            if z_gt_masked is None:
-                z_gt_masked = visual_editor.encode(gt_frame_masked, deterministic=True)
+            z_gt = vae_latents(visual_editor, gt_frame, z_gt)
+            z_gt_masked = vae_latents(visual_editor, gt_frame_masked, z_gt_masked)
 
             # Optionally corrupt reference mouth before ref_proj sees it.
             # Pre-computed z_ref is for the clean reference — cannot be used
@@ -378,9 +394,7 @@ class SelfReconStrategy(TrainingStrategy):
                 z_ref_for_proj = visual_editor.encode(ref_for_proj, deterministic=True)
             else:
                 ref_for_proj = ref_frame
-                if z_ref is None:
-                    z_ref = visual_editor.encode(ref_frame, deterministic=True)
-                z_ref_for_proj = z_ref
+                z_ref_for_proj = vae_latents(visual_editor, ref_frame, z_ref)
 
         # Paper §3.1.1: reference passed to model, z_lips controls mouth shape.
         out = visual_editor(
@@ -509,14 +523,10 @@ class CrossReconStrategy(TrainingStrategy):
         z_lips = lips_encoder(blendshapes, gt_for_lips, gt_mask)
 
         with torch.no_grad():
-            if z_gt is None:
-                z_gt = visual_editor.encode(gt_frame, deterministic=True)
-            if z_ref is None:
-                z_ref = visual_editor.encode(ref_frame, deterministic=True)
+            z_gt = vae_latents(visual_editor, gt_frame, z_gt)
+            z_ref = vae_latents(visual_editor, ref_frame, z_ref)
             ref_frame_masked = ref_frame * (1.0 - ref_editor_mask)
-            z_ref_masked = z_cross_input
-            if z_ref_masked is None:
-                z_ref_masked = visual_editor.encode(ref_frame_masked, deterministic=True)
+            z_ref_masked = vae_latents(visual_editor, ref_frame_masked, z_cross_input)
 
         # The blanked reference is the editor's input, so its latent is the input's.
         # z_ref stays the latent of B unmasked: it is the non-mouth target below.

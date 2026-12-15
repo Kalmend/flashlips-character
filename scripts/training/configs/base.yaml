@@ -86,6 +86,14 @@ training:
   # and drawn once from run.seed: the same subset at every validation. null = all of it.
   val_samples: null
 
+  # Encode the VAE latents of the frames the run uses on first use and keep them in the
+  # character's latent cache, latents/cache/ (data/latent_cache.py), which later steps and
+  # runs read: for a character without pre-computed latents (precompute_latents). Needs a
+  # fixed editor mask; where pre-computed latents exist, they are read and the cache is not
+  # used. Its files fill as frames are encoded, to 32 KB per frame at 256 px (about 59 GB
+  # for 1.81 M frames). false = the latents are encoded at every step.
+  latent_cache: false
+
   # Validate every N epochs; the last epoch is always validated. The best and EMA-best
   # checkpoints are chosen among the validated epochs only.
   val_every_n_epochs: 1
@@ -122,7 +130,7 @@ training:
   #              holds every training frame's face outline grown by 10 px, or that outline
   #              itself (the lower head): for a crop with room below the chin
   #              (docs/tickets/experiments/tickets/EX-29-a-crop-with-room-below-the-chin)
-  # A fixed mask needs its latents:
+  # A fixed mask needs its latents, or latent_cache:
   #   python -m flash_lips.scripts.preprocessing.precompute_latents --name <character> --editor-mask <name>
   # The lips encoder crops the mouth from the landmark mask whichever is set. The fixed mask
   # is the default: the landmark mask's outline tells the editor the edited frame's mouth

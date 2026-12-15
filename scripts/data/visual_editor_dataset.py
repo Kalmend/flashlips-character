@@ -40,6 +40,7 @@ from .editor_mask_files import (
     read_frame_list,
     train_split_file,
 )
+from .latent_cache import CACHED_SUFFIX, FLIPPED_KEY, LATENT_KEYS, REFERENCE_KEY, LatentCache
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -174,6 +175,12 @@ class VisualEditorDataset(Dataset):
     pre-computed latents are the stored latents of the flipped images. A subclass adds
     its own entries through _paired_entries (data/real_pairs.py: LipsChange's real pairs).
 
+    With latent_cache and no pre-computed latents, the latents come from the character's
+    latent cache (data/latent_cache.py), of the flipped images for a flipped sample: each
+    sample has z_target, z_target_masked, z_reference and z_reference_masked, zeros where
+    the cache holds none, each with its flag <key>_cached, and latent_flipped and
+    reference_idx, which the trainer needs to encode the missing ones and store them.
+
     The other splits are not augmented: no flip, and each frame's reference is
     drawn once from rng_seed (fixed_references), so every pass returns the same samples
     whatever the number of DataLoader workers. A reference that is a frame of the same
@@ -200,6 +207,11 @@ class VisualEditorDataset(Dataset):
                          train.txt, or a part of it (a subset of its videos). The training
                          split reads its frames from it, and a fixed region made from the
                          character's own frames must have been made from it.
+        latent_cache:    Without pre-computed latents, read the latents from the
+                         character's latent cache (training.latent_cache): a fixed editor
+                         mask is needed, and a borrowed region needs no latents' record
+                         (editor_mask_files.load_editor_mask's without_latents). With
+                         pre-computed latents, these are read and the cache is not used.
 
     Raises:
         FileNotFoundError: a required file is missing (metadata.json, which records the
@@ -213,7 +225,9 @@ class VisualEditorDataset(Dataset):
             training split file holds frames that are not in train.txt; a frame of the split
             or the pool is not one of metadata.json's videos; a video of the split has no
             reference in the pool, or (unaugmented splits) only frames of the split near a
-            frame; or the pre-computed latents are not of the crop's latent size.
+            frame; or the pre-computed latents are not of the crop's latent size; with
+            latent_cache and no pre-computed latents, the editor mask is not a fixed one, or
+            the cache holds the latents of other frames or another region (LatentCache.open).
     """
 
     def __init__(
@@ -224,6 +238,7 @@ class VisualEditorDataset(Dataset):
         rng_seed: int = DEFAULT_RNG_SEED,
         editor_mask: str = EDITOR_MASK_LANDMARKS,
         train_split: str = FILES.TRAIN_SPLIT,
+        latent_cache: bool = False,
     ):
         super().__init__()
         self.character_name = character_name
@@ -315,7 +330,7 @@ class VisualEditorDataset(Dataset):
         logger.info(f"Crop: {self.crop.describe()}")
 
         # --- The editor's input mask (fail fast: a fixed mask's region must match its record) ---
-        self.editor_mask = load_editor_mask(self.data_dir, editor_mask, train_split)
+        self.editor_mask = load_editor_mask(self.data_dir, editor_mask, train_split, without_latents=latent_cache)
         logger.info(f"Editor mask: {self.editor_mask.describe()}")
         # A borrowed region does not hide every frame's mouth: those frames are in no split
         outside = outside_frames(self.data_dir, self.editor_mask.name)
@@ -365,15 +380,27 @@ class VisualEditorDataset(Dataset):
                 f"Pre-computed latents found for '{character_name}' — "
                 "VAE encode will be skipped during training."
             )
-        else:
+        elif not latent_cache:
             logger.info(
                 f"No pre-computed latents for '{character_name}'. "
                 f"Run: {precompute_command(character_name, self.editor_mask.name)}"
             )
         self._latents = None  # lazy-loaded: {flipped: (full, masked)}
 
-        # --- Each frame's references: the pool's frames of its video ---
+        # (F,) each of the character's frames' video
         videos = frame_videos(self.data_dir)
+
+        # --- The latent cache: the latents training encodes on first use ---
+        self.latent_cache = None
+        if latent_cache and not self.has_precomputed_latents:
+            created_at = json.loads((self.data_dir / FILES.METADATA_FILE).read_text(encoding="utf-8")).get("created_at")
+            self.latent_cache = LatentCache(self.data_dir, self.editor_mask, self.crop, len(videos), created_at).open()
+            filled = ", ".join(f"{name} {count}" for name, count in self.latent_cache.filled_counts().items())
+            logger.info(f"Latent cache {self.latent_cache.directory}, filled rows of {len(videos)}: {filled}")
+        elif latent_cache:
+            logger.info("Pre-computed latents found: they are read, and the latent cache is not used")
+
+        # --- Each frame's references: the pool's frames of its video ---
         for listed, frames in ((split_file.name, self.frame_indices), (FILES.REFERENCE_INDICES_FILE, pool)):
             beyond = frames[frames >= len(videos)]
             if len(beyond):
@@ -559,5 +586,18 @@ class VisualEditorDataset(Dataset):
             item["z_target_masked"]    = latent(masked, frame_idx)
             item["z_reference"]        = latent(full, ref_idx)
             item["z_reference_masked"] = latent(masked, ref_idx)
+        elif self.latent_cache is not None:
+            # The cached latents of the same images, zeros where the cache holds none: the
+            # trainer encodes those the step uses (data/latent_cache.PartialLatents)
+            frames = {"frame": frame_idx, "reference": ref_idx}
+            for key, (group, of) in LATENT_KEYS.items():
+                row = self.latent_cache.lookup(group, frames[of], flipped)
+                item[key + CACHED_SUFFIX] = row is not None
+                item[key] = (
+                    torch.from_numpy(row).float() if row is not None
+                    else torch.zeros(self.latent_cache.shape[1:], dtype=torch.float32)
+                )
+            item[FLIPPED_KEY] = bool(flipped)
+            item[REFERENCE_KEY] = ref_idx
 
         return item

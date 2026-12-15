@@ -97,9 +97,7 @@ def extract_blendshapes(
     Returns:
         Path to the saved blendshapes.npy file.
     """
-    import mediapipe as mp
-    from mediapipe.tasks import python as mp_python
-    from mediapipe.tasks.python import vision as mp_vision
+    mp, mp_python, mp_vision = _mediapipe()
 
     char_dir = Path(data_root) / character_name
     frames_dir = char_dir / "frames"
@@ -128,6 +126,46 @@ def extract_blendshapes(
         mp, mp_python, mp_vision,
         frame_paths, N, max_stem, output_path, character_name
     )
+
+
+def _mediapipe():
+    """(mediapipe, its Task API's python module, its vision module)."""
+    import mediapipe as mp
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision as mp_vision
+
+    return mp, mp_python, mp_vision
+
+
+def _frame_blendshapes(mp, landmarker, frame_path: Path):
+    """MediaPipe's blendshape categories (name and score, in the model's order) of one frame
+    file, None when the file cannot be read or no face is found: a failed frame, which
+    extraction fills from its neighbours (_interpolate_failures)."""
+    import cv2
+
+    img_bgr = cv2.imread(str(frame_path))
+    if img_bgr is None:
+        return None
+    img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+    result = landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb))
+    return result.face_blendshapes[0] if result.face_blendshapes else None
+
+
+def first_detected(frame_paths: List[Path]) -> Optional[int]:
+    """The position in frame_paths of the first frame in which extraction finds a face (the
+    frames before it are failed frames), None when it finds none: detected as
+    extract_blendshapes detects, with its model and options.
+
+    Raises:
+        FileNotFoundError: the Face Landmarker model is missing (face_landmarker_model_path).
+    """
+    mp, mp_python, mp_vision = _mediapipe()
+    options = face_landmarker_options(mp_python, mp_vision, face_landmarker_model_path(), output_face_blendshapes=True)
+    with mp_vision.FaceLandmarker.create_from_options(options) as landmarker:
+        for position, path in enumerate(frame_paths):
+            if _frame_blendshapes(mp, landmarker, path) is not None:
+                return position
+    return None
 
 
 def face_landmarker_model_path() -> Path:
@@ -173,8 +211,6 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, max_stem, o
     logger.info(f"Using Face Landmarker model: {model_path}")
     options = face_landmarker_options(mp_python, mp_vision, model_path, output_face_blendshapes=True)
 
-    import cv2
-
     # Array indexed by frame stem, not by loop position, so that
     # blendshapes[stem_idx] always corresponds to frame {stem_idx:06d}.png.
     # Rows for deleted frames are filled by interpolation; they are never
@@ -188,21 +224,9 @@ def _extract_with_task_api(mp, mp_python, mp_vision, frame_paths, N, max_stem, o
     with mp_vision.FaceLandmarker.create_from_options(options) as landmarker:
         for i, frame_path in enumerate(frame_paths):
             stem_idx = int(frame_path.stem)
-            img_bgr = cv2.imread(str(frame_path))
-            if img_bgr is None:
-                failed_indices.append(stem_idx)
-                continue
+            bs_list = _frame_blendshapes(mp, landmarker, frame_path)
 
-            img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-            mp_image = mp.Image(
-                image_format=mp.ImageFormat.SRGB,
-                data=img_rgb,
-            )
-            result = landmarker.detect(mp_image)
-
-            if result.face_blendshapes:
-                bs_list = result.face_blendshapes[0]
-
+            if bs_list is not None:
                 # Capture name order from the model on first success.
                 if blendshape_names is None:
                     blendshape_names = [c.category_name for c in bs_list]
