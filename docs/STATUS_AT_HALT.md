@@ -305,6 +305,17 @@ Stage 2's checkpoint is in Trainer-1's `stage2-ex29a-ema29-s42`. `inference/audi
 - Uploading through the VPN runs at about 2.5 MB/s and downloading at 7-14 MB/s. Big data is downloaded or prepared on the hosts themselves.
 - Only `EC2_REMOTE_ROOT` and the watchdog's files are ours on a host. `~/.cache` is not ours.
 - Runs listed as "NOT FETCHED" in `ec2 status` are old runs whose results the tickets already hold, or failed launches. Their files stay on the hosts' disks.
+- Hosts cannot reach each other: the security group admits SSH only from outside ranges. A copy between hosts needs a temporary rule, Oliver's call.
+
+### The training data
+
+[docs/data/README.md](data/README.md) is the file list:
+- every prepared character, from what it was built and which models trained on it;
+- the split files' checksums;
+- for the weekly addresses (`obama_addr296_stable_a`), the small files that record their
+  construction: the address manifest, the A/V offsets, the screen's rejects, the split by address.
+
+The frames themselves are on the hosts.
 
 ### The laptop
 
