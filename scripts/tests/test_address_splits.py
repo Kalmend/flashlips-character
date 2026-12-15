@@ -67,9 +67,25 @@ class TestAddressSplits:
         assert everything == sorted(set(range(len(YEARS) * VIDEO_FRAMES)) - {0, 31})
         assert record["frames"] == {"train": len(train), "val": len(val), "test": 0, "excluded": 2}
         assert record["excluded_frames"] == {str(excluded): 2}
-        assert record["videos_by_year"]["2012"] == {"train": 1, "val": 0, "test": 0}
+        assert record["videos_by_year"]["2012"] == {"train": 1, "val": 0, "test": 0, "none": 0}
+        assert record["videos_without_frames"] == []
         written = json.loads((character / FILES.STAGE1_DIR / FILES.SPLITS_DIR / FILES.SPLIT_VIDEOS_FILE).read_text())
         assert written["val"] == record["val"]
+
+    def test_an_address_with_every_frame_excluded_is_never_held_out(self, character, tmp_path):
+        # Every 2009 address but synthetic_0 drawn for val by some seed; with synthetic_1's
+        # frames all excluded, it is in no split, and 2009 still holds one out among the rest
+        excluded = tmp_path / "speaker.txt"
+        excluded.write_text("".join(f"{i}\n" for i in range(VIDEO_FRAMES, 2 * VIDEO_FRAMES)))
+        video_of = frame_videos(character)
+        for seed in range(10):
+            record = write_address_splits(character, _manifest(), val_per_year=1, test_per_year=0, seed=seed,
+                                          exclude_files=[excluded])
+            assert "synthetic_1" not in record["val"]
+            assert record["videos_without_frames"] == ["synthetic_1"]
+            assert record["videos_by_year"]["2009"] == {"train": 1, "val": 1, "test": 0, "none": 1}
+            splits = [_split(character, f) for f in (FILES.TRAIN_SPLIT, FILES.VAL_SPLIT, FILES.TEST_SPLIT)]
+            assert 1 not in set(video_of[sum(splits, [])].tolist())
 
     def test_a_video_that_is_not_an_address_is_refused(self, character):
         manifest = _manifest()

@@ -114,6 +114,10 @@ def write_address_splits(
     """Write a character's Stage 1 splits by whole addresses (the module's docstring) and
     their record; returns the record. The reference pool is not touched: select it next.
 
+    The addresses held out are drawn among those with a frame left after the exclusions: an
+    address whose every frame is excluded (another speaker throughout) belongs to no split,
+    and the record lists it under videos_without_frames.
+
     Raises:
         ValueError: a video is not an address of the manifest; an excluded frame is not one
             of the character's; no training frame is left.
@@ -136,18 +140,22 @@ def write_address_splits(
         excluded[str(path)] = frames
     all_excluded = np.unique(np.concatenate([np.zeros(0, dtype=np.int64)] + list(excluded.values())))
 
-    val_videos, test_videos = held_out_by_year(years, val_per_year, test_per_year, seed)
+    excluded_per_video = np.bincount(frame_videos(character_dir)[all_excluded], minlength=len(videos))
+    with_frames = np.flatnonzero(np.array([v.n_frames for v in videos]) > excluded_per_video)
+    val_drawn, test_drawn = held_out_by_year(np.asarray(years)[with_frames], val_per_year, test_per_year, seed)
+    val_videos, test_videos = with_frames[val_drawn], with_frames[test_drawn]
     train, val, test = video_split([v.n_frames for v in videos], val_videos, test_videos, all_excluded)
     splits_dir = character_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR
     splits_dir.mkdir(parents=True, exist_ok=True)
     for name, frames in ((FILES.TRAIN_SPLIT, train), (FILES.VAL_SPLIT, val), (FILES.TEST_SPLIT, test)):
         write_frame_list(splits_dir / name, frames)
 
-    role = np.full(len(videos), "train", dtype=object)
+    role = np.full(len(videos), "none", dtype=object)
+    role[with_frames] = "train"
     role[val_videos], role[test_videos] = "val", "test"
     by_year = {}
     for year, r in zip(years, role):
-        counts = by_year.setdefault(str(year), {"train": 0, "val": 0, "test": 0})
+        counts = by_year.setdefault(str(year), {"train": 0, "val": 0, "test": 0, "none": 0})
         counts[r] += 1
     record = {
         "split": "whole videos (tools/address_splits.py)",
@@ -157,6 +165,7 @@ def write_address_splits(
         "test_per_year": test_per_year,
         "val": [names[i] for i in val_videos],
         "test": [names[i] for i in test_videos],
+        "videos_without_frames": [names[i] for i in np.flatnonzero(role == "none")],
         "videos_by_year": by_year,
         "frames": {"train": len(train), "val": len(val), "test": len(test), "excluded": len(all_excluded)},
         "excluded_frames": {path: len(frames) for path, frames in excluded.items()},
@@ -346,7 +355,8 @@ def main() -> None:
     if args.command == "split":
         record = write_address_splits(character_dir, manifest, args.val_per_year, args.test_per_year, args.seed,
                                       args.exclude_frames, manifest_name=str(args.manifest))
-        print(json.dumps({key: record[key] for key in ("frames", "excluded_frames", "videos_by_year")}, indent=2))
+        print(json.dumps({key: record[key] for key in ("frames", "excluded_frames", "videos_without_frames",
+                                                       "videos_by_year")}, indent=2))
         print(f"Val addresses: {', '.join(record['val'])}")
         print(f"Test addresses: {', '.join(record['test']) or '(none)'}")
         refs = select_reference_pool(character_dir, args.n_references, args.reference_method)
