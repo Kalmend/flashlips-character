@@ -12,6 +12,9 @@ Stage 1 splits by whole addresses for a character prepared from many Obama weekl
     subset   write a training split of the addresses of some years: the frames of train.txt
              whose address is dated in them (VisualEditorDataset's train_split,
              training.train_split of train_stage1), recorded in split_videos.json
+    rejects  list the frames a screening pass (obama_dataset screen) did not find clean: every
+             frame outside its clean stretches (a cut or fade, no face, a second large face,
+             a small face, the head turned too far), as a file for split's --exclude-frames
 
 An address's date comes from the dataset's manifest (tools/obama_dataset.py): a video's file
 name is its address_id.
@@ -22,6 +25,8 @@ Usage:
         --exclude-frames <character dir>/latents/editor_mask_<name>_outside.txt
     python -m flash_lips.scripts.tools.address_splits subset --name <character> \
         --manifest <data>/obama/manifest.json --years 2009 2011
+    python -m flash_lips.scripts.tools.address_splits rejects --name <character> \
+        --screen-dir <the screen job's output>/screen --out <character dir>/screen_rejects.txt
 
 The Stage 2 splits follow the Stage 1 splits: make them again afterwards
 (prepare_character --name <character> --stage2-splits-only).
@@ -209,16 +214,60 @@ def write_year_subset(
     return path, subset
 
 
+def screen_rejects(character_dir: Path, screen_dir: Path) -> Tuple[np.ndarray, Dict[str, Dict[str, int]]]:
+    """The character's frames that no clean stretch of the screen holds, and per video its
+    frames and how many of them are rejected.
+
+    Each video's screen record is <screen_dir>/<video file stem>.json (obama_dataset screen).
+    Its stretches are [start, end) frames of the screened copy; a character frame is matched
+    to them by its source index (landmarks/source_indices.npy) less its video's
+    source_index_offset, its frame number in that copy.
+
+    Raises:
+        FileNotFoundError: a video has no screen record, or the character no source indices.
+        ValueError: a record is another video's, or a frame's source index lies beyond the
+            screened copy's frames (the record was made from another copy).
+    """
+    character_dir, screen_dir = Path(character_dir), Path(screen_dir)
+    indices_path = character_dir / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE
+    if not indices_path.exists():
+        raise FileNotFoundError(f"Source indices not found: {indices_path}. Prepare the character first.")
+    source_indices = np.load(indices_path).astype(np.int64)
+    rejected = []
+    counts = {}
+    for video in source_videos(character_dir):
+        stem = Path(video.name).stem
+        record_path = screen_dir / f"{stem}.json"
+        if not record_path.exists():
+            raise FileNotFoundError(f"No screen record for {stem}: {record_path}. "
+                                    f"Run: python -m flash_lips.scripts.tools.obama_dataset screen --ids {stem}")
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if record["name"] != stem:
+            raise ValueError(f"{record_path} is the screen record of {record['name']}, not of {stem}")
+        local = source_indices[video.first_frame:video.first_frame + video.n_frames] - video.source_index_offset
+        if local.min() < 0 or local.max() >= record["frames"]:
+            raise ValueError(f"{stem}: its frames come from source frames {local.min()}-{local.max()}, "
+                             f"but the screened copy has {record['frames']} frames")
+        clean = np.zeros(record["frames"], dtype=bool)
+        for stretch in record["stretches"]:
+            clean[stretch["start"]:stretch["end"]] = True
+        out = np.flatnonzero(~clean[local]) + video.first_frame
+        rejected.append(out)
+        counts[stem] = {"frames": video.n_frames, "rejected": len(out)}
+    return np.concatenate([np.zeros(0, dtype=np.int64)] + rejected), counts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("split", "subset"):
+    for command in ("split", "subset", "rejects"):
         sub = commands.add_parser(command)
         sub.add_argument("--name", required=True, help="Character name (data/characters/<name>)")
         sub.add_argument("--data-root", type=Path, default=_ROOT / "data/characters",
                          help="Root directory for character data")
-        sub.add_argument("--manifest", type=Path, required=True,
-                         help="The addresses' manifest.json (tools/obama_dataset.py): each address's date")
+        if command != "rejects":
+            sub.add_argument("--manifest", type=Path, required=True,
+                             help="The addresses' manifest.json (tools/obama_dataset.py): each address's date")
     split = commands.choices["split"]
     split.add_argument("--val-per-year", type=int, required=True, help="Addresses of each year held out for val")
     split.add_argument("--test-per-year", type=int, required=True, help="Addresses of each year held out for test")
@@ -235,10 +284,22 @@ def main() -> None:
     subset.add_argument("--years", type=int, nargs=2, required=True, metavar=("FIRST", "LAST"),
                         help="The addresses dated in these years, both included")
     subset.add_argument("--out", help="The subset's file name beside the splits (default: train_<first>_<last>.txt)")
+    rejects = commands.choices["rejects"]
+    rejects.add_argument("--screen-dir", type=Path, required=True,
+                         help="The screen's records, one <address>.json per video (obama_dataset screen)")
+    rejects.add_argument("--out", type=Path, required=True, help="The file of rejected frames, one per line")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     character_dir = args.data_root / args.name
+    if args.command == "rejects":
+        frames, counts = screen_rejects(character_dir, args.screen_dir)
+        write_frame_list(args.out, frames)
+        total = sum(c["frames"] for c in counts.values())
+        print(json.dumps(counts, indent=2))
+        print(f"{args.out}: {len(frames)} of {total} frames rejected ({len(frames) / total:.1%}), "
+              f"{len(counts)} videos")
+        return
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if args.command == "split":
         record = write_address_splits(character_dir, manifest, args.val_per_year, args.test_per_year, args.seed,

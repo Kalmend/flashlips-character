@@ -110,3 +110,50 @@ class TestAddressSplits:
         monkeypatch.setattr("sys.argv", ["address_splits", "subset", *common, "--years", "2011", "2012"])
         address_splits.main()
         assert "train_2011_2012.txt" in capsys.readouterr().out
+
+
+def _write_screen(screen_dir, name, frames, stretches):
+    """A screen record (obama_dataset screen) with the given [start, end) clean stretches."""
+    record = {"name": name, "frames": frames,
+              "stretches": [{"start": s, "end": e, "seconds": (e - s) / 25} for s, e in stretches]}
+    (screen_dir / f"{name}.json").write_text(json.dumps(record))
+
+
+class TestScreenRejects:
+
+    def test_frames_outside_the_clean_stretches_are_rejected(self, character, tmp_path):
+        screen = tmp_path / "screen"
+        screen.mkdir()
+        for k in range(len(YEARS)):
+            _write_screen(screen, f"synthetic_{k}", VIDEO_FRAMES, [(0, VIDEO_FRAMES)])
+        _write_screen(screen, "synthetic_1", VIDEO_FRAMES, [(0, 10), (12, 25)])
+        frames, counts = address_splits.screen_rejects(character, screen)
+        first = VIDEO_FRAMES  # synthetic_1's first frame
+        assert frames.tolist() == [first + 10, first + 11] + list(range(first + 25, first + VIDEO_FRAMES))
+        assert counts["synthetic_1"] == {"frames": VIDEO_FRAMES, "rejected": 7}
+        assert counts["synthetic_0"] == {"frames": VIDEO_FRAMES, "rejected": 0}
+
+    def test_frames_are_matched_by_their_source_index(self, character, tmp_path):
+        # A video whose first kept frame is source frame 5: its character frame 0 is screen frame 5
+        indices_path = character / FILES.LANDMARKS_DIR / FILES.SOURCE_INDICES_FILE
+        indices = np.load(indices_path)
+        indices[:VIDEO_FRAMES] += 5
+        np.save(indices_path, indices)
+        screen = tmp_path / "screen"
+        screen.mkdir()
+        for k in range(len(YEARS)):
+            _write_screen(screen, f"synthetic_{k}", VIDEO_FRAMES + 5, [(0, VIDEO_FRAMES + 5)])
+        _write_screen(screen, "synthetic_0", VIDEO_FRAMES + 5, [(8, VIDEO_FRAMES + 5)])
+        frames, _ = address_splits.screen_rejects(character, screen)
+        assert frames.tolist() == [0, 1, 2]
+
+    def test_a_missing_record_or_a_shorter_copy_is_refused(self, character, tmp_path):
+        screen = tmp_path / "screen"
+        screen.mkdir()
+        for k in range(len(YEARS) - 1):
+            _write_screen(screen, f"synthetic_{k}", VIDEO_FRAMES, [(0, VIDEO_FRAMES)])
+        with pytest.raises(FileNotFoundError, match="synthetic_7"):
+            address_splits.screen_rejects(character, screen)
+        _write_screen(screen, "synthetic_7", VIDEO_FRAMES - 1, [(0, VIDEO_FRAMES - 1)])
+        with pytest.raises(ValueError, match="synthetic_7"):
+            address_splits.screen_rejects(character, screen)
