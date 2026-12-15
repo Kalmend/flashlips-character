@@ -269,7 +269,9 @@ Framing A #1's flags (`--config l40s`, the lower head, Shape-judged 15%, the EMA
 
 | Name | Run | Training split | Seed | Started | Status |
 |---|---|---|---|---|---|
-| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | `training.train_split=train_2009_2011.txt` (99 addresses, 524,880 frames) | 42 | 11:49 UTC | Training: about 1.0 s a step in its second epoch (Framing A #1: 0.72 s), about 6 min an epoch while the latent cache fills |
+| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | `training.train_split=train_2009_2011.txt` (99 addresses, 524,880 frames) | 42 | 11:49 UTC | Training: about 1.0 s a step (Framing A #1: 0.72 s; the encoding on the fly, as estimated above), so about 6 min of training an epoch, 1.5 min of validation and up to 3 min of checkpoint saves: about 11 min an epoch at first, 14-18 h in all if it does not speed up as the cache fills |
 | All addresses #1 | `ex27-b-all-s42` | `train.txt` (274 addresses, 1,267,646 frames) | 42 | 11:49 UTC | Training, the same speed |
+
+**The saves are slow because Trainer-3's root disk is at its write limit** while four runs share it: 131 MB/s written, 99.5% busy, nothing read (the frames come from memory), measured at 12:19 UTC. A 730 MB checkpoint took up to 67 s to save. A faster volume is an infrastructure change, Oliver's to make. **V**
 
 The adoption rule is above (2026-12-15: decided): a training set is adopted only if its run places above both Framing A seeds on the selection clip, the test clip does not reverse it, and DA-04's held-out addresses read at least as well on sync and the seam.
