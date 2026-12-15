@@ -9,6 +9,8 @@ frames trains on the budget of a run on a few thousand.
 
 training.val_samples caps the validation split at a fixed subset (validation_subset), the
 same at every validation.
+
+LipsChange (train_lipschange) takes the same two options, as --epoch-samples and --val-samples.
 """
 
 from typing import Iterator
@@ -37,7 +39,8 @@ class EpochSampler(Sampler[int]):
         if not 1 <= epoch_samples <= dataset_size:
             raise ValueError(
                 f"An epoch of {epoch_samples} samples cannot be drawn without repeats from a training split "
-                f"of {dataset_size}: training.epoch_samples must be from 1 to {dataset_size}"
+                f"of {dataset_size}: training.epoch_samples (train_lipschange's --epoch-samples) must be "
+                f"from 1 to {dataset_size}"
             )
         if world_size < 1 or not 0 <= rank < world_size:
             raise ValueError(f"Rank {rank} is not one of {world_size}")
@@ -82,7 +85,8 @@ def validation_subset(sample_videos: np.ndarray, n_samples: int, seed: int) -> n
     """
     sample_videos = np.asarray(sample_videos)
     if n_samples < 1:
-        raise ValueError(f"training.val_samples must be at least 1, got {n_samples}")
+        raise ValueError(
+            f"training.val_samples (train_lipschange's --val-samples) must be at least 1, got {n_samples}")
     if n_samples >= len(sample_videos):
         return np.arange(len(sample_videos), dtype=np.int64)
     videos, counts = np.unique(sample_videos, return_counts=True)

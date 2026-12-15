@@ -16,13 +16,21 @@ Usage:
 --pairs chooses how the pairs are made:
     synthetic  (default) the paper's pseudo-pairs, synthesised by the frozen R_φ
     real       real pairs from the character's own footage (data/real_pairs.py): a frame A
-               with R_φ's hole region taken from a donor frame, A's own z_lips, and A as
-               the target. R_φ only initialises L_θ. R_φ's editor mask must be a fixed one;
-               a landmark-mask R_φ is refused. Not with --asymmetric-loss.
+               with R_φ's hole region taken from a donor frame of A's own video, A's own
+               z_lips, and A as the target. R_φ only initialises L_θ. R_φ's editor mask must
+               be a fixed one; a landmark-mask R_φ is refused. Not with --asymmetric-loss.
 
 The lips encoder is the one saved beside R_φ (lips_encoder_ema_epoch039.pt above). The
 data is the character's, with R_φ's editor mask; a character whose mask region differs
 from the one R_φ records (another crop or alignment) is refused.
+
+On a character of many videos, the budget is set as Stage 1's (training/epoch_sampling.py):
+    --train-split    the training frames: a file under the character's stage1/splits/,
+                     train.txt (default) or a part of it (tools/address_splits.py subset)
+    --epoch-samples  each epoch draws this many samples of the training split afresh
+                     (default: one pass over it); the schedule still counts epochs
+    --val-samples    validate on a fixed subset of this many val frames, spread over their
+                     videos (default: all of them)
 
 Output checkpoints, in output_dir (which must hold no LipsChange checkpoint yet):
     lipschange_best.pt              — L_θ at its lowest validation loss
@@ -30,8 +38,9 @@ Output checkpoints, in output_dir (which must hold no LipsChange checkpoint yet)
     lipschange_ema_epochXXX.pt      — the EMA of every --keep-ema-every epochs and the last
     lipschange_latest_epochXXX.pt   — rolling latest (no optimizer state: a run is not resumed)
     lips_encoder_<tag>.pt           — a copy of R_φ's lips encoder, the one L_θ is used with
-Every checkpoint's extra_state records R_φ, the lips encoder, the character, the seed and
-the pair mode ("pair_mode"); with real pairs, also how the donors and the paste were made
+Every checkpoint's extra_state records R_φ, the lips encoder, the character, the seed, the
+training split and the budget ("train_split", "epoch_samples", "val_samples") and the pair
+mode ("pair_mode"); with real pairs, also how the donors and the paste were made
 ("real_pairs").
 """
 
@@ -41,9 +50,12 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset
 
+from flash_lips.scripts.data.config import FileNames as FILES
+from flash_lips.scripts.training.epoch_sampling import EpochSampler, validation_subset
 from flash_lips.scripts.training.lipschange_trainer import PAIR_MODES, PAIRS_REAL, PAIRS_SYNTHETIC
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
@@ -67,6 +79,9 @@ def train_lipschange(
     asymmetric_pixel_loss: bool = False,
     allow_unrecorded_crop: bool = False,
     pair_mode: str = PAIRS_SYNTHETIC,
+    train_split: str = FILES.TRAIN_SPLIT,
+    epoch_samples: Optional[int] = None,
+    val_samples: Optional[int] = None,
 ) -> None:
     """
     Fine-tune LipsChange model from a converged reconstruction checkpoint.
@@ -91,13 +106,24 @@ def train_lipschange(
                                    trained on the character's crop (provenance.check_crop).
         pair_mode:                 PAIRS_SYNTHETIC (R_φ's pseudo-pairs) or
                                    PAIRS_REAL (data/real_pairs.RealPairDataset's real pairs).
+        train_split:               The file under the character's stage1/splits/ that holds the
+                                   training frames: train.txt, or a part of it
+                                   (VisualEditorDataset's train_split); real pairs draw their
+                                   donors from it.
+        epoch_samples:             Samples per epoch, drawn afresh each epoch from the training
+                                   split (epoch_sampling.EpochSampler, seeded with the run's
+                                   seed); None: one shuffled pass over the split.
+        val_samples:               Validate on this many val frames, spread over their videos
+                                   (epoch_sampling.validation_subset, seeded with the run's
+                                   seed), the same every epoch; None: all of them.
 
     Raises:
         FileExistsError: output_dir already holds LipsChange checkpoints.
         FileNotFoundError: R_φ's lips encoder is not beside it.
         ValueError: the character's editor mask or crop is not the one R_φ was trained
             with, or R_φ records no crop without allow_unrecorded_crop; an unknown pair
-            mode; real pairs with a landmark-mask R_φ or with asymmetric_pixel_loss.
+            mode; real pairs with a landmark-mask R_φ or with asymmetric_pixel_loss;
+            epoch_samples outside 1 to the training split's size, or val_samples below 1.
     """
     from flash_lips.scripts.data.real_pairs import RealPairDataset, check_fixed_hole
     from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
@@ -146,8 +172,10 @@ def train_lipschange(
     if pair_mode == PAIRS_REAL:
         check_fixed_hole(editor_mask)
     dataset_class = RealPairDataset if pair_mode == PAIRS_REAL else VisualEditorDataset
-    train_dataset = dataset_class(character_name, data_root, split="train", editor_mask=editor_mask.name)
-    val_dataset = dataset_class(character_name, data_root, split="val", editor_mask=editor_mask.name)
+    train_dataset = dataset_class(character_name, data_root, split="train", editor_mask=editor_mask.name,
+                                  train_split=train_split)
+    val_dataset = dataset_class(character_name, data_root, split="val", editor_mask=editor_mask.name,
+                                train_split=train_split)
     if train_dataset.editor_mask != editor_mask:
         raise ValueError(
             f"{reconstruction_checkpoint.name} was trained with the {editor_mask.describe()} editor mask; "
@@ -158,19 +186,26 @@ def train_lipschange(
                f"{character_name}'s frames", allow_unrecorded_crop, override=ALLOW_UNRECORDED_CROP_FLAG)
 
     workers = cfg.dataloader
+    # Epochs of epoch_samples samples drawn afresh each epoch (LipsChangeTrainer.train sets
+    # the sampler's epoch), or one shuffled pass over the training split
+    sampler = None if epoch_samples is None else EpochSampler(len(train_dataset), epoch_samples, seed)
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=True,
+        shuffle=sampler is None,
+        sampler=sampler,
         drop_last=True,
         num_workers=workers.num_workers,
         pin_memory=workers.pin_memory,
         persistent_workers=workers.persistent_workers and workers.num_workers > 0,
         prefetch_factor=workers.prefetch_factor if workers.num_workers > 0 else None,
     )
-    # The val frames in one fixed random order, so that a batch holds frames far apart and
-    # each sample's z_lips comes from another moment of the speech
-    val_order = torch.randperm(len(val_dataset), generator=torch.Generator().manual_seed(seed))
+    # The val frames validated on (all of them, or a fixed subset spread over their videos) in
+    # one fixed random order, so that a batch holds frames far apart and each sample's z_lips
+    # comes from another moment of the speech
+    positions = (np.arange(len(val_dataset), dtype=np.int64) if val_samples is None
+                 else validation_subset(val_dataset.sample_videos, val_samples, seed))
+    val_order = positions[torch.randperm(len(positions), generator=torch.Generator().manual_seed(seed)).numpy()]
     val_loader = DataLoader(
         Subset(val_dataset, val_order.tolist()),
         batch_size=batch_size,
@@ -180,7 +215,12 @@ def train_lipschange(
         pin_memory=workers.pin_memory,
         persistent_workers=workers.persistent_workers and workers.val_num_workers > 0,
     )
-    logger.info(f"Dataset: {len(train_dataset)} train / {len(val_dataset)} val frames, {pair_mode} pairs")
+    logger.info(
+        f"Dataset: {len(train_dataset)} train frames ({train_split}), epochs of "
+        f"{len(train_dataset) if sampler is None else len(sampler)} samples "
+        f"({'one pass' if sampler is None else '--epoch-samples'}); validation on {len(val_order)} of "
+        f"{len(val_dataset)} val frames; {pair_mode} pairs"
+    )
 
     # L_θ is used with R_φ's lips encoder: a copy goes beside its checkpoints
     shutil.copyfile(lips_encoder_checkpoint, output_dir / lips_encoder_checkpoint.name)
@@ -193,6 +233,9 @@ def train_lipschange(
         "lips_encoder_checkpoint": str(lips_encoder_checkpoint),
         **lips_encoder_record(lips_encoder_checkpoint),
         "seed": seed,
+        "train_split": train_split,
+        "epoch_samples": epoch_samples,
+        "val_samples": val_samples,
         **(train_dataset.record() if pair_mode == PAIRS_REAL else {}),
     }
     logger.info(f"Provenance: {provenance}")
@@ -267,6 +310,25 @@ def main() -> None:
         help="Fine-tune a reconstruction checkpoint that records no crop as though it was trained on "
              "the character's crop (refused without it)",
     )
+    parser.add_argument(
+        "--train-split",
+        default=FILES.TRAIN_SPLIT,
+        help=f"The training frames: a file under the character's stage1/splits/, {FILES.TRAIN_SPLIT} (default) "
+             "or a part of it (tools/address_splits.py subset); real pairs draw their donors from it",
+    )
+    parser.add_argument(
+        "--epoch-samples",
+        type=int,
+        default=None,
+        help="Samples per epoch, drawn afresh each epoch from the training split (training/epoch_sampling.py); "
+             "default: one pass over the split",
+    )
+    parser.add_argument(
+        "--val-samples",
+        type=int,
+        default=None,
+        help="Validate on a fixed subset of this many val frames, spread over their videos; default: all of them",
+    )
 
     args = parser.parse_args()
 
@@ -285,6 +347,9 @@ def main() -> None:
         asymmetric_pixel_loss=args.asymmetric_loss,
         allow_unrecorded_crop=args.allow_unrecorded_crop,
         pair_mode=args.pairs,
+        train_split=args.train_split,
+        epoch_samples=args.epoch_samples,
+        val_samples=args.val_samples,
     )
 
 

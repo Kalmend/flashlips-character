@@ -5,12 +5,15 @@ and for the pairing of editors with their lips encoders (models/provenance.py).
 Covers the pseudo-pairs (each sample takes another sample's z_lips; validation takes real
 targets only, the same pairs every epoch), the real pairs (the batch's input, A's own z_lips
 and A as the target, without R_φ; a landmark-mask R_φ refused), the EMA and the checkpoints
-the loop keeps (each recording its pair mode), the run's checks (R_φ's own lips encoder, the
-character's editor mask against R_φ's, a fresh output directory, the pair mode's dataset),
-and the loaders' refusal of an editor with another encoder. The real pairs' dataset is
-test_real_pairs.py's.
+the loop keeps (each recording its pair mode), the epochs of a fixed length (each its own
+draw), the run's checks (R_φ's own lips encoder, the character's editor mask against R_φ's,
+a fresh output directory, the pair mode's dataset), the run's training split and budget
+(the split file, the epoch sampler, the validation subset in its fixed order, and the
+command line), and the loaders' refusal of an editor with another encoder. The real pairs'
+dataset is test_real_pairs.py's.
 """
 
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -18,8 +21,9 @@ import numpy as np
 import pytest
 import torch
 import torch.nn as nn
+from torch.utils.data import DataLoader, Dataset, RandomSampler
 
-from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
+from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
 from flash_lips.scripts.data.crop import CROP_KEY, Crop
 from flash_lips.scripts.models.editor_mask import LANDMARK_EDITOR_MASK, EditorMask
 from flash_lips.scripts.models.provenance import (
@@ -34,6 +38,7 @@ from flash_lips.scripts.models.provenance import (
 )
 from flash_lips.scripts.tests.test_paper_alignment_track_b import _make_batch, _make_encoder
 from flash_lips.scripts.training import lipschange_trainer
+from flash_lips.scripts.training.epoch_sampling import EpochSampler, validation_subset
 from flash_lips.scripts.training.lipschange_trainer import (
     _REAL_TO_SYNTH_PROB,
     PAIR_MODE_KEY,
@@ -327,6 +332,34 @@ def test_every_real_pair_checkpoint_records_its_pair_mode(tmp_path, monkeypatch)
     assert saved and all(extra[PAIR_MODE_KEY] == PAIRS_REAL for extra in saved)
 
 
+# --------------------------------------------------------------------------- epochs of a fixed length
+
+class _Samples(Dataset):
+    """Samples of one seeded batch, one by one, recording which are loaded."""
+
+    def __init__(self, n):
+        self.batch = _batches(1, batch_size=n)[0]
+        self.seen = []
+
+    def __len__(self):
+        return len(self.batch["target"])
+
+    def __getitem__(self, i):
+        self.seen.append(i)
+        return {key: value[i] for key, value in self.batch.items()}
+
+
+def test_each_epoch_trains_its_own_draw_of_epoch_samples(tmp_path, monkeypatch):
+    monkeypatch.setattr(lipschange_trainer, "save_visual_editor",
+                        lambda model, optimizer, epoch, checkpoint_dir, filename, extra_state=None: None)
+    samples = _Samples(12)
+    sampler = EpochSampler(len(samples), 4, seed=3)
+    trainer = _trainer(tmp_path, total_epochs=2)
+    trainer.train(DataLoader(samples, batch_size=2, sampler=sampler, drop_last=True), _batches(1, seed=1), epochs=2)
+    assert samples.seen == sampler.epoch_draw(0).tolist() + sampler.epoch_draw(1).tolist()
+    assert samples.seen[:4] != samples.seen[4:]
+
+
 # --------------------------------------------------------------------------- pairing (provenance)
 
 def _write(path: Path, content: bytes) -> Path:
@@ -398,17 +431,25 @@ _CROP = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, PIPELINE_CONFIG.DEFA
 _REAL_PAIRS_RECORD = {"real_pairs": {"donor_min_gap_frames": 25}}
 
 
+# The datasets of a patched run: _DATASET_SIZE frames, the val split's of two videos
+_DATASET_SIZE = 8
+_VAL_VIDEOS = np.repeat([0, 1], _DATASET_SIZE // 2)
+_RUN_SEED = 5
+
+
 def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop=_CROP, **run_options):
     """train_lipschange with R_φ recording editor_mask and editor_crop, and a character
     whose mask is character_mask and whose crop is the default; returns what reached
-    LipsChangeTrainer.from_reconstruction_checkpoint, and the dataset class of the run's
-    pair mode (run_options: train_lipschange's options)."""
+    LipsChangeTrainer.from_reconstruction_checkpoint, with the loaders the trainer trained
+    with ("train_loader", "val_loader"), and the dataset class of the run's pair mode
+    (run_options: train_lipschange's options)."""
     from flash_lips.scripts.training import train_lipschange as module
 
     dataset = MagicMock()
     dataset.editor_mask = character_mask
     dataset.crop = _CROP
-    dataset.__len__.return_value = 8
+    dataset.__len__.return_value = _DATASET_SIZE
+    dataset.sample_videos = _VAL_VIDEOS
     dataset.record.return_value = _REAL_PAIRS_RECORD
     datasets, real_pair_datasets = MagicMock(return_value=dataset), MagicMock(return_value=dataset)
     monkeypatch.setattr("flash_lips.scripts.data.visual_editor_dataset.VisualEditorDataset", datasets)
@@ -416,14 +457,16 @@ def _patched_run(tmp_path, monkeypatch, character_mask, editor_mask, editor_crop
     monkeypatch.setattr("flash_lips.scripts.models.visual_editor.read_editor_mask", lambda path: editor_mask)
     monkeypatch.setattr("flash_lips.scripts.models.provenance.read_extra_state", lambda path: crop_record(editor_crop))
     built = {}
+    trainer = MagicMock()
 
     def factory(**kwargs):
         built.update(kwargs)
-        return MagicMock()
+        return trainer
 
     monkeypatch.setattr(lipschange_trainer.LipsChangeTrainer, "from_reconstruction_checkpoint", factory)
     module.train_lipschange("synth", _stage1_run(tmp_path), tmp_path, tmp_path / "out", epochs=1, batch_size=2,
-                            lr=1e-4, keep_ema_every_n_epochs=1, seed=5, **run_options)
+                            lr=1e-4, keep_ema_every_n_epochs=1, seed=_RUN_SEED, **run_options)
+    built["train_loader"], built["val_loader"] = trainer.train.call_args.args[:2]
     real = run_options.get("pair_mode") == PAIRS_REAL
     if real:
         assert not datasets.called
@@ -443,10 +486,65 @@ def test_the_run_uses_r_phis_mask_and_encoder_and_records_them(tmp_path, monkeyp
     provenance = built["provenance"]
     assert provenance[LIPS_ENCODER_FILE_KEY] == encoder.name
     assert provenance[LIPS_ENCODER_SHA256_KEY] == file_sha256(encoder)
-    assert provenance["character"] == "synth" and provenance["seed"] == 5
+    assert provenance["character"] == "synth" and provenance["seed"] == _RUN_SEED
     assert provenance[CROP_KEY] == _CROP.as_record()
-    assert built["val_seed"] == 5 and built["ema_decay"] is not None
+    assert built["val_seed"] == _RUN_SEED and built["ema_decay"] is not None
     assert built["pair_mode"] == PAIRS_SYNTHETIC and "real_pairs" not in provenance
+
+
+def test_by_default_a_run_trains_on_train_txt_in_one_pass_and_validates_on_every_val_frame(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle")
+    for pair_mode in (PAIRS_SYNTHETIC, PAIRS_REAL):
+        built, datasets = _patched_run(tmp_path / pair_mode, monkeypatch, character_mask=mask, editor_mask=mask,
+                                       pair_mode=pair_mode)
+        assert {c.kwargs["train_split"] for c in datasets.call_args_list} == {FILES.TRAIN_SPLIT}
+        assert isinstance(built["train_loader"].sampler, RandomSampler)
+        # Every val frame, in one fixed random order
+        order = torch.randperm(_DATASET_SIZE, generator=torch.Generator().manual_seed(_RUN_SEED)).tolist()
+        assert built["val_loader"].dataset.indices == order
+        provenance = built["provenance"]
+        assert provenance["train_split"] == FILES.TRAIN_SPLIT
+        assert provenance["epoch_samples"] is None and provenance["val_samples"] is None
+
+
+def test_a_run_takes_its_training_split_epoch_length_and_validation_subset(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle")
+    built, datasets = _patched_run(tmp_path, monkeypatch, character_mask=mask, editor_mask=mask, pair_mode=PAIRS_REAL,
+                                   train_split="train_2009_2011.txt", epoch_samples=6, val_samples=4)
+
+    assert {c.kwargs["train_split"] for c in datasets.call_args_list} == {"train_2009_2011.txt"}
+    sampler = built["train_loader"].sampler
+    assert isinstance(sampler, EpochSampler) and len(sampler) == 6 and sampler.seed == _RUN_SEED
+    # The subset spread over the val videos, in one fixed random order
+    subset = validation_subset(_VAL_VIDEOS, 4, _RUN_SEED)
+    order = torch.randperm(len(subset), generator=torch.Generator().manual_seed(_RUN_SEED)).numpy()
+    indices = built["val_loader"].dataset.indices
+    assert indices == subset[order].tolist() and sorted(indices) == subset.tolist()
+    assert np.bincount(_VAL_VIDEOS[indices]).tolist() == [2, 2]
+    provenance = built["provenance"]
+    assert (provenance["train_split"], provenance["epoch_samples"], provenance["val_samples"]) == (
+        "train_2009_2011.txt", 6, 4)
+
+
+def test_an_epoch_longer_than_the_training_split_is_refused(tmp_path, monkeypatch):
+    mask = EditorMask.fixed(_region(), name="fixed_rectangle")
+    with pytest.raises(ValueError, match="--epoch-samples"):
+        _patched_run(tmp_path, monkeypatch, character_mask=mask, editor_mask=mask, epoch_samples=_DATASET_SIZE + 1)
+
+
+def test_the_command_line_passes_the_training_split_and_the_budget(monkeypatch):
+    from flash_lips.scripts.training import train_lipschange as module
+
+    called = {}
+    monkeypatch.setattr(module, "train_lipschange", lambda **kwargs: called.update(kwargs))
+    required = ["train_lipschange", "--character", "synth", "--reconstruction-checkpoint", "r.pt", "--output-dir", "out"]
+    monkeypatch.setattr(sys, "argv", required)
+    module.main()
+    assert (called["train_split"], called["epoch_samples"], called["val_samples"]) == (FILES.TRAIN_SPLIT, None, None)
+    monkeypatch.setattr(sys, "argv", required + ["--train-split", "train_2009_2011.txt", "--epoch-samples", "5688",
+                                                 "--val-samples", "750"])
+    module.main()
+    assert (called["train_split"], called["epoch_samples"], called["val_samples"]) == ("train_2009_2011.txt", 5688, 750)
 
 
 def test_a_real_pair_run_builds_real_pair_datasets_and_records_them(tmp_path, monkeypatch):

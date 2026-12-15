@@ -12,10 +12,11 @@ network learns to localise edits on its own — and saves L_θ as a VisualEditor
 
   real (PAIRS_REAL, docs/tickets/experiments/tickets/EX-33-lipschange-on-real-pairs)
     The pair of a frame A is made by the dataset (data/real_pairs.RealPairDataset): the input
-    is A with R_φ's hole region taken from a donor frame B of the character's own footage,
-    the mouth code is A's own z_lips and the target is A. Every target is a real frame and
-    the mouth in the input is never the target's. R_φ only initialises L_θ: it is not run,
-    and not kept. Its editor mask must be a fixed one (a landmark hole follows A's jaw).
+    is A with R_φ's hole region taken from a donor frame B of A's own video in the
+    character's footage, the mouth code is A's own z_lips and the target is A. Every target
+    is a real frame and the mouth in the input is never the target's. R_φ only initialises
+    L_θ: it is not run, and not kept. Its editor mask must be a fixed one (a landmark hole
+    follows A's jaw).
 
 Pair-direction sampling of the synthetic pairs (paper Appendix A.2):
   p = 2/3 : (S → S̃)   real frame as input, synthetic as target
@@ -492,9 +493,15 @@ class LipsChangeTrainer:
         val_loader: DataLoader,
         epochs: int,
     ) -> None:
+        """Train for epochs epochs, validating and saving after each. A training sampler
+        with set_epoch (epoch_sampling.EpochSampler) is set to each epoch before it, so
+        that each epoch draws its own samples."""
         for epoch in range(epochs):
             self.current_epoch = epoch
 
+            sampler = getattr(train_loader, "sampler", None)
+            if hasattr(sampler, "set_epoch"):
+                sampler.set_epoch(epoch)
             train_losses = self.train_epoch(train_loader)
             val = self.val_epoch(val_loader)
             val_loss = val["live"]["total"]
