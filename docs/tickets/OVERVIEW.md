@@ -121,6 +121,9 @@ Since the fixed mask ([EX-22][ex22]), a Stage 1 model differs from Union hole #1
 - **EX-28's nose cut is approved as drawn;** two seeds next ([EX-28][ex28]). He asked whether the lower head could be built from the face outline as the nose cut is: it already is. One frame's own lower face is 26.6% of the crop, the union over the frames' head turns and jaw 34.0%, mirrored 35.6%. A hole that follows the head's pose but not the jaw (about 30%) is proposed for after the nose cut's result.
 - **More footage: 2009-2011 against all years** ([EX-27][ex27]): the 110 addresses of 2009-2011 against all 306, one seed each, at today's budget of about 570,000 samples drawn from the larger set; all 306 prepared once on Framing A. Code first: the reference from the frame's own video, fixed-length epochs, Framing A's hole kept, the split by address, the loader at 1.81 M frames.
 - **The reference comes from the frame's own video** ([D7](research/DECISIONS.md#d7-the-reference-comes-from-the-frames-own-video)): at inference the reference is a frame of the clip being edited and the driver is audio.
+- **EX-27's preparation on four GPUs, with a merge tool, and a latent cache filled on first use** instead of precomputed latents ([EX-27][ex27]).
+- **Stage 2's drop from audio:** the diagnostic of the lips codes (do they carry head pose?) waits for models trained on the addresses; results on one video's models may not hold there ([EX-30](experiments/tickets/EX-30-stage-2-s-training-data/README.md)).
+- **Proceed autonomously** on the agreed work (2026-12-15 morning; he checks in in the evening).
 
 **Decided by Oliver (2026-12-14):**
 - **Next on Framing A #1, EMA 29** ("yes go to all"): Stage 2 again, EX-33's LipsChange on real pairs again, EX-28's nose cut out of the lower-head hole (drawn for his approval before its runs), and more footage ([EX-27][ex27], "important for diversity").

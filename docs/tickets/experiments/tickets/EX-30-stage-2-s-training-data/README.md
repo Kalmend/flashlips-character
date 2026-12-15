@@ -132,6 +132,7 @@ The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used 
   1. **A diagnostic, no training:** how much of each base's lips code is predicted by the head's pose and the face's place in the crop (a linear fit over the training frames). If the reading above holds, Stable rectangle's and Framing A's codes depend on the pose more than Union hole #1's.
   2. **Stage 2 given the edited frame's own code** ([EX-13](../EX-13-stage-2-conditioning-from-v3/README.md), v3's reference lips vectors): the part of the code that audio cannot tell comes from the frame being edited.
   3. **More footage for Stage 2** (the addresses, EX-27's preparation): helps if Stage 2 is short of data, not if the code holds pose.
+- **Oliver (2026-12-15): the diagnostic waits for models trained on more footage** ("I dont trust the results from one training video only models will hold after the swap to more data"). It runs on EX-27's models.
 
 ## What to try
 
