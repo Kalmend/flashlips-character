@@ -47,9 +47,9 @@ Words used throughout:
 
 **The checkpoint** used later is picked on the selection clip by DA-03's rule and reported on the test clip ([DA-03](tickets/data/README.md)).
 
-### 1.3 Stage 1.5: LipsChange (trained once, not used)
+### 1.3 Stage 1.5: LipsChange (a fine-tune of each new best base)
 
-`training/train_lipschange.py`. A copy of the editor is fine-tuned to edit the whole frame, with no hole. Its training pairs come from the frozen editor: two thirds take a real frame as input and the frozen editor's output for another moment's code as the target; one third the other way round. One 10-epoch rehearsal ran ([BUG-21](tickets/bugs/README.md)); its mouth moved less than its base's, so inference does not use it. Whether inference should is open ([DECISIONS.md](tickets/research/DECISIONS.md), [RS-08](tickets/research/tickets/RS-08-why-our-lipschange-moves-the-mouth-less/README.md)).
+`training/train_lipschange.py`. A copy of the editor is fine-tuned to edit the whole frame, with no hole, beside its base's lips encoder. Two kinds of training pair: **real pairs** (`--pairs real`, [EX-33](tickets/experiments/tickets/EX-33-lipschange-on-real-pairs/README.md)), where a donor frame of the same footage has its hole region pasted into the input and the real frame is the target; and the earlier synthetic pairs, made by the frozen editor (two thirds a real frame as input and the frozen editor's output for another moment's code as the target, one third the other way round), whose mouth moved less than its base's ([BUG-21](tickets/bugs/README.md)). **It is fine-tuned again from each new best Stage 1 base, and the model that runs is whichever of the two ranks first by DA-03's rule** ([D8](tickets/research/DECISIONS.md#d8-the-model-that-runs-is-whichever-ranks-first-base-or-lipschange), 2026-12-15). Today that is LipsChange on real pairs on Framing A #1, EMA 29: 1st of 66 on the selection clip, its base 5th; it keeps its base's sync and improves the seam and the sharpness, at a little more leak.
 
 ### 1.4 Stage 2: the audio model
 
@@ -164,7 +164,7 @@ Both pipelines also need a face crop for each frame of a new video, which neithe
 | Stage 1 mix | 15% shape-judged cross samples added | Adopted 2026-12-13 (EX-19) |
 | Hole | One fixed region per character | Adopted (EX-22, EX-25); on the new framings an oval (EX-29) |
 | Crop | Stable points, 256 px; the paper gives none | Adopted (EX-24); EX-29 reframes it |
-| The model that runs | The masked editor against LipsChange | Undecided (DECISIONS.md); RS-08's variant or EX-32 |
+| The model that runs | The masked editor against LipsChange | Whichever ranks first by DA-03's rule, base or its LipsChange fine-tune (D8, 2026-12-15); today LipsChange on real pairs on Framing A #1 (EX-33) |
 | Stage 2 features | Mel + CNN against wav2vec 2.0 | Intentional; EX-12 |
 | Stage 2 conditioning | Audio alone against audio + emotion + 4 reference codes | EX-13 |
 | Stage 2 predictor | Small causal network against a 150M transformer | Intentional; untested |
