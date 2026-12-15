@@ -165,8 +165,8 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
 | Name | Run | Seed | Started | Status |
 |---|---|---|---|---|
 | (latents) | `ex28-nose-latents` | | 03:44 UTC | Finished 03:46 UTC: the hole 32.8% of the crop, rows 110-253, columns 22-233, as on the laptop; the masked latents only (111 MB) |
-| Nose cut #1 | `ex28-a-nose-sj15-s42` | 42 | 03:50 UTC | Training, about 4.5 min an epoch, about 10 h; DA-03's scoring on the selection clip chained after it (`da03-score-t3-ex28-s42`) |
-| Nose cut #2 | `ex28-a-nose-sj15-s43` | 43 | 03:50 UTC | Training; scoring chained (`da03-score-t3-ex28-s43`) |
+| Nose cut #1 | `ex28-a-nose-sj15-s42` | 42 | 03:50 UTC | Finished 15:32 UTC, exit code 0, 100 epochs; its non-EMA latest weights deleted once `*_final.pt` existed (3.7 GB). DA-03's scoring on the selection clip (`da03-score-t3-ex28-s42`, from `e88bc1d`) since 15:32 UTC |
+| Nose cut #2 | `ex28-a-nose-sj15-s43` | 43 | 03:50 UTC | Finished 15:16 UTC, exit code 0; non-EMA latest weights deleted (3.7 GB). Scoring (`da03-score-t3-ex28-s43`, from `e88bc1d`) since 15:18 UTC |
 
 ## 2026-12-15: why the lower head is so wide
 
