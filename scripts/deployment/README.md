@@ -190,7 +190,9 @@ Run without arguments, each prints its usage; a job body's arguments are in its 
   `score_stage1_checkpoints.sh` (named checkpoints on several clips), `score_lipschange_run.sh`,
   `train_stage2.sh` (Stage 2's splits, then its training), `score_stage2.sh` (audio-driven) and
     `compare_videos.sh` (a comparison video and frame browser from renders on the host; CPU only, so
-    chain it with `CHAIN_GPU=none`).
+    chain it with `CHAIN_GPU=none`), and `follow_framing.sh` (a Stage 1 run's test-clip follow-up
+    on Framing A's or B's clips: its pick and named checkpoints with videos, every kept EMA through
+    the sync check, the gain sweep on the pick).
   `chain_job.sh` sends a body's text as `bash -c "<body>" <name> <args>`: the first argument
   after the script file is the body's `$0` (any name), then come its own arguments. The ec2 tool
   replaces the placeholders in every argument, the body's text included, so a body never uses
@@ -198,6 +200,11 @@ Run without arguments, each prints its usage; a job body's arguments are in its 
   can also run on its own from a launch's code snapshot, without the `$0` name:
   `ec2 job <host> --name <job> --gpu auto -- bash {code}/scripts/deployment/utils/<body>.sh <args>`.
   Its reports land in the job's `{out}`: `ec2 fetch` the job.
+- **After a scoring job** (on the laptop): `add_scored_run.sh <host> <scoring job> <run>` fetches
+  the job and the run's logs and merges the reports with `merge_scores.py` into
+  `output/evaluation/da03/scores_<run>.json` (and a `-no4` copy), the file a run's entry in
+  `docs/tickets/leaderboard_runs.json` names. `weights_md5.py` (run on the host) finds checkpoint
+  files that hold the same weights, for the entry's `same` list.
 - **Watchers.** `stop_rule_watch.py` (the early-stop alert), `plateau_watch.py` (a run's EMA
   sync check levels off) and `disk_watch.sh` (a host's free disk) poll a host every 5 or 10
   minutes and print one line when their condition holds, or when the run ends. They only alert;
