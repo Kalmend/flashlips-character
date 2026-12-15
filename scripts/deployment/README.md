@@ -2,9 +2,9 @@
 
 Two remote training targets:
 
-- **EC2 hosts** (the main target for experiments): Trainer-1, an AWS g4dn.12xlarge with 4× NVIDIA
-  T4 (16 GB), and Trainer-2, a g6e.2xlarge with 1× NVIDIA L40S (48 GB); `status` shows each
-  host's type, and `set-type` changes it. CLI: `python -m scripts.deployment.ec2`.
+- **EC2 hosts** (the main target for experiments): Trainer-1, an AWS instance whose type follows
+  the work: a g6e (NVIDIA L40S, 48 GB) to train, a g4dn.xlarge (1× T4, 16 GB) between trainings.
+  `status` shows each host's type, and `set-type` changes it. CLI: `python -m scripts.deployment.ec2`.
 - **RunPod** pods: `python -m scripts.deployment.remote_train` (see [RunPod](#remote-training-runpod) below).
 
 Both use `ssh_client.py` for SSH. Local training uses `train_stage1.py` directly.
@@ -137,7 +137,7 @@ validates, logs to TensorBoard, keeps the EMA weights and writes the checkpoints
 like a 1-GPU run's. Other trainers (`--module`) run on one GPU only.
 
 ```powershell
-python -m scripts.deployment.ec2 train trainer-2 --run ex02-a --gpus 4 -- --config t4 run.character=alice training.epochs=50
+python -m scripts.deployment.ec2 train trainer-1 --run ex02-a --gpus 4 -- --config t4 run.character=alice training.epochs=50
 ```
 
 **T4 config:** `--config t4` (batch 4, accumulation 2, fp16 autocast with a GradScaler: Turing
@@ -152,7 +152,7 @@ trainer's own step (samples/s, warm-up excluded, peak memory) and, with `--profi
 GPU time down by part (VAE, UNet, VGG, ...) into `profile.json` and a Chrome `trace.json`:
 
 ```powershell
-python -m scripts.deployment.ec2 train trainer-2 --run prof-1 --module flash_lips.scripts.tools.profile_training -- --config t4 run.character=alice run.data_root={data}/characters --out-dir {out} --steps 40 --warmup 8 --profile 8
+python -m scripts.deployment.ec2 train trainer-1 --run prof-1 --module flash_lips.scripts.tools.profile_training -- --config t4 run.character=alice run.data_root={data}/characters --out-dir {out} --steps 40 --warmup 8 --profile 8
 ```
 
 **Synthetic data for smoke tests:**
@@ -225,8 +225,8 @@ bash scripts/deployment/utils/chain_train.sh trainer-1 ex30-a 600 ex30-b <commit
 # live self-driven Sync-C below 4.0 and live cross-driven r with the driver below 0.3.
 .venv/Scripts/python.exe scripts/deployment/utils/stop_rule_watch.py trainer-1 ex30-b
 
-# Report when trainer-2's free disk falls below 40 GB.
-bash scripts/deployment/utils/disk_watch.sh trainer-2 40
+# Report when trainer-1's free disk falls below 40 GB.
+bash scripts/deployment/utils/disk_watch.sh trainer-1 40
 ```
 
 ### Changing a host's instance type
@@ -238,10 +238,10 @@ the change in vCPUs against the account's G and VT on-demand vCPU quota (read fr
 Quotas) with the other G and VT instances running now. Needs AWS credentials.
 
 ```powershell
-python -m scripts.deployment.ec2 stop trainer-2            # or `sudo shutdown -h now` over SSH
-python -m scripts.deployment.ec2 set-type trainer-2 g6e.xlarge
-python -m scripts.deployment.ec2 start trainer-2
-python -m scripts.deployment.ec2 setup trainer-2           # driver, and torch kernels for the new GPU
+python -m scripts.deployment.ec2 stop trainer-1            # or `sudo shutdown -h now` over SSH
+python -m scripts.deployment.ec2 set-type trainer-1 g6e.xlarge
+python -m scripts.deployment.ec2 start trainer-1
+python -m scripts.deployment.ec2 setup trainer-1           # driver, and torch kernels for the new GPU
 ```
 
 `status` shows each host's instance type. A one-GPU host works like a four-GPU one: `--gpu auto`
@@ -290,7 +290,7 @@ state in `/var/lib/flash-lips-watchdog/`) and, when the driver needs it, NVIDIA 
    `requirements.cuda.txt` from your checkout when its hash differs from the venv's.
    The GUI OpenCV wheels (`opencv-python`, `opencv-contrib-python`) are replaced by their
    `-headless` twins at the same version: the GUI wheels need `libGL.so.1`, which a server
-   need not have (Trainer-2 has none), and the headless ones provide the same `cv2`.
+   need not have, and the headless ones provide the same `cv2`.
 4. Checks that the venv's torch sees as many GPUs as `nvidia-smi`, and that its build has kernels
    for them (`torch.cuda.get_arch_list()` against the GPU's compute capability). The cu128
    wheels in `requirements.cuda.txt` cover sm_70 to sm_120: the T4, the L40S and the RTX PRO 6000

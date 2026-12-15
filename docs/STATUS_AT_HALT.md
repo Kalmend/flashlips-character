@@ -23,32 +23,52 @@ cancelled, unfortunately they take too long".
 
 ### After the halt (2026-12-15, evening)
 
-Oliver asked to back up each kind of model's best checkpoint on the laptop, terminate Trainer-2 and
+Oliver asked to keep the models needed going forward on the laptop, terminate Trainer-2 and
 Trainer-3, and keep Trainer-1 (it also serves another project) on the cheaper g4dn.xlarge.
-- **Instance types changed** (20:08 UTC), to fetch cheaply:
-  - Trainer-1 is a **g4dn.xlarge** (1× T4 16 GB, 4 vCPU, 16 GiB) and stays one;
-  - Trainer-2 and Trainer-3 are **m6i.large** (no GPU), until they are terminated. Trainer-3 was a
-    g6e.2xlarge before the change, not the g6e.12xlarge of section 5.
-  - Training needs `ec2 set-type <host> g6e.2xlarge` (or larger) while the host is stopped, then
-    `ec2 setup <host>`.
-- **The laptop's `output/` folder was lost** (20:20 UTC). Fetched run folders, merged scores,
-  picks, comparison videos: all gone.
+- **Trainer-2 and Trainer-3 are terminated** (22:45 UTC), their disks with them. Trainer-3's machine
+  image (`flash-lips-trainer-2026-12-09`) is kept.
+- **Trainer-1 is a g4dn.xlarge** (1× T4 16 GB, 4 vCPU, 16 GiB). Training needs
+  `ec2 set-type trainer-1 g6e.2xlarge` (or a larger g6e) while it is stopped, then
+  `ec2 setup trainer-1`, and the type set back afterwards for the other project.
+- **Moved to Trainer-1 before the termination**, through a temporary S3 bucket, deleted after use.
+  The hosts' network reaches S3 through a gateway endpoint, so the transfer cost nothing. Checked
+  file by file against Trainer-3's inventory:
+  - the prepared addresses, `{data}/characters/obama_addr296_stable_a`: 1,408,193 frames, 193 GB
+    (the sparse latent files are written out in full);
+  - the preparation's records, `{data}/from-trainer-3/obama/`: A/V offsets, the identity pass, the
+    screen, the address lists, the manifest;
+  - Trainer-2's and Trainer-3's run folders, without checkpoints and scoring videos:
+    `{root}/archive/trainer-2/runs/` and `{root}/archive/trainer-3/runs/`;
+  - from Trainer-3, today's LipsChange model and Framing A #2's pick, in those archived run folders.
+- **The checkpoints kept on the laptop**: the models needed going forward, in their run folders
+  under `output/ec2/`. Each folder holds its `run.json` (commit, command) and `train.log`.
+
+  | Model | Files | Folder under `output/ec2/` |
+  |---|---|---|
+  | Framing A #1, EMA epoch 29 | `visual_editor_ema_epoch029.pt`, `lips_encoder_ema_epoch029.pt` | `trainer-1/ex29-a-lowerhead-sj15-s42/output/obama_bench_train_stable_a/` |
+  | Framing A #2, EMA epoch 44 | `visual_editor_ema_epoch044.pt`, `lips_encoder_ema_epoch044.pt` | `trainer-3/ex29-a-lowerhead-sj15-s43/output/obama_bench_train_stable_a/` |
+  | Today's model: LipsChange on real pairs on Framing A #1, EMA 29 | `lipschange_latest_epoch009.pt`, `lips_encoder_ema_epoch029.pt` | `trainer-3/ex33-real-a1-ema29-s42/output/` |
+  | Stage 2 on Framing A #1, EMA 29 (seed 42) | `audio_pipeline_best.pt` | `trainer-1/stage2-ex29a-ema29-s42/output/stage2/` |
+
+- **Gone with Trainer-2 and Trainer-3** (Oliver: only what is needed going forward is kept):
+  - every other checkpoint there: ruled-out arms, the older recipes' models, the second seeds,
+    EX-27's stopped runs;
+  - the scoring videos;
+  - Framing B's prepared characters (their file list is in [docs/data](data/README.md));
+  - Trainer-3's own copies of the address videos (Trainer-1 has its own) and the quarters.
+- **The laptop's `output/` folder was lost** (20:20 UTC) and restored in part.
   - Cause: removing the worktree `../flashlips-character-wt` with `git worktree remove` followed a
     junction inside it (`output` → the main checkout's `output/`) and deleted the target's contents.
   - **Rule:** never link the main checkout's folders into a worktree. If one exists, delete the
     link itself (`rmdir <link>` in cmd) before removing the worktree.
-  - **On the hosts:** every run still there can be fetched again, about 63 GB in all. That
-    includes DA-03's between-process file, both Framing A matrices, every Framing A run and the
-    scoring runs.
-  - **Merged scores:** the files in `output/evaluation/da03/` must be rebuilt from the scoring
-    runs with `scripts/deployment/utils/merge_scores.py`.
-  - **Gone for good:** the raw logs of runs no host still holds: the early baselines
+  - **Restored:** Trainer-2's and Trainer-3's run folders without checkpoints and videos, and part
+    of Trainer-1's (all of them are on Trainer-1). DA-03's between-process file and both Framing A
+    matrices are back at the paths section 6 uses.
+  - **Still to rebuild:** the merged score files in `output/evaluation/da03/`, from the scoring
+    runs with `scripts/deployment/utils/merge_scores.py`; the picks; the comparison videos.
+  - **Gone for good:** the raw logs of runs no host held any more: the early baselines
     (`ex02-stage1`, `ex02-stage1-seed43`), DP-02/DP-03's profiling runs, the SU-02 preparation
     jobs and smoke tests. Their numbers stay in the tickets.
-- **Trainer-2 and Trainer-3 are not terminated.** They hold the only copies of:
-  - those run folders;
-  - Framing B's prepared characters (`obama_bench_*_stable_b`, Trainer-2);
-  - the prepared addresses (`obama_addr296_stable_a`, 158 GB, Trainer-3), which EX-27's rerun needs.
 
 ---
 
@@ -182,7 +202,7 @@ the four runs give 100 checkpoints:
 - 1,408,193 prepared frames of 296 addresses;
 - 1,267,646 training frames of 274 addresses; 67,960 val frames of 16 addresses, held out whole;
 - of the 306 trusted addresses, ten were left out whole by the screen (the Vice President's, and those with two people throughout), and six more by the identity check (someone else throughout);
-- 157 GB, **on Trainer-3 only.**
+- on Trainer-1, `{data}/characters/obama_addr296_stable_a` (moved from Trainer-3 on 2026-12-15).
 
 | Name | Run | Training footage | Commit | Status at the halt |
 |---|---|---|---|---|
@@ -195,10 +215,10 @@ the four runs give 100 checkpoints:
 - They ran at about 9.5 minutes an epoch (Framing A #1: about 6), so 100 epochs take about 16 h
   each. The latent cache they filled (6.8 GB) stays in the character's folder, so the rerun encodes
   less on the fly and should run a little faster.
-- **Their checkpoints** (EMA epochs 4-29, the bests and the latest epoch; 17 GB a run) stay on
-  Trainer-3, unscored. They are not resume points: resume is broken (Oliver), and a resumed
-  run would not match an uninterrupted one anyway, since `Stage1Trainer.from_checkpoints` starts
-  the EMA and the shape judge from the live weights. Deleting them is Oliver's call.
+- **Their checkpoints** (EMA epochs 4-29, unscored) went with Trainer-3. They were not resume
+  points: resume is broken (Oliver), and a resumed run would not match an uninterrupted one anyway,
+  since `Stage1Trainer.from_checkpoints` starts the EMA and the shape judge from the live weights.
+  Their logs are in `{root}/archive/trainer-3/runs/` on Trainer-1 and on the laptop.
 
 **The rule** (EX-27, decided 2026-12-15): a training set is adopted only if
 - its run places above both Framing A seeds on the selection clip,
@@ -208,7 +228,10 @@ the four runs give 100 checkpoints:
 **Result:** none: the runs were stopped before the end, and nothing was scored. **Rerunning both
 from scratch is the first item of the queue** (section 4).
 
-**The launch, exactly as before** (from a committed revision, via the worktree), on Trainer-3:
+**The launch, as before** (from a committed revision, via the worktree), on Trainer-1, once it is a
+g6e again (section 6). On a g6e.2xlarge (one L40S) the two runs go one after the other, about 16 h
+each. A g6e.12xlarge runs them side by side. Which type is Oliver's call. Trainer-1 had 238 GB free
+on 2026-12-15:
 ```bash
 git -C ../flashlips-character-wt checkout --detach <rev>   # a committed revision; record it in EX-27
 cd ../flashlips-character-wt
@@ -220,9 +243,9 @@ COMMON=(--config l40s run.character=obama_addr296_stable_a run.seed=42
   training.keep_ema_every_n_epochs=5 training.strategy=mixed training.cross_fraction=0.15
   training.cross_reference=blanked training.cross_targets=shape
   training.latent_cache=true training.epoch_samples=5688 training.val_samples=800)
-$PY -m scripts.deployment.ec2 train trainer-3 --run ex27-a-2009-2011-s42-r2 --gpu auto -- \
+$PY -m scripts.deployment.ec2 train trainer-1 --run ex27-a-2009-2011-s42-r2 --gpu auto -- \
   "${COMMON[@]}" training.train_split=train_2009_2011.txt
-$PY -m scripts.deployment.ec2 train trainer-3 --run ex27-b-all-s42-r2 --gpu auto -- "${COMMON[@]}"
+$PY -m scripts.deployment.ec2 train trainer-1 --run ex27-b-all-s42-r2 --gpu auto -- "${COMMON[@]}"
 ```
 `ec2 train` uploads the working tree it runs in, so it runs from the worktree, never from the
 main checkout. Give the reruns new run folders (`-r2` above), since the stopped runs keep theirs;
@@ -239,13 +262,13 @@ Oliver's order (2026-12-15): finish the runs in flight; audio-driven quality fir
 **Start here.** Each item names what it needs.
 
 1. **Rerun EX-27's two runs from scratch: this is where the work left off.** Use the command in
-   section 3. They take about 16 h each on Trainer-3, in parallel on two of its GPUs. Then:
+   section 3. They take about 16 h each on an L40S; Trainer-1 must first become a g6e. Then:
    - score each on the selection clip;
    - pick against both Framing A seeds;
    - if one passes, the test-clip reading (`follow_framing.sh`) and DA-04's three held-out addresses.
 
-   The procedure is in section 6. Trainer-3's two other GPUs are free meanwhile; put anything else
-   that is decided and needs the addresses' data there.
+   The procedure is in section 6. On a four-GPU type, the two other GPUs are free meanwhile for
+   other decided work on the addresses.
 2. **If an EX-27 run is adopted** (the new best base):
    - **LipsChange on real pairs from its pick** (D8). The code is ready (`96f2a8c`): donors come from the frame's own address.
      - Run EX-33's command with the new character: `train_lipschange --pairs real --config l40s --character obama_addr296_stable_a --reconstruction-checkpoint <the pick's visual_editor_*.pt> --keep-ema-every 2 --seed 42`.
@@ -272,10 +295,7 @@ Oliver's order (2026-12-15): finish the runs in flight; audio-driven quality fir
    - EX-33's comparison video: `output/evaluation/ex33/ex33_lipschange_test_cross.mp4`, both LipsChange seeds against their bases on the test clip, cross-driven. The numbers are in EX-33's README.
    - The older videos listed in OVERVIEW's "Open questions".
 
-**Asked of Oliver, not answered before the halt:** a second host for the addresses' data. Today it
-lives on Trainer-3 alone, so every experiment on it queues there. There are two ways:
-- copy it to Trainer-1, which needs Trainer-1 to log in to Trainer-3 (a key in `~/.ssh`, outside the project's folder, so his call);
-- prepare it again on Trainer-1 from its own copies of the videos. That takes 8-12 h, and its pixels differ slightly, because those videos were encoded differently.
+**Settled (2026-12-15):** the addresses' data was moved to Trainer-1, the one host left.
 
 ---
 
@@ -288,24 +308,26 @@ the SSH key live in the gitignored `.env` (keys listed in `.env.example`), never
 
 | Host | Type | Cost (estimate) | Disk free | What lives there |
 |---|---|---|---|---|
-| Trainer-1 | g4dn.xlarge: 1× T4, 4 vCPU (since 2026-12-15 evening; g6e.2xlarge before) | about $0.53/h | 433 GB of 726 | The address videos (`{data}/obama/25fps`, `raw`), the benchmark clips, DA-04's held-out addresses; Framing A #1 (`ex29-a-lowerhead-sj15-s42`, the pick EMA epoch 29); Stage 2 on Framing A #1 (`stage2-ex29a-ema29-s42`, `-s43`) |
-| Trainer-2 | m6i.large, no GPU (since 2026-12-15 evening; g6e.2xlarge before); to be terminated | about $0.10/h | 340 GB of 483 | Framing B #1 (`ex29-b-lowerhead-sj15-s42`); LipsChange on real pairs on Framing A #2 (`ex33-real-a2-ema44-s43`) |
-| Trainer-3 | m6i.large, no GPU (since 2026-12-15 evening; g6e.2xlarge before, g6e.12xlarge for EX-27); to be terminated | about $0.10/h | 369 GB of 968 | **The addresses prepared on Framing A** (`obama_addr296_stable_a`, 157 GB, plus its four quarters, 1.7 GB each); its own copy of the address videos; the benchmark characters; Framing A #2, the nose-cut runs, EX-27's two stopped runs; **today's model** (`ex33-real-a1-ema29-s42`) |
+| Trainer-1 | g4dn.xlarge: 1× T4, 4 vCPU (since 2026-12-15 evening; g6e.2xlarge before) | about $0.53/h | 238 GB of 726 | The address videos (`{data}/obama/25fps`, `raw`); **the addresses prepared on Framing A** (`{data}/characters/obama_addr296_stable_a`) and their records (`{data}/from-trainer-3/obama/`); the benchmark clips and characters; DA-04's held-out addresses; Framing A #1 (`ex29-a-lowerhead-sj15-s42`) and Stage 2 on it (`stage2-ex29a-ema29-s42`, `-s43`); Trainer-2's and Trainer-3's run folders in `{root}/archive/` |
 
-**Today's model's files,** on Trainer-3, in `{root}/runs/ex33-real-a1-ema29-s42/output/<stamp>/`:
+Trainer-2 and Trainer-3 were terminated on 2026-12-15. A new host can be launched from Trainer-3's
+machine image (`flash-lips-trainer-2026-12-09`); that is an infrastructure change, Oliver's call.
+
+**Today's model's files,** on the laptop (section "After the halt") and on Trainer-1 in
+`{root}/archive/trainer-3/runs/ex33-real-a1-ema29-s42/output/`:
 - `lipschange_latest_epoch009.pt` (the same weights as `lipschange_best.pt`);
 - `lips_encoder_ema_epoch029.pt`, its base's lips encoder.
 
-Stage 2's checkpoint is in Trainer-1's `stage2-ex29a-ema29-s42`. `inference/audio_to_video.py` takes them as they are.
+Stage 2's checkpoint is in Trainer-1's `stage2-ex29a-ema29-s42`, and on the laptop. `inference/audio_to_video.py` takes them as they are.
 
 **Host facts to know:**
-- Capacity is scarce for g6e in the hosts' zone. A stopped host can fail to start with `InsufficientInstanceCapacity` for minutes or, for Trainer-3, a day (2026-12-10). Retry. Oliver wants weekend retries if Trainer-3 will not start, and its AMI kept.
+- Capacity is scarce for g6e in the hosts' zone. A stopped host can fail to start with `InsufficientInstanceCapacity` for minutes or, on 2026-12-10, a day. Retry; Oliver wants weekend retries when a host will not start.
 - Every host runs an idle watchdog: it stops the host after `EC2_IDLE_STOP_MINUTES` (one day) with no run, job, GPU process or SSH login. A short-lived override goes in `/run/flash-lips/idle-watchdog.override` and ends at the next stop.
-- Trainer-3's root disk writes at most about 131 MB/s. Two address runs at once kept it 99.5% busy, and checkpoint saves take up to 3 minutes of an 11-minute epoch. Raising its throughput is an infrastructure change, Oliver's call.
+- A root disk at gp3's default throughput writes about 130 MB/s. Two address runs at once kept Trainer-3's 99.5% busy, and checkpoint saves took up to 3 minutes of an 11-minute epoch. Raising a disk's throughput is an infrastructure change, Oliver's call.
 - Uploading through the VPN runs at about 2.5 MB/s and downloading at 7-14 MB/s. Big data is downloaded or prepared on the hosts themselves.
 - Only `EC2_REMOTE_ROOT` and the watchdog's files are ours on a host. `~/.cache` is not ours.
 - Runs listed as "NOT FETCHED" in `ec2 status` are old runs whose results the tickets already hold, or failed launches. Their files stay on the hosts' disks.
-- Hosts cannot reach each other: the security group admits SSH only from outside ranges. A copy between hosts needs a temporary rule, Oliver's call.
+- Hosts cannot reach each other: the security group admits SSH only from outside ranges. Big copies between hosts go through S3 instead: a temporary bucket of ours, with a bucket policy letting the hosts' instance role use it, deleted afterwards. The network's S3 endpoint makes it free (2026-12-15: 205 GB in about 80 minutes).
 
 ### The training data
 
@@ -319,8 +341,8 @@ The frames themselves are on the hosts.
 
 ### The laptop
 
-- `output/ec2/<host>/<run>/`: fetched logs and reports.
-- `output/evaluation/da03/scores_*.json`: the merged scores the leaderboard reads.
+- `output/ec2/<host>/<run>/`: fetched logs and reports, and the kept checkpoints (section "After the halt").
+- `output/evaluation/da03/scores_*.json`: the merged scores the leaderboard reads (to be rebuilt, section "After the halt").
 - `output/evaluation/<ticket>/`: pictures and videos.
 
 All of it is gitignored. The GPU is a 6 GB card for tests and small experiments only.
@@ -344,24 +366,25 @@ All of it is gitignored. The GPU is a 6 GB card for tests and small experiments 
    - Check `.env` against `.env.example`.
 3. **Start only the hosts the first job needs,** from the repository root:
    ```bash
-   .venv/Scripts/python.exe -m scripts.deployment.ec2 start trainer-3   # retries are manual on InsufficientInstanceCapacity
+   .venv/Scripts/python.exe -m scripts.deployment.ec2 set-type trainer-1 g6e.2xlarge   # while stopped; Oliver picks the size
+   .venv/Scripts/python.exe -m scripts.deployment.ec2 start trainer-1   # retries are manual on InsufficientInstanceCapacity
    .venv/Scripts/python.exe -m scripts.deployment.ec2 status            # GPUs, runs, disk
-   .venv/Scripts/python.exe -m scripts.deployment.ec2 setup trainer-3   # only if requirements*.txt changed
+   .venv/Scripts/python.exe -m scripts.deployment.ec2 setup trainer-1   # after a type change: checks the driver and torch's kernels
    ```
-   The addresses' work needs Trainer-3. Stage 2 and the benchmark's checkpoints are also on Trainer-1.
-   With four GPUs, Trainer-3 pays only with several jobs at once.
+   Trainer-1 is the only host, and it also serves another project's gradio: leave that alone, and
+   set it back to g4dn.xlarge when the work is done.
 4. **Launch from a committed revision.**
    - Create the worktree once: `git worktree add --detach ../flashlips-character-wt <rev>`. Never edit in it.
    - Launch with `ec2 train` / `ec2 job` from the worktree, or with `scripts/deployment/utils/chain_job.sh` and `chain_train.sh`, which check the revision out there themselves.
    - Record the commit in the ticket and in OVERVIEW's models table when the run launches.
 5. **Score a Stage 1 run** on the selection clip (job body `score_stage1_run.sh`; Framing A's clips):
    ```bash
-   bash scripts/deployment/utils/chain_job.sh trainer-3 <run> <run>-score <commit> scripts/deployment/utils/score_stage1_run.sh \
+   bash scripts/deployment/utils/chain_job.sh trainer-1 <run> <run>-score <commit> scripts/deployment/utils/score_stage1_run.sh \
        score {out} {python} {data} {root} {data}/characters/obama_bench_select_stable_a \
        {data}/obama/benchmark/25fps/Obama_select.mp4 {data}/characters/obama_bench_train_stable_a <run>
    ```
    Then on the laptop:
-   - **Merge.** `bash scripts/deployment/utils/add_scored_run.sh trainer-3 <run>-score <run>` writes `output/evaluation/da03/scores_<run>-no4.json`.
+   - **Merge.** `bash scripts/deployment/utils/add_scored_run.sh trainer-1 <run>-score <run>` writes `output/evaluation/da03/scores_<run>-no4.json`.
    - **Same weights.** Find the checkpoint files that hold the same weights with `weights_md5.py` on the host.
    - **Add the run.** Add an entry to `docs/tickets/leaderboard_runs.json` (label, plain name, folder, recipe, seed, scores file, `same` pairs). Commit it.
    - **Pick.** Run DA-03's pick pooled with the runs it is compared against:
@@ -394,13 +417,8 @@ All of it is gitignored. The GPU is a 6 GB card for tests and small experiments 
 
 ## 7. Housekeeping left for the restart
 
-- **Trainer-3:**
-  - `{data}/tmp/weights_md5.py`, a scratch copy now in `scripts/deployment/utils/`: delete it.
-  - The four quarters `obama_addr296_stable_a_q1`-`q4` (6.8 GB) are what remains of the preparation's split. The merged character no longer needs them; deleting them is a temporary-artifact deletion under Oliver's rules.
-  - `{data}/checkpoints/ex22-stage1-fixed` was put there by another session: leave it unless asked.
-- **Deletion candidates, Oliver's call:**
-  - the stopped EX-27 runs' checkpoints (`ex27-a-2009-2011-s42`, `ex27-b-all-s42`: 17 GB each, unscored), which the reruns replace;
-  - the nose cut's checkpoints (`ex28-a-nose-sj15-s42`, `-s43`), an arm ruled out (Oliver's rule allows it; logs and scores stay).
+- **The merged scores** in `output/evaluation/da03/` (lost with the laptop's `output/`): rebuild them
+  from the scoring runs before the next pick (section "After the halt").
 - **Resume is broken** (Oliver, 2026-12-15). One thing seen while checking it: `Stage1Trainer.from_checkpoints`
   starts the EMA models and the shape judge from the live weights rather than reading the EMA
   checkpoints. No ticket yet.
