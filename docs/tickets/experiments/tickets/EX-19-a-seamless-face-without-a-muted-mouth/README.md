@@ -4,7 +4,7 @@
 |---|---|
 | **Type** | Experiment (a deliberate design choice against alternatives) |
 | **Category** | Seam against expressiveness |
-| **Source** | Oliver (2026-12-07, [D3](../../../research/DECISIONS.md#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)); [AUDIT.md](../../../research/AUDIT.md) §3 E3, §4 C3; `docs/old-stale-docs/design_decisions/` ADR-002 and ADR-005. Filed first as BUG-05 |
+| **Source** | Oliver (2026-12-07, [D3](../../../research/DECISIONS.md#d3-the-whole-image-perceptual-term-in-cross-reconstruction-is-deliberate-and-undecided)); [AUDIT.md](../../../research/AUDIT.md) §3 E3, §4 C3; `docs/old-stale-docs/design_decisions/`, deleted after commit 29519cd ADR-002 and ADR-005. Filed first as BUG-05 |
 | **Visual** | [visual.html](visual.html): the two training samples, the masks, the loss map, the trade-off and the ways out |
 | **Depends on** | [EX-01](../EX-01-an-evaluation-harness/README.md) (seam and mouth metrics), [EX-02](../EX-02-the-baseline-the-current-code-on-the-new-dataset/README.md), [BUG-06](../../../bugs/tickets/BUG-06-the-alternating-strategy-ignores-its-config/README.md) (the alternating strategy must follow its config) |
 | **Related** | [RS-05](../../../research/tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md) and its [COHESION.md](../../../research/COHESION.md) (the alternatives, ranked), [EX-18](../EX-18-self-reconstruction-against-cross-reconstruction/README.md) (the strategies compared), [EX-10](../EX-10-the-reference-must-not-supply-the-mouth/README.md), [EX-04](../EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-07](../EX-07-compositing-where-the-seam-sits/README.md), [EX-11](../EX-11-a-sync-or-lip-reading-loss/README.md) |
@@ -50,7 +50,7 @@ ColorJitter on the lips encoder's input (ADR-005) stops z_lips carrying colour. 
 
 ## History
 
-From `docs/old-stale-docs/design_decisions/` and git:
+From `docs/old-stale-docs/design_decisions/` (deleted after commit 29519cd) and git:
 - **ADR-002 (January 2026).** Cross-reconstruction was added because, with self-reconstruction alone, the editor ignored z_lips. The first version compared the whole latent and the whole image (VGG) with B; z_lips was still ignored ("zlips_gradients 0.000000"), and on 2026-01-23 the losses were made region-specific: VGG on the non-mouth region against B, the mouth against A. A second bug, the target frame fed as the reference, was fixed the same day by feeding B **with its mouth masked** as the reference. The current code feeds B unmasked, on purpose (`training_strategy.py:315-318`).
 - **ADR-005 (February 2026).** Cross-reconstruction then showed "persistent color/lighting leakage from the mouth source frame", and with cross-reconstruction alone the editor "ignored z_lips entirely and generated default faces". ColorJitter on the lips encoder's input was the answer.
 - **May 2026** (`5889be0`, the current repository's history starts on 2026-05-04). The whole-image perceptual term against B came back, deliberately; the latent L1 stayed split by region.

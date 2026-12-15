@@ -37,7 +37,7 @@ Words used throughout:
 1. The frame, with the hole zeroed, → the VAE latent `z_masked` (4 channels, 32 × 32).
 2. A reference frame of the same character (from the pool; in training its mouth is blurred, up to σ 15 px, in 80% of batches) → its VAE latent → a small trainable network → 16 channels.
 3. z_lips, repeated over the 32 × 32 grid → 32 channels.
-4. The three stacked (4 + 16 + 32 = 52 channels) → a U-Net (33 residual blocks at 128, 256 and 512 channels) → a 4-channel correction Δz.
+4. The three stacked (4 + 16 + 32 = 52 channels) → a U-Net (33 residual blocks at 384, 512 and 640 channels) → a 4-channel correction Δz.
 5. `z_masked + Δz` → the frozen VAE decoder (fp32) → the 256 × 256 crop with a new mouth.
 
 **What it trains on:** the 5,688 training frames of one address (`obama_bench_train`, 4.7 minutes in all with its validation frames), for 100 epochs at batch 16 and learning rate 1e-4 (about 35k steps), with an average of the weights over time (EMA) kept beside the live weights.

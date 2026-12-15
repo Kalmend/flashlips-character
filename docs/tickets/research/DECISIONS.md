@@ -16,7 +16,7 @@ What this means for the tickets:
 
 ### The deviations, classified
 
-From the README ("Why I built this", the comparison tables), the audit ([AUDIT.md](AUDIT.md) §2) and the old design records in `docs/old-stale-docs/design_decisions/`. Rows marked "unconfirmed" follow [D4](#d4-additions-whose-purpose-is-not-recorded-are-incumbents-too).
+From the README ("Why I built this", the comparison tables), the audit ([AUDIT.md](AUDIT.md) §2) and the old design records in `docs/old-stale-docs/design_decisions/`, deleted after commit 29519cd. Rows marked "unconfirmed" follow [D4](#d4-additions-whose-purpose-is-not-recorded-are-incumbents-too).
 
 | Deviation | Class | Basis | Tested by |
 |---|---|---|---|
@@ -72,7 +72,7 @@ So it is not a bug (it was filed as BUG-05, now [EX-19](../experiments/tickets/E
 
 Decided by Oliver, 2026-12-07.
 
-The reference-mouth blur, the EMA of the weights and the training budget were added without a recorded reason, and Oliver cannot confirm one; the old design records (`docs/old-stale-docs/`) do not give one either. They are treated as deliberate deviations under D1: they stay as they are until an experiment shows them worse, and each may help or hurt. Bugs inside them are still bugs (the EMA's BatchNorm statistics, [BUG-01](../bugs/tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md)).
+The reference-mouth blur, the EMA of the weights and the training budget were added without a recorded reason, and Oliver cannot confirm one; the old design records (`docs/old-stale-docs/`, deleted after commit 29519cd) do not give one either. They are treated as deliberate deviations under D1: they stay as they are until an experiment shows them worse, and each may help or hurt. Bugs inside them are still bugs (the EMA's BatchNorm statistics, [BUG-01](../bugs/tickets/BUG-01-the-ema-models-never-update-their-batchnorm-statistics/README.md)).
 
 ## D5: Hyperparameters are ours to find, not the paper's to copy
 

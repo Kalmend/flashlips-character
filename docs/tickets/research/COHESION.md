@@ -8,7 +8,7 @@ Output of [RS-05](tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md)
 | **Status** | Research only. Nothing is decided |
 | **Ticket** | [RS-05](tickets/RS-05-a-cohesive-face-without-a-muted-mouth/README.md), for [EX-19](../experiments/tickets/EX-19-a-seamless-face-without-a-muted-mouth/README.md) |
 | **Baseline** | `main` @ `ef8f068` |
-| **Sources** | Papers (arXiv HTML, CVF open access) and the official repos' training, mask, data-loader and paste-back code, at the commits named in §2. [LANDSCAPE.md](LANDSCAPE.md) (RS-02) for the repo list, [PAPER.md](PAPER.md) (RS-01) for FlashLips v3, [AUDIT.md](AUDIT.md) (RS-03) for this code. The old design records ADR-002 and ADR-005 in `docs/old-stale-docs/design_decisions/`. Nothing was installed, trained or downloaded. |
+| **Sources** | Papers (arXiv HTML, CVF open access) and the official repos' training, mask, data-loader and paste-back code, at the commits named in §2. [LANDSCAPE.md](LANDSCAPE.md) (RS-02) for the repo list, [PAPER.md](PAPER.md) (RS-01) for FlashLips v3, [AUDIT.md](AUDIT.md) (RS-03) for this code. The old design records ADR-002 and ADR-005 in `docs/old-stale-docs/design_decisions/`, deleted after commit 29519cd. Nothing was installed, trained or downloaded. |
 
 ## How to read this
 
