@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 (107 trusted addresses) against all years (306), one seed each, at today's budget, sampled from the larger set; all 306 prepared once. The reference comes from the frame's own address. The code comes first (2026-12-15 below) |
+| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 against all years, one seed each, at today's budget, sampled from the larger set. The reference comes from the frame's own address. The code is written; the screen and the identity pass are read (296 addresses prepared, six of them another speaker's throughout and rejected by frame: 105 addresses with frames in 2009-2011, 290 in all). The four quarters are being prepared on Trainer-3 (until about 14:45 UTC); then `build_character.sh` and the two runs |
 
 ## Motivation
 
@@ -170,7 +170,7 @@ So the 2009-2011 set is 107 addresses, not 110: three of 2011's are untrusted. *
 **Decided by the main session (data cleaning within the agreed screen):**
 - **Ten addresses are left out whole** (`quarters/excluded.txt`): the Vice President's four and the six other addresses with no clean stretch. **296 addresses, 1,715,788 frames (19.06 h), are prepared.** Left out before preparation rather than by frame, so their frames are never cropped and stored.
 - **Every other frame outside a clean stretch is left out by frame:** `address_splits rejects` (`603b9c7`) lists them for `address_splits split --exclude-frames`, matched to the character's frames by their source index.
-- **An identity pass before the splits:** each clean stretch's sampled faces compared with Obama's (InsightFace's recognition model, cosine similarity with the mean of the benchmark clip's faces); a stretch whose median is below a threshold is left out whole. Being written; calibrated on the Vice President's addresses and `041313`'s guest before it is used.
+- **An identity pass before the splits:** each clean stretch's sampled faces compared with Obama's (InsightFace's recognition model, cosine similarity with the mean of the benchmark clip's faces); a stretch whose median is below a threshold is left out whole. Its results are in "the identity pass" below.
 - DA-04's three held-out addresses (2010-04-10, 2013-07-27, 2016-11-24) are not among the 306, nor any of the 77 held-out addresses (the screen records mark none as held out).
 
 ## 2026-12-15: the code (`232f7f7`)
@@ -185,7 +185,7 @@ Written by a subagent, reviewed and tested by the main session (the affected tes
 
 **Decided by the main session (engineering, not Oliver's):**
 - **No precomputed latents for these two runs.** Measured on Trainer-2's L40S (job `ex27-vae-bench`, from `e88bc1d`): the VAE encodes 135-139 images a second in fp32 at 256 px, at any batch size. Precomputing all 1.81 M frames (plain, masked, and both flipped: 7.2 M encodes) would take 15-26 h of GPU and 59 GB. A run samples only 570,000 frames (0.3 per frame), so encoding on the fly (target, masked target, reference: about 50 images a step) costs about 0.37 s more per step: a run takes about 17 h instead of 11 h, run side by side. The latents are the same (the VAE's mean in fp32; precomputed ones are that rounded to fp16). If the addresses become the training set, precomputing pays from about the fourth run.
-- **Validation:** two addresses per year held out (16 addresses), `training.val_samples=800` (50 per address), about Framing A's 750 frames. Run (a) trains on the 101 training addresses of 2009-2011.
+- **Validation:** two addresses per year held out (16 addresses), `training.val_samples=800` (50 per address), about Framing A's 750 frames. Run (a) trains on the 99 training addresses of 2009-2011 (106 prepared, one of them the Vice President's, six held out; "the identity pass" below).
 - **Where:** the 25 fps copies are on Trainer-1 only, which has one GPU; the two runs train side by side on Trainer-3, which gets its own copies (below) and the offset records. Preparation on one GPU would take about 15 h for the faces, 5.4 h for the blendshapes and 2.4 h for the per-address pools.
 
 **Left open:**
@@ -215,6 +215,31 @@ Trainer-3 makes its own copies instead, as DA-01 made Trainer-1's: it downloads 
 | Job | Quarters | GPU | Commit | Status |
 |---|---|---|---|---|
 | `ex27-prep-q12` | 1, 2 | Trainer-3, GPU 3 | `e90c46b` | Running (since 08:07 UTC): about 25 frames a second each, the GPU at about 60% for the two |
-| `ex27-prep-q34` | 3, 4 | Trainer-3, the next free GPU | `e90c46b` | Chained after Framing A #2's test-clip follow-up (about 08:30 UTC) |
+| `ex27-prep-q34` | 3, 4 | Trainer-3, GPU 0 | `e90c46b` | Running (since 08:26 UTC), after Framing A #2's test-clip follow-up |
 
-Each quarter takes about 5 h for the faces and audio, then its blendshapes. Next: the merge (`merge_characters --move` into `obama_addr296_stable_a`), the hole borrowed from `obama_bench_train_stable_a`, the screen's and the identity pass's rejects, the splits by address (two per year for validation, seed 42), the 2009-2011 subset, the Stage 2 splits and `--validate-only`; then the two runs.
+Each quarter takes about 5 h for the faces and audio, then its blendshapes. Next, one CPU job, `build_character.sh` in this folder (`93a1cdc`; each step skipped if its output exists): the merge (`merge_characters --move` into `obama_addr296_stable_a`), the hole borrowed from `obama_bench_train_stable_a`, the screen's and the identity pass's rejects (`address_splits rejects`), the splits by address (two per year for validation, seed 42, no test addresses, a random reference pool), the 2009-2011 subset and `prepare_character --validate-only`; then the two runs. No Stage 2 splits: EX-27's runs are Stage 1 only.
+
+## 2026-12-15: the identity pass (`c8c8458`)
+
+**What it is:** `obama_dataset identity` (`tools/video_identity.py`, written by a subagent, reviewed and tested by the main session: 85 passed). For each clean sample of the screen, InsightFace's recognition model (`buffalo_l`, `w600k_r50`) embeds the face that overlaps the screen's box, and takes its cosine similarity with a reference: the mean embedding of `Obama_train.mp4`'s faces, one frame in 25 (291 frames). A clean stretch's median similarity says whose it is; `address_splits rejects --identity-dir` leaves out every stretch whose median is below `video_identity.MIN_SIMILARITY` (0.35). Job `ex27-identity` on Trainer-1's GPU, from `c8c8458`, 08:29-08:54 UTC, over the 306 addresses; the records are copied to Trainer-3 (`{data}/obama/identity`).
+
+**What it found** (the 1,260 clean stretches, 17.32 h):
+- **The medians fall into two groups with an empty gap between them:** 51 stretches below 0.1, none from 0.1 to 0.4, and 1,207 from 0.72 up (1% of them at 0.77 or below, the median 0.84). The two stretches in between are graphics over Obama's face (below). The threshold, 0.35, lies in the gap. **V**
+- **The 51 low stretches are other people:**
+  - the Vice President's four named addresses (left out whole already);
+  - **four more of the Vice President's addresses whose names do not say so:** `120410` (2010; its title names him), and `010315`, `041115` and `090614` (2015, 2015 and 2014; their titles name the subject only; their contact sheets show him); **V**
+  - `051014`, the First Lady (by its title);
+  - `041313`, the Sandy Hook victim's mother (by its title and its contact sheet); **V**
+  - two stretches of `20090314_Weekly_Address`, 10 s (not checked by eye).
+- So **six of the 296 prepared addresses are someone else's throughout** (their medians between -0.02 and 0.03). They stay in the character, and all their frames are rejected: 1,617 s, with 20090314's 10 s about 40,700 frames, or 2.4% of the 296. One of them, `120410`, is from 2010: run (a)'s set has 105 addresses with frames, run (b)'s 290.
+- **The splits draw validation addresses only among those with frames left** (`46861d8`, `address_splits split`). Before, an address whose every frame was rejected could be drawn for validation, and its year would have had one validation address short. Such an address now has the role `none` and is listed in the record's `videos_without_frames`.
+
+**Graphics over the face, which neither the screen nor the identity pass removes:** some addresses lay a translucent chart or text card over the President while he speaks, faded in without a cut. The face is still found under the graphic, so the screen counts the samples clean. Seen on the contact sheets:
+- `20160604`: 54-57 s (its own stretch, median 0.49), 76-82 s and 88-89 s (inside a longer stretch);
+- `20161008`: 34-41 s (inside a stretch) and 112-119 s (its own stretch, median 0.68). **V**
+
+Under a heavy graphic the similarity drops to 0.42-0.69, but a turned head of Obama's reads 0.72 (`021316`, 97-99 s, yaw +24, by eye), so no threshold on the similarity separates them. **V**
+
+**Their extent:** 41 samples of the clean stretches read between 0.35 and 0.7, 39 of them in 2016's addresses, in nine addresses in all. That is about 40 s of 17.3 h, under 0.1% of the frames, and none in 2009-2011 but one sample in 2010. A lighter graphic may read above 0.7 and is not counted. **I**
+
+**Decided by the main session:** the graphics are kept and the threshold stays at 0.35, which is set for other speakers. Run (b)'s training set carries this ~0.1% and run (a)'s does not, far below the difference the two runs test. If the addresses become the training set, a detector for change across the frame outside the face, within a shot, would remove them.
