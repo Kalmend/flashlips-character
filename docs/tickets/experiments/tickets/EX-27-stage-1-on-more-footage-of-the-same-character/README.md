@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 against all years, one seed each, at today's budget, sampled from the larger set. The reference comes from the frame's own address. The addresses are screened, identity-checked and prepared (`obama_addr296_stable_a`: 1,408,193 frames of 296 addresses; 99 training addresses in 2009-2011, 290 in all). **Addresses 2009-2011 #1 and All addresses #1 train on Trainer-3 since 11:49 UTC** from `68a9a5d`, about 11 h |
+| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 against all years, one seed each, at today's budget, sampled from the larger set. The reference comes from the frame's own address. The addresses are screened, identity-checked and prepared (`obama_addr296_stable_a`: 1,408,193 frames of 296 addresses; 99 training addresses in 2009-2011, 290 in all). Addresses 2009-2011 #1 and All addresses #1 trained on Trainer-3 from 11:49 UTC (`68a9a5d`) and **were stopped at 16:48 UTC after 32 and 31 of 100 epochs, by Oliver: the hosts halt to save costs. Both are to be rerun from scratch when work resumes** ([the status at the halt](../../../../STATUS_AT_HALT.md)) |
 
 ## Motivation
 
@@ -269,8 +269,10 @@ Framing A #1's flags (`--config l40s`, the lower head, Shape-judged 15%, the EMA
 
 | Name | Run | Training split | Seed | Started | Status |
 |---|---|---|---|---|---|
-| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | `training.train_split=train_2009_2011.txt` (99 addresses, 524,880 frames) | 42 | 11:49 UTC | Training: about 1.0 s a step (Framing A #1: 0.72 s; the encoding on the fly, as estimated above), so about 6 min of training an epoch, 1.5 min of validation and up to 3 min of checkpoint saves: about 11 min an epoch at first, 14-18 h in all if it does not speed up as the cache fills |
-| All addresses #1 | `ex27-b-all-s42` | `train.txt` (274 addresses, 1,267,646 frames) | 42 | 11:49 UTC | Training, the same speed |
+| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | `training.train_split=train_2009_2011.txt` (99 addresses, 524,880 frames) | 42 | 11:49 UTC | **Stopped (2026-12-15, 16:48 UTC) after 32 of 100 epochs, by Oliver: the hosts halt to save costs, and the runs take too long. To be rerun from scratch** (not resumed). It ran at about 1.0 s a step (Framing A #1: 0.72 s; the encoding on the fly), about 9.5 min an epoch with validation and saves |
+| All addresses #1 | `ex27-b-all-s42` | `train.txt` (274 addresses, 1,267,646 frames) | 42 | 11:49 UTC | **Stopped (2026-12-15, 16:48 UTC) after 31 of 100 epochs, by Oliver, as above. To be rerun from scratch** |
+
+**Stopped (Oliver, 2026-12-15, 16:48 UTC):** "the two runs must be cancelled, unfortunately they take too long"; the hosts halt to save costs. They are to be **rerun from scratch** with the same command, not resumed (Oliver: resume is broken). Their checkpoints (EMA epochs 4-29 and the latest epoch, 17 GB a run) stay on Trainer-3 unscored; the latent cache they filled (`obama_addr296_stable_a/latents`, 6.8 GB) stays too, so the rerun encodes less on the fly. **V**
 
 **The saves are slow because Trainer-3's root disk is at its write limit** while four runs share it: 131 MB/s written, 99.5% busy, nothing read (the frames come from memory), measured at 12:19 UTC. A 730 MB checkpoint took up to 67 s to save. A faster volume is an infrastructure change, Oliver's to make. **V**
 

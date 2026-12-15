@@ -5,16 +5,21 @@ work resumes; then [OVERVIEW](tickets/OVERVIEW.md) for the detail and [AGENTS.md
 for the working rules.
 
 **Why the halt.** Oliver (2026-12-15): "we are running up costs too much and should finish up the
-currently running work and then halt." No new run was started after that. The runs already in
-flight were finished and scored, and then every host was stopped.
+currently running work and then halt", then "we can only finish scoring. the two runs must be
+cancelled, unfortunately they take too long".
+- No new run was started after that.
+- The scoring in flight (EX-28's nose cut) was finished and read.
+- **EX-27's two training runs were stopped part-way and must be rerun from scratch when work
+  resumes** (section 3). Do not resume them: "do not rely on resume, its broken currently".
+- Then every host was stopped.
 
 **The halt itself:**
 
 | Host | Stopped | Last work |
 |---|---|---|
 | Trainer-1 (1× L40S) | 2026-12-15, 16:22 UTC | Idle since about 12:00 UTC |
-| Trainer-2 (1× L40S) | 2026-12-15, about 16:30 UTC | Idle since 12:14 UTC |
-| Trainer-3 (4× L40S) | *pending: once EX-27's runs and their scoring end, about 07:00 UTC on 2026-12-16* | EX-27's two runs; EX-28's scoring |
+| Trainer-2 (1× L40S) | 2026-12-15, about 16:35 UTC | Idle since 12:14 UTC |
+| Trainer-3 (4× L40S) | *pending: once the nose cut's scoring is read, about 18:30 UTC* | EX-27's two runs, stopped at 16:48 UTC; EX-28's scoring |
 
 ---
 
@@ -38,7 +43,8 @@ flight were finished and scored, and then every host was stopped.
 - **The models generalise less to other days' footage.** On three held-out addresses, colour and
   sync fall ([DA-04](tickets/data/tickets/DA-04-held-out-addresses-as-test-clips/README.md)). Every
   model so far trains on one session's 4.7 minutes. **More footage** (EX-27, 290 addresses, 1.27 M
-  frames) was training at the halt.
+  frames) is prepared, but its two runs were stopped at the halt after 31-32 of 100 epochs. **They
+  must be rerun from scratch: that is where the work left off.**
 - **Today's model** (D8: whichever checkpoint ranks first by DA-03's rule, editor or LipsChange):
   **LipsChange on real pairs on Framing A #1, EMA 29** (`ex33-real-a1-ema29-s42`), driven from audio
   by **Stage 2 on Framing A #1, EMA 29** (`stage2-ex29a-ema29-s42`). Its files are listed in section 5.
@@ -134,19 +140,48 @@ Framing A seeds by DA-03's rule on the selection clip, and the test clip does no
 
 | Name | Run | Training footage | Commit | Status at the halt |
 |---|---|---|---|---|
-| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | 99 addresses of 2009-2011, 524,880 frames (`train_2009_2011.txt`) | `68a9a5d` | Epoch 27 of 100 at 16:00 UTC, about 9.5 min an epoch; ends about 03:30-04:00 UTC on 2026-12-16 |
-| All addresses #1 | `ex27-b-all-s42` | All 274 training addresses | `68a9a5d` | Epoch 26 of 100 at 16:00 UTC; ends about 04:00 UTC |
+| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | 99 addresses of 2009-2011, 524,880 frames (`train_2009_2011.txt`) | `68a9a5d` | **Stopped at 16:48 UTC after 32 of 100 epochs. Rerun from scratch.** |
+| All addresses #1 | `ex27-b-all-s42` | All 274 training addresses | `68a9a5d` | **Stopped at 16:48 UTC after 31 of 100 epochs. Rerun from scratch.** |
 
 - Both sample 5,688 samples an epoch (Framing A's budget, `training.epoch_samples`).
 - Both are validated on 800 val samples, with the sync check on the benchmark test clip.
 - Latents are encoded on first use into a shared latent cache.
+- They ran at about 9.5 minutes an epoch (Framing A #1: about 6), so 100 epochs take about 16 h
+  each. The latent cache they filled (6.8 GB) stays in the character's folder, so the rerun encodes
+  less on the fly and should run a little faster.
+- **Their checkpoints** (EMA epochs 4-29, the bests and the latest epoch; 17 GB a run) stay on
+  Trainer-3, unscored. They are not resume points: resume is broken (Oliver), and a resumed
+  run would not match an uninterrupted one anyway, since `Stage1Trainer.from_checkpoints` starts
+  the EMA and the shape judge from the live weights. Deleting them is Oliver's call.
 
 **The rule** (EX-27, decided 2026-12-15): a training set is adopted only if
 - its run places above both Framing A seeds on the selection clip,
 - the test clip does not reverse it,
 - and DA-04's held-out addresses read at least as well on sync and the seam.
 
-**Result:** *pending: the selection-clip scoring follows each run on Trainer-3.*
+**Result:** none: the runs were stopped before the end, and nothing was scored. **Rerunning both
+from scratch is the first item of the queue** (section 4).
+
+**The launch, exactly as before** (from a committed revision, via the worktree), on Trainer-3:
+```bash
+git -C ../flashlips-character-wt checkout --detach <rev>   # a committed revision; record it in EX-27
+cd ../flashlips-character-wt
+PY=../flashlips-character/.venv/Scripts/python.exe         # the venv lives in the main checkout
+COMMON=(--config l40s run.character=obama_addr296_stable_a run.seed=42
+  training.editor_mask=fixed_lower_head10_raised16
+  "training.sync_val_clip={data}/characters/obama_bench_test_stable_a"
+  "training.sync_val_references={data}/characters/obama_bench_train_stable_a"
+  training.keep_ema_every_n_epochs=5 training.strategy=mixed training.cross_fraction=0.15
+  training.cross_reference=blanked training.cross_targets=shape
+  training.latent_cache=true training.epoch_samples=5688 training.val_samples=800)
+$PY -m scripts.deployment.ec2 train trainer-3 --run ex27-a-2009-2011-s42-r2 --gpu auto -- \
+  "${COMMON[@]}" training.train_split=train_2009_2011.txt
+$PY -m scripts.deployment.ec2 train trainer-3 --run ex27-b-all-s42-r2 --gpu auto -- "${COMMON[@]}"
+```
+`ec2 train` uploads the working tree it runs in, so it runs from the worktree, never from the
+main checkout. Give the reruns new run folders (`-r2` above), since the stopped runs keep theirs;
+their plain names stay Addresses 2009-2011 #1 and All addresses #1. Check `df -h /` first: about 30 GB a run. Then chain each run's
+scoring with `chain_job.sh` and `score_stage1_run.sh` (section 6).
 
 ---
 
@@ -157,11 +192,14 @@ Oliver's order (2026-12-15): finish the runs in flight; audio-driven quality fir
 
 **Start here.** Each item names what it needs.
 
-1. **Finish EX-27's verdict** if the halt cut it short. It needs:
-   - the selection-clip pick against both Framing A seeds;
-   - then, if it passes, the test-clip reading (`follow_framing.sh`) and DA-04's three held-out addresses.
+1. **Rerun EX-27's two runs from scratch: this is where the work left off.** Use the command in
+   section 3. They take about 16 h each on Trainer-3, in parallel on two of its GPUs. Then:
+   - score each on the selection clip;
+   - pick against both Framing A seeds;
+   - if one passes, the test-clip reading (`follow_framing.sh`) and DA-04's three held-out addresses.
 
-   The procedure is in section 6.
+   The procedure is in section 6. Trainer-3's two other GPUs are free meanwhile; put anything else
+   that is decided and needs the addresses' data there.
 2. **If an EX-27 run is adopted** (the new best base):
    - **LipsChange on real pairs from its pick** (D8). The code is ready (`96f2a8c`): donors come from the frame's own address.
      - Run EX-33's command with the new character: `train_lipschange --pairs real --config l40s --character obama_addr296_stable_a --reconstruction-checkpoint <the pick's visual_editor_*.pt> --keep-ema-every 2 --seed 42`.
@@ -206,7 +244,7 @@ the SSH key live in the gitignored `.env` (keys listed in `.env.example`), never
 |---|---|---|---|---|
 | Trainer-1 | g6e.2xlarge: 1× L40S, 8 vCPU | about $2.24/h | 433 GB of 726 | The address videos (`{data}/obama/25fps`, `raw`), the benchmark clips, DA-04's held-out addresses; Framing A #1 (`ex29-a-lowerhead-sj15-s42`, the pick EMA epoch 29); Stage 2 on Framing A #1 (`stage2-ex29a-ema29-s42`, `-s43`) |
 | Trainer-2 | g6e.2xlarge: 1× L40S, 8 vCPU | about $2.24/h | 340 GB of 483 | Framing B #1 (`ex29-b-lowerhead-sj15-s42`); LipsChange on real pairs on Framing A #2 (`ex33-real-a2-ema44-s43`) |
-| Trainer-3 | g6e.12xlarge: 4× L40S, 48 vCPU | about $10/h | 369 GB of 968 | **The addresses prepared on Framing A** (`obama_addr296_stable_a`, 157 GB, plus its four quarters, 1.7 GB each); its own copy of the address videos; the benchmark characters; Framing A #2, the nose-cut runs, EX-27's runs; **today's model** (`ex33-real-a1-ema29-s42`) |
+| Trainer-3 | g6e.12xlarge: 4× L40S, 48 vCPU | about $10/h | 369 GB of 968 | **The addresses prepared on Framing A** (`obama_addr296_stable_a`, 157 GB, plus its four quarters, 1.7 GB each); its own copy of the address videos; the benchmark characters; Framing A #2, the nose-cut runs, EX-27's two stopped runs; **today's model** (`ex33-real-a1-ema29-s42`) |
 
 **Today's model's files,** on Trainer-3, in `{root}/runs/ex33-real-a1-ema29-s42/output/<stamp>/`:
 - `lipschange_latest_epoch009.pt` (the same weights as `lipschange_best.pt`);
@@ -303,9 +341,11 @@ All of it is gitignored. The GPU is a 6 GB card for tests and small experiments 
   - `{data}/tmp/weights_md5.py`, a scratch copy now in `scripts/deployment/utils/`: delete it.
   - The four quarters `obama_addr296_stable_a_q1`-`q4` (6.8 GB) are what remains of the preparation's split. The merged character no longer needs them; deleting them is a temporary-artifact deletion under Oliver's rules.
   - `{data}/checkpoints/ex22-stage1-fixed` was put there by another session: leave it unless asked.
-- **Deletion candidates by Oliver's rules,** once their verdicts are recorded:
-  - the non-EMA `*_latest_epochNNN.pt` of EX-27's runs, once `*_final.pt` exists;
-  - the checkpoints of an arm ruled out (the nose cut, if it fails its rule; an EX-27 arm that loses).
-- **OVERVIEW's opening line** still reads "As of 2026-12-11"; the sections below it are current.
+- **Deletion candidates, Oliver's call:**
+  - the stopped EX-27 runs' checkpoints (`ex27-a-2009-2011-s42`, `ex27-b-all-s42`: 17 GB each, unscored), which the reruns replace;
+  - the checkpoints of an arm ruled out (the nose cut, if it fails its rule).
+- **Resume is broken** (Oliver, 2026-12-15). One thing seen while checking it: `Stage1Trainer.from_checkpoints`
+  starts the EMA models and the shape judge from the live weights rather than reading the EMA
+  checkpoints. No ticket yet.
 - **The scripts this work used** are in `scripts/deployment/utils/` (`9440532`), so the work
   restarts from the repository alone. The session's scratch copies were temporary.
