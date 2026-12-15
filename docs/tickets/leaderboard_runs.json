@@ -71,6 +71,16 @@
    "report": "output/ec2/trainer-1/ex29-a-follow-s42/output/ex29-a-lowerhead-sj15-s42/test_ema_epoch039.json"
   },
   {
+   "run": "a-s43",
+   "tag": "ema_epoch029",
+   "report": "output/ec2/trainer-3/ex29-a2-follow/output/ex29-a-lowerhead-sj15-s43/test_ema_epoch029.json"
+  },
+  {
+   "run": "a-s43",
+   "tag": "ema_epoch044",
+   "report": "output/ec2/trainer-3/ex29-a2-follow/output/ex29-a-lowerhead-sj15-s43/test_ema_epoch044.json"
+  },
+  {
    "run": "lc-real-a1",
    "tag": "lipschange_best",
    "report": "output/ec2/trainer-3/ex33-test-t3-a1/output/ex33-real-a1-ema29-s42/lipschange_best.json"

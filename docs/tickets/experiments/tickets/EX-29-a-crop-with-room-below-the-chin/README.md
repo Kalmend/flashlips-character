@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; on the held-out addresses its pick also reads the higher sync of the two. Framing A #2 (seed 43) is trained and scored (2026-12-15): DA-03's pick is EMA epoch 44; ranked with Framing A #1 it places lower (its best checkpoint 21st of 58, Framing A #1's 5th-20th), at level sync. The leaderboard restarts on the two seeds |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; on the held-out addresses its pick also reads the higher sync of the two. Framing A #2 (seed 43) is trained and scored (2026-12-15): DA-03's pick is EMA epoch 44; ranked with Framing A #1 it places lower (its best checkpoint 21st of 58, Framing A #1's 5th-20th), at level sync; the test clip agrees, by less, and shows it closing the mouth less often (MediaPipe: 62% of the driver's closures against 79%). The leaderboard restarts on the two seeds |
 
 ## Motivation
 
@@ -438,4 +438,22 @@ Other readings, the picks (Framing A #1, EMA 29 / Framing B #1, EMA 44 / the old
 
 - **Seed 43 places well below seed 42** by the rule: Framing A #1's checkpoints take places 5-20. Sync is level (cross Sync-C 7.36-7.42 against 7.44); the families that separate them are shape, appearance and the leak. The seed-to-seed spread of one recipe is therefore large on this rule, which any two-seed adoption rule on Framing A has to live with ([EX-28](../EX-28-the-hole-s-shape/README.md)'s nose cut is judged against both seeds).
 - **Weights that are the same:** EMA epoch 99 and EMA latest epoch 99 on both seeds; on #2 also EMA epoch 64 and EMA best. The files' MD5s differ although the tensors are equal, so they were found by an MD5 of the tensors alone (a scratch script); the leaderboard's run list records the pairs.
-- **The test clip:** the follow-up (`ex29-a2-follow`, Trainer-3, from `e88bc1d`, since 07:52 UTC: EMA 44 and EMA 29 on `obama_bench_test_stable_a` with renders, the sync check over the kept EMA checkpoints, the gain sweep on EMA 44).
+**On the test clip** (`ex29-a2-follow`, Trainer-3, from `e88bc1d`, 07:52-08:24 UTC, exit code 0; 698 frames, cross-driven; the same ground truth as Framing A #1's follow-up: real-frame Sync-C 8.47, 94 MediaPipe closures):
+
+| Reading | Framing A #1, EMA 29 (#1's pick) | Framing A #2, EMA 44 (#2's pick) | Framing A #2, EMA 29 |
+|---|---|---|---|
+| Sync-C / Sync-D | **7.58 / 7.61** | 7.36 / 7.78 | 7.51 / 7.71 |
+| Opening r with the driver | **0.921** | 0.911 | 0.912 |
+| Spread ratio, FAN / MediaPipe | **0.922 / 0.971** | 0.917 / 0.931 | 0.916 / 0.936 |
+| Opening r with the edited frame, FAN / MediaPipe | 0.034 / 0.131 | 0.048 / 0.126 | **0.031 / 0.121** |
+| Blendshapes' mean r with the edited frame | **0.054** | 0.061 | 0.057 |
+| Closures made, MediaPipe cross / self | **0.79 / 0.86** | 0.62 / 0.61 | 0.63 / 0.64 |
+| Closures made, FAN cross | **0.34** | 0.23 | 0.31 |
+| DA-03's rule, place among the 12 test-clip checkpoints (final) | 6th (3.08) | 8th (3.40) | 10th (3.93) |
+
+- **The test clip does not reverse the selection clip:** seed 43 places below seed 42 again, by less (the leaderboard's test-clip tab, a reading, not a pick). LipsChange on real pairs on Framing A #1 leads there too.
+- **Sync:** EMA 44 reads 0.22 below Framing A #1's pick, within seed noise (0.27); EMA 29 0.07 below.
+- **The clearest gap is the closures by MediaPipe:** seed 43 closes on about 62% of the driver's closures against 79%, and self-driven as well (0.61-0.64 against 0.86). FAN, which finds a third as many closures, sees a smaller gap on EMA 29 (0.31 against 0.34). Its mouth opens a little less wide (MediaPipe's spread ratio 0.93 against 0.97).
+- **The sync check over the kept EMA checkpoints** (cross Sync-C, the pool's references): seed 43 peaks earlier (7.63 at EMA epoch 19) and falls further after epoch 40 (6.87-7.22 from epoch 49 on, against seed 42's 7.24-7.39); the mean from epoch 24 to 99 is 7.15 against 7.35. **With blanked references seed 43 reads 0.6-1.3 lower** than seed 42 from epoch 19 to 59 (5.66-6.22 against 6.60-7.26): its mouth depends more on the reference. **I**
+- **The gain sweep on EMA 44** (cross Sync-C / spread ratio / r with the edited frame): z_lips ×1.25 7.47 / 1.004 / 0.042, ×1.5 7.55 / 1.066 / 0.036, ×2 7.58 / 1.149 / 0.031, against ×1 7.32 / 0.920 / 0.050. A z_lips gain lifts seed 43 by up to 0.26, twice seed 42's most (0.13), to seed 42's level; the gains on the blendshapes before the encoder (mouth, jaw) do nothing (7.20-7.36).
+- Renders: `output/ec2/trainer-3/ex29-a2-follow/output/ex29-a-lowerhead-sj15-s43/test_ema_epoch0{44,29}/`. The two test reports are in the leaderboard's run list (`test_clip`).
