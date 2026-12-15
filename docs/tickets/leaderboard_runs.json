@@ -140,6 +140,46 @@
    "run": "lc-real-a1",
    "tag": "lipschange_latest_epoch009",
    "report": "output/ec2/trainer-3/ex33-test-t3-a1/output/ex33-real-a1-ema29-s42/lipschange_latest_epoch009.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_best",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_best.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_best",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_best.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_epoch001",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_epoch001.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_epoch003",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_epoch003.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_epoch005",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_epoch005.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_epoch007",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_epoch007.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_ema_epoch009",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_ema_epoch009.json"
+  },
+  {
+   "run": "lc-real-a2",
+   "tag": "lipschange_latest_epoch009",
+   "report": "output/ec2/trainer-2/ex33-test-t2-a2/output/ex33-real-a2-ema44-s43/lipschange_latest_epoch009.json"
   }
  ]
 }

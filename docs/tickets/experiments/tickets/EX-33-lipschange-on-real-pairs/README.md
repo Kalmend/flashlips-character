@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | In progress (2026-12-15): not adopted by the rule on Framing A. Seed 42 (from Framing A #1, EMA 29) places 1st of 66 on the selection clip and holds on the test clip; seed 43 (from Framing A #2, EMA 44) places 12th, above its own base (26th-29th) but below Framing A #1's pick (5th), so not both seeds above both bases. Each fine-tune beats its own base widely, with the seam, lip colour and sharpness gains on both seeds and a little more leak. Seed 43's test-clip reading runs for the record |
+| **Status** | Decision for Oliver (2026-12-15): not adopted by the rule on Framing A. On the selection clip seed 42 (from Framing A #1, EMA 29) places 1st of 66 and seed 43 (from Framing A #2, EMA 44) 12th: above its own base (26th-29th) but below Framing A #1's pick (5th). On the test clip both seeds place above both bases (seed 43 1st-3rd, seed 42 4th, the bases 11th-16th of 20). Each fine-tune beats its own base on both clips, with a better seam and sharpness and more closures on seed 43, at a little more leak. Whether LipsChange runs at inference is his call |
 
 ## Motivation
 
@@ -213,4 +213,22 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
 
 - **The image gains repeat on seed 43:** the seam, the lip colour and the sharpness, by about seed 42's margins. **V**
 - **The mouth's motion goes the other way on this seed:** sync +0.07, more of the range, and 10 points more closures, where seed 42 lost a little of each. The leak rises on both seeds (blendshapes' r 0.029 → 0.058 here). **V**
-- **The test clip:** run although the selection clip failed the rule, so that the decision has both seeds on both clips (`ex33-test-t2-a2`, Trainer-2, from `b3e84b8`, seed 42's test commit, since 11:25 UTC).
+- **The test clip,** read although the selection clip failed the rule, so that the decision has both seeds on both clips: `ex33-test-t2-a2`, Trainer-2, from `b3e84b8` (seed 42's test commit; no scoring code changed since), 11:25-11:50 UTC, the base and every kept editor on `obama_bench_test_stable_a`. Files (gitignored): `scores_ex33-real-a2-ema44-s43_test.json`, `pick_ex33-a2_test-reading.md`. **V**
+  - **Seed 43 alone, as seed 42 was read:** LipsChange's checkpoints place 1st-5th of 9, the base 6th, as on seed 42.
+  - **All four runs together** (the leaderboard's test-clip tab, a reading, not a pick; 20 checkpoints): seed 43's LipsChange places 1st-3rd, seed 42's 4th, Framing A #1's checkpoints 11th-12th, Framing A #2's 14th and 16th. **On the test clip both seeds place above both bases;** on the selection clip seed 43 does not place above Framing A #1. **V**
+
+  | Test clip, cross-driven (real footage: Sync-C 8.47) | Seed 43: base | Seed 43: LipsChange | Seed 42: base | Seed 42: LipsChange |
+  |---|---|---|---|---|
+  | Sync-C | 7.36 | 7.53 | **7.58** | 7.56 |
+  | Spread ratio (FAN / MediaPipe) | 0.915 / 0.931 | 0.918 / 0.930 | **0.922 / 0.971** | 0.918 / 0.938 |
+  | Opening r with the driver (FAN) | 0.911 | 0.919 | 0.921 | **0.929** |
+  | Closures (MediaPipe) | 0.617 | 0.777 | 0.787 | **0.809** |
+  | Leak: opening r with the edited frame (FAN / MediaPipe) | 0.048 / 0.126 | 0.076 / 0.146 | **0.034** / 0.131 | 0.056 / **0.126** |
+  | Leak: blendshapes' r with the edited frame | 0.061 | 0.100 | **0.054** | 0.080 |
+  | Seam ΔE inside / outside | 1.56 / 1.43 | **1.29 / 1.15** | 1.73 / 1.48 | 1.34 / 1.23 |
+  | Lip ΔE | 1.73 | **1.69** | 1.75 | 1.71 |
+  | Sharpness ratio (blur-matched) | 0.47 | **0.52** | 0.42 | 0.48 |
+
+  - **LipsChange closes most of the gap between the two Stage 1 seeds:** from Framing A #2 it gains 0.17 Sync-C and 16 points of closures, to within 0.05 and 1 point of Framing A #1. **V**
+  - **The cost is the leak,** on both seeds and both clips: the blendshapes' r with the edited frame rises by 0.03-0.04 (0.061 to 0.100 here). Their r with the driver rises too (0.702 to 0.722), so the mouth follows the driver about ten times as closely as the edited frame. **V**
+- **For Oliver:** by the rule set before the runs, LipsChange on real pairs is not adopted (seed 43 is 12th on the selection clip, Framing A #1's pick 5th). Against that, each seed beats its own base on both clips, and on the test clip both seeds beat both bases. Whether it runs at inference was his call in any case (DECISIONS.md: undecided).
