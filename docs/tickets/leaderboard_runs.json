@@ -45,7 +45,7 @@
    "label": "lc-real-a1",
    "name": "LipsChange on real pairs on Framing A #1, EMA 29",
    "folder": "ex33-real-a1-ema29-s42",
-   "recipe": "LipsChange on real pairs on Framing A #1, EMA 29",
+   "recipe": "LipsChange on real pairs on Framing A's pick",
    "seed": 42,
    "scores": "output/evaluation/da03/scores_ex33-real-a1-ema29-s42-no-base.json",
    "same": [
@@ -56,6 +56,27 @@
    ],
    "left_out": {
     "base_ema_epoch029": "Framing A #1, EMA epoch 29, scored again beside its fine-tune in the same job; the leaderboard holds its own scoring (a-s42)"
+   }
+  },
+  {
+   "label": "lc-real-a2",
+   "name": "LipsChange on real pairs on Framing A #2, EMA 44",
+   "folder": "ex33-real-a2-ema44-s43",
+   "recipe": "LipsChange on real pairs on Framing A's pick",
+   "seed": 43,
+   "scores": "output/evaluation/da03/scores_ex33-real-a2-ema44-s43-no-base.json",
+   "same": [
+    [
+     "lipschange_best",
+     "lipschange_latest_epoch009"
+    ],
+    [
+     "lipschange_ema_epoch007",
+     "lipschange_ema_best"
+    ]
+   ],
+   "left_out": {
+    "base_ema_epoch044": "Framing A #2, EMA epoch 44, scored again beside its fine-tune in the same job; the leaderboard holds its own scoring (a-s43)"
    }
   }
  ],

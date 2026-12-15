@@ -9,7 +9,7 @@
 | **Related** | [BUG-21](../../../bugs/tickets/BUG-21-lipschange-cannot-train-on-today-s-stage-1/README.md) (the 10-epoch rehearsal), [EX-32](../EX-32-lipschange-trained-longer/README.md) (set aside for this one), [RS-07](../../../research/tickets/RS-07-what-lipschange-is-for/README.md), [DECISIONS.md](../../../research/DECISIONS.md) (which model runs at inference: undecided) |
 | **Baseline** | Its base, without Stage 1.5: Stable rectangle, Shape-judged 15% #1, EMA epoch 49 (DA-03's pick of `combined-rect-stable-sj15-s42`) |
 | **Estimate** | Code: about a day. Then about 1.5 GPU hours a seed, and about 1.3 of scoring |
-| **Status** | In progress (2026-12-15): seed 43 trains on Trainer-2 from Framing A #2, EMA 44. On Framing A, seed 42 passes. Its checkpoints place 1st-4th of 34 by DA-03's 2026-12-14 rule on the selection clip, its base 5th, and the test clip does not reverse it (1st-5th of 9, the base 6th). It ties on sync, wins the seam and sharpness, and loses a little range and leak. Next by the rule: seed 43 from Framing A #2's pick (Framing A, seed 42's result) |
+| **Status** | In progress (2026-12-15): not adopted by the rule on Framing A. Seed 42 (from Framing A #1, EMA 29) places 1st of 66 on the selection clip and holds on the test clip; seed 43 (from Framing A #2, EMA 44) places 12th, above its own base (26th-29th) but below Framing A #1's pick (5th), so not both seeds above both bases. Each fine-tune beats its own base widely, with the seam, lip colour and sharpness gains on both seeds and a little more leak. Seed 43's test-clip reading runs for the record |
 
 ## Motivation
 
@@ -45,7 +45,7 @@ Today's LipsChange trains on pairs its frozen base makes. On two thirds of them 
 |---|---|---|---|---|---|---|
 | LipsChange on real pairs #1 | `ex33-real-sj15-s42` | Stable rectangle, Shape-judged 15% #1, EMA epoch 49 | 42 | `9ce082d` | Trainer-3 | Finished (2026-12-13 16:56 UTC): 10 epochs of 1,422 steps at batch 4, about 8 min each. Scoring since 16:56 UTC. Scoring chained (`da03-score-t3-ex33-s42`: the base and every kept editor on `obama_bench_select_stable`) |
 | LipsChange on real pairs on Framing A #1, EMA 29 | `ex33-real-a1-ema29-s42` | Framing A #1, EMA epoch 29 (the lower-head hole) | 42 | `8c9ac1d` | Trainer-3 | Finished (2026-12-14 21:48 UTC): 10 epochs of 1,422 steps at batch 4. Scored 21:49-22:36 UTC (`da03-score-t3-ex33-a1`, from `8c9ac1d`): its best checkpoints place 1st-4th of 34, the base 5th. Test clip (`ex33-test-t3-a1`, from `b3e84b8`, 22:40-23:30 UTC): not reversed |
-| LipsChange on real pairs on Framing A #2, EMA 44 | `ex33-real-a2-ema44-s43` | Framing A #2, EMA epoch 44 (its DA-03 pick) | 43 | `8c9ac1d` | Trainer-2 | Finished (2026-12-15 08:53-10:11 UTC, exit code 0, 10 epochs): seed 42's command with the base and the seed changed. A first launch at 08:51 UTC stopped at once without `--output-dir` (the folder held only the error; deleted, its log kept on the laptop). Scoring (`da03-score-t2-ex33-a2`: the base and every kept editor on `obama_bench_select_stable_a`) since 10:14 UTC |
+| LipsChange on real pairs on Framing A #2, EMA 44 | `ex33-real-a2-ema44-s43` | Framing A #2, EMA epoch 44 (its DA-03 pick) | 43 | `8c9ac1d` | Trainer-2 | Finished (2026-12-15 08:53-10:11 UTC, exit code 0, 10 epochs). Scored 10:14-11:04 UTC: 12th of 66, its base 26th-29th, Framing A #1's pick 5th. Run with seed 42's command with the base and the seed changed. A first launch at 08:51 UTC stopped at once without `--output-dir` (the folder held only the error; deleted, its log kept on the laptop). Scoring: `da03-score-t2-ex33-a2` (the base and every kept editor on `obama_bench_select_stable_a`). Test clip: `ex33-test-t2-a2`, from `b3e84b8`, since 11:25 UTC |
 
 - `train_lipschange --pairs real --config l40s --character obama_bench_train_stable --keep-ema-every 2 --seed 42 --allow-unrecorded-crop`. The base predates crop records; it was trained on these stable-point crops at the default placement.
 - A first launch under `ex33-lc-real-sj15-s42` stopped at that crop check before training; its folder holds only the log.
@@ -181,3 +181,36 @@ The EMA epochs 1-7 place 40th to 59th. **By the rule set before the run, Stage 1
   - The seam and the sharpness repeat. **V**
 - **Seed 43 from Framing A #2 at its DA-03 pick** (EMA epoch 44): `ex33-real-a2-ema44-s43` on Trainer-2 since 2026-12-15 08:53 UTC, from `8c9ac1d` (seed 42's commit). The base's editor and lips encoder were copied from Trainer-3 to Trainer-2 (`data/checkpoints/ex29-a2-ema44`, MD5 checked at both ends; a temporary copy, deleted once the run is scored). Its scoring on the selection clip is chained; the test-clip reading follows if it passes there.
 - **Adopted only if** both seeds place above both bases (Framing A #1 and #2) on the selection clip, and the test clip does not reverse it. Adopted means LipsChange runs at inference, and that is Oliver's to confirm. A comparison video comes with the decision.
+
+### Seed 43's result on Framing A (2026-12-15)
+
+**The run:** `ex33-real-a2-ema44-s43` on Trainer-2, from `8c9ac1d`, 08:53-10:11 UTC, exit code 0, 10 epochs. **Scoring:** `da03-score-t2-ex33-a2` on Trainer-2, from `8c9ac1d`, 10:14-11:04 UTC: the base and the eight kept editors on `obama_bench_select_stable_a`, references from `obama_bench_train_stable_a`. The base read the same as in its own scoring (cross Sync-C 7.36, self 7.73). Same weights, by the tensors' MD5: live best = live last epoch; EMA epoch 7 = EMA best. Files (gitignored, `output/evaluation/da03/`): `scores_ex33-real-a2-ema44-s43{,-no-base}.json`; the four runs ranked together, `pick_framing_a_pooled_lc2.{md,json}` (rule of 2026-12-14, Framing A's thresholds; 66 checkpoints). **V**
+
+| Run | Its best place of 66 | Its pick's place | Final (best) |
+|---|---|---|---|
+| LipsChange on real pairs on Framing A #1, EMA 29 (seed 42) | 1 (live, last epoch) | 1 | 7.71 |
+| Framing A #1 (base of seed 42) | 5 (EMA epoch 29, its pick) | 5 | 9.81 |
+| LipsChange on real pairs on Framing A #2, EMA 44 (seed 43) | 12 (live, lowest validation loss = last epoch) | 12 | 12.44 |
+| Framing A #2 (base of seed 43) | 26 (EMA best-sync) | 29 (EMA epoch 44) | 15.56 |
+
+**By the adoption rule, LipsChange on real pairs is not adopted:** seed 43 places above its own base (12th against 26th-29th) but below Framing A #1's pick (5th), and the rule asks both seeds to place above both bases. **V**
+
+**What it shows:** each fine-tune beats its own base by a wide margin (seed 42: 1st against 5th; seed 43: 12th against 26th), and the two seeds' gap is the bases' gap (Framing A #2 places well below #1, [EX-29](../EX-29-a-crop-with-room-below-the-chin/README.md)). So the rule fails on the seed-to-seed spread of the Stage 1 bases, not on LipsChange against its base. **I**
+
+**The readings,** cross-driven on the selection clip (each base against its LipsChange, live weights, last epoch):
+
+| Reading | Seed 43: base | Seed 43: LipsChange | Seed 42: base | Seed 42: LipsChange |
+|---|---|---|---|---|
+| Sync-C (the real footage: 8.15) | 7.36 | **7.43** | 7.44 | 7.44 |
+| Spread ratio (FAN / MediaPipe) | 0.879 / 0.876 | **0.883 / 0.891** | **0.891 / 0.919** | 0.880 / 0.891 |
+| Opening r with the driver (FAN) | **0.895** | 0.881 | **0.899** | 0.887 |
+| Closures made, of the driver's (MediaPipe) | 0.545 | **0.648** | **0.755** | 0.665 |
+| Leak: opening r with the edited frame (FAN / MediaPipe) | **0.008 / 0.067** | 0.029 / 0.070 | 0.007 / 0.058 | 0.017 / 0.046 |
+| Leak: blendshapes' r with the edited frame | **0.029** | 0.058 | **0.026** | 0.039 |
+| Seam ΔE inside / outside the hole's edge | 3.89 / 2.35 | **2.59 / 2.16** | 4.04 / 2.40 | **2.33 / 2.02** |
+| Lip ΔE | 4.30 | **1.79** | 4.27 | **1.77** |
+| Sharpness ratio, blur-matched | 0.26 | **0.40** | 0.23 | **0.37** |
+
+- **The image gains repeat on seed 43:** the seam, the lip colour and the sharpness, by about seed 42's margins. **V**
+- **The mouth's motion goes the other way on this seed:** sync +0.07, more of the range, and 10 points more closures, where seed 42 lost a little of each. The leak rises on both seeds (blendshapes' r 0.029 → 0.058 here). **V**
+- **The test clip:** run although the selection clip failed the rule, so that the decision has both seeds on both clips (`ex33-test-t2-a2`, Trainer-2, from `b3e84b8`, seed 42's test commit, since 11:25 UTC).
