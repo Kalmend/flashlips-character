@@ -9,7 +9,7 @@
 | **Related** | The hole's shape ([EX-28](../EX-28-the-hole-s-shape/README.md): a hole that closes around the chin needs this crop), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md)), more footage ([EX-27](../EX-27-stage-1-on-more-footage-of-the-same-character/README.md): another re-preparation) |
 | **Baseline** | The model locked in on today's crop |
 | **Estimate** | Code: the template's placement as a setting, and the crop size through preparation, latents and the models (to check). Then, per framing: the training character, the selection and test clips and DA-04's clips prepared again, and a Stage 1 run (about 10 h); both framings at once on Trainer-3 |
-| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; on the held-out addresses its pick also reads the higher sync of the two. Framing A #2 (seed 43) trains on Trainer-3 since 18:14 UTC |
+| **Status** | Agreed (2026-12-12). When: once today's crop's best choices are locked in, before Stage 2's data. Both crops are fitted on EX-24's stable points (Oliver, 2026-12-12). The data of both framings is prepared. Both train with a hole made from the face outline, not the Rectangle hole (Oliver, 2026-12-13): the half-oval and the lower head are coded and measured (`d5b51af`). Oliver picked the lower head (`fixed_lower_head10_raised16`, 2026-12-13). Both framings trained (seed 42), scored on the selection clip and followed up on the test clip. **Decided (Oliver, 2026-12-14): Framing A is the framing, for its speed**; on the held-out addresses its pick also reads the higher sync of the two. Framing A #2 (seed 43) is trained and scored (2026-12-15): DA-03's pick is EMA epoch 44; ranked with Framing A #1 it places lower (its best checkpoint 21st of 58, Framing A #1's 5th-20th), at level sync. The leaderboard restarts on the two seeds |
 
 ## Motivation
 
@@ -418,3 +418,24 @@ Other readings, the picks (Framing A #1, EMA 29 / Framing B #1, EMA 44 / the old
 - **The colour is wrong on other days for every model,** as DA-04 found: the output keeps the training session's tone. Both framings read a little worse (lip ΔE 6.0 against 4.1-5.2 on 2010); their hole also covers the jaw and chin.
 - **The closures fall far below the old models' by MediaPipe** (0.13-0.42 against 0.31-0.98), and self-driven too. By FAN, Framing A is level with them (2013: 0.32-0.34 against 0.35-0.47), and its `mouthClose` follows the driver more closely (r 0.51-0.65 against 0.06-0.44). Framing A's mouth also opens as wide as the driver's on average (MediaPipe's mean opening 0.117 against the driver's 0.112 on 2010), where the old models' stays smaller (0.074-0.092), and a mouth biased shut is credited with more closures.
 - **Looked at:** `output/evaluation/ex29/closures_heldout_<clip>_mouth.png` (gitignored), for 2010 and 2013: the eight frames, 60 apart or more, where MediaPipe's `jawOpen` is lowest in the driver (cross-driven) and in the frame itself (self-driven); the mouth's region enlarged, the real frame against Framing A #1, EMA 29 and Union hole #1, EMA 29. Framing A's mouth is closed in every frame, but softer than the old model's thin closed line: the lips blur into one band, and the lower lip is often a reddish smear. A blurred seam between the lips would read as slightly parted to MediaPipe, which would explain the reading; the mouths do not show open. Made by scratch scripts (a CPU job on Trainer-1, `ex29-closure-tiles-a`, from `edb9a17`, for the driver's and A's frames; the old model's from DA-04's renders on the laptop).
+
+### 2026-12-15: Framing A #2
+
+**The run:** `ex29-a-lowerhead-sj15-s43` on Trainer-3, from `a6b5656`, 2026-12-14 18:14 to 2026-12-15 05:21 UTC (exit code 0, 100 epochs). Its non-EMA `*_latest_epoch099.pt` files were deleted once `*_final.pt` existed (3.7 GB).
+
+**Scored** on the selection clip (`da03-score-t3-ex29-a2`, from `e88bc1d`, the same scoring code as Framing A #1's `8a44498`; 05:23-07:31 UTC): 26 checkpoints, EMA epoch 4 left out as before (a degenerate mouth). Files (gitignored, `output/evaluation/da03/`): `scores_ex29-a-lowerhead-sj15-s43{,-no4}.json`; the pick `pick_ex29-a-s43-rule1214.{md,json}`; both seeds and LipsChange on real pairs ranked together, `pick_framing_a_pooled.{md,json}`.
+
+**DA-03's pick** (rule of 2026-12-14, Framing A's thresholds): **Framing A #2, EMA epoch 44**, final score 4.71 of 25. The top is flat: EMA best-sync 4.74, EMA best (the same weights as EMA epoch 64) 4.75, EMA epoch 54 4.77.
+
+**Against Framing A #1** (the two seeds ranked together, with LipsChange on real pairs on Framing A #1, EMA 29: 58 checkpoints):
+
+| Checkpoint | Place of 58 | Final | Cross Sync-C | Self Sync-C |
+|---|---|---|---|---|
+| LipsChange on real pairs on Framing A #1, EMA 29, latest epoch 9 | 1 | 6.83 | | |
+| Framing A #1, EMA epoch 29 (#1's pick) | 5 | 7.96 | 7.44 | 7.92 |
+| Framing A #2, EMA best-sync (#2's best here) | 21 | 13.43 | 7.42 | 7.90 |
+| Framing A #2, EMA epoch 44 (#2's pick) | 26 | 14.03 | 7.36 | 7.73 |
+
+- **Seed 43 places well below seed 42** by the rule: Framing A #1's checkpoints take places 5-20. Sync is level (cross Sync-C 7.36-7.42 against 7.44); the families that separate them are shape, appearance and the leak. The seed-to-seed spread of one recipe is therefore large on this rule, which any two-seed adoption rule on Framing A has to live with ([EX-28](../EX-28-the-hole-s-shape/README.md)'s nose cut is judged against both seeds).
+- **Weights that are the same:** EMA epoch 99 and EMA latest epoch 99 on both seeds; on #2 also EMA epoch 64 and EMA best. The files' MD5s differ although the tensors are equal, so they were found by an MD5 of the tensors alone (a scratch script); the leaderboard's run list records the pairs.
+- **The test clip:** the follow-up (`ex29-a2-follow`, Trainer-3, from `e88bc1d`, since 07:52 UTC: EMA 44 and EMA 29 on `obama_bench_test_stable_a` with renders, the sync check over the kept EMA checkpoints, the gain sweep on EMA 44).

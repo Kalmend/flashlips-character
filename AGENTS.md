@@ -32,7 +32,7 @@ the files below.
 | `docs/tickets/OVERVIEW.md` | Where things stand: every trained model (name, run folder, commit, host, status, checkpoints kept), what is running, the roadmap and Oliver's order. Read it first |
 | `docs/tickets/RECIPE.md` | One row per design choice: what the recipe uses, what lost to it, what is running, what nobody has tried |
 | `docs/PIPELINE.md` | The pipeline step by step, from a video to a lip-synced video, and the paper's against it |
-| `docs/tickets/leaderboard.html` | Every scored Stage 1 checkpoint, built from `docs/tickets/leaderboard_runs.json` by `python -m flash_lips.scripts.evaluation.leaderboard` |
+| `docs/tickets/leaderboard.html` | Every scored Stage 1 checkpoint on Framing A, built from `docs/tickets/leaderboard_runs.json` by `python -m flash_lips.scripts.evaluation.leaderboard` with the thresholds its `about` names. The five-point crop's runs are in `leaderboard_five_point.html` |
 | `docs/tickets/research/DECISIONS.md` | Oliver's decisions; they win over the research documents |
 | `scripts/deployment/README.md` | How to use the training hosts |
 

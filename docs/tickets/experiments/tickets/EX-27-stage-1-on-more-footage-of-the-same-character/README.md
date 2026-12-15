@@ -152,7 +152,26 @@ So the 2009-2011 set is 107 addresses, not 110: three of 2011's are untrusted. *
 
 **Four addresses are the Vice President's,** by their names: `20160709_VPOTUS_Weekly_Address_HD`, `20160730_VPOTUS_...`, `20161029_VPOTUS_...` and `20161119_VPOTUS_...`. Their offsets are trusted, so they are among the 306. The screen counts faces, it does not tell whose they are, so their contact sheets are checked by eye; if another person speaks, they leave the training set (302 addresses). One more, `20160702_Weekly_Address_w_B_roll_HD`, has cutaways by its name; the screen's shot detection should find them. **I**
 
-**The run:** `ex27-screen` on Trainer-1, CPU only, from `e88bc1d`, since 03:56 UTC: `obama_dataset screen --ids <the 306>`, as DA-04's screen (shots, faces once a second, a clean sample: one large frontal face). About 4 h. Its table and contact sheets go to the laptop for the choice of stretches.
+**The run:** `ex27-screen` on Trainer-1, CPU only, from `e88bc1d`, 03:56-07:40 UTC (13,427 s): `obama_dataset screen --ids <the 306>`, as DA-04's screen (shots, faces once a second, a clean sample: one large frontal face). Records, table and contact sheets in the job's output on Trainer-1 (401 MB); the table and the flagged addresses' sheets are on the laptop (scratch).
+
+**What it found** (71,329 samples, one a second):
+
+| | Frames | Hours |
+|---|---|---|
+| The 306 addresses | 1,779,504 | 19.77 |
+| In clean stretches (one large frontal face, within one shot) | 87.6% | 17.32 |
+
+- Samples that are not clean, by the first reason: no face 4,886 (title cards, b-roll), a cut or fade 1,754, two or more large faces 1,669, the head turned too far 132, a small face 5.
+- The share of an address's frames in clean stretches: median 90%, the 10th percentile 85%.
+- **Seven addresses have no clean stretch to speak of** (0-1% clean): two people in every sample. The four Christmas addresses (`122212`, `122510`, `122513`, `122515`: the President and the First Lady), `20161224_Weekly_Address_HD`, `20160514_Weekly_Address_HD` and the Vice President's `20160730_VPOTUS_Weekly_Address_HD`.
+- **The Vice President's other three addresses** (`20160709_`, `20161029_`, `20161119_VPOTUS_Weekly_Address_HD`) read 86-93% clean: one large frontal face, which their contact sheets show to be his. **V**
+- **The screen does not tell whose face it is.** `041313_WeeklyAddress` reads 61% clean, and its contact sheet shows a woman speaking alone for much of it (a guest speaker). Any address with a guest would pass the same way. **V**
+
+**Decided by the main session (data cleaning within the agreed screen):**
+- **Ten addresses are left out whole** (`quarters/excluded.txt`): the Vice President's four and the six other addresses with no clean stretch. **296 addresses, 1,715,788 frames (19.06 h), are prepared.** Left out before preparation rather than by frame, so their frames are never cropped and stored.
+- **Every other frame outside a clean stretch is left out by frame:** `address_splits rejects` (`603b9c7`) lists them for `address_splits split --exclude-frames`, matched to the character's frames by their source index.
+- **An identity pass before the splits:** each clean stretch's sampled faces compared with Obama's (InsightFace's recognition model, cosine similarity with the mean of the benchmark clip's faces); a stretch whose median is below a threshold is left out whole. Being written; calibrated on the Vice President's addresses and `041313`'s guest before it is used.
+- DA-04's three held-out addresses (2010-04-10, 2013-07-27, 2016-11-24) are not among the 306, nor any of the 77 held-out addresses (the screen records mark none as held out).
 
 ## 2026-12-15: the code (`232f7f7`)
 
@@ -182,4 +201,20 @@ Written by a subagent, reviewed and tested by the main session (the affected tes
 
 The copy through the laptop was too slow: about 200 KiB/s host to host, 2.0 of 33.5 GB after 2.5 h. It was stopped. The 21 copies that had arrived whole were kept (MD5 equal to Trainer-1's), the partial ones deleted.
 
-Trainer-3 makes its own copies instead, as DA-01 made Trainer-1's: it downloads the 306 addresses from the White House archive (all 306 came from there, none from YouTube) and re-encodes them to 25 fps with the same settings (libx264 `veryfast`, CRF 18, 4 threads a file) and the same ffmpeg build (n8.1.4-4-g49be4137df-20261206; the `ffmpeg` and `ffprobe` binaries have the same SHA-256 on both hosts). The archive index came from Trainer-1. Job `ex27-addr-get` on Trainer-3, CPU only, from `98b92bd`, since 07:14 UTC. Once it ends, the copies are checked against Trainer-1's by MD5; any address whose copy differs is noted here (the frames would still be the same video, but the preparation's numbers would no longer match Trainer-1's to the bit).
+Trainer-3 makes its own copies instead, as DA-01 made Trainer-1's: it downloads the 306 addresses from the White House archive (all 306 came from there, none from YouTube) and re-encodes them to 25 fps with the same settings (libx264 `veryfast`, CRF 18, 4 threads a file) and the same ffmpeg build (n8.1.4-4-g49be4137df-20261206; the `ffmpeg` and `ffprobe` binaries have the same SHA-256 on both hosts). The archive index came from Trainer-1. Job `ex27-addr-get` on Trainer-3, CPU only, from `98b92bd`, 07:14-07:57 UTC: the download in about 4 min (43 GB), the encode in 2,479 s, 306 ok, none failed.
+
+**The check against Trainer-1's copies:**
+- The downloaded originals are the same files (MD5), and both hosts have the same CPU (AMD EPYC 7R13).
+- **Every one of the 306 copies has the same frame count and duration on both hosts** (ffprobe), so the screen's frame numbers, read from Trainer-1's copies, hold for Trainer-3's. The audio streams are the same bit for bit.
+- **The video streams differ** for the 289 copies Trainer-3 encoded (the 17 that came through the laptop are Trainer-1's). The encodes are reproducible: a full re-encode of `011913_WeeklyAddress` on Trainer-3 gives its copy's stream exactly, and a 20 s test encode gives the same stream on both hosts. The x264 settings written into the files are the same, so the difference lies in how Trainer-1's copies were made on 2026-12-07, which is not recorded. The difference is at the level of compression (the file sizes differ by 0.002%); every frame of EX-27's character comes from Trainer-3's copies. **V**
+
+## 2026-12-15: the preparation
+
+**Four quarters, two at a time per GPU** (`prep_quarters.sh` in this folder; the address lists in `quarters/`): each quarter is `prepare_character` on its addresses' 25 fps copies with Framing A's crop (stable points, 256 px, scale 0.8, offset (0.021882, -0.063805)) and the addresses' audio-video offsets, without splits or a reference pool, then `extract_blendshapes`. The quarters are consecutive runs of the 296 addresses in sorted order, each about 4.75 h of video (76, 76, 72 and 72 addresses), so that the merge equals one preparation (the merge tool's assessment).
+
+| Job | Quarters | GPU | Commit | Status |
+|---|---|---|---|---|
+| `ex27-prep-q12` | 1, 2 | Trainer-3, GPU 3 | `e90c46b` | Running (since 08:07 UTC): about 25 frames a second each, the GPU at about 60% for the two |
+| `ex27-prep-q34` | 3, 4 | Trainer-3, the next free GPU | `e90c46b` | Chained after Framing A #2's test-clip follow-up (about 08:30 UTC) |
+
+Each quarter takes about 5 h for the faces and audio, then its blendshapes. Next: the merge (`merge_characters --move` into `obama_addr296_stable_a`), the hole borrowed from `obama_bench_train_stable_a`, the screen's and the identity pass's rejects, the splits by address (two per year for validation, seed 42), the 2009-2011 subset, the Stage 2 splits and `--validate-only`; then the two runs.
