@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 against all years, one seed each, at today's budget, sampled from the larger set. The reference comes from the frame's own address. The code is written; the screen and the identity pass are read (296 addresses prepared, six of them another speaker's throughout and rejected by frame: 105 addresses with frames in 2009-2011, 290 in all). The four quarters are being prepared on Trainer-3 (until about 14:45 UTC); then `build_character.sh` and the two runs |
+| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 against all years, one seed each, at today's budget, sampled from the larger set. The reference comes from the frame's own address. The addresses are screened, identity-checked and prepared (`obama_addr296_stable_a`: 1,408,193 frames of 296 addresses; 99 training addresses in 2009-2011, 290 in all). **Addresses 2009-2011 #1 and All addresses #1 train on Trainer-3 since 11:49 UTC** from `68a9a5d`, about 11 h |
 
 ## Motivation
 
@@ -214,8 +214,8 @@ Trainer-3 makes its own copies instead, as DA-01 made Trainer-1's: it downloads 
 
 | Job | Quarters | GPU | Commit | Status |
 |---|---|---|---|---|
-| `ex27-prep-q12` | 1, 2 | Trainer-3, GPU 3 | `e90c46b` | Running (since 08:07 UTC): about 25 frames a second each, the GPU at about 60% for the two |
-| `ex27-prep-q34` | 3, 4 | Trainer-3, GPU 0 | `e90c46b` | Running (since 08:26 UTC), after Framing A #2's test-clip follow-up |
+| `ex27-prep-q12` | 1, 2 | Trainer-3, GPU 3 | `e90c46b` | Finished 08:07-11:18 UTC, exit code 0 (about 54 frames a second per quarter once both ran) |
+| `ex27-prep-q34` | 3, 4 | Trainer-3, GPU 0 | `e90c46b` | Finished 08:26-11:39 UTC, exit code 0 |
 
 Each quarter takes about 5 h for the faces and audio, then its blendshapes. Next, one CPU job, `build_character.sh` in this folder (`93a1cdc`; each step skipped if its output exists): the merge (`merge_characters --move` into `obama_addr296_stable_a`), the hole borrowed from `obama_bench_train_stable_a`, the screen's and the identity pass's rejects (`address_splits rejects`), the splits by address (two per year for validation, seed 42, no test addresses, a random reference pool), the 2009-2011 subset and `prepare_character --validate-only`; then the two runs. No Stage 2 splits: EX-27's runs are Stage 1 only.
 
@@ -243,3 +243,33 @@ Under a heavy graphic the similarity drops to 0.42-0.69, but a turned head of Ob
 **Their extent:** 41 samples of the clean stretches read between 0.35 and 0.7, 39 of them in 2016's addresses, in nine addresses in all. That is about 40 s of 17.3 h, under 0.1% of the frames, and none in 2009-2011 but one sample in 2010. A lighter graphic may read above 0.7 and is not counted. **I**
 
 **Decided by the main session:** the graphics are kept and the threshold stays at 0.35, which is set for other speakers. Run (b)'s training set carries this ~0.1% and run (a)'s does not, far below the difference the two runs test. If the addresses become the training set, a detector for change across the frame outside the face, within a shot, would remove them.
+
+## 2026-12-15: the build
+
+**The job:** `ex27-build` on Trainer-3, CPU only, from `d26cbf8`, 11:39-11:46 UTC, exit code 0. It ran `build_character.sh`: the merge, the borrowed hole, the rejects, the splits, the 2009-2011 subset and `--validate-only`, which passed. The outputs of the screen (`ex27-screen`) and the identity pass (`ex27-identity`) are on the laptop, in `output/ec2/trainer-1/` (gitignored). **V**
+
+| `obama_addr296_stable_a` | Frames | Addresses |
+|---|---|---|
+| Prepared | 1,408,193 (15.6 h) | 296 |
+| Rejected by the screen and the identity pass | 72,017 (5.1%), 32,137 of them for identity alone (36 stretches in 7 videos) | |
+| Whose mouth-and-jaw hull leaves the borrowed hole | 2,663 | |
+| Training split, all years | 1,267,646 | 274 with frames (290 with frames, less 16 for validation) |
+| Validation split | 67,960 (800 drawn: `training.val_samples`) | 16, two per year |
+| Training split, 2009-2011 (`train_2009_2011.txt`) | 524,880 | 99 |
+| The reference pool | 58,000 frames, 200 per address with frames | 290 |
+
+**Preparation keeps 82% of the 296 addresses' 1,715,788 frames,** and 88.9% of the 1,539,365 frames in the screen's clean stretches (the median address keeps 91%, the worst 57%). **V**
+- **The cause is preparation's detection threshold:** a frame whose face is detected with a score below 0.8 (`MIN_FACE_CONFIDENCE`) is not prepared. The screen counts such a sample as clean, and records its score. 11.1% of the clean samples score below 0.8, which matches the 11.1% of clean frames lost, address by address (`071010`: 34% of its clean samples weak, 34% of its clean frames lost; `061315`: 39% and 38%). Resolution does not explain it (720p and 1080p addresses alike). The benchmark's characters lost none of their frames. **V**
+- **The addresses' detection scores sit at the threshold:** median 0.847, the 10th percentile 0.798. Weak samples come in short runs scattered through the stretches, not whole shots, and a little more often with the head turned (10% at yaw below 5°, 16% at 15-25°). **V**
+- **The loss does not favour any mouth:** job `ex27-score-mouth` (Trainer-3, CPU, from `68a9a5d`, 11:51-11:57 UTC, scratch script) ran preparation's detector on every 15th clean frame of six addresses (2,602 frames, four of them among the worst): the score's correlation with the mouth's opening is -0.03, the median opening of weak and kept frames 0.110 and 0.109, and the weak share flat across the opening's quintiles (25-31%). So the runs lose about one clean frame in nine, nearly at random, and no change is made. **V**
+
+## 2026-12-15: the runs
+
+Framing A #1's flags (`--config l40s`, the lower head, Shape-judged 15%, the EMA of every 5th epoch kept, the sync check on `obama_bench_test_stable_a`) with `run.character=obama_addr296_stable_a`, `training.latent_cache=true`, `training.epoch_samples=5688`, `training.val_samples=800`, and the sync check's references from `obama_bench_train_stable_a` (`training.sync_val_references`), both from `68a9a5d` on Trainer-3, `--gpu auto`. Trainer-3 had 419 GB free.
+
+| Name | Run | Training split | Seed | Started | Status |
+|---|---|---|---|---|---|
+| Addresses 2009-2011 #1 | `ex27-a-2009-2011-s42` | `training.train_split=train_2009_2011.txt` (99 addresses, 524,880 frames) | 42 | 11:49 UTC | Training: about 1.0 s a step in its second epoch (Framing A #1: 0.72 s), about 6 min an epoch while the latent cache fills |
+| All addresses #1 | `ex27-b-all-s42` | `train.txt` (274 addresses, 1,267,646 frames) | 42 | 11:49 UTC | Training, the same speed |
+
+The adoption rule is above (2026-12-15: decided): a training set is adopted only if its run places above both Framing A seeds on the selection clip, the test clip does not reverse it, and DA-04's held-out addresses read at least as well on sync and the seam.
