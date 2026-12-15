@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
 | **Estimate** | Code: a shape is one more entry in `models/editor_mask.FIXED_REGIONS` and its latents (EX-25's code). Then a Stage 1 run per shape, about 10 h |
-| **Status** | In progress (2026-12-14): the nose cut out of Framing A's lower-head hole is coded (`fixed_lower_head10_raised16_nose`: 32.8% of the crop against the lower head's 35.6%) and drawn on Framing A's training frames; waiting on Oliver's approval of the shape, then two seeds (2026-12-14 below). On EX-29's framings the hole is the lower head below the Rectangle hole's top line: every training frame's face outline, united, with a 10 px margin (`fixed_lower_head10_raised16`, Oliver, 2026-12-13) |
+| **Status** | In progress (2026-12-15): Oliver approved the nose cut out of Framing A's lower-head hole as drawn (`fixed_lower_head10_raised16_nose`: 32.8% of the crop against the lower head's 35.6%). Its latents and two seeds run when the hosts can be reached again (2026-12-14 below). On EX-29's framings the hole is the lower head below the Rectangle hole's top line: every training frame's face outline, united, with a 10 px margin (`fixed_lower_head10_raised16`, Oliver, 2026-12-13). A hole that follows the head's pose is proposed as a later shape (2026-12-15 below) |
 
 ## Motivation
 
@@ -157,3 +157,32 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
   - cross-driven Sync-C;
   - the seam's ΔE;
   - the image cost by region (`hole_cost`: the notch, the hole both share, and the face outside both).
+
+**Oliver (2026-12-15):** approved as drawn ("yes"). A gap kept between the notch and the mouths would have put a point of the nose inside the hole in 27% of the frames (3 px gap) or more.
+
+## 2026-12-15: why the lower head is so wide
+
+**Oliver (2026-12-15):** could the lower head be built from the face outline the way the nose cut is, as an experiment of its own? Or is it built that way already, and wide only because the head moves?
+
+**It is built that way already.** The lower head is not a half circle (that was `fixed_oval_outline10_raised16`, EX-29's other candidate). It is each training frame's face outline as a polygon (InsightFace points 0-32, closed across the face at about eye level), united over the frames, grown by a disc (10 px on today's crop, 8 px on Framing A's 0.8 scale) and mirrored, below the top row.
+
+**Where its size comes from** (Framing A's 5,688 training frames; the union below reproduces today's hole exactly):
+
+| | Share of the crop | Width at the top row (110) | At the mouth (row 166) | Near the chin (row 220) |
+|---|---|---|---|---|
+| One frame's own outline, grown (median frame) | 26.6% (10th-90th percentile 24.8-28.4%) | 175 px | 157 px | 86 px |
+| United over the frames | 34.0% | 206 px | 187 px | 116 px |
+| And mirrored: today's hole | 35.6% | 212 px | 194 px | 124 px |
+
+- **Most of it is the face itself:** one frame's lower face, cheek to cheek, is 26.6 of the 35.6 points.
+- **The head's movement and the jaw add 7.4 points,** about 15 px on each side. The stable-point crop removes the head's shifts and tilts within the image, but not its turns and nods. The union over the most frontal half of the frames (by the nose's place between the eyes and the temples) is 32.2%; over the quarter with the mouth most closed, 30.0%.
+- **The mirror adds 1.6 points.** The head is turned a little in most frames (the nose tip sits a median 0.05 face widths right of the outline's centre).
+
+**Each frame's own outline is not a usable hole.** Its bottom edge is the frame's jaw, which drops as the mouth opens. That is how the landmark mask told the editor the frame's mouth (EX-22), and it would bind the output's jaw to the edited frame's, whatever the audio says.
+
+**A hole that follows the head but not the jaw is possible** (not run; proposed as a later shape):
+- For each frame: the union of the outlines of the training frames whose head pose is nearest its own. The pose is read from points that do not move with the jaw: the eyes, the nose tip and the temples. The hole's edge then says how the head is turned, which the editor sees anyway, and nothing of the mouth.
+- Estimated size: a median 29.4% of the crop over the nearest 2% of frames, 30.1% over 5%, 30.6% over 10%, 31.1% over 20%. That is about 5 points less than today's 35.6%, the cheeks beside the hole kept.
+- A 5% neighbourhood of poses holds only about 55% of the jaw's full range of openings (median; 47% at the 10th percentile). So the hole must be grown to hold the widest opening at that pose, or the jaw could not open as far as the audio asks. That costs back part of the 5 points.
+- Code: the editor's mask becomes per frame again, from the pose, in training and at inference (inference would need the training frames' outlines, or a table of holes by pose).
+- **When:** after the nose cut's result. Both make the hole smaller. If the nose cut raises the leak (EX-25 found the band at the nose's base carried most of it), a smaller hole at the sides is unlikely to pay. If it does not, this is the next step along the same line.

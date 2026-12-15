@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | Agreed (2026-12-14): Oliver: go, "important for diversity". Scoped and costed on Framing A (2026-12-14 below); he asks whether all 310 addresses are needed, given the years they span. Waiting on his choice of training sets |
+| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 (110 addresses) against all years (306), one seed each, at today's budget, sampled from the larger set; all 306 prepared once. The reference comes from the frame's own address. The code comes first (2026-12-15 below) |
 
 ## Motivation
 
@@ -125,3 +125,17 @@ The benchmark clips come from 2010-06-15. DA-04's held-out addresses are from 20
 3. **The loader and the latent cache at 1.81 M frames.**
 4. **The validation split by address at 306 videos** (BUG-20's split by video, done).
 5. **A screening pass** over the addresses for cutaways and other faces, as DA-04's: 56 min of CPU for 79 videos, so about 3.7 h for 306.
+
+## 2026-12-15: decided (Oliver)
+
+- **The training sets** (the recommendation, "agree"): 2009-2011 (110 addresses, 8.1 h) against all years (306 addresses, about 20 h), one seed (42) each, at the same budget. All 306 are prepared once; the 2009-2011 set is a list of addresses drawn from it.
+- **The budget samples the larger set, it does not use all of it** ("we will sample from the larger set, not use everything"). The first runs keep today's 570,000 samples (35,600 steps of 16), about 11 h on one L40S, so they compare with Framing A #1 and #2. Each frame is then seen about 0.8 times on 2009-2011 and 0.3 times on all years.
+- **The reference comes from the frame's own address** ("in final actual use the reference frame will be the actual mouth position and the driver will be audio so it makes sense for reference frames to be from the same video"). At inference the reference is a frame of the clip being edited, so in training it is drawn from the same video as the frame. The age, the light and the room then come from the reference, which the model must read, instead of being averaged out. Recorded in [DECISIONS.md](../../../research/DECISIONS.md).
+
+**Adoption rule (set before the runs).** The incumbent is Framing A's 4.7 minutes (#1, #2). A training set is adopted only if its run places above both Framing A seeds by DA-03's rule (version 2026-12-14, Framing A's thresholds) on the selection clip, the test clip does not reverse it, and on DA-04's held-out addresses (2010, 2013, 2016) it reads at least as well on sync and the seam. Both kinds of clip are read: the benchmark clips come from the 4.7 minutes' own session, so they favour today's models; the held-out addresses favour the varied ones. If one seed is ahead, a second seed (43) is run before adopting.
+
+**Order:**
+1. The code: the reference from the frame's own address; a step budget with checkpoints and EMA saves by step; the loader and the latent cache at 1.81 M frames; the validation split by address at 306 videos. With tests.
+2. The screening pass over the 306 addresses for cutaways and other faces, as DA-04's.
+3. The preparation of all 306 on Framing A, on Trainer-3's four GPUs at once.
+4. The two runs, from a committed revision.

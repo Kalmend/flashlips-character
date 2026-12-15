@@ -85,3 +85,11 @@ Ours is a different model: one character, minutes of footage, a smaller audio mo
 Decided by Oliver, 2026-12-13.
 
 First the whole pipeline works end to end, with a measured baseline of its output, and the audio-driven mouth reaches good quality. Speed work, which may trade quality for speed, comes after. Real-time stays the goal, and D1's rule still counts speed when an experiment is judged; what waits is work whose only aim is speed (timing every step and optimising it, the distilled lips encoder of [EX-31](../experiments/tickets/EX-31-the-distilled-lips-encoder/README.md), the fp16 VAE of [EX-20](../experiments/tickets/EX-20-an-fp16-vae/README.md)).
+
+## D7: The reference comes from the frame's own video
+
+Decided by Oliver, 2026-12-15.
+
+In training, each frame's reference image is drawn from the same video (for the Obama addresses, the same address) as the frame. At inference the driver is audio and the reference is a frame of the clip being edited, so the reference always shares the frame's session: its age, light, room and camera. A reference from another session would teach the model that the reference's look does not match the frame, and so to ignore it ("in final actual use the reference frame will be the actual mouth position and the driver will be audio so it makes sense for reference frames to be from the same video").
+
+On a character prepared from one video nothing changes. It matters once Stage 1 trains on many sessions ([EX-27](../experiments/tickets/EX-27-stage-1-on-more-footage-of-the-same-character/README.md)), where the code draws the reference per video.
