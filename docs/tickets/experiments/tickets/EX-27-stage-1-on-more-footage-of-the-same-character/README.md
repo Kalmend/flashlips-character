@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)) and the larger hole ([EX-25](../EX-25-a-larger-hole/README.md)), whose Stage 1 runs are the next training batch; the seamless face ([EX-19](../EX-19-a-seamless-face-without-a-muted-mouth/README.md)); comparison videos ([EX-26](../EX-26-comparison-videos-that-show-where-models-differ/README.md)) |
 | **Baseline** | Union hole #1 and #2 (`ex22-stage1-fixed`, `ex22-stage1-fixed-seed43`), trained on `obama_bench_train` |
 | **Estimate** | The preparation is shared with Stage 2 (about 15 h on one L40S and about 117 GB on Trainer-1, by EX-02's estimate). Then a pair of Stage 1 runs per training set, about 10 h each at Union hole #1's length |
-| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 (110 addresses) against all years (306), one seed each, at today's budget, sampled from the larger set; all 306 prepared once. The reference comes from the frame's own address. The code comes first (2026-12-15 below) |
+| **Status** | In progress (2026-12-15): Oliver chose the training sets: 2009-2011 (107 trusted addresses) against all years (306), one seed each, at today's budget, sampled from the larger set; all 306 prepared once. The reference comes from the frame's own address. The code comes first (2026-12-15 below) |
 
 ## Motivation
 
@@ -139,3 +139,17 @@ The benchmark clips come from 2010-06-15. DA-04's held-out addresses are from 20
 2. The screening pass over the 306 addresses for cutaways and other faces, as DA-04's.
 3. The preparation of all 306 on Framing A, on Trainer-3's four GPUs at once.
 4. The two runs, from a committed revision.
+
+## 2026-12-15: the screen
+
+**The addresses with trusted offsets, by year** (EX-02's records, `output/ec2/trainer-1/addr-offsets-3/output/offsets/`; the four untrusted ones left out):
+
+| Year | 2009 | 2010 | 2011 | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 |
+|---|---|---|---|---|---|---|---|---|---|
+| Trusted addresses | 31 | 40 | 36 | 44 | 36 | 36 | 45 | 37 | 1 |
+
+So the 2009-2011 set is 107 addresses, not 110: three of 2011's are untrusted. **V**
+
+**Four addresses are the Vice President's,** by their names: `20160709_VPOTUS_Weekly_Address_HD`, `20160730_VPOTUS_...`, `20161029_VPOTUS_...` and `20161119_VPOTUS_...`. Their offsets are trusted, so they are among the 306. The screen counts faces, it does not tell whose they are, so their contact sheets are checked by eye; if another person speaks, they leave the training set (302 addresses). One more, `20160702_Weekly_Address_w_B_roll_HD`, has cutaways by its name; the screen's shot detection should find them. **I**
+
+**The run:** `ex27-screen` on Trainer-1, CPU only, from `e88bc1d`, since 03:56 UTC: `obama_dataset screen --ids <the 306>`, as DA-04's screen (shots, faces once a second, a clean sample: one large frontal face). About 4 h. Its table and contact sheets go to the laptop for the choice of stretches.
