@@ -21,6 +21,35 @@ cancelled, unfortunately they take too long".
 | Trainer-2 (1× L40S) | 2026-12-15, about 16:35 UTC | Idle since 12:14 UTC |
 | Trainer-3 (4× L40S) | 2026-12-15, 18:05 UTC, by `sudo shutdown -h` over SSH (the AWS login had expired; the instances' shutdown behaviour is "stop"). Confirm with `ec2 status` at the next login | EX-27's two runs, stopped at 16:48 UTC; EX-28's scoring, ended 17:40 UTC |
 
+### After the halt (2026-12-15, evening)
+
+Oliver asked to back up each kind of model's best checkpoint on the laptop, terminate Trainer-2 and
+Trainer-3, and keep Trainer-1 (it also serves another project) on the cheaper g4dn.xlarge.
+- **Instance types changed** (20:08 UTC), to fetch cheaply:
+  - Trainer-1 is a **g4dn.xlarge** (1× T4 16 GB, 4 vCPU, 16 GiB) and stays one;
+  - Trainer-2 and Trainer-3 are **m6i.large** (no GPU), until they are terminated. Trainer-3 was a
+    g6e.2xlarge before the change, not the g6e.12xlarge of section 5.
+  - Training needs `ec2 set-type <host> g6e.2xlarge` (or larger) while the host is stopped, then
+    `ec2 setup <host>`.
+- **The laptop's `output/` folder was lost** (20:20 UTC). Fetched run folders, merged scores,
+  picks, comparison videos: all gone.
+  - Cause: removing the worktree `../flashlips-character-wt` with `git worktree remove` followed a
+    junction inside it (`output` → the main checkout's `output/`) and deleted the target's contents.
+  - **Rule:** never link the main checkout's folders into a worktree. If one exists, delete the
+    link itself (`rmdir <link>` in cmd) before removing the worktree.
+  - **On the hosts:** every run still there can be fetched again, about 63 GB in all. That
+    includes DA-03's between-process file, both Framing A matrices, every Framing A run and the
+    scoring runs.
+  - **Merged scores:** the files in `output/evaluation/da03/` must be rebuilt from the scoring
+    runs with `scripts/deployment/utils/merge_scores.py`.
+  - **Gone for good:** the raw logs of runs no host still holds: the early baselines
+    (`ex02-stage1`, `ex02-stage1-seed43`), DP-02/DP-03's profiling runs, the SU-02 preparation
+    jobs and smoke tests. Their numbers stay in the tickets.
+- **Trainer-2 and Trainer-3 are not terminated.** They hold the only copies of:
+  - those run folders;
+  - Framing B's prepared characters (`obama_bench_*_stable_b`, Trainer-2);
+  - the prepared addresses (`obama_addr296_stable_a`, 158 GB, Trainer-3), which EX-27's rerun needs.
+
 ---
 
 ## 1. In one page
@@ -259,9 +288,9 @@ the SSH key live in the gitignored `.env` (keys listed in `.env.example`), never
 
 | Host | Type | Cost (estimate) | Disk free | What lives there |
 |---|---|---|---|---|
-| Trainer-1 | g6e.2xlarge: 1× L40S, 8 vCPU | about $2.24/h | 433 GB of 726 | The address videos (`{data}/obama/25fps`, `raw`), the benchmark clips, DA-04's held-out addresses; Framing A #1 (`ex29-a-lowerhead-sj15-s42`, the pick EMA epoch 29); Stage 2 on Framing A #1 (`stage2-ex29a-ema29-s42`, `-s43`) |
-| Trainer-2 | g6e.2xlarge: 1× L40S, 8 vCPU | about $2.24/h | 340 GB of 483 | Framing B #1 (`ex29-b-lowerhead-sj15-s42`); LipsChange on real pairs on Framing A #2 (`ex33-real-a2-ema44-s43`) |
-| Trainer-3 | g6e.12xlarge: 4× L40S, 48 vCPU | about $10/h | 369 GB of 968 | **The addresses prepared on Framing A** (`obama_addr296_stable_a`, 157 GB, plus its four quarters, 1.7 GB each); its own copy of the address videos; the benchmark characters; Framing A #2, the nose-cut runs, EX-27's two stopped runs; **today's model** (`ex33-real-a1-ema29-s42`) |
+| Trainer-1 | g4dn.xlarge: 1× T4, 4 vCPU (since 2026-12-15 evening; g6e.2xlarge before) | about $0.53/h | 433 GB of 726 | The address videos (`{data}/obama/25fps`, `raw`), the benchmark clips, DA-04's held-out addresses; Framing A #1 (`ex29-a-lowerhead-sj15-s42`, the pick EMA epoch 29); Stage 2 on Framing A #1 (`stage2-ex29a-ema29-s42`, `-s43`) |
+| Trainer-2 | m6i.large, no GPU (since 2026-12-15 evening; g6e.2xlarge before); to be terminated | about $0.10/h | 340 GB of 483 | Framing B #1 (`ex29-b-lowerhead-sj15-s42`); LipsChange on real pairs on Framing A #2 (`ex33-real-a2-ema44-s43`) |
+| Trainer-3 | m6i.large, no GPU (since 2026-12-15 evening; g6e.2xlarge before, g6e.12xlarge for EX-27); to be terminated | about $0.10/h | 369 GB of 968 | **The addresses prepared on Framing A** (`obama_addr296_stable_a`, 157 GB, plus its four quarters, 1.7 GB each); its own copy of the address videos; the benchmark characters; Framing A #2, the nose-cut runs, EX-27's two stopped runs; **today's model** (`ex33-real-a1-ema29-s42`) |
 
 **Today's model's files,** on Trainer-3, in `{root}/runs/ex33-real-a1-ema29-s42/output/<stamp>/`:
 - `lipschange_latest_epoch009.pt` (the same weights as `lipschange_best.pt`);
