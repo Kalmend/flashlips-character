@@ -160,6 +160,14 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
 
 **Oliver (2026-12-15):** approved as drawn ("yes"). A gap kept between the notch and the mouths would have put a point of the nose inside the hole in 27% of the frames (3 px gap) or more.
 
+**The runs** (Framing A #1's command with `training.editor_mask=fixed_lower_head10_raised16_nose`, and `run.seed=43` for #2), both from `e88bc1d` on Trainer-3:
+
+| Name | Run | Seed | Started | Status |
+|---|---|---|---|---|
+| (latents) | `ex28-nose-latents` | | 03:44 UTC | Finished 03:46 UTC: the hole 32.8% of the crop, rows 110-253, columns 22-233, as on the laptop; the masked latents only (111 MB) |
+| Nose cut #1 | `ex28-a-nose-sj15-s42` | 42 | 03:50 UTC | Training, about 4.5 min an epoch, about 10 h; DA-03's scoring on the selection clip chained after it (`da03-score-t3-ex28-s42`) |
+| Nose cut #2 | `ex28-a-nose-sj15-s43` | 43 | 03:50 UTC | Training; scoring chained (`da03-score-t3-ex28-s43`) |
+
 ## 2026-12-15: why the lower head is so wide
 
 **Oliver (2026-12-15):** could the lower head be built from the face outline the way the nose cut is, as an experiment of its own? Or is it built that way already, and wide only because the head moves?

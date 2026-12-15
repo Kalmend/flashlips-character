@@ -103,6 +103,18 @@ The run: trained 20:22-21:02 UTC and scored by 21:10 UTC (exit code 0). It used 
 - **What is left:** between Union hole #1 and the combined model, the alignment and hole changed, and so did the mix. Stable rectangle #1, EMA epoch 29 has stable points and the rectangle but trains self only. Stage 2 on it (`stage2-strect-ema29-s42`, Trainer-3, from `909f61f`, since 23:04 UTC) separates the two.
   - If it reads like Union hole #1, the mix makes the codes harder to predict from audio.
   - If it reads like the combined model, the alignment or the hole does. **I**
+- **It reads like the combined model** (trained to 23:52 UTC with its scoring; reports in `output/ec2/trainer-3/stage2-strect-ema29-s42/output/`). So the 15% mix is not the cause. **V**
+
+  | Codes from audio | Selection Sync-C | Test Sync-C | Selection closures | Selection spread ratio |
+  |---|---|---|---|---|
+  | Union hole #1, EMA 29: five-point crop, union hole, self only | 6.43 | 6.23 | 0.25 | 0.807 |
+  | Stable rectangle #1, EMA 29: stable points, rectangle, self only | 5.35 | 5.26 | 0.17 | 0.737 |
+  | Stable rectangle, Shape-judged 15% #1, EMA 49: stable points, rectangle, 15% mix | 5.37 | 5.14 | 0.14 | 0.749 |
+
+- **What is left: the alignment or the larger hole.** Every base that drops has both the stable-point crop and a hole larger than the union (the rectangle or the lower head). Each is tested alone, self only, at EMA epoch 29, both from `e88bc1d` (the scoring code of the runs above):
+  - Stage 2 on Rectangle hole #1 (`stage2-rect-ema29-s42`: five-point crop, the rectangle; Trainer-3, since 03:52 UTC);
+  - Stage 2 on Aligned on stable points #1 (`stage2-stalign-ema29-s42`: stable points, the union hole; Trainer-1, since 03:52 UTC).
+  - Whichever reads like the combined model carries the cause. Possible mechanisms, untested: with a larger hole the editor needs more from the codes (the jaw and cheeks as well as the lips), so they may carry more that audio does not predict; with the stable-point crop the mouth moves within the crop with the head, and the codes may carry its position. **I**
 
 ## What to try
 
