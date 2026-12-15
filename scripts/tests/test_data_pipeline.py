@@ -504,6 +504,123 @@ class TestTrainValSplit:
         assert train1 != train3
 
 
+class TestAppendRows:
+    """append_rows: a video's rows appended to a character's arrays in place."""
+
+    @pytest.mark.parametrize("dtype, trailing", [(np.float32, (106, 2)), (np.int32, ()), (np.bool_, ()),
+                                                 (np.float64, (2, 3))])
+    def test_appending_gives_the_concatenation(self, tmp_path, dtype, trailing):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import append_rows
+
+        rng = np.random.default_rng(0)
+        path = tmp_path / "a.npy"
+        parts = [(rng.standard_normal((n, *trailing)) * 100).astype(dtype) for n in (9, 1, 90, 900, 3)]
+        for part in parts:  # the first dimension crosses 10, 100 and 1000
+            append_rows(path, part)
+        np.testing.assert_array_equal(np.load(path), np.concatenate(parts))
+
+    def test_the_file_grows_in_place(self, tmp_path):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import append_rows
+
+        path = tmp_path / "a.npy"
+        np.save(path, np.zeros((99999, 2), dtype=np.float32))
+        size = path.stat().st_size
+        append_rows(path, np.ones((2, 2), dtype=np.float32))
+        assert path.stat().st_size == size + 16  # the header kept its length
+        loaded = np.load(path)
+        assert loaded.shape == (100001, 2) and loaded[-2:].sum() == 4
+
+    def test_rows_of_another_kind_are_refused(self, tmp_path):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import append_rows
+
+        path = tmp_path / "a.npy"
+        np.save(path, np.zeros((3, 2), dtype=np.float32))
+        with pytest.raises(ValueError, match="cannot be appended"):
+            append_rows(path, np.zeros((1, 2), dtype=np.float64))
+        with pytest.raises(ValueError, match="cannot be appended"):
+            append_rows(path, np.zeros((1, 3), dtype=np.float32))
+        with open(path, "ab") as f:
+            f.write(b"x")
+        with pytest.raises(ValueError, match="header says"):
+            append_rows(path, np.zeros((1, 2), dtype=np.float32))
+
+
+class TestSplitByVideos:
+    """Splits that hold out whole videos (video_split) and the reference pool of each video
+    (select_reference_pool, reference_candidates)."""
+
+    def test_held_out_videos_are_whole_and_excluded_frames_in_no_split(self):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import video_split
+
+        videos = [5, 7, 4, 6]
+        train, val, test = video_split(videos, val_videos=[1], test_videos=[3], excluded=[0, 6, 20])
+        assert val.tolist() == [5, 7, 8, 9, 10, 11]  # video 1 is frames 5-11, less 6
+        assert test.tolist() == [16, 17, 18, 19, 21]
+        assert train.tolist() == [1, 2, 3, 4, 12, 13, 14, 15]
+
+    @pytest.mark.parametrize("val, test, match", [
+        ([4], [], "videos 0-3"),
+        ([1], [1], "both val and test"),
+        ([0, 1], [2, 3], "No training frame"),
+    ])
+    def test_impossible_splits_are_refused(self, val, test, match):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import video_split
+
+        with pytest.raises(ValueError, match=match):
+            video_split([5, 7, 4, 6], val, test)
+
+    def test_a_video_held_out_whole_takes_candidates_from_its_held_out_frames(self):
+        from flash_lips.scripts.preprocessing.character_data_pipeline import reference_candidates
+
+        videos = np.repeat([0, 1, 2, 3], 5)
+        train = [9, 7, 0, 1, 2]  # in the training split's order
+        held_out = [12, 10, 11, 5, 8]  # video 2 whole, and frames of video 1
+        candidates = reference_candidates(videos, train, held_out)
+        assert {v: c.tolist() for v, c in candidates.items()} == {0: [0, 1, 2], 1: [9, 7], 2: [10, 11, 12]}
+
+    def test_one_video_selects_its_pool_as_before(self, tmp_path):
+        """The pool of one video is the selection among the training frames, in the
+        training split's order, as for a character of one pool."""
+        from flash_lips.scripts.data.config import FileNames as FILES
+        from flash_lips.scripts.preprocessing.character_data_pipeline import select_reference_pool
+        from flash_lips.scripts.preprocessing.reference_selection import select_diverse_references
+        from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+        char_dir = make_character(tmp_path, "one", frames=120)
+        landmarks = np.load(char_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE)
+        landmarks += np.random.default_rng(0).standard_normal(landmarks.shape).astype(np.float32)
+        np.save(char_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE, landmarks)
+        train_file = char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / FILES.TRAIN_SPLIT
+        train = np.array([int(i) for i in train_file.read_text().split()])[::-1]  # an order of its own
+        train_file.write_text("".join(f"{i}\n" for i in train))
+
+        expected = train[select_diverse_references(landmarks[train], n_references=20)].tolist()
+        assert select_reference_pool(char_dir, n_references=20) == expected
+        pool = char_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
+        assert [int(i) for i in pool.read_text().split()] == expected
+
+    def test_each_video_has_references_of_its_own(self, tmp_path):
+        from flash_lips.scripts.data.character_metadata import frame_videos
+        from flash_lips.scripts.data.config import FileNames as FILES
+        from flash_lips.scripts.preprocessing.character_data_pipeline import select_reference_pool, video_split
+        from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+        char_dir = make_character(tmp_path, "three", frames=150, videos=3)
+        train, val, test = video_split([50, 50, 50], val_videos=[2], test_videos=[], excluded=[3, 4])
+        splits_dir = char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR
+        for name, frames in ((FILES.TRAIN_SPLIT, train), (FILES.VAL_SPLIT, val), (FILES.TEST_SPLIT, test)):
+            (splits_dir / name).write_text("".join(f"{i}\n" for i in frames))
+
+        references = np.array(select_reference_pool(char_dir, n_references=8))
+        video_of = frame_videos(char_dir)
+        assert np.bincount(video_of[references]).tolist() == [8, 8, 8]
+        assert set(references[video_of[references] < 2].tolist()) <= set(train.tolist())
+        assert set(references[video_of[references] == 2].tolist()) <= set(val.tolist())
+        assert not {3, 4} & set(references.tolist())
+        # Video after video
+        assert np.all(np.diff(video_of[references]) >= 0)
+
+
 # =============================================================================
 # Integration Tests
 # =============================================================================

@@ -115,22 +115,18 @@ class MaskGenerator:
         # Draw filled convex hull
         hull = cv2.convexHull(mouth_landmarks.astype(np.int32))
         cv2.fillConvexPoly(mask, hull, 1.0)
-        
-        # Dilate to ensure coverage
+
+        return torch.from_numpy(self.dilated_and_shifted(mask)).unsqueeze(0)  # (1, H, W)
+
+    def dilated_and_shifted(self, mask: np.ndarray) -> np.ndarray:
+        """(H, W) float32: a filled hull's mask dilated to ensure coverage, then shifted by
+        the vertical offset (down when positive, for conservative landmarks): the steps of
+        create_mouth_mask after the fill."""
         mask = _dilate_square(mask, self.mouth_dilation_px)
-        
-        # Apply vertical offset if configured (shift down for conservative landmarks)
-        vertical_offset = self.vertical_offset_px
-        if vertical_offset > 0:
-            # Shift mask down by translating
-            M = np.float32([[1, 0, 0], [0, 1, vertical_offset]])
+        if self.vertical_offset_px:
+            M = np.float32([[1, 0, 0], [0, 1, self.vertical_offset_px]])
             mask = cv2.warpAffine(mask, M, (self.width, self.height), borderValue=0)
-        elif vertical_offset < 0:
-            # Shift mask up
-            M = np.float32([[1, 0, 0], [0, 1, vertical_offset]])
-            mask = cv2.warpAffine(mask, M, (self.width, self.height), borderValue=0)
-        
-        return torch.from_numpy(mask).unsqueeze(0)  # (1, H, W)
+        return mask
     
     def create_lips_mask(self, frame_idx: int) -> torch.Tensor:
         """
@@ -228,10 +224,52 @@ def fixed_region(
     if not frame_indices:
         raise ValueError("The fixed region is the union of the training frames' masks: no frame given")
     generator = MaskGenerator(image_size=image_size, landmarks=landmarks, face_scale=face_scale)
-    union = np.zeros(image_size, dtype=bool)
+    # A dilation, and the vertical shift after it, of a union is the union of the frames'
+    # dilations and shifts: the hulls are filled on one canvas and the canvas is dilated
+    # and shifted once, which gives create_mouth_mask's union pixel for pixel
+    hulls = np.zeros(image_size, dtype=np.float32)
     for frame_idx in frame_indices:
-        union |= generator.create_mouth_mask(frame_idx)[0].numpy() > 0.5
+        if frame_idx >= len(landmarks):
+            raise ValueError(
+                f"frame_idx {frame_idx} out of range for landmarks array of length {len(landmarks)}"
+            )
+        hull = cv2.convexHull(mouth_hull_points(landmarks[frame_idx]).astype(np.int32))
+        cv2.fillConvexPoly(hulls, hull, 1.0)
+    union = generator.dilated_and_shifted(hulls) > 0.5
     return union | union[:, ::-1]
+
+
+def frames_outside(landmarks: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """(K,) int64, ascending: the frames whose mouth-and-jaw hull (mouth_hull_points, filled
+    and not dilated, as mouth_hulls draws it), or its mirror image, has a pixel outside the
+    region. A hole of that region would leave such a frame's mouth or jaw visible to the
+    editor, as it is or flipped.
+
+    Args:
+        landmarks: (N, 106, 2) the frames' landmarks, in crop pixels.
+        region:    (H, W) the hole.
+
+    Raises:
+        ValueError: the region is not a non-empty 2-D mask.
+    """
+    region = as_region(region)
+    height, width = region.shape
+    # A flipped frame's hull is the mirror image of its own: both must lie in the region
+    allowed = region & region[:, ::-1]
+    outside = []
+    for frame, landmarks_of_frame in enumerate(landmarks):
+        hull = cv2.convexHull(mouth_hull_points(np.asarray(landmarks_of_frame)).astype(np.int32))
+        # The hull filled on a canvas of its bounding box clipped to the crop: the pixels of
+        # the crop it covers, as a fill of the whole crop gives them
+        left, top = max(int(hull[..., 0].min()), 0), max(int(hull[..., 1].min()), 0)
+        right, bottom = min(int(hull[..., 0].max()), width - 1), min(int(hull[..., 1].max()), height - 1)
+        if right < left or bottom < top:
+            continue
+        canvas = np.zeros((bottom - top + 1, right - left + 1), dtype=np.uint8)
+        cv2.fillConvexPoly(canvas, hull - np.array([left, top], dtype=np.int32), 1)
+        if (canvas.astype(bool) & ~allowed[top:bottom + 1, left:right + 1]).any():
+            outside.append(frame)
+    return np.asarray(outside, dtype=np.int64)
 
 
 def as_region(region: np.ndarray) -> np.ndarray:

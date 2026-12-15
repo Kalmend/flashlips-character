@@ -17,6 +17,7 @@ Run data preparation first:
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, Sequence, Tuple
 
@@ -28,9 +29,17 @@ from torch.utils.data import Dataset, get_worker_info
 
 from ..models.config import VISUAL_EDITOR_CONFIG
 from ..models.editor_mask import EDITOR_MASK_LANDMARKS
+from .character_metadata import character_frame_rate, frame_videos, source_videos
 from .config import CONFIG as PIPELINE_CONFIG, FileNames as FILES
 from .crop import character_crop
-from .editor_mask_files import load_editor_mask, masked_latent_files, precompute_command
+from .editor_mask_files import (
+    load_editor_mask,
+    masked_latent_files,
+    outside_frames,
+    precompute_command,
+    read_frame_list,
+    train_split_file,
+)
 
 _ROOT = Path(__file__).parents[2]  # flash_lips/
 
@@ -66,6 +75,68 @@ def blendshape_flip_order(names: Sequence[str]) -> np.ndarray:
     return order
 
 
+def frames_on_disk(frames_dir: Path) -> np.ndarray:
+    """(K,) int64, ascending: the numbers of the frame files (<number>.png) in a directory."""
+    return np.sort(np.fromiter(
+        (int(name[:-4]) for name in os.listdir(frames_dir) if name.endswith(".png")), dtype=np.int64))
+
+
+def fixed_references(
+    frames: np.ndarray,
+    videos: np.ndarray,
+    pool: np.ndarray,
+    pool_start: np.ndarray,
+    pool_size: np.ndarray,
+    seed: int,
+    min_gap: int,
+) -> np.ndarray:
+    """(N,) int64: one reference per frame, drawn once from seed among its video's part of the
+    reference pool (VisualEditorDataset's unaugmented splits).
+
+    The draw is RandomState(seed).randint over the frames' pool sizes: with one video, the
+    draw of a single pool. A reference that is itself a frame of the split and closer than
+    min_gap to its frame (a video held out whole takes its references from its held-out
+    frames) is drawn again among its video's references that are not, from
+    default_rng([seed, i]) for the frame's position i. A reference of another split (a
+    training frame) is kept wherever it is: the split put its own gap there.
+
+    Args:
+        frames:        (N,) the split's frames.
+        videos:        (N,) each frame's video.
+        pool:          (R,) the references, grouped by video.
+        pool_start, pool_size: (V,) where each video's references are in pool, and how many.
+
+    Raises:
+        ValueError: a frame's video has no reference that is not a frame of the split within
+            min_gap of it.
+    """
+    frames = np.asarray(frames, dtype=np.int64)
+    if not len(frames):
+        return np.zeros(0, dtype=np.int64)
+    sizes = pool_size[videos]
+    # A scalar high draws as the draw of a single pool did
+    high = int(sizes[0]) if (sizes == sizes[0]).all() else sizes
+    offsets = np.random.RandomState(seed).randint(0, high, len(frames))
+    references = pool[pool_start[videos] + offsets].astype(np.int64)
+    held_out = np.isin(pool, frames)  # the pool's frames of this split
+
+    def too_near(refs: np.ndarray, in_split: np.ndarray, frame) -> np.ndarray:
+        return in_split & (np.abs(refs - frame) < min_gap)
+
+    pool_index = pool_start[videos] + offsets
+    for i in np.flatnonzero(too_near(references, held_out[pool_index], frames)):
+        video = videos[i]
+        own = slice(pool_start[video], pool_start[video] + pool_size[video])
+        eligible = pool[own][~too_near(pool[own], held_out[own], frames[i])]
+        if not len(eligible):
+            raise ValueError(
+                f"Frame {frames[i]} has no reference of its video at least {min_gap} frames from it: "
+                f"its video's {pool_size[video]} references are frames of its split, all nearer"
+            )
+        references[i] = eligible[np.random.default_rng([seed, int(i)]).integers(len(eligible))]
+    return references
+
+
 class VisualEditorDataset(Dataset):
     """
     Per-frame dataset for Stage 1 training.
@@ -74,7 +145,8 @@ class VisualEditorDataset(Dataset):
     trained per-frame). Each item contains (S: the side of the character's crop, self.crop):
         target          full face crop (3, S, S) in [0, 1]
         target_masked   same crop with its editor mask zeroed: the editor's input
-        reference       a reference frame from the character's reference pool
+        reference       a reference frame from the character's reference pool, of the
+                        frame's own video
         mouth_mask      the target's landmark mouth mask (1, S, S): the lips encoder
                         crops the mouth from it
         reference_mask  the reference's landmark mouth mask
@@ -91,37 +163,57 @@ class VisualEditorDataset(Dataset):
     region of that mask for every frame, read from beside the pre-computed latents
     (data/editor_mask_files.py).
 
-    On the training split, each sample draws its reference from the pool and a
-    horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
+    A frame's reference is one of the pool's frames of its own video (metadata.json's
+    source videos, character_metadata.frame_videos): a character of many sessions never
+    pairs a frame with another session's face. Every video with frames in the split must
+    have references in the pool. With one video, the pool is the frame's video's.
+
+    On the training split, each sample draws its reference from its video's references and
+    a horizontal flip (p=0.5, FlashLips Appendix A.1) that applies to all spatial
     tensors. A flipped sample's blendshapes swap their left/right pairs, and its
     pre-computed latents are the stored latents of the flipped images. A subclass adds
     its own entries through _paired_entries (data/real_pairs.py: LipsChange's real pairs).
 
     The other splits are not augmented: no flip, and each frame's reference is
-    drawn once from rng_seed, so every pass returns the same samples whatever the
-    number of DataLoader workers.
+    drawn once from rng_seed (fixed_references), so every pass returns the same samples
+    whatever the number of DataLoader workers. A reference that is a frame of the same
+    split (a video held out whole) is at least CONFIG.SPLIT_GAP_SECONDS from its frame.
 
     Each DataLoader worker draws from its own RNG, seeded from the worker's torch
     seed and rng_seed: workers and ranks draw different sequences, and a run is
     reproducible from its torch seed and rng_seed. Outside a worker the draws come
     from a RandomState seeded with rng_seed.
 
+    Attributes:
+        frame_indices: (N,) int64 the split's frames, in its file's order.
+        sample_videos: (N,) int64 each sample's video (character_metadata.frame_videos).
+        ref_indices:   the reference pool's frames, in its file's order.
+
     Args:
         character_name: Directory name under data_root.
         data_root:       Root directory containing character subdirectories.
-        split:           "train", "val", or "test".
+        split:           "train", "val", or "test". The training split is augmented.
         rng_seed:        Seed of the reference and flip draws.
         editor_mask:     The editor mask's name, models.editor_mask.EDITOR_MASKS; the
                          loaded mask is self.editor_mask.
+        train_split:     The file under stage1/splits/ that holds the run's training frames:
+                         train.txt, or a part of it (a subset of its videos). The training
+                         split reads its frames from it, and a fixed region made from the
+                         character's own frames must have been made from it.
 
     Raises:
         FileNotFoundError: a required file is missing (metadata.json, which records the
-            crop, among them); for a fixed mask, its region or record (precompute_latents
-            --editor-mask <name> writes them).
+            crop, among them); a frame of the split or of the reference pool has no frame
+            file; for a fixed mask, its region or record (precompute_latents --editor-mask
+            <name> writes them).
         ValueError: an unknown editor mask; a fixed mask's record does not match its
             shape, the crop, its region or the training split
-            (data/editor_mask_files.load_editor_mask); or the pre-computed latents are not
-            of the crop's latent size.
+            (data/editor_mask_files.load_editor_mask); the split or the pool holds a frame
+            whose mouth leaves a borrowed region (editor_mask_files.outside_frames); the
+            training split file holds frames that are not in train.txt; a frame of the split
+            or the pool is not one of metadata.json's videos; a video of the split has no
+            reference in the pool, or (unaugmented splits) only frames of the split near a
+            frame; or the pre-computed latents are not of the crop's latent size.
     """
 
     def __init__(
@@ -131,6 +223,7 @@ class VisualEditorDataset(Dataset):
         split: str = "train",
         rng_seed: int = DEFAULT_RNG_SEED,
         editor_mask: str = EDITOR_MASK_LANDMARKS,
+        train_split: str = FILES.TRAIN_SPLIT,
     ):
         super().__init__()
         self.character_name = character_name
@@ -142,27 +235,55 @@ class VisualEditorDataset(Dataset):
         self.rng = np.random.RandomState(rng_seed)
         self._rng_worker_seed = None  # torch seed of the worker self.rng was seeded for
 
-        # --- Split indices ---
-        split_file = self.data_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / f"{split}.txt"
+        # --- Split indices: (N,) int64 ---
+        if self.augment:
+            split_file = train_split_file(self.data_dir, train_split)
+        else:
+            split_file = self.data_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / f"{split}.txt"
         if not split_file.exists():
             raise FileNotFoundError(f"Split file not found: {split_file}")
-        with open(split_file) as f:
-            self.frame_indices = [int(line.strip()) for line in f]
+        self.split_file = split_file
+        self.frame_indices = read_frame_list(split_file)
+        if self.augment and train_split != FILES.TRAIN_SPLIT:
+            # A run's training frames are training frames: never a val or test frame
+            full_split = train_split_file(self.data_dir)
+            if not full_split.exists():
+                raise FileNotFoundError(f"Split file not found: {full_split}")
+            stray = self.frame_indices[~np.isin(self.frame_indices, read_frame_list(full_split))]
+            if len(stray):
+                raise ValueError(
+                    f"{split_file.name} holds {len(stray)} frames that are not in {FILES.TRAIN_SPLIT} "
+                    f"(e.g. {stray[:5].tolist()}): a run's training split is a part of the character's"
+                )
+
+        # --- Reference pool: (R,) int64 ---
+        ref_file = (
+            self.data_dir
+            / FILES.STAGE1_DIR
+            / FILES.REFERENCE_DIR
+            / FILES.REFERENCE_INDICES_FILE
+        )
+        if not ref_file.exists():
+            raise FileNotFoundError(
+                f"Reference pool not found: {ref_file}. Run data preparation first."
+            )
+        pool = read_frame_list(ref_file)
+        self.ref_indices = pool.tolist()
 
         # --- Frame integrity check ---
-        # If any frame referenced by the split file is missing on disk, the split
-        # files are stale (frames were deleted without running sync_character_data).
-        frames_dir = self.data_dir / "frames"
-        existing_frames = {int(p.stem) for p in frames_dir.glob("*.png")}
-        missing = [i for i in self.frame_indices if i not in existing_frames]
-        if missing:
-            raise FileNotFoundError(
-                f"{len(missing)} frame(s) in {split}.txt are missing from disk "
-                f"(e.g. {missing[:5]}{' ...' if len(missing) > 5 else ''}).  "
-                f"Did you delete frames manually?  Run:\n"
-                f"    python -m flash_lips.scripts.tools.sync_character_data "
-                f"--name {character_name}"
-            )
+        # If any frame referenced by the split file or the pool is missing on disk, they
+        # are stale (frames were deleted without running sync_character_data).
+        on_disk = frames_on_disk(self.data_dir / FILES.FRAMES_DIR)
+        for listed, frames in ((split_file.name, self.frame_indices), (FILES.REFERENCE_INDICES_FILE, pool)):
+            missing = frames[~np.isin(frames, on_disk)]
+            if len(missing):
+                raise FileNotFoundError(
+                    f"{len(missing)} frame(s) in {listed} are missing from disk "
+                    f"(e.g. {missing[:5].tolist()}{' ...' if len(missing) > 5 else ''}).  "
+                    f"Did you delete frames manually?  Run:\n"
+                    f"    python -m flash_lips.scripts.tools.sync_character_data "
+                    f"--name {character_name}"
+                )
 
         # --- Blendshapes (fail fast) ---
         self.landmarks_file = self.data_dir / "landmarks" / "landmarks.npy"
@@ -194,8 +315,21 @@ class VisualEditorDataset(Dataset):
         logger.info(f"Crop: {self.crop.describe()}")
 
         # --- The editor's input mask (fail fast: a fixed mask's region must match its record) ---
-        self.editor_mask = load_editor_mask(self.data_dir, editor_mask)
+        self.editor_mask = load_editor_mask(self.data_dir, editor_mask, train_split)
         logger.info(f"Editor mask: {self.editor_mask.describe()}")
+        # A borrowed region does not hide every frame's mouth: those frames are in no split
+        outside = outside_frames(self.data_dir, self.editor_mask.name)
+        if outside is not None:
+            for listed, frames in ((split_file.name, self.frame_indices), (FILES.REFERENCE_INDICES_FILE, pool)):
+                shown = frames[np.isin(frames, outside)]
+                if len(shown):
+                    raise ValueError(
+                        f"{len(shown)} frame(s) of {listed} (e.g. {shown[:5].tolist()}) have a mouth-and-jaw hull "
+                        f"outside the {self.editor_mask.name} region borrowed from another character, which "
+                        f"would leave their mouth visible: leave out the frames "
+                        f"{FILES.EDITOR_MASK_OUTSIDE_PATTERN.format(self.editor_mask.name)} lists when writing "
+                        "the splits and selecting the pool (tools/address_splits.py --exclude-frames)"
+                    )
 
         # --- Pre-computed VAE latents (optional, produced by precompute_latents.py) ---
         # When present, they replace the frozen VAE encodes of fixed frames (about a
@@ -238,28 +372,45 @@ class VisualEditorDataset(Dataset):
             )
         self._latents = None  # lazy-loaded: {flipped: (full, masked)}
 
-        # --- Reference pool ---
-        ref_file = (
-            self.data_dir
-            / FILES.STAGE1_DIR
-            / FILES.REFERENCE_DIR
-            / FILES.REFERENCE_INDICES_FILE
-        )
-        if not ref_file.exists():
-            raise FileNotFoundError(
-                f"Reference pool not found: {ref_file}. Run data preparation first."
+        # --- Each frame's references: the pool's frames of its video ---
+        videos = frame_videos(self.data_dir)
+        for listed, frames in ((split_file.name, self.frame_indices), (FILES.REFERENCE_INDICES_FILE, pool)):
+            beyond = frames[frames >= len(videos)]
+            if len(beyond):
+                raise ValueError(
+                    f"{listed} holds frames beyond the {len(videos)} of {FILES.METADATA_FILE}'s videos "
+                    f"(e.g. {beyond[:5].tolist()})"
+                )
+        n_videos = int(videos[-1]) + 1
+        pool_videos = videos[pool]
+        # The pool grouped by video, each video's references in the pool file's order
+        self._pool = pool[np.argsort(pool_videos, kind="stable")]
+        self._pool_size = np.bincount(pool_videos, minlength=n_videos)
+        self._pool_start = np.concatenate([[0], np.cumsum(self._pool_size)[:-1]]).astype(np.int64)
+        self.sample_videos = videos[self.frame_indices]
+        without = np.unique(self.sample_videos[self._pool_size[self.sample_videos] == 0])
+        if len(without):
+            names = [source_videos(self.data_dir)[v].name for v in without[:5]]
+            raise ValueError(
+                f"{len(without)} video(s) with frames in {split_file.name} have no reference in the pool "
+                f"(e.g. {', '.join(names)}): a frame takes its reference from its own video. Select the pool "
+                "again, which selects each video's references (character_data_pipeline.select_reference_pool: "
+                "prepare_character, or tools/address_splits.py split)"
             )
-        with open(ref_file) as f:
-            self.ref_indices = [int(line.strip()) for line in f]
-        # Unaugmented splits: one reference per frame, drawn once
-        self._fixed_ref_indices = [
-            self.ref_indices[i] for i in
-            np.random.RandomState(rng_seed).randint(0, len(self.ref_indices), len(self.frame_indices))
-        ]
+        if self.augment:
+            self._fixed_ref_indices = None
+        else:
+            # Unaugmented splits: one reference per frame, drawn once, never a neighbour in the split
+            min_gap = max(round(PIPELINE_CONFIG.SPLIT_GAP_SECONDS * character_frame_rate(self.data_dir)), 1)
+            self._fixed_ref_indices = fixed_references(
+                self.frame_indices, self.sample_videos, self._pool, self._pool_start, self._pool_size,
+                rng_seed, min_gap,
+            )
 
         logger.info(
-            f"VisualEditorDataset: {len(self.frame_indices)} {split} frames, "
-            f"{len(self.ref_indices)} reference frames — {character_name}"
+            f"VisualEditorDataset: {len(self.frame_indices)} {split} frames ({split_file.name}) of "
+            f"{len(np.unique(self.sample_videos))} video(s), {len(self.ref_indices)} reference frames — "
+            f"{character_name}"
         )
 
     def __len__(self) -> int:
@@ -279,8 +430,9 @@ class VisualEditorDataset(Dataset):
                 "Prepare the character: python -m flash_lips.scripts.preprocessing.prepare_character "
                 f"--video <video> --name {self.landmarks_file.parents[1].name}"
             )
-        self._landmarks = np.load(self.landmarks_file)
-        self._blendshapes = np.load(self.blendshapes_file)
+        # Memory-mapped: the workers share the OS page cache instead of a copy each
+        self._landmarks = np.load(self.landmarks_file, mmap_mode="r")
+        self._blendshapes = np.load(self.blendshapes_file, mmap_mode="r")
         if self._blendshapes.shape[1] != len(self._blendshape_flip_order):
             raise ValueError(
                 f"{self.blendshapes_file} has {self._blendshapes.shape[1]} columns but "
@@ -308,6 +460,14 @@ class VisualEditorDataset(Dataset):
             self.rng = np.random.RandomState(seed)
             self._rng_worker_seed = info.seed
         return self.rng
+
+    def _reference(self, idx: int) -> int:
+        """The reference frame of the sample idx: drawn from its video's references on the
+        training split, else the one drawn for it once."""
+        if not self.augment:
+            return int(self._fixed_ref_indices[idx])
+        video = self.sample_videos[idx]
+        return int(self._pool[self._pool_start[video] + self._draws().randint(0, int(self._pool_size[video]))])
 
     def _load_frame(self, idx: int) -> torch.Tensor:
         """Load PNG frame and return (3, H, W) tensor in [0, 1]."""
@@ -337,17 +497,14 @@ class VisualEditorDataset(Dataset):
     def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
         self._ensure_loaded()
 
-        frame_idx = self.frame_indices[idx]
+        frame_idx = int(self.frame_indices[idx])
 
         target = self._load_frame(frame_idx)
         mouth_mask = self.mask_generator.create_mouth_mask(frame_idx)
         editor_mask = self.editor_mask.for_frames(mouth_mask)
         target_masked = target * (1.0 - editor_mask)
 
-        if self.augment:
-            ref_idx = self.ref_indices[self._draws().randint(0, len(self.ref_indices))]
-        else:
-            ref_idx = self._fixed_ref_indices[idx]
+        ref_idx = self._reference(idx)
         reference = self._load_frame(ref_idx)
         reference_mask = self.mask_generator.create_mouth_mask(ref_idx)
         reference_editor_mask = self.editor_mask.for_frames(reference_mask)
@@ -357,7 +514,7 @@ class VisualEditorDataset(Dataset):
 
         # Horizontal flip — FlashLips Appendix A.1: p=0.5.
         # All spatial tensors must flip together; the blendshapes swap left and right.
-        blendshapes = self._blendshapes[frame_idx]
+        blendshapes = np.array(self._blendshapes[frame_idx])
         flipped = self.augment and self._draws().rand() < 0.5
         if flipped:
             target = torch.flip(target, dims=[-1])

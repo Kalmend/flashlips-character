@@ -12,8 +12,10 @@ Usage:
     pipeline.select_reference_pool()  # from the training split
 """
 
+import io
 import json
 import logging
+import os
 import shutil
 import time
 from dataclasses import dataclass, asdict, field
@@ -27,9 +29,10 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from ..data.character_metadata import SourceVideo, character_frame_rate, source_videos
+from ..data.character_metadata import SourceVideo, character_frame_rate, frame_videos, source_videos
 from ..data.config import CONFIG, FACE_ALIGNMENT_FIVE_POINTS, FILES
 from ..data.crop import Crop, Placement, character_crop
+from ..data.editor_mask_files import read_frame_list
 from ..models.config import AUDIO_PREDICTOR_CONFIG
 from .av_offset import AvOffset, audio_windows, frames_without_audio_error, measure_av_offset
 from .face_extraction import FaceExtractor
@@ -109,6 +112,206 @@ def segment_split(
         np.flatnonzero(val).tolist(),
         np.flatnonzero(test).tolist(),
     )
+
+
+def append_rows(path: Path, rows: np.ndarray) -> None:
+    """Append rows to the array of an .npy file along its first axis, in place: the rows are
+    written after the file's and the header's first dimension grown, so appending a video
+    costs the video's rows, not the character's (numpy writes its headers with room for the
+    first dimension to grow). A header without that room is written again with the whole
+    array. A missing file is saved with the rows.
+
+    Raises:
+        ValueError: the rows are of another dtype or other trailing dimensions than the
+            file's, the file's array is in Fortran order, or the file is not as long as its
+            header says.
+    """
+    path, rows = Path(path), np.asarray(rows)
+    if not path.exists():
+        np.save(path, rows)
+        return
+    fmt = np.lib.format
+    with open(path, "r+b") as f:
+        version = fmt.read_magic(f)
+        read_header = fmt.read_array_header_1_0 if version == (1, 0) else fmt.read_array_header_2_0
+        shape, fortran_order, dtype = read_header(f)
+        data_start = f.tell()
+        if fortran_order or dtype != rows.dtype or tuple(shape[1:]) != rows.shape[1:]:
+            raise ValueError(
+                f"{path} holds a {dtype} array of shape {shape}{' in Fortran order' if fortran_order else ''}: "
+                f"rows of {rows.dtype} and shape {rows.shape} cannot be appended"
+            )
+        expected = data_start + int(np.prod(shape)) * dtype.itemsize
+        if os.path.getsize(path) != expected:
+            raise ValueError(f"{path} is {os.path.getsize(path)} bytes, its header says {expected}")
+        header = io.BytesIO()
+        write_header = fmt.write_array_header_1_0 if version == (1, 0) else fmt.write_array_header_2_0
+        write_header(header, {"descr": fmt.dtype_to_descr(dtype), "fortran_order": False,
+                              "shape": (shape[0] + len(rows), *shape[1:])})
+        if len(header.getvalue()) == data_start:
+            f.seek(0, os.SEEK_END)
+            f.write(np.ascontiguousarray(rows).tobytes())
+            f.seek(0)
+            f.write(header.getvalue())
+            return
+    np.save(path, np.concatenate([np.load(path), rows], axis=0))
+
+
+def video_split(
+    video_frames: Sequence[int],
+    val_videos: Sequence[int],
+    test_videos: Sequence[int],
+    excluded: Sequence[int] = (),
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Split a character's frames into (train, val, test) by whole videos: every frame of the
+    val videos is val, of the test videos test, of the others training, less the excluded
+    frames, which belong to no split. No frame of a held-out video is next to a training
+    frame of its video, so no gap is left out (segment_split's).
+
+    Args:
+        video_frames: each video's frame count, in frame order (segment_split's).
+        val_videos, test_videos: the numbers of the held-out videos.
+        excluded: frames left out of every split.
+
+    Returns:
+        (train, val, test), each (K,) int64 ascending.
+
+    Raises:
+        ValueError: a video number out of range or in both held-out sets, or no training
+            frame left.
+    """
+    n_videos = len(video_frames)
+    val_videos, test_videos = np.asarray(val_videos, dtype=np.int64), np.asarray(test_videos, dtype=np.int64)
+    held_out = np.concatenate([val_videos, test_videos])
+    if len(held_out) and (held_out.min() < 0 or held_out.max() >= n_videos):
+        raise ValueError(f"The character has videos 0-{n_videos - 1}; held out: {sorted(held_out.tolist())}")
+    both = np.intersect1d(val_videos, test_videos)
+    if len(both):
+        raise ValueError(f"Videos {both.tolist()} are both val and test")
+    videos = np.repeat(np.arange(n_videos), [int(n) for n in video_frames])
+    kept = ~np.isin(np.arange(len(videos)), np.asarray(excluded, dtype=np.int64))
+    val = kept & np.isin(videos, val_videos)
+    test = kept & np.isin(videos, test_videos)
+    train = kept & ~np.isin(videos, held_out)
+    if not train.any():
+        raise ValueError("No training frame is left")
+    return np.flatnonzero(train), np.flatnonzero(val), np.flatnonzero(test)
+
+
+def reference_candidates(
+    videos: np.ndarray,
+    train: Sequence[int],
+    held_out: Sequence[int],
+) -> Dict[int, np.ndarray]:
+    """The frames each source video takes its Stage 1 references from
+    (CharacterDataPipeline.select_reference_pool), by the video's number: its training
+    frames, in the training split's order; for a video held out whole (none of its frames
+    trains: a split by whole videos, tools/address_splits.py), its held-out frames,
+    ascending, since a frame's reference comes from its own video. A video with neither is
+    left out.
+
+    Args:
+        videos:   (N,) each frame's video (character_metadata.frame_videos).
+        train:    the training split's frames.
+        held_out: the val and test splits' frames.
+    """
+    train = np.asarray(train, dtype=np.int64)
+    held_out = np.sort(np.asarray(held_out, dtype=np.int64))
+    train_videos, held_out_videos = videos[train], videos[held_out]
+    candidates = {}
+    for video in range(int(videos.max()) + 1 if len(videos) else 0):
+        own = train[train_videos == video]
+        if not len(own):
+            own = held_out[held_out_videos == video]
+        if len(own):
+            candidates[video] = own
+    return candidates
+
+
+def held_out_frames(character_dir: Path) -> np.ndarray:
+    """The frames of a character's Stage 1 val and test splits (those of the two files that
+    exist)."""
+    splits_dir = Path(character_dir) / FILES.STAGE1_DIR / FILES.SPLITS_DIR
+    paths = [splits_dir / name for name in (FILES.VAL_SPLIT, FILES.TEST_SPLIT)]
+    return np.concatenate([np.zeros(0, dtype=np.int64)] + [read_frame_list(p) for p in paths if p.exists()])
+
+
+def select_reference_pool(
+    character_dir: Path,
+    n_references: int = CONFIG.DEFAULT_N_REFERENCES,
+    method: str = CONFIG.DEFAULT_REFERENCE_METHOD,
+) -> List[int]:
+    """
+    Select diverse reference frames for Stage 1 conditioning, n_references of each source
+    video (all its candidates when it has fewer), video after video, and write them
+    (write_reference_pool): a frame takes its reference from its own video
+    (VisualEditorDataset). A video's candidates are its training frames
+    (create_train_val_split first), so that no validation or test frame of a video that
+    trains is ever a reference; a video held out whole takes them from its own val and
+    test frames (reference_candidates), and the dataset draws none closer to its frame than
+    the split gap. With one video, the pool is the selection among the training frames.
+
+    Args:
+        n_references: Number of reference frames to select of each video
+        method: Selection method ("kmeans", "furthest_point", "stratified")
+
+    Returns:
+        List of selected frame indices
+
+    Raises:
+        FileNotFoundError: no landmarks, no training split, or no metadata.json.
+    """
+    character_dir = Path(character_dir)
+    landmarks_path = character_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE
+    if not landmarks_path.exists():
+        raise FileNotFoundError("No landmarks found. Process videos first.")
+    train_path = character_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / FILES.TRAIN_SPLIT
+    if not train_path.exists():
+        raise FileNotFoundError(
+            f"Training split not found: {train_path}. The reference pool comes from the "
+            "training split: run create_train_val_split() before select_reference_pool()."
+        )
+    candidates = reference_candidates(
+        frame_videos(character_dir), read_frame_list(train_path), held_out_frames(character_dir))
+    landmarks = np.load(landmarks_path, mmap_mode="r")
+    logger.info(
+        f"Selecting {n_references} references of each of {len(candidates)} videos among "
+        f"{sum(len(c) for c in candidates.values())} frames (of {len(landmarks)})"
+    )
+
+    reference_indices = []
+    for frames in tqdm(candidates.values(), desc="Reference pool", unit="video", disable=len(candidates) == 1):
+        reference_indices += frames[select_diverse_references(
+            np.asarray(landmarks[frames]),
+            n_references=min(n_references, len(frames)),
+            method=method,
+        )].tolist()
+
+    logger.info(f"Selected {len(reference_indices)} reference frames")
+    write_reference_pool(character_dir, reference_indices)
+    return reference_indices
+
+
+def write_reference_pool(character_dir: Path, reference_indices: Sequence[int]) -> None:
+    """Copy the reference frames to reference_pool/ and write their numbers, replacing an
+    earlier pool."""
+    character_dir = Path(character_dir)
+    frames_dir = character_dir / FILES.FRAMES_DIR
+    reference_dir = character_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR
+    reference_dir.mkdir(parents=True, exist_ok=True)
+    for old in reference_dir.glob("ref_*.png"):
+        old.unlink()
+    for i, frame_idx in enumerate(reference_indices):
+        src_path = frames_dir / FILES.FRAME_PATTERN.format(frame_idx)
+        if src_path.exists():
+            dst_path = reference_dir / FILES.REFERENCE_PATTERN.format(i)
+            shutil.copy(src_path, dst_path)
+
+    # Save reference indices
+    ref_indices_path = reference_dir / FILES.REFERENCE_INDICES_FILE
+    with open(ref_indices_path, 'w') as f:
+        for idx in reference_indices:
+            f.write(f"{idx}\n")
 
 
 @dataclass
@@ -846,11 +1049,9 @@ class CharacterDataPipeline:
         }
         # Append to the frames of the character's earlier videos
         for name, rows in arrays.items():
-            path = self.landmarks_dir / name
-            if path.exists():
-                arrays[name] = np.concatenate([np.load(path), rows], axis=0)
-            np.save(path, arrays[name])
-        logger.info("Saved " + ", ".join(f"{Path(name).stem}: {rows.shape}" for name, rows in arrays.items()))
+            append_rows(self.landmarks_dir / name, rows)
+        logger.info("Saved " + ", ".join(
+            f"{Path(name).stem}: {np.load(self.landmarks_dir / name, mmap_mode='r').shape}" for name in arrays))
         return offset
     
     def _video_audio(
@@ -949,10 +1150,7 @@ class CharacterDataPipeline:
             (FILES.WAVEFORM_FILE, segments),
             (FILES.HAS_AUDIO_FILE, has_audio),
         ):
-            path = self.audio_dir / name
-            if path.exists():
-                rows = np.concatenate([np.load(path), rows], axis=0)
-            np.save(path, rows)
+            append_rows(self.audio_dir / name, rows)
         logger.info(
             f"Saved audio of {len(has_audio)} frames ({int((~has_audio).sum())} without audio, "
             f"offset {av_offset_frames:+d} frames): mel {mel.shape}, waveform {segments.shape} "
@@ -1097,46 +1295,13 @@ class CharacterDataPipeline:
         n_references: int = CONFIG.DEFAULT_N_REFERENCES,
         method: str = CONFIG.DEFAULT_REFERENCE_METHOD,
     ) -> List[int]:
-        """
-        Select diverse reference frames for Stage 1 conditioning, from the training
-        split only (create_train_val_split first), so that no validation or test frame
-        is ever a reference.
-        
-        Args:
-            n_references: Number of reference frames to select
-            method: Selection method ("kmeans", "furthest_point", "stratified")
-            
+        """Select the Stage 1 reference pool from the splits (select_reference_pool;
+        create_train_val_split first) and write it.
+
         Returns:
-            List of selected frame indices
+            The selected frame numbers.
         """
-        # Load landmarks
-        landmarks_path = self.landmarks_dir / FILES.LANDMARKS_FILE
-        if not landmarks_path.exists():
-            raise FileNotFoundError("No landmarks found. Process videos first.")
-        train_path = self.splits_dir / FILES.TRAIN_SPLIT
-        if not train_path.exists():
-            raise FileNotFoundError(
-                f"Training split not found: {train_path}. The reference pool comes from the "
-                "training split: run create_train_val_split() before select_reference_pool()."
-            )
-        train_indices = np.array([int(line) for line in train_path.read_text().split()])
-        
-        landmarks = np.load(landmarks_path)
-        logger.info(
-            f"Selecting references among {len(train_indices)} training frames "
-            f"(of {len(landmarks)})"
-        )
-        
-        # Select diverse references
-        reference_indices = train_indices[select_diverse_references(
-            landmarks[train_indices],
-            n_references=min(n_references, len(train_indices)),
-            method=method,
-        )].tolist()
-        
-        logger.info(f"Selected {len(reference_indices)} reference frames")
-        self._write_reference_pool(reference_indices)
-        return reference_indices
+        return select_reference_pool(self.output_dir, n_references, method)
 
     def use_reference_pool(self, reference_indices: Sequence[int]) -> List[int]:
         """Make these frames the Stage 1 reference pool instead of selecting it: the pool of
@@ -1148,7 +1313,9 @@ class CharacterDataPipeline:
 
         Raises:
             FileNotFoundError: no training split yet (create_train_val_split first).
-            ValueError: a frame is not in the training split, or has no frame file.
+            ValueError: a frame is not one of its video's candidates (reference_candidates:
+                the training split's frames, or a video held out whole's held-out frames),
+                or has no frame file.
         """
         train_path = self.splits_dir / FILES.TRAIN_SPLIT
         if not train_path.exists():
@@ -1157,34 +1324,23 @@ class CharacterDataPipeline:
                 "training split: run create_train_val_split() before use_reference_pool()."
             )
         reference_indices = [int(i) for i in reference_indices]
-        train = {int(line) for line in train_path.read_text().split()}
-        outside = [i for i in reference_indices if i not in train]
+        candidates = reference_candidates(
+            frame_videos(self.output_dir), read_frame_list(train_path), held_out_frames(self.output_dir))
+        allowed = np.concatenate([np.zeros(0, dtype=np.int64)] + list(candidates.values()))
+        outside = np.asarray(reference_indices, dtype=np.int64)
+        outside = outside[~np.isin(outside, allowed)].tolist()
         if outside:
-            raise ValueError(f"Reference frames {outside[:10]} ({len(outside)} in all) are not in the training split")
+            raise ValueError(
+                f"Reference frames {outside[:10]} ({len(outside)} in all) are not in the training split "
+                "(nor held-out frames of a video held out whole)"
+            )
         missing = [i for i in reference_indices if not (self.frames_dir / FILES.FRAME_PATTERN.format(i)).exists()]
         if missing:
             raise ValueError(f"Reference frames {missing[:10]} ({len(missing)} in all) have no frame file")
-        self._write_reference_pool(reference_indices)
+        write_reference_pool(self.output_dir, reference_indices)
         logger.info(f"Reference pool: {len(reference_indices)} given frames")
         return reference_indices
 
-    def _write_reference_pool(self, reference_indices: Sequence[int]) -> None:
-        """Copy the reference frames to reference_pool/ and write their numbers, replacing an
-        earlier pool."""
-        for old in self.reference_dir.glob("ref_*.png"):
-            old.unlink()
-        for i, frame_idx in enumerate(reference_indices):
-            src_path = self.frames_dir / FILES.FRAME_PATTERN.format(frame_idx)
-            if src_path.exists():
-                dst_path = self.reference_dir / FILES.REFERENCE_PATTERN.format(i)
-                shutil.copy(src_path, dst_path)
-
-        # Save reference indices
-        ref_indices_path = self.reference_dir / FILES.REFERENCE_INDICES_FILE
-        with open(ref_indices_path, 'w') as f:
-            for idx in reference_indices:
-                f.write(f"{idx}\n")
-    
     def create_train_val_split(
         self,
         val_ratio: float = CONFIG.DEFAULT_VAL_RATIO,

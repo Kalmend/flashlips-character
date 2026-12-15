@@ -1286,3 +1286,237 @@ class TestDistributedShapeJudge:
 
     def test_rank0_alone_keeps_the_ema_editor(self, ddp_judged):
         assert [rank["ema_editor"] for rank in ddp_judged] == [True, False]
+
+
+# ---------------------------------------------------------------------------
+# The reference of a frame's own video
+# ---------------------------------------------------------------------------
+
+def _write_frames(char_dir, file_name, frames):
+    from flash_lips.scripts.data.config import FileNames as FILES
+
+    (char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / file_name).write_text("".join(f"{int(i)}\n" for i in frames))
+
+
+def _pool_file(char_dir):
+    from flash_lips.scripts.data.config import FileNames as FILES
+
+    return char_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
+
+
+VIDEOS = 3
+VIDEO_FRAMES = 150
+VIDEO_REFERENCES = 40
+
+
+def _videos_character(tmp_path, val_videos=(2,)):
+    """A synthetic character of VIDEOS videos of VIDEO_FRAMES frames, split by whole videos
+    (val_videos held out), with VIDEO_REFERENCES references selected of each video."""
+    from flash_lips.scripts.data.config import FileNames as FILES
+    from flash_lips.scripts.preprocessing.character_data_pipeline import select_reference_pool, video_split
+    from flash_lips.scripts.tools.make_synthetic_character import make_character
+
+    char_dir = make_character(tmp_path, "synth", frames=VIDEOS * VIDEO_FRAMES, videos=VIDEOS)
+    train, val, test = video_split([VIDEO_FRAMES] * VIDEOS, val_videos, ())
+    for name, frames in ((FILES.TRAIN_SPLIT, train), (FILES.VAL_SPLIT, val), (FILES.TEST_SPLIT, test)):
+        _write_frames(char_dir, name, frames)
+    select_reference_pool(char_dir, n_references=VIDEO_REFERENCES)
+    return char_dir
+
+
+def _min_gap(char_dir):
+    from flash_lips.scripts.data.character_metadata import character_frame_rate
+
+    return max(round(PIPELINE_CONFIG.SPLIT_GAP_SECONDS * character_frame_rate(char_dir)), 1)
+
+
+class TestReferenceOfTheFramesVideo:
+
+    def test_one_video_draws_as_a_single_pool_did(self, tmp_path):
+        """The draws of a character of one video are those of one pool for the character:
+        the training split's from the dataset's RandomState, the others' from rng_seed."""
+        from flash_lips.scripts.data.config import FileNames as FILES
+        from flash_lips.scripts.data.visual_editor_dataset import DEFAULT_RNG_SEED, VisualEditorDataset
+
+        root = _synthetic(tmp_path, frames=120)
+        char_dir = root / "synth"
+        # Val frames at least the split gap from every training frame, as segment_split leaves them
+        _write_frames(char_dir, FILES.VAL_SPLIT, range(10))
+        _write_frames(char_dir, FILES.TRAIN_SPLIT, range(10 + _min_gap(char_dir), 120))
+        _pool_file(char_dir).write_text("".join(f"{i}\n" for i in range(119, 10 + _min_gap(char_dir), -9)))
+        train = VisualEditorDataset("synth", root, split="train")
+        pool = train.ref_indices
+
+        reference_draws, flip_draws = np.random.RandomState(7), []
+        expected = []
+        for _ in range(60):
+            expected.append(pool[reference_draws.randint(0, len(pool))])
+            flip_draws.append(reference_draws.rand())
+        train.rng = np.random.RandomState(7)
+        drawn = []
+        for i in range(60):
+            drawn.append(train._reference(i % len(train)))
+            train.rng.rand()
+        assert drawn == expected
+
+        val = VisualEditorDataset("synth", root, split="val")
+        old = [pool[i] for i in np.random.RandomState(DEFAULT_RNG_SEED).randint(0, len(pool), len(val))]
+        assert val._fixed_ref_indices.tolist() == old
+
+    def test_each_frame_takes_a_reference_of_its_own_video(self, tmp_path):
+        from flash_lips.scripts.data.character_metadata import frame_videos
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        char_dir = _videos_character(tmp_path)
+        video_of = frame_videos(char_dir)
+        train = VisualEditorDataset("synth", tmp_path, split="train")
+        assert sorted(set(train.sample_videos.tolist())) == [0, 1]
+        drawn_videos = set()
+        for i in range(0, len(train), 7):
+            for _ in range(5):
+                reference = train._reference(i)
+                assert video_of[reference] == video_of[train.frame_indices[i]]
+                drawn_videos.add(int(video_of[reference]))
+        assert drawn_videos == {0, 1}
+
+    def test_a_video_held_out_whole_takes_references_of_its_own_frames_away_from_each_frame(self, tmp_path):
+        from flash_lips.scripts.data.character_metadata import frame_videos
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        char_dir = _videos_character(tmp_path)
+        video_of = frame_videos(char_dir)
+        val = VisualEditorDataset("synth", tmp_path, split="val")
+        references = val._fixed_ref_indices
+        assert (video_of[references] == 2).all()
+        assert set(references.tolist()) <= set(val.frame_indices.tolist())
+        assert (np.abs(references - val.frame_indices) >= _min_gap(char_dir)).all()
+        # The training videos' references are training frames
+        train = VisualEditorDataset("synth", tmp_path, split="train")
+        pool = np.array(train.ref_indices)
+        assert set(pool[video_of[pool] < 2].tolist()) <= set(train.frame_indices.tolist())
+        # Drawn once: the same every time
+        again = VisualEditorDataset("synth", tmp_path, split="val")
+        assert again._fixed_ref_indices.tolist() == references.tolist()
+
+    def test_a_video_without_references_is_refused(self, tmp_path):
+        from flash_lips.scripts.data.character_metadata import frame_videos
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        char_dir = _videos_character(tmp_path)
+        video_of = frame_videos(char_dir)
+        pool = [int(i) for i in _pool_file(char_dir).read_text().split()]
+        _pool_file(char_dir).write_text("".join(f"{i}\n" for i in pool if video_of[i] != 1))
+        with pytest.raises(ValueError, match="synthetic_1.*own video"):
+            VisualEditorDataset("synth", tmp_path, split="train")
+        VisualEditorDataset("synth", tmp_path, split="val")  # video 2 keeps its references
+
+    def test_a_reference_of_the_split_is_never_next_to_its_frame(self):
+        from flash_lips.scripts.data.visual_editor_dataset import fixed_references
+
+        frames, videos = np.arange(10, 20), np.zeros(10, dtype=np.int64)
+        start, size = np.array([0]), np.array([3])
+        # 10 and 15 are frames of the split, near every frame; 50 is far
+        references = fixed_references(frames, videos, np.array([10, 15, 50]), start, size, seed=1, min_gap=25)
+        assert references.tolist() == [50] * 10
+        with pytest.raises(ValueError, match="Frame 10 has no reference"):
+            fixed_references(frames, videos, np.array([10, 15, 18]), start, size, seed=1, min_gap=25)
+        # Training frames are kept wherever they are: the split placed them
+        pool = np.array([22, 24])
+        references = fixed_references(frames, videos, pool, start, np.array([2]), seed=1, min_gap=25)
+        assert references.tolist() == pool[np.random.RandomState(1).randint(0, 2, 10)].tolist()
+
+    def test_the_training_split_can_be_a_part_of_train_txt(self, tmp_path):
+        from flash_lips.scripts.data.config import FileNames as FILES
+        from flash_lips.scripts.data.visual_editor_dataset import VisualEditorDataset
+
+        char_dir = _videos_character(tmp_path)
+        train = [int(i) for i in (char_dir / FILES.STAGE1_DIR / FILES.SPLITS_DIR / FILES.TRAIN_SPLIT).read_text().split()]
+        part = [i for i in train if i < VIDEO_FRAMES]  # video 0
+        _write_frames(char_dir, "train_video0.txt", part)
+        dataset = VisualEditorDataset("synth", tmp_path, split="train", train_split="train_video0.txt")
+        assert dataset.frame_indices.tolist() == part and dataset.augment
+        assert set(dataset.sample_videos.tolist()) == {0}
+        val = VisualEditorDataset("synth", tmp_path, split="val", train_split="train_video0.txt")
+        assert not val.augment and len(val) == VIDEO_FRAMES
+
+        _write_frames(char_dir, "train_leaky.txt", part + [2 * VIDEO_FRAMES])  # a val frame
+        with pytest.raises(ValueError, match="not in train.txt"):
+            VisualEditorDataset("synth", tmp_path, split="train", train_split="train_leaky.txt")
+
+
+class TestRunOptionsAtScale:
+
+    def _cfg(self, root, **training):
+        from flash_lips.scripts.models.editor_mask import EDITOR_MASK_LANDMARKS
+
+        return OmegaConf.create({"run": {"character": "synth", "data_root": str(root), "seed": 42},
+                                 "training": {"editor_mask": EDITOR_MASK_LANDMARKS, **training}})
+
+    def test_make_datasets_takes_the_training_split_and_a_validation_subset(self, tmp_path):
+        from torch.utils.data import Subset
+        from flash_lips.scripts.training.epoch_sampling import validation_subset
+        from flash_lips.scripts.training.train_stage1 import make_datasets
+
+        char_dir = _videos_character(tmp_path, val_videos=(1, 2))
+        _write_frames(char_dir, "train_part.txt", range(0, VIDEO_FRAMES, 2))
+        train, val = make_datasets(self._cfg(tmp_path, train_split="train_part.txt", val_samples=30))
+        assert train.frame_indices.tolist() == list(range(0, VIDEO_FRAMES, 2))
+        assert isinstance(val, Subset) and len(val) == 30
+        assert val.indices == validation_subset(val.dataset.sample_videos, 30, 42).tolist()
+        assert sorted(np.bincount(val.dataset.sample_videos[val.indices]).tolist()) == [0, 15, 15]
+        _, whole = make_datasets(self._cfg(tmp_path))
+        assert len(whole) == 2 * VIDEO_FRAMES
+
+    def test_the_train_sampler_follows_epoch_samples(self, tmp_path):
+        from flash_lips.scripts.training.epoch_sampling import EpochSampler
+        from flash_lips.scripts.training.train_stage1 import make_train_sampler
+
+        dataset = list(range(40))
+        cfg = self._cfg(tmp_path, epoch_samples=12)
+        sampler = make_train_sampler(cfg, dataset)
+        assert isinstance(sampler, EpochSampler) and len(sampler) == 12 and sampler.seed == 42
+        assert len(make_train_sampler(cfg, dataset, rank=1, world_size=2)) == 6
+        assert make_train_sampler(self._cfg(tmp_path), dataset) is None
+        assert isinstance(make_train_sampler(self._cfg(tmp_path), dataset, rank=1, world_size=2), DistributedSampler)
+        with pytest.raises(ValueError, match="multiple of the number of GPUs"):
+            make_train_sampler(self._cfg(tmp_path, epoch_samples=13), dataset, rank=0, world_size=2)
+
+    def test_the_sync_validation_of_a_character_of_many_videos_needs_references_of_one(self, tmp_path, monkeypatch):
+        from unittest.mock import MagicMock
+        from flash_lips.scripts.evaluation import validation
+        from flash_lips.scripts.tools.make_synthetic_character import make_character
+        from flash_lips.scripts.training.train_stage1 import make_sync_validation
+
+        _videos_character(tmp_path)
+        clip = make_character(tmp_path, "clip", frames=40)
+        built = MagicMock()
+        monkeypatch.setattr(validation, "Stage1SyncValidation", built)
+        cfg = self._cfg(tmp_path, sync_val_clip=str(clip), sync_val_frames=20)
+        cfg.performance = {"amp": False}
+        with pytest.raises(ValueError, match="sync_val_references"):
+            make_sync_validation(cfg, torch.device("cpu"))
+        built.assert_not_called()
+        cfg.training.sync_val_references = str(clip)
+        make_sync_validation(cfg, torch.device("cpu"))
+        assert built.call_args.kwargs["reference_dir"] == clip
+
+
+class TestEpochSamples:
+
+    def test_each_epoch_trains_its_own_draw_of_epoch_samples(self, tmp_path):
+        from flash_lips.scripts.training.epoch_sampling import EpochSampler
+
+        seen = []
+
+        class _Seen(_Frames):
+            def __getitem__(self, i):
+                seen.append(i)
+                return super().__getitem__(i)
+
+        sampler = EpochSampler(SAMPLES, 6, seed=3)
+        loader = DataLoader(_Seen(SAMPLES), batch_size=RANK_BATCH, sampler=sampler)
+        trainer = _trainer(tmp_path)
+        result = _train(trainer, loader, DataLoader(_Frames(4), batch_size=2))
+        assert len(loader) == 3 and result["sampler_epoch"] == EPOCHS - 1
+        assert seen == sampler.epoch_draw(0).tolist() + sampler.epoch_draw(1).tolist()
+        assert seen[:6] != seen[6:]

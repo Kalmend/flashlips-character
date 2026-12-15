@@ -1201,3 +1201,155 @@ class TestLargerFixedMaskCheckpoints:
         _, start_epoch = train_stage1.build_trainer(cfg, CPU, tmp_path, tmp_path,
                                                     editor_mask=EditorMask.fixed(region, RAISED), crop=crop)
         assert start_epoch == 4
+
+
+# --------------------------------------------------------------------------- a borrowed region
+
+SOURCE = "source"
+
+
+def _borrowing_pair(tmp_path, mirror_blind_vae, low_frames=(3, 11)):
+    """(source, character): two synthetic characters of the same crop; the source has the
+    latents of the plain fixed mask, and the character's frames low_frames have their
+    landmarks moved 40 px down, so their mouth leaves the source's region."""
+    source = make_character(tmp_path, SOURCE, frames=FRAMES)
+    precompute_latents(SOURCE, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+    char_dir = make_character(tmp_path, NAME, frames=FRAMES, seed=1)
+    landmarks = _landmarks(char_dir)
+    landmarks[list(low_frames), :, 1] += 40
+    np.save(char_dir / FILES.LANDMARKS_DIR / FILES.LANDMARKS_FILE, landmarks)
+    return source, char_dir
+
+
+def _without(char_dir, frames):
+    """Leave frames out of the character's splits and reference pool."""
+    for split_file in (FILES.TRAIN_SPLIT, FILES.VAL_SPLIT, FILES.TEST_SPLIT):
+        _write_split(char_dir, split_file, [i for i in _split(char_dir, split_file) if i not in set(frames)])
+    pool = char_dir / FILES.STAGE1_DIR / FILES.REFERENCE_DIR / FILES.REFERENCE_INDICES_FILE
+    pool.write_text("".join(f"{i}\n" for i in pool.read_text().split() if int(i) not in set(frames)))
+
+
+class TestBorrowedRegion:
+
+    def test_frames_outside_are_those_whose_hull_or_its_mirror_image_leaves_the_region(self, tmp_path):
+        from flash_lips.scripts.training.mask_generator import frames_outside, mouth_hulls
+
+        landmarks = _landmarks(make_character(tmp_path, NAME, frames=FRAMES))
+        landmarks[5, :, 0] += 30  # off-centre: inside the region, its mirror image is not
+        mouth = landmarks[:, PIPELINE_CONFIG.MOUTH_ALL_START:PIPELINE_CONFIG.MOUTH_ALL_END, 1]
+        openings = mouth.max(1) - mouth.min(1)
+        small = np.argsort(openings)[: FRAMES // 2]
+        region = mouth_hulls(landmarks[small], (SIZE, SIZE))
+        region |= region[:, ::-1]
+        region[:, SIZE // 2:] |= mouth_hulls(landmarks[[5]], (SIZE, SIZE))[:, SIZE // 2:]
+
+        expected = []
+        for frame in range(FRAMES):
+            hull = mouth_hulls(landmarks[[frame]], (SIZE, SIZE))
+            if (hull & ~region).any() or (hull[:, ::-1] & ~region).any():
+                expected.append(frame)
+        outside = frames_outside(landmarks, region)
+        assert outside.tolist() == expected
+        assert 5 in expected and 0 < len(expected) < FRAMES
+
+    def test_a_character_takes_the_region_of_another_and_lists_its_frames_outside(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.data.editor_mask_files import borrow_region, borrowed_files, outside_frames
+        from flash_lips.scripts.training.mask_generator import frames_outside
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        outside = borrow_region(char_dir, source, EDITOR_MASK_FIXED)
+
+        region = np.load(_region_file(source)).astype(bool)
+        np.testing.assert_array_equal(np.load(_region_file(char_dir)).astype(bool), region)
+        assert outside.tolist() == frames_outside(_landmarks(char_dir), region).tolist()
+        assert {3, 11} <= set(outside.tolist()) and len(outside) < FRAMES
+        assert outside_frames(char_dir, EDITOR_MASK_FIXED).tolist() == outside.tolist()
+        source_file, _ = borrowed_files(char_dir / FILES.LATENTS_DIR, EDITOR_MASK_FIXED)
+        recorded = json.loads(source_file.read_text())
+        assert recorded["character"] == SOURCE
+        assert recorded["record"] == json.loads(_record_file(source).read_text())
+        # The latents come next, from the borrowed region as it is
+        with pytest.raises(FileNotFoundError):
+            load_editor_mask(char_dir, EDITOR_MASK_FIXED)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+        np.testing.assert_array_equal(load_editor_mask(char_dir, EDITOR_MASK_FIXED).region, region)
+        record = json.loads(_record_file(char_dir).read_text())
+        assert record["source"]["character"] == SOURCE and record["outside_frames"] == len(outside)
+
+    def test_a_borrowed_region_holds_whatever_the_training_split(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.data.editor_mask_files import borrow_region
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        borrow_region(char_dir, source, EDITOR_MASK_FIXED)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+        _write_split(char_dir, FILES.TRAIN_SPLIT, _split(char_dir, FILES.TRAIN_SPLIT)[::2])
+        _write_split(char_dir, "train_part.txt", _split(char_dir, FILES.TRAIN_SPLIT)[:6])
+        region = np.load(_region_file(source)).astype(bool)
+        for train_split in (FILES.TRAIN_SPLIT, "train_part.txt"):
+            np.testing.assert_array_equal(load_editor_mask(char_dir, EDITOR_MASK_FIXED, train_split).region, region)
+
+    def test_a_region_of_its_own_must_be_made_from_the_runs_training_split(self, tmp_path, mirror_blind_vae):
+        char_dir = _fixed_character(tmp_path)
+        _write_split(char_dir, "train_part.txt", _split(char_dir, FILES.TRAIN_SPLIT)[:6])
+        with pytest.raises(ValueError, match="borrow_editor_mask"):
+            load_editor_mask(char_dir, EDITOR_MASK_FIXED, "train_part.txt")
+
+    def test_the_dataset_refuses_frames_whose_mouth_leaves_the_region(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.data.editor_mask_files import borrow_region
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        outside = borrow_region(char_dir, source, EDITOR_MASK_FIXED)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+        for split in ("train", "val"):
+            if set(_split(char_dir, f"{split}.txt")) & set(outside.tolist()):
+                with pytest.raises(ValueError, match="outside the fixed region borrowed"):
+                    _dataset(tmp_path, EDITOR_MASK_FIXED, split)
+        _without(char_dir, outside.tolist())
+        for split in ("train", "val"):
+            dataset = _dataset(tmp_path, EDITOR_MASK_FIXED, split)
+            assert not set(dataset.frame_indices.tolist()) & set(outside.tolist())
+
+    def test_latents_of_another_source_or_of_its_own_region_are_refused(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.data.editor_mask_files import borrow_region, borrowed_files
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)  # its own region
+        own_record = _record_file(char_dir).read_text()
+        borrow_region(char_dir, source, EDITOR_MASK_FIXED)
+        assert not _record_file(char_dir).exists()  # the latents of its own region are not the borrowed one's
+        _record_file(char_dir).write_text(own_record)
+        with pytest.raises(ValueError):
+            load_editor_mask(char_dir, EDITOR_MASK_FIXED)
+        precompute_latents(NAME, tmp_path, device=CPU, editor_mask=EDITOR_MASK_FIXED)
+        load_editor_mask(char_dir, EDITOR_MASK_FIXED)
+        # A source record changed after the latents were made
+        source_file, outside_file = borrowed_files(char_dir / FILES.LATENTS_DIR, EDITOR_MASK_FIXED)
+        outside_file.write_text(outside_file.read_text() + "0\n")
+        with pytest.raises(ValueError, match="outside frames"):
+            load_editor_mask(char_dir, EDITOR_MASK_FIXED)
+
+    def test_only_a_fixed_region_of_another_character_of_the_same_crop_is_borrowed(self, tmp_path, mirror_blind_vae):
+        from flash_lips.scripts.data.crop import CROP_KEY, Crop, Placement
+        from flash_lips.scripts.data.editor_mask_files import borrow_region
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        with pytest.raises(ValueError, match="fixed editor mask"):
+            borrow_region(char_dir, source, EDITOR_MASK_LANDMARKS)
+        with pytest.raises(ValueError, match="its own"):
+            borrow_region(source, source, EDITOR_MASK_FIXED)
+        metadata_file = char_dir / FILES.METADATA_FILE
+        metadata = json.loads(metadata_file.read_text())
+        metadata[CROP_KEY] = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, SIZE, Placement(scale=0.9)).as_record()
+        metadata_file.write_text(json.dumps(metadata))
+        with pytest.raises(ValueError, match="crop"):
+            borrow_region(char_dir, source, EDITOR_MASK_FIXED)
+
+    def test_the_command_line(self, tmp_path, mirror_blind_vae, monkeypatch, capsys):
+        from flash_lips.scripts.preprocessing import borrow_editor_mask
+
+        source, char_dir = _borrowing_pair(tmp_path, mirror_blind_vae)
+        monkeypatch.setattr("sys.argv", ["borrow_editor_mask", "--name", NAME, "--from", SOURCE,
+                                         "--editor-mask", EDITOR_MASK_FIXED, "--data-root", str(tmp_path)])
+        borrow_editor_mask.main()
+        assert "frames outside the region" in capsys.readouterr().out
+        np.testing.assert_array_equal(np.load(_region_file(char_dir)), np.load(_region_file(source)))

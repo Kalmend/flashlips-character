@@ -241,6 +241,11 @@ class FileNames:
     LATENTS_MASKED_REGION_PATTERN: str = "latents_masked_{}.npy"
     LATENTS_MASKED_REGION_FLIPPED_PATTERN: str = "latents_masked_{}_flipped.npy"
     EDITOR_MASK_RECORD_PATTERN: str = "editor_mask_{}.json"
+    # A fixed mask's region taken from another prepared character (editor_mask_files.borrow_region):
+    # where it came from, and the character's frames whose mouth-and-jaw hull leaves it, which
+    # no split may hold
+    EDITOR_MASK_SOURCE_PATTERN: str = "editor_mask_{}_source.json"
+    EDITOR_MASK_OUTSIDE_PATTERN: str = "editor_mask_{}_outside.txt"
 
     # Data files
     LANDMARKS_FILE: str = "landmarks.npy"
@@ -264,7 +269,11 @@ class FileNames:
     TRAIN_SPLIT: str = "train.txt"
     VAL_SPLIT: str = "val.txt"
     TEST_SPLIT: str = "test.txt"
-    
+    # Beside the splits when they hold out whole videos (tools/address_splits.py): which
+    # videos each split has, how they were drawn, the frames left out, and the training
+    # subsets written from them
+    SPLIT_VIDEOS_FILE: str = "split_videos.json"
+
     # Frame naming
     FRAME_PATTERN: str = "{:06d}.png"
     REFERENCE_PATTERN: str = "ref_{:03d}.png"

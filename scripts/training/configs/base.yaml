@@ -69,6 +69,23 @@ training:
   lr_schedule_pct: 0.05  # fraction of total epochs used for warmup
   lr_min: 0.0            # cosine floor; set to e.g. 1e-5 for short trial runs to avoid dead LR tail
 
+  # The length of an epoch in samples (training/epoch_sampling.py): each epoch draws that
+  # many samples of the training split, none twice, afresh from run.seed and the epoch's
+  # number. null = one pass over the training split. Everything counted in epochs (the
+  # schedule, validation, the checkpoints named by epoch) keeps counting them; e.g. 5688 at
+  # batch_size 16 makes epochs of 356 steps, as one pass over Framing A's 5,688 training
+  # frames. With several GPUs it must be a multiple of their number.
+  epoch_samples: null
+
+  # The training split: a file under the character's stage1/splits/ that holds part of
+  # train.txt (tools/address_splits.py subset writes one per range of years). null = train.txt.
+  # Validation stays on val.txt.
+  train_split: null
+
+  # Validate on this many samples of the val split, spread over its videos in proportion
+  # and drawn once from run.seed: the same subset at every validation. null = all of it.
+  val_samples: null
+
   # Validate every N epochs; the last epoch is always validated. The best and EMA-best
   # checkpoints are chosen among the validated epochs only.
   val_every_n_epochs: 1
@@ -81,6 +98,11 @@ training:
   # cache on first use.
   sync_val_clip: null
   sync_val_frames: 250
+  # The character whose reference pool the sync validation draws the clip's references
+  # from, relative to flash_lips/ like the clip: one of the clip's session. null = the
+  # trained character's, which is refused for a character of several videos (its pool
+  # holds every video's references).
+  sync_val_references: null
 
   # Keep the EMA models of every Nth epoch as *_ema_epochNNN.pt (NNN the 0-based epoch, as
   # in *_latest_epochNNN.pt), to choose the epoch afterwards with the evaluation harness.

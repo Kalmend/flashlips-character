@@ -21,6 +21,10 @@ On several GPUs of one machine (DistributedDataParallel, one process per GPU):
 Each rank trains on its own shard of every epoch with training.batch_size samples
 per micro-batch, so the effective batch is
 batch_size * gradient_accumulation_steps * number of GPUs.
+
+An epoch is one pass over the training split, or with training.epoch_samples that many
+samples drawn from it (training/epoch_sampling.py); training.val_samples caps the
+validation split at a fixed subset spread over its videos.
 """
 
 import logging
@@ -37,7 +41,7 @@ _ROOT = Path(__file__).parents[2]  # flash_lips/
 
 import torch
 import torch.distributed as dist
-from torch.utils.data import DataLoader, DistributedSampler
+from torch.utils.data import DataLoader, Dataset, DistributedSampler, Subset
 
 from flash_lips.scripts.data.visual_editor_dataset import DEFAULT_RNG_SEED, VisualEditorDataset
 from flash_lips.scripts.models import FlashLipsEncoder, VisualEditor
@@ -46,9 +50,12 @@ from flash_lips.scripts.models.config import (
     FLASHLIPS_ENCODER_CONFIG,
     get_z_lips_dim,
 )
+from flash_lips.scripts.data.character_metadata import source_videos
+from flash_lips.scripts.data.config import FileNames as FILES
 from flash_lips.scripts.data.crop import Crop, character_crop
 from flash_lips.scripts.models.editor_mask import EditorMask, check_editor_mask_name
 from flash_lips.scripts.models.provenance import check_crop, crop_record, read_extra_state
+from flash_lips.scripts.training.epoch_sampling import EpochSampler, validation_subset
 from flash_lips.scripts.training.losses import VisualEditorLoss
 from flash_lips.scripts.training.stage1_trainer import Stage1Trainer
 from flash_lips.scripts.training.train_config import (
@@ -113,25 +120,58 @@ def resolve_output_dirs(cfg: DictConfig) -> tuple[Path, Path]:
     return output_dir, log_dir
 
 
-def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, VisualEditorDataset]:
+def make_datasets(cfg: DictConfig, rank: int = 0) -> tuple[VisualEditorDataset, Dataset]:
     """Return the (train, val) datasets of cfg.run.character, with the editor mask
     cfg.training.editor_mask names (models/editor_mask.EDITOR_MASKS).
 
-    The training dataset's reference and flip draws are seeded per rank, so the ranks
-    of a distributed run do not repeat each other's draws; rank 0 draws as a
-    single-process run does.
+    The training frames are those of cfg.training.train_split, a file under
+    stage1/splits/ (null: train.txt). The training dataset's reference and flip draws are
+    seeded per rank, so the ranks of a distributed run do not repeat each other's draws;
+    rank 0 draws as a single-process run does.
+
+    The validation dataset is the val split, or with cfg.training.val_samples the Subset
+    of that many of its samples spread over its videos (epoch_sampling.validation_subset,
+    seeded with cfg.run.seed): the same on every rank and at every validation.
 
     Raises:
         ValueError: an unknown editor mask, before any data is read.
     """
     data_root = _resolve_path(cfg.run.data_root)
     editor_mask = check_editor_mask_name(cfg.training.editor_mask)
+    train_split = cfg.training.get("train_split") or FILES.TRAIN_SPLIT
     train_dataset = VisualEditorDataset(
         cfg.run.character, data_root, split="train", rng_seed=DEFAULT_RNG_SEED + rank,
-        editor_mask=editor_mask,
+        editor_mask=editor_mask, train_split=train_split,
     )
-    val_dataset = VisualEditorDataset(cfg.run.character, data_root, split="val", editor_mask=editor_mask)
+    val_dataset = VisualEditorDataset(
+        cfg.run.character, data_root, split="val", editor_mask=editor_mask, train_split=train_split,
+    )
+    val_samples = cfg.training.get("val_samples")
+    if val_samples is not None:
+        positions = validation_subset(val_dataset.sample_videos, int(val_samples), cfg.run.seed)
+        logger.info(
+            "Validation on %d of the %d val frames, from %d video(s) (training.val_samples)",
+            len(positions), len(val_dataset), len(np.unique(val_dataset.sample_videos[positions])),
+        )
+        val_dataset = Subset(val_dataset, positions.tolist())
     return train_dataset, val_dataset
+
+
+def make_train_sampler(cfg: DictConfig, dataset: Dataset, rank: int = 0, world_size: int = 1):
+    """The training sampler: with cfg.training.epoch_samples, an EpochSampler of that many
+    samples per epoch over every rank (seeded with cfg.run.seed); else, on several GPUs, a
+    DistributedSampler of one pass; else None (the DataLoader shuffles).
+
+    Raises:
+        ValueError: epoch_samples larger than the training split, or not a multiple of
+            world_size (EpochSampler).
+    """
+    epoch_samples = cfg.training.get("epoch_samples")
+    if epoch_samples is not None:
+        return EpochSampler(len(dataset), int(epoch_samples), cfg.run.seed, rank, world_size)
+    if world_size > 1:
+        return DistributedSampler(dataset, num_replicas=world_size, rank=rank, shuffle=True, seed=cfg.run.seed)
+    return None
 
 
 def make_train_loader(cfg: DictConfig, dataset: VisualEditorDataset, sampler=None) -> DataLoader:
@@ -148,7 +188,7 @@ def make_train_loader(cfg: DictConfig, dataset: VisualEditorDataset, sampler=Non
     )
 
 
-def make_val_loader(cfg: DictConfig, dataset: VisualEditorDataset) -> DataLoader:
+def make_val_loader(cfg: DictConfig, dataset: Dataset) -> DataLoader:
     """Validation DataLoader (no shuffle)."""
     return DataLoader(
         dataset,
@@ -161,23 +201,45 @@ def make_val_loader(cfg: DictConfig, dataset: VisualEditorDataset) -> DataLoader
 
 
 def make_sync_validation(cfg: DictConfig, device: torch.device):
-    """The lip-sync and mouth-opening validation on cfg.training.sync_val_clip (with the
-    trained character's reference pool), or None when no clip is set."""
+    """The lip-sync and mouth-opening validation on cfg.training.sync_val_clip, or None when
+    no clip is set. Its references are the reference pool of cfg.training.sync_val_references
+    (a prepared character of the clip's session), or of the trained character when that is
+    null.
+
+    Raises:
+        ValueError: the clip or the references' character is cut with another crop than the
+            trained character; the references are the trained character's and it has several
+            videos (its pool mixes sessions: set training.sync_val_references).
+    """
     if cfg.training.sync_val_clip is None:
         return None
     from flash_lips.scripts.evaluation.validation import Stage1SyncValidation
 
     clip_dir = _resolve_path(cfg.training.sync_val_clip)
     character_dir = _resolve_path(cfg.run.data_root) / cfg.run.character
-    clip_crop, trained_crop = character_crop(clip_dir), character_crop(character_dir)
-    if not clip_crop.matches(trained_crop):
-        raise ValueError(
-            f"The sync validation clip {clip_dir} is cut with the crop {clip_crop.describe()}; "
-            f"{cfg.run.character} with {trained_crop.describe()}: prepare the clip with the character's crop"
-        )
+    trained_crop = character_crop(character_dir)
+    references = cfg.training.get("sync_val_references")
+    if references is None:
+        reference_dir = character_dir
+        n_videos = len(source_videos(character_dir))
+        if n_videos > 1:
+            raise ValueError(
+                f"{cfg.run.character} has {n_videos} videos: its reference pool holds every video's references, and "
+                "the sync validation would edit the clip with other sessions' frames. Set "
+                "training.sync_val_references to a prepared character of the clip's session"
+            )
+    else:
+        reference_dir = _resolve_path(references)
+    for what, directory in (("sync validation clip", clip_dir), ("sync validation references", reference_dir)):
+        crop = character_crop(directory)
+        if not crop.matches(trained_crop):
+            raise ValueError(
+                f"The {what} {directory} is cut with the crop {crop.describe()}; "
+                f"{cfg.run.character} with {trained_crop.describe()}: prepare it with the character's crop"
+            )
     return Stage1SyncValidation(
         clip_dir=clip_dir,
-        reference_dir=character_dir,
+        reference_dir=reference_dir,
         editor_type="stage1",
         max_frames=cfg.training.sync_val_frames,
         device=device,
@@ -429,11 +491,7 @@ def train_stage1(cfg: DictConfig):
         logger.info("Training on device: %s (%d process(es))", device, world_size)
 
         train_dataset, val_dataset = make_datasets(cfg, rank)
-        sampler = (
-            DistributedSampler(train_dataset, num_replicas=world_size, rank=rank,
-                               shuffle=True, seed=cfg.run.seed)
-            if world_size > 1 else None
-        )
+        sampler = make_train_sampler(cfg, train_dataset, rank, world_size)
         train_loader = make_train_loader(cfg, train_dataset, sampler=sampler)
         val_loader = make_val_loader(cfg, val_dataset) if rank == 0 else None
 
@@ -443,6 +501,11 @@ def train_stage1(cfg: DictConfig):
             "Datasets loaded: %d train, %d val  (batch=%d, accum=%d, ranks=%d, effective=%d)",
             len(train_dataset), len(val_dataset),
             batch_size, grad_accum, world_size, batch_size * grad_accum * world_size,
+        )
+        logger.info(
+            "Epochs of %d samples, %d micro-batches per rank (%s)",
+            len(sampler) * world_size if sampler is not None else len(train_dataset), len(train_loader),
+            "training.epoch_samples" if isinstance(sampler, EpochSampler) else "one pass over the training split",
         )
 
         sync_validation = make_sync_validation(cfg, device) if rank == 0 else None

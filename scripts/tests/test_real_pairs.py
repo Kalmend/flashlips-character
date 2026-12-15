@@ -180,7 +180,7 @@ def test_a_sample_is_a_outside_the_band_and_the_donor_inside_the_hole(character)
         assert not torch.equal(item["source"], A)
         # The mouth code's inputs are A's: its mouth mask and blendshapes
         assert torch.equal(item["mouth_mask"], dataset.mask_generator.create_mouth_mask(frame))
-        assert torch.equal(item["blendshapes"], torch.from_numpy(dataset._blendshapes[frame]).float())
+        assert torch.equal(item["blendshapes"], torch.from_numpy(np.array(dataset._blendshapes[frame])).float())
 
 
 def test_a_flipped_sample_flips_its_donor_and_its_pasted_region_with_it(character):

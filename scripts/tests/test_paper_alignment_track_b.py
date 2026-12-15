@@ -318,7 +318,12 @@ class TestD8HorizontalFlip:
             from flash_lips.scripts.data.config import CONFIG as PIPELINE_CONFIG
             from flash_lips.scripts.data.crop import CROP_KEY, Crop
             crop = Crop.placed(PIPELINE_CONFIG.DEFAULT_FACE_ALIGNMENT, frame.shape[0])
-            (char_dir / "metadata.json").write_text(json.dumps({"face_size": crop.face_size, CROP_KEY: crop.as_record()}))
+            # One source video of one frame: a frame's reference comes from its own video
+            video = {"processed_frames": 1, "effective_fps": 25.0, "first_frame": 0, "source_index_offset": 0}
+            (char_dir / "metadata.json").write_text(json.dumps({
+                "face_size": crop.face_size, CROP_KEY: crop.as_record(), "target_fps": 25.0,
+                "processing_stats": {"clip.mp4": video},
+            }))
 
             ds = VisualEditorDataset("test_char", data_root=tmp, split="train")
 
@@ -335,6 +340,9 @@ class TestD8HorizontalFlip:
             ds.rng = rng_flip
 
             sample_flip = ds[0]
+            # The dataset memory-maps the landmarks and blendshapes: Windows keeps a mapped
+            # file open, and the directory could not be removed
+            del ds
 
         return sample_no_flip, sample_flip
 

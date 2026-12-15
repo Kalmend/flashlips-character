@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
+import numpy as np
+
 from .config import CONFIG, FILES
 
 
@@ -158,6 +160,17 @@ def source_videos(character_dir: Path) -> List[SourceVideo]:
             )
         expected += v.n_frames
     return videos
+
+
+def frame_videos(character_dir: Path) -> np.ndarray:
+    """(N,) int64: the number of each frame's video, its position among source_videos (in
+    frame order), for the character's N frames.
+
+    Raises:
+        FileNotFoundError, ValueError: as source_videos.
+    """
+    videos = source_videos(character_dir)
+    return np.repeat(np.arange(len(videos), dtype=np.int64), [v.n_frames for v in videos])
 
 
 def require_av_offsets(character_dir: Path, videos: List[SourceVideo]) -> None:

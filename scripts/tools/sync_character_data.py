@@ -6,7 +6,8 @@ Use this after manually deleting bad frames (wrong identity, bad quality, etc.)
 from data/characters/<name>/frames/.  The tool:
 
   1. Reads the set of frame indices that still exist (PNG stems).
-  2. Filters stage1/splits/train.txt, val.txt, test.txt to remove missing indices.
+  2. Filters stage1/splits/train.txt, val.txt, test.txt and every other split file there
+     (the training subsets of tools/address_splits.py) to remove missing indices.
   3. Filters stage1/reference_pool/reference_indices.txt and rebuilds the ref_NNN.png
      copies from the surviving source frames (ref PNGs are just copies keyed by ordinal,
      so they must be regenerated when the index list changes).
@@ -24,6 +25,7 @@ Usage:
 
 import argparse
 import logging
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -65,7 +67,7 @@ def sync_character_data(
     # ------------------------------------------------------------------ #
     # 1. Build the valid set from what's actually on disk                  #
     # ------------------------------------------------------------------ #
-    existing: Set[int] = {int(p.stem) for p in frames_dir.glob("*.png")}
+    existing: Set[int] = {int(name[:-4]) for name in os.listdir(frames_dir) if name.endswith(".png")}
     logger.info(f"Found {len(existing)} frame files on disk for '{character_name}'")
 
     summary = {"character": character_name, "existing_frames": len(existing)}
@@ -73,7 +75,9 @@ def sync_character_data(
     # ------------------------------------------------------------------ #
     # 2. Filter split files                                                #
     # ------------------------------------------------------------------ #
-    for split in ("train", "val", "test"):
+    standard = ("train", "val", "test")
+    others = sorted(p.stem for p in splits_dir.glob("*.txt") if p.stem not in standard)
+    for split in (*standard, *others):
         split_file = splits_dir / f"{split}.txt"
         if not split_file.exists():
             logger.warning(f"Split file not found (skipping): {split_file}")
