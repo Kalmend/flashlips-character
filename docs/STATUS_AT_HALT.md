@@ -1,6 +1,6 @@
 # flash-lips: status at the halt (December 2026)
 
-Written on 2026-12-15 (UTC) and kept current until the last host stopped. Read this first when
+Written on 2026-12-15 (UTC) and completed when the last host stopped, at 18:05 UTC. Read this first when
 work resumes; then [OVERVIEW](tickets/OVERVIEW.md) for the detail and [AGENTS.md](../AGENTS.md)
 for the working rules.
 
@@ -8,7 +8,7 @@ for the working rules.
 currently running work and then halt", then "we can only finish scoring. the two runs must be
 cancelled, unfortunately they take too long".
 - No new run was started after that.
-- The scoring in flight (EX-28's nose cut) was finished and read.
+- The scoring in flight (EX-28's nose cut) was finished and read: **not adopted** (section 3).
 - **EX-27's two training runs were stopped part-way and must be rerun from scratch when work
   resumes** (section 3). Do not resume them: "do not rely on resume, its broken currently".
 - Then every host was stopped.
@@ -19,7 +19,7 @@ cancelled, unfortunately they take too long".
 |---|---|---|
 | Trainer-1 (1× L40S) | 2026-12-15, 16:22 UTC | Idle since about 12:00 UTC |
 | Trainer-2 (1× L40S) | 2026-12-15, about 16:35 UTC | Idle since 12:14 UTC |
-| Trainer-3 (4× L40S) | *pending: once the nose cut's scoring is read, about 18:30 UTC* | EX-27's two runs, stopped at 16:48 UTC; EX-28's scoring |
+| Trainer-3 (4× L40S) | 2026-12-15, 18:05 UTC, by `sudo shutdown -h` over SSH (the AWS login had expired; the instances' shutdown behaviour is "stop"). Confirm with `ec2 status` at the next login | EX-27's two runs, stopped at 16:48 UTC; EX-28's scoring, ended 17:40 UTC |
 
 ---
 
@@ -60,7 +60,7 @@ One row per design choice is in [RECIPE.md](tickets/RECIPE.md). In short:
 | Choice | Today | Decided |
 |---|---|---|
 | Crop | **Framing A:** a 256 px crop, fitted on seven points that do not move with the mouth (`stable_points`), the face at 0.8 of the older crop's size, the chin and collar inside | EX-24, EX-29 (Oliver, 2026-12-12 and 12-14) |
-| Hole (what the editor fills) | **The lower head:** one fixed region for every frame, the united face outline of the training frames below the Rectangle hole's top line, with a 10 px margin (`fixed_lower_head10_raised16`, 35.6% of the crop) | EX-22, EX-25, EX-29 |
+| Hole (what the editor fills) | **The lower head:** one fixed region for every frame, the united face outline of the training frames below the Rectangle hole's top line, with a 10 px margin (`fixed_lower_head10_raised16`, 35.6% of the crop). The nose cut out of it lost (EX-28, 2026-12-15) | EX-22, EX-25, EX-29, EX-28 |
 | Training mix | Self-reconstruction with **15% shape-judged cross samples** | EX-19 (Oliver, 2026-12-13) |
 | Reference | A frame of the **frame's own video** | D7 |
 | Schedule | `l40s.yaml`: 100 epochs, batch 16, learning rate 1e-4, EMA kept every 5th epoch | EX-02 |
@@ -70,8 +70,8 @@ One row per design choice is in [RECIPE.md](tickets/RECIPE.md). In short:
 
 ### The leaderboard
 
-[leaderboard.html](tickets/leaderboard.html): every scored checkpoint on Framing A, 66 on the selection clip and 20 on the test clip (open it from the disk).
-- On the selection clip, LipsChange on real pairs on Framing A #1 is 1st, and its base (Framing A #1, EMA epoch 29) is 5th.
+[leaderboard.html](tickets/leaderboard.html): every scored checkpoint on Framing A, 116 of 6 runs on the selection clip and 20 on the test clip (open it from the disk).
+- On the selection clip, LipsChange on real pairs on Framing A #1 is 1st, and its base (Framing A #1, EMA epoch 29) is 6th. The nose cut's runs place from 45th down.
 - On the test clip, LipsChange on Framing A #2 is 1st-3rd and on #1 4th; the bases are 11th-16th.
 - The five-point crop's runs are in `leaderboard_five_point.html`.
 
@@ -120,13 +120,30 @@ Approved as drawn by Oliver on 2026-12-15 ([EX-28](tickets/experiments/tickets/E
 
 | Name | Run | Commit | Host | Status |
 |---|---|---|---|---|
-| Nose cut #1 | `ex28-a-nose-sj15-s42` | `e88bc1d` | Trainer-3 | Trained 03:50-15:32 UTC; scored on the selection clip from 15:32 UTC (`da03-score-t3-ex28-s42`) |
-| Nose cut #2 | `ex28-a-nose-sj15-s43` | `e88bc1d` | Trainer-3 | Trained 03:50-15:16 UTC; scored from 15:18 UTC (`da03-score-t3-ex28-s43`) |
+| Nose cut #1 | `ex28-a-nose-sj15-s42` | `e88bc1d` | Trainer-3 | Trained 03:50-15:32 UTC; scored on the selection clip 15:32-17:40 UTC (`da03-score-t3-ex28-s42`) |
+| Nose cut #2 | `ex28-a-nose-sj15-s43` | `e88bc1d` | Trainer-3 | Trained 03:50-15:16 UTC; scored 15:18-17:24 UTC (`da03-score-t3-ex28-s43`) |
 
 **The rule, set before the runs:** the cut is adopted only if both its seeds place above both
 Framing A seeds by DA-03's rule on the selection clip, and the test clip does not reverse it.
 
-**Result:** *pending (about 18:00 UTC on 2026-12-15).*
+**Result: not adopted.** The rule fails at its first step. Ranked with the two Framing A seeds,
+the four runs give 100 checkpoints:
+
+| Run | Its best checkpoint | Place | Cross Sync-C | Leak: r with the edited frame (FAN / MediaPipe) | Closures (MediaPipe) | Seam ΔE | Lip ΔE |
+|---|---|---|---|---|---|---|---|
+| Framing A #1 | EMA epoch 29 | 1st | 7.44 | 0.007 / 0.058 | 0.76 | 4.04 | 4.27 |
+| Framing A #2 | EMA epoch 44 | 14th | 7.36 | 0.009 / 0.067 | 0.55 | 3.89 | 4.30 |
+| Nose cut #1 | EMA epoch 29 | 33rd | 7.39 | 0.038 / 0.093 | 0.51 | 3.97 | 3.87 |
+| Nose cut #2 | EMA epoch 44 | 45th | 7.29 | 0.031 / 0.089 | 0.52 | 4.11 | 3.87 |
+
+- **It leaks more of the edited frame's mouth,** as EX-25's probe predicted: the band at the nose's
+  base carried most of the leak, and the cut gives it back to the input.
+- It closes the mouth less often. Sync and the seam are level; lip colour is better.
+- The test clip was not read, since the rule had already failed.
+- The lower head stays Framing A's hole.
+- Both runs are on the leaderboard (116 checkpoints of 6 runs): their best checkpoints place 45th
+  and 57th. Today's model stays 1st, and Framing A #1, EMA 29 is 6th.
+- The detail is in EX-28's "2026-12-15: the nose cut's result".
 
 ### EX-27: more footage (the weekly addresses)
 
@@ -216,7 +233,7 @@ Oliver's order (2026-12-15): finish the runs in flight; audio-driven quality fir
    - Stage 2 given the edited frame's own code ([EX-13](tickets/experiments/tickets/EX-13-stage-2-conditioning-from-v3/README.md));
    - more footage for Stage 2;
    - and EX-30's own arms: pauses kept or capped, chunks at a random offset, the length in steps.
-5. **The hole's shape** ([EX-28](tickets/experiments/tickets/EX-28-the-hole-s-shape/README.md)). After the nose cut's verdict, the proposed next shape is a hole that follows the head's pose but not the jaw, about 30% of the crop.
+5. **The hole's shape** ([EX-28](tickets/experiments/tickets/EX-28-the-hole-s-shape/README.md)). The nose cut is not adopted, and no next shape is set. The hole that follows the head's pose but not the jaw (about 30% of the crop) was conditioned on the nose cut not raising the leak; it did, so that hole is unlikely to pay.
 6. **Older items, no order set:**
    - the colour experiments at inference ([EX-04](tickets/experiments/tickets/EX-04-lab-colour-harmonisation-after-decoding/README.md), [EX-05](tickets/experiments/tickets/EX-05-source-latents-outside-the-mouth/README.md), [EX-07](tickets/experiments/tickets/EX-07-compositing-where-the-seam-sits/README.md));
    - the gain test on new models ([EX-09](tickets/experiments/tickets/EX-09-can-the-editor-open-the-mouth-wider/README.md));
@@ -279,8 +296,8 @@ All of it is gitignored. The GPU is a 6 GB card for tests and small experiments 
 
 ## 6. How to restart
 
-1. **Read** this page, then OVERVIEW's "Running" and "Decided by Oliver" sections and the two
-   pending tickets (EX-27, EX-28).
+1. **Read** this page, then OVERVIEW's "Running" and "Decided by Oliver" sections and EX-27's
+   ticket (its two runs are the first to rerun).
 2. **Connect.**
    - Start the VPN.
    - Log in to AWS with `aws-azure-login` (one-hour sessions; there is no AWS CLI, the tool uses boto3).
@@ -343,7 +360,7 @@ All of it is gitignored. The GPU is a 6 GB card for tests and small experiments 
   - `{data}/checkpoints/ex22-stage1-fixed` was put there by another session: leave it unless asked.
 - **Deletion candidates, Oliver's call:**
   - the stopped EX-27 runs' checkpoints (`ex27-a-2009-2011-s42`, `ex27-b-all-s42`: 17 GB each, unscored), which the reruns replace;
-  - the checkpoints of an arm ruled out (the nose cut, if it fails its rule).
+  - the nose cut's checkpoints (`ex28-a-nose-sj15-s42`, `-s43`), an arm ruled out (Oliver's rule allows it; logs and scores stay).
 - **Resume is broken** (Oliver, 2026-12-15). One thing seen while checking it: `Stage1Trainer.from_checkpoints`
   starts the EMA models and the shape judge from the live weights rather than reading the EMA
   checkpoints. No ticket yet.

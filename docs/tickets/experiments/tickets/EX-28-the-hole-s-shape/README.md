@@ -9,7 +9,7 @@
 | **Related** | The fixed mask ([EX-22](../EX-22-the-mask-must-not-tell-the-mouth/README.md)), the alignment ([EX-24](../EX-24-an-alignment-that-ignores-the-mouth/README.md)), compositing ([EX-07](../EX-07-compositing-where-the-seam-sits/README.md): where the seam sits in the full frame) |
 | **Baseline** | The arm EX-25 adopts, at its picked checkpoint |
 | **Estimate** | Code: a shape is one more entry in `models/editor_mask.FIXED_REGIONS` and its latents (EX-25's code). Then a Stage 1 run per shape, about 10 h |
-| **Status** | In progress (2026-12-15): Oliver approved the nose cut out of Framing A's lower-head hole as drawn (`fixed_lower_head10_raised16_nose`: 32.8% of the crop against the lower head's 35.6%). Its latents and two seeds run when the hosts can be reached again (2026-12-14 below). On EX-29's framings the hole is the lower head below the Rectangle hole's top line: every training frame's face outline, united, with a 10 px margin (`fixed_lower_head10_raised16`, Oliver, 2026-12-13). A hole that follows the head's pose is proposed as a later shape (2026-12-15 below) |
+| **Status** | Done for now (2026-12-15): **the nose cut is not adopted.** By the rule set before the runs, both its seeds had to place above both Framing A seeds on the selection clip; they place 33rd and 45th of the four runs' 100 checkpoints, Framing A #1 and #2 1st and 14th. It leaks more of the edited frame's mouth (FAN r 0.031-0.038 against 0.007-0.009), as EX-25's probe of the band at the nose's base predicted; sync and the seam are level. The lower head stays Framing A's hole. A hole that follows the head's pose is unlikely to pay after this result (2026-12-15 below); no next shape is set. The work halted the same day |
 
 ## Motivation
 
@@ -165,8 +165,8 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
 | Name | Run | Seed | Started | Status |
 |---|---|---|---|---|
 | (latents) | `ex28-nose-latents` | | 03:44 UTC | Finished 03:46 UTC: the hole 32.8% of the crop, rows 110-253, columns 22-233, as on the laptop; the masked latents only (111 MB) |
-| Nose cut #1 | `ex28-a-nose-sj15-s42` | 42 | 03:50 UTC | Finished 15:32 UTC, exit code 0, 100 epochs; its non-EMA latest weights deleted once `*_final.pt` existed (3.7 GB). DA-03's scoring on the selection clip (`da03-score-t3-ex28-s42`, from `e88bc1d`) since 15:32 UTC |
-| Nose cut #2 | `ex28-a-nose-sj15-s43` | 43 | 03:50 UTC | Finished 15:16 UTC, exit code 0; non-EMA latest weights deleted (3.7 GB). Scoring (`da03-score-t3-ex28-s43`, from `e88bc1d`) since 15:18 UTC |
+| Nose cut #1 | `ex28-a-nose-sj15-s42` | 42 | 03:50 UTC | Finished 15:32 UTC, exit code 0, 100 epochs; its non-EMA latest weights deleted once `*_final.pt` existed (3.7 GB). Scored on the selection clip 15:32-17:40 UTC (`da03-score-t3-ex28-s42`, from `e88bc1d`): not adopted (below) |
+| Nose cut #2 | `ex28-a-nose-sj15-s43` | 43 | 03:50 UTC | Finished 15:16 UTC, exit code 0; non-EMA latest weights deleted (3.7 GB). Scored 15:18-17:24 UTC (`da03-score-t3-ex28-s43`, from `e88bc1d`): not adopted |
 
 ## 2026-12-15: why the lower head is so wide
 
@@ -194,3 +194,38 @@ Each shape is measured as EX-25's arms are: the leak and Sync-C cross-driven, th
 - A 5% neighbourhood of poses holds only about 55% of the jaw's full range of openings (median; 47% at the 10th percentile). So the hole must be grown to hold the widest opening at that pose, or the jaw could not open as far as the audio asks. That costs back part of the 5 points.
 - Code: the editor's mask becomes per frame again, from the pose, in training and at inference (inference would need the training frames' outlines, or a table of holes by pose).
 - **When:** after the nose cut's result. Both make the hole smaller. If the nose cut raises the leak (EX-25 found the band at the nose's base carried most of it), a smaller hole at the sides is unlikely to pay. If it does not, this is the next step along the same line.
+
+## 2026-12-15: the nose cut's result: not adopted
+
+**Scored** on Framing A's selection clip by DA-03's rule (version 2026-12-14, Framing A's thresholds), every kept checkpoint but the degenerate EMA epoch 4 (lip ΔE 14, no teeth, as in every run). Same weights by tensor MD5: Nose cut #1's `ema_epoch029` = `ema_best_sync`; Nose cut #2's `final` = `best`; each `ema_epoch099` = its `ema_latest_epoch099`. Reports: `output/evaluation/da03/scores_ex28-a-nose-sj15-s4{2,3}-no4.json`; pick: `output/evaluation/da03/pick_ex28_bases.md` (the four base runs alone). **V**
+
+**The rule fails at its first step.** Ranked with the two Framing A seeds (100 checkpoints):
+
+| Run | Its best checkpoint | Place | Final score | Shape | Motion | Appearance | Leakage |
+|---|---|---|---|---|---|---|---|
+| Framing A #1 | EMA epoch 29 | 1st | 11.2 | 9.1 | 2.1 | 29.9 | 3.9 |
+| Framing A #2 | EMA epoch 44 | 14th | 17.7 | 17.4 | 7.3 | 29.9 | 16.1 |
+| Nose cut #1 | EMA epoch 29 | 33rd | 22.0 | 22.6 | 8.6 | 20.7 | 36.3 |
+| Nose cut #2 | EMA epoch 44 | 45th | 26.7 | 23.2 | 10.8 | 39.9 | 32.9 |
+
+The median place of each run's EMA epochs 24-99: 8.5 and 31 for Framing A #1 and #2, 64.5 for both nose-cut seeds. The test clip was not read: the rule had already failed. **V**
+
+**The readings beside the rule,** cross-driven on the selection clip, each run's best checkpoint:
+
+| Run | Sync-C | Spread ratio (FAN / MediaPipe) | r with the driver | Leak: r with the edited frame (FAN / MediaPipe) | Closures (MediaPipe) | Seam ΔE inside | Lip ΔE | Sharpness ratio |
+|---|---|---|---|---|---|---|---|---|
+| Framing A #1, EMA 29 | 7.44 | 0.890 / 0.919 | 0.899 | 0.007 / 0.058 | 0.76 | 4.04 | 4.27 | 0.23 |
+| Framing A #2, EMA 44 | 7.36 | 0.878 / 0.876 | 0.895 | 0.009 / 0.067 | 0.55 | 3.89 | 4.30 | 0.26 |
+| Nose cut #1, EMA 29 | 7.39 | 0.905 / 0.854 | 0.885 | 0.038 / 0.093 | 0.51 | 3.97 | 3.87 | 0.27 |
+| Nose cut #2, EMA 44 | 7.29 | 0.892 / 0.846 | 0.883 | 0.031 / 0.089 | 0.52 | 4.11 | 3.87 | 0.27 |
+
+- **It leaks more.** The edited frame's mouth shows through: FAN r 0.031-0.038 against 0.007-0.009 at the picks, and over EMA epochs 24-99 a median 0.030-0.045 against 0.017-0.018. The leakage family's score is 33-36 against 4-16. This is the risk named before the runs: EX-25 found that the band at the nose's base carried most of the leak, and the cut gives it back to the input. **V**
+- **It closes the mouth less often** (MediaPipe 0.51-0.52 against 0.55-0.76) and follows the driver a little less (r 0.883-0.885 against 0.895-0.899). **V**
+- **Sync and the seam are level:** cross Sync-C 7.29-7.39 against 7.36-7.44 (median over EMA epochs 24-99: 7.18-7.19 against 7.21-7.29), seam ΔE 3.97-4.11 against 3.89-4.04. **V**
+- **Lip colour is better:** lip ΔE 3.87 against 4.27-4.30, with the appearance family split between the seeds. **V**
+- The image cost by region (`hole_cost`) was not read: the work halted the same day (Oliver, 2026-12-15), and the rule had failed.
+
+**What follows.**
+- The lower head (`fixed_lower_head10_raised16`) stays Framing A's hole. **V**
+- The hole that follows the head's pose (above) makes the hole smaller at the sides. Its condition was set before this result: if the nose cut raised the leak, a smaller hole at the sides is unlikely to pay. It did, so the pose-following hole is not the next step. **I**
+- No next shape is set. The checkpoints of both runs may be deleted under Oliver's rule for an arm ruled out (logs, code and scores stay); they were left on Trainer-3 at the halt.
